@@ -350,6 +350,9 @@ def jamb():
         else:
             text(d, (x0 + 4, y - 22), "J", font("chalk" if later else "hand", 40), (*c, 245), "lm", 1)
             text(d, (x0 + 34, y - 20), str(year) if later else "'" + str(year)[2:], ff, (*c, 225), "lm", 1.5)
+            # Her sister wrote the day under every one of them. It is the day that matters, so it is the biggest thing on the wood.
+            for q in range(2):                                    # gone over twice, as one does with chalk
+                text(d, (x0 + 6 + q, y + 34 + q), "9/28", font("chalk" if later else "hand", 47 if later else 50), (*c, 255), "lm", 1)
         d.line([(x0 + 4, y + 4), (x1 - 20, y + s + 5)], fill=(*graph, 120), width=2)
     al = np.asarray(chalk, np.float32)
     grit = np.clip(0.62 + 0.42 * noise(H, W, 0.9, False) + 0.18 * noise(H, W, 7, False), 0, 1)

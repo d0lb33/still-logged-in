@@ -2293,6 +2293,248 @@
 "seconds": 1.5,
 "stream": false
 },
+"touch_bell": {
+"about": "The bell on the box office counter",
+"caption": "[Ding.]",
+"file": "foley/touch_bell_1.caf",
+"files": [
+"foley/touch_bell_1.caf",
+"foley/touch_bell_2.caf"
+],
+"gain": -8,
+"kind": "foley",
+"loop": false,
+"near": 2.0,
+"seconds": 1.748,
+"stream": false
+},
+"touch_button": {
+"about": "A big button, pressed",
+"file": "foley/touch_button_1.caf",
+"files": [
+"foley/touch_button_1.caf",
+"foley/touch_button_2.caf",
+"foley/touch_button_3.caf"
+],
+"gain": -11,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_chalk": {
+"about": "A thumb over chalk marks",
+"file": "foley/touch_chalk_1.caf",
+"files": [
+"foley/touch_chalk_1.caf",
+"foley/touch_chalk_2.caf",
+"foley/touch_chalk_3.caf"
+],
+"gain": -16,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_faders": {
+"about": "Faders under a thumb",
+"file": "foley/touch_faders_1.caf",
+"files": [
+"foley/touch_faders_1.caf",
+"foley/touch_faders_2.caf"
+],
+"gain": -14,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_film": {
+"about": "Trims on their pegs",
+"file": "foley/touch_film_1.caf",
+"files": [
+"foley/touch_film_1.caf",
+"foley/touch_film_2.caf",
+"foley/touch_film_3.caf"
+],
+"gain": -13,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_frame": {
+"about": "A picture straightened",
+"file": "foley/touch_frame_1.caf",
+"files": [
+"foley/touch_frame_1.caf",
+"foley/touch_frame_2.caf"
+],
+"gain": -14,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_glass": {
+"about": "Knuckles on a pane",
+"file": "foley/touch_glass_1.caf",
+"files": [
+"foley/touch_glass_1.caf",
+"foley/touch_glass_2.caf",
+"foley/touch_glass_3.caf"
+],
+"gain": -12,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_handset": {
+"about": "The house telephone, lifted and put back",
+"file": "foley/touch_handset.caf",
+"files": [
+"foley/touch_handset.caf"
+],
+"gain": -9,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 2.229,
+"stream": false
+},
+"touch_metal": {
+"about": "A palm on the projector",
+"file": "foley/touch_metal_1.caf",
+"files": [
+"foley/touch_metal_1.caf",
+"foley/touch_metal_2.caf",
+"foley/touch_metal_3.caf"
+],
+"gain": -11,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_mug": {
+"about": "A mug turned on the bench",
+"file": "foley/touch_mug_1.caf",
+"files": [
+"foley/touch_mug_1.caf",
+"foley/touch_mug_2.caf"
+],
+"gain": -13,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_sheet": {
+"about": "The sheet over projector two",
+"file": "foley/touch_sheet_1.caf",
+"files": [
+"foley/touch_sheet_1.caf",
+"foley/touch_sheet_2.caf"
+],
+"gain": -11,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.328,
+"stream": false
+},
+"touch_shirt": {
+"about": "Her shirt",
+"file": "foley/touch_shirt_1.caf",
+"files": [
+"foley/touch_shirt_1.caf",
+"foley/touch_shirt_2.caf"
+],
+"gain": -13,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_splice": {
+"about": "The splicer",
+"file": "foley/touch_splice_1.caf",
+"files": [
+"foley/touch_splice_1.caf",
+"foley/touch_splice_2.caf"
+],
+"gain": -11,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_tap": {
+"about": "The tap in the mop sink",
+"file": "foley/touch_tap.caf",
+"files": [
+"foley/touch_tap.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.6,
+"seconds": 2.666,
+"stream": false
+},
+"touch_tins": {
+"about": "A film can shifted on a shelf",
+"file": "foley/touch_tins_1.caf",
+"files": [
+"foley/touch_tins_1.caf",
+"foley/touch_tins_2.caf",
+"foley/touch_tins_3.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.25,
+"stream": false
+},
+"touch_well": {
+"about": "A fingernail on the rail, and the stairwell answering",
+"file": "foley/touch_well.caf",
+"files": [
+"foley/touch_well.caf"
+],
+"gain": -11,
+"kind": "foley",
+"loop": false,
+"near": 2.0,
+"seconds": 1.824,
+"stream": false
+},
+"touch_wireless": {
+"about": "The radio, between stations",
+"file": "foley/touch_wireless_1.caf",
+"files": [
+"foley/touch_wireless_1.caf",
+"foley/touch_wireless_2.caf"
+],
+"gain": -11,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 2.451,
+"stream": false
+},
 "wet_sleeve": {
 "about": "A wet sleeve wiped or wrung",
 "file": "foley/wet_sleeve_1.caf",

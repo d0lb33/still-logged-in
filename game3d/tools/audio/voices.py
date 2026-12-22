@@ -121,6 +121,9 @@ def place(x, where):
     x = squeeze(S.high(x, 75, 2))
     if where in ("dry", "tape", "tape_far"): return x
     if where == "close": return wet(peak(x, 180, 1.5), "booth", 0.05, 0.3)
+    if where == "lobby": return wet(peak(x, 230, 0.8), "hall", 0.085, 1.7)          # close to, in a tall room with a hard floor
+    if where == "stairs": return wet(peak(x, 260, -1), "cinema", 0.12, 1.6)
+    if where == "booth": return wet(peak(x, 200, 1), "booth", 0.11, 0.4)             # brick, and shelves of tins
     if where == "room": return wet(peak(x, 250, -1.5), "hall", 0.16, 2.2)
     if where in ("car", "car_near"):                      # a small padded box: glass close by, cloth everywhere, no tail
         near = where == "car_near"; y = peak(peak(S.low(x, 9500, 1), 210, 2.6, 1.2), 2600, -1.5); return taps(y, (2.1, 0.20, 5200), (3.7, -0.15, 4200), (5.9, 0.12, 3200), (9.3, -0.08, 2400), (14.5, 0.05, 1700)) * (0.86 if near else 1)
@@ -137,7 +140,7 @@ def place(x, where):
 def level(x, lufs): return x * db(lufs - S.loudness(np.stack([x, x])))
 
 
-LOUD = dict(close=-21, room=-24, car=-19, car_near=-20, street=-22, street_near=-20, phone=-20, line=-27, line_near=-20, radio=-24, dry=-20, tape=-20, tape_far=-20, kitchen=-20)
+LOUD = dict(lobby=-22, stairs=-22, booth=-21, close=-21, room=-24, car=-19, car_near=-20, street=-22, street_near=-20, phone=-20, line=-27, line_near=-20, radio=-24, dry=-20, tape=-20, tape_far=-20, kitchen=-20)
 QUIET = r"whisper|barely|very quiet|under the breath|inaudible|very soft|breath\]"
 
 
