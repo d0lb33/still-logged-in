@@ -46,17 +46,20 @@ for want in sys.argv[sys.argv.index("--") + 1:]:
         q = j["mats"].get(k, {})
         if q.get("kind") == "road":                              # the game has its own shader for wet ground
             mats[k] = dict(kind="road", style=q["style"], color=q["color"])
+            if q["style"] == "setts" and q.get("files"):         # tar and slabs are the city's own; stone setts bring their pictures
+                p = q["files"]; got = surface(Path(next(iter(p.values()))).parent.name, p.get("color"), p.get("normal"), p.get("rough"), 2048)
+                mats[k].update({a: "materials/" + v for a, v in got.items()})
         elif q.get("kind") == "rooms":
             got = surface("city_rooms", q["files"]["color"], size=4096, wrap="Clamp") if Path(q["files"]["color"]).exists() else {}
             mats[k] = dict(kind="rooms", **{a: "materials/" + v for a, v in got.items()})
         else:
             mats[k] = material(k, q, RAW, OUT, here, tag)
     j["mats"] = mats
+    j["meta"].setdefault("nodes", {})
     light_picture(RAW / "light-night.exr" if not thing else RAW / "light-white.exr", tag + "-light", OUT / "light.ktx", 30 if not thing else 4)
     plain(RAW / ("way-night.exr" if not thing else "way-white.exr"), tag + "-way", OUT / "way.ktx")
     plain(RAW / "vary.exr", tag + "-vary", OUT / "vary.ktx")
     if not thing:
-        j["meta"].setdefault("nodes", {})
         for i in range(len(j["meta"]["probes"])):
             light_picture(RAW / f"probe-{i}-night.exr", f"{tag}-probe-{i}", OUT / f"probe-{i}.ktx", 60, "ASTC4x4_HDR", 1)
         light_picture(RAW / "far.exr", tag + "-far", OUT / "far.ktx", 30)

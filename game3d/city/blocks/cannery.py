@@ -460,7 +460,9 @@ with s.turn(0, 0, G):
     with s.turn(W0 + 0.2, 72.55, 0, -90):
         F.gate(s, 6.1, 2.8, 3.05, 0.12, "iron", None, 92, True)
         pass
-    arch = [(W0 + 0.32, 65.95 + 7.1 * t, 4.35 + 0.95 * math.sin(math.pi * t)) for t in np.linspace(0, 1, 13)]
+    arch = [(W0 + 0.32, 66.24 + 6.52 * t, 4.35 + 0.95 * math.sin(math.pi * t)) for t in np.linspace(0, 1, 13)]
+    for x, y, z in (arch[0], arch[-1]):                                      # its feet stand on the piers, inside the stone balls
+        s.tube("Ironwork", [(x, y, 3.70), (x, y, z + 0.64)], 0.035, 5)
     s.tube("Ironwork", arch, 0.04, 5); s.tube("Ironwork", [(x, y, z + 0.62) for x, y, z in arch], 0.03, 5)
     with s.near(90):
         for (x, y, z) in arch[1:-1]:
@@ -516,6 +518,25 @@ with s.turn(0, 0, G):
                     s.box("Old timber", -1.15, 1.15, y - 0.03, y + 0.03, 1.15 + i * 0.235, 1.15 + i * 0.235 + 0.215, "")
 
 # ---------------------------------------------------------------- the canal side
+with s.turn(E0, 0, G, 90):                                                   # one lamp for every thirty paces of quay
+    for y, z in ((4.0, 3.4), (22.5, 3.5), (43.2, 3.4), (59.0, 4.9), (81.2, 4.9)):
+        Q.shade_lamp(s, y, z, -0.14, 0.8, 270)
+    for y in (108.8, 125.2, 137.2):
+        Q.shade_lamp(s, y, 3.9, -0.14, 0.8, 230)
+    Q.shade_lamp(s, 90.0, 2.45, 0.0, 0.6, 190)
+with s.turn(LONG[0], LONG[3], G, -90):
+    Q.shade_lamp(s, 5.4, 4.6, -0.14, 0.9, 260)                               # over the wagon
+with s.turn(TIN[0], TIN[2], G):
+    Q.shade_lamp(s, 17.65, 4.4, -0.14, 0.95, 320); Q.shade_lamp(s, 29.4, 4.4, -0.14, 0.95, 280)
+with s.turn(BOIL[1], BOIL[2], G, 90):
+    Q.shade_lamp(s, 12.4, 4.6, -0.14, 0.9, 240)
+with s.turn(-233.2, 114.6, G):                                               # somebody keeps a fire in a drum, out of the wind
+    Q.barrel(s, 0, 0, 0, 0.29, 0.86, "Rust iron")
+    s.lathe("Lantern mantle", 0, 0, [(0.265, 0.79), (0.18, 0.85), (0.0, 0.88)], 9)
+    for i in range(5):
+        strut(s, "Old timber", (0.12 * math.cos(i * 1.3), 0.12 * math.sin(i * 1.3), 0.7), (0.24 * math.cos(i * 1.3 + 2), 0.24 * math.sin(i * 1.3 + 2), 1.12 + 0.05 * i), 0.05, 0.04, True)
+    Q.lamp(s, (0, 0, 1.12), (1.0, 0.42, 0.10), 520, 0.16, name="Fire drum")
+    Q.case(s, 1.25, -0.5, 0, 0.6, 0.45, 0.42, 24); Q.case(s, -1.1, 0.75, 0, 0.55, 0.4, 0.38, -40)
 with s.turn(-222.0, -2.2, 0, 90):
     Q.quay_wall(s, 142.6, ladders=(16.5, 52.0, 88.0, 121.0))
 with s.turn(-222.0, 0, 0, 90):
@@ -549,7 +570,7 @@ with s.turn(0, 0, G):
 s.flush("Cannery")
 
 for i, (n, big) in enumerate((((6, 5, 6), 0), ((6, 6, 5), 1), ((5, 5, 4), 2))):
-    o = Q.tins(*n, seed=i, gone=(0.0, 0.1, 0.25)[i])
+    o = Q.tins(*n, seed=i, gone=(0.0, 0.1, 0.25)[i], label=("Hull plate", "Paint cream", "Hull plate")[i])
     spots = [[(-254.0, 82.4, 2), (-255.2, 82.3, -4), (-258.8, 82.5, 1), (-248.6, 31.6, 88), (-270.2, 82.3, 90)], [(-256.5, 82.6, 6), (-260.1, 82.2, -3), (-248.7, 33.2, 91), (-271.6, 82.6, 2)], [(-262.2, 82.4, 14), (-248.6, 34.9, 80), (-243.0 + 4.0, 47.2 - 100, 0)]][i]
     base = [(q.matrix_world.copy(), q) for q in o]
     for x, y, a in spots[1:]:
@@ -617,7 +638,9 @@ shot("shell", (-235.0, 101.5, 1.76), (-235.5, 124, 5), 20)
 shot("above", (-210, -40, 62), (-254, 62, 0), 30)
 shot("above2", (-318, 176, 62), (-252, 78, 0), 30)
 shot("plan", (-253, 69, 190), (-253, 70, 0), 36, res=(16, 16))
+Q.thin({"Street hydrant": 90, "Street skip": 170, "Street tree": 220, "Street shrub": 120, "Street bench": 120, "Street bin": 100, "Street pallets": 120, "Facade Paint cream": 170, "Facade Ironwork": 150})
 Q.thrift()
 Q.look()
+Q.split()
 Q.tally()
 finish()

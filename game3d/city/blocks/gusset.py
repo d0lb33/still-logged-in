@@ -64,7 +64,7 @@ with lan.at(30.0), B.lean():
 with lan.at(30.0):
     B.bays(l1, {(0, 0): dict(kind="noodle bar", state="open", seed=1, sign="neon"), (0, 1): dict(kind="tailor", state="shuttered", seed=0), (0, 2): dict(kind="empty shop", state="empty", seed=4)})
 with lan.at(43.7), B.lean():
-    l2 = F.building(13.7, 11, 4, "italianate", 22, bay=2.15, ground="doors", left=True, right=high(4), wall="Brick common", side="Brick soot", lit=0.14, dish=0)
+    l2 = F.building(13.7, 11, 4, "italianate", 22, bay=2.65, ground="doors", left=True, right=high(4), wall="Brick common", side="Brick soot", lit=0.14, dish=0)
 
 # ---------------------------------------------------------------- Station Road
 def row(s, w, floors, style, seed, shop={}, **kw):
@@ -81,7 +81,7 @@ s3 = row(35.0, 6.5, 4, "italianate", 33, {}, bay=2.15, wall="Brick common", grou
 s4 = row(41.5, 6.5, 4, "italianate", 34, {}, bay=2.15, wall="Brick red", ground="doors", cornice="Paint dark", dish=0, stoop=0.5, left=False, right=False, lit=0.1, porch=1)
 s5 = row(48.0, 9.45, 5, "tenement", 35, {}, bay=2.4, left=high(4), right=True, wall="Brick red", side="Brick soot", lit=0.15, fire=1, ground="doors")
 with sta.at(57.49), B.lean():
-    ne = F.corner_building(14.0, 15.0, 48.2, 5, "italianate", 41, bay=2.15, cut=2.6, ground="doors", side_ground="shops", wall="Brick soot", side="Brick common", cornice="Verdigris", lit=0.18, dish=0)
+    ne = F.corner_building(14.0, 15.0, 48.2, 5, "italianate", 41, bay=2.45, cut=2.6, ground="doors", side_ground="shops", wall="Brick soot", side="Brick common", cornice="Verdigris", lit=0.18, dish=0)
 with sta.at(57.49):
     B.bays(ne, {(2, 0): dict(kind="corner grocery", state="closed", seed=2), (2, 1): dict(kind="corner grocery", state="shuttered", seed=3, name=""), (2, 2): dict(kind="empty shop", state="empty", seed=5)})
 B.report("shells")
@@ -134,7 +134,7 @@ with sb(33.6, 11.0):
     B.duct(0.6, 2.6, 13.4, 0.44, 0.38)
     B.tube_lamp(3.6, 3.1, 1.2, 60)
 with sb(45.0, 11.0):
-    B.well_lamp(1.0, 3.3, "warm", 90)
+    B.well_lamp(1.0, 3.3, "warm", 170)
     F.aircon(4.0, 2.9, 0, "wall")
 with sf(12.0, A1):                                             # the workshop: a lamp over its door
     B.well_lamp(7.0, 3.95, "cold", 170, out=0.75)
@@ -153,7 +153,7 @@ with lan.at(20.35):
     F.gate(3.4, 2.6, 4.8, 0.15, "iron", open_=74)
 with near(70):
     with at(-52.6, 50.6, G, YAW + 78):                             # the niche behind the flatiron
-        S.dumpster("grey" if "grey" in getattr(S, "PAINTS", {}) else "green", 0.8)
+        S.dumpster("green", 0.8)
 
 # ---------------------------------------------------------------- the yard
 with east(-64.4, 42.3):                                        # an old advert on the end wall, for whoever comes along Lantern Street
@@ -226,7 +226,8 @@ shot("alley", (*st(12, 13), 1.75), (*st(40, 13), 3), 24)
 shot("back", (*st(56, 13), 1.75), (*st(20, 13), 4), 24)
 shot("yard", (-74, 33.2, 1.75), (-86, 40, 3.4), 20)
 shot("yard2", (-88, 39, 1.75), (-66, 44, 4.5), 20)
-shot("backbar", (*st(17, 13.6), 1.75), (*st(6, 8), 2.4), 22)
+shot("backbar", (*st(9.5, 14.6), 1.75), (*st(8.2, 6.8), 2.6), 18)
+shot("street", (-73.5, -13, 1.7), (-79, 6, 5), 20)
 shot("station", (-38, 28, 1.7), (-70, 13, 6), 22)
 shot("lantern", (-44, 63, 1.7), (-80, 53, 6), 22)
 shot("mill", (-111, 48, 1.7), (-102, 10, 6), 22)

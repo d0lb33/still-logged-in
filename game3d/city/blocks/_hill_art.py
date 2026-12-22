@@ -96,7 +96,7 @@ def gorse():
     for k in range(60):
         a = r.gauss(0, 0.6); d.line([768 + r.gauss(0, 60), 1536, 768 + math.sin(a) * 760, 1536 - math.cos(a) * 900], fill=(38, 30, 22, 255), width=9)
     for k in range(1500):
-        u, t = r.gauss(0, 0.42), r.random() ** 0.7; edge = math.sqrt(max(0, 1 - min(1, abs(u)) ** 2.2)); x, y = 768 + u * 660, 1500 - t * edge * 1330
+        u, t = r.gauss(0, 0.42), r.random() ** 0.7; edge = math.sqrt(max(0, 1 - min(1, abs(u)) ** 2.2)) * (0.70 + 0.17 * math.sin(u * 9 + 1) + 0.13 * math.sin(u * 23)); x, y = 768 + u * 660, 1500 - t * edge * 1330
         a = r.gauss(u * 0.9, 0.5); q = 0.45 + 0.75 * t * r.uniform(0.7, 1.2); c = [int(v * q) for v in r.choice([(44, 62, 30), (36, 54, 30), (58, 66, 32), (62, 52, 30)])]; L = r.uniform(70, 150)
         for j in range(11):
             b = a + r.uniform(-1.0, 1.0); s = j / 11; bx, by = x + math.sin(a) * L * s, y - math.cos(a) * L * s
@@ -185,3 +185,8 @@ lay("fir", aged(im, 15, 0.4), False)
 im, d = plate(512, 512, (60, 46, 26)); lay("dial", aged(im, 16, 0.1), False)
 Image.fromarray((np.clip(sheet, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(ROOT / "art/city_hill.png", optimize=True)
 print("art/city_hill.png")
+
+# the boulders' own picture, greyer and darker (salt water and soot), with the light and shade of its relief painted in: art/city_cliffs.png
+d = ROOT / "scans/rock_moss_set_01/textures"; a = np.asarray(Image.open(d / "rock_moss_set_01_diff_2k.jpg").convert("RGB").resize((1024, 1024), Image.LANCZOS), np.float32) / 255; n = np.asarray(Image.open(d / "rock_moss_set_01_nor_gl_2k.jpg").convert("RGB").resize((1024, 1024), Image.LANCZOS), np.float32) / 127.5 - 1
+g = a.mean(2, keepdims=True); green = np.clip((a[..., 1:2] - a[..., 0:1]) * 9, 0, 1); a = g + (a - g) * (0.42 + 0.5 * green); hollow = np.clip(1.25 * np.clip(n[..., 2:3], 0, 1) ** 2.2 + 0.35 * n[..., 1:2], 0.28, 1.3)
+Image.fromarray((np.clip(a * hollow * np.array([0.80, 0.79, 0.77]), 0, 1) * 255).astype(np.uint8)).save(ROOT / "art/city_cliffs.png", optimize=True); print("art/city_cliffs.png")

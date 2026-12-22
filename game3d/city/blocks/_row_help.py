@@ -14,6 +14,20 @@ LOOK = bool(os.environ.get("AROUND"))
 EDGE = -13.03                                              # where the game cuts the row west of the theatre, to open the alley
 
 
+def _aside(objects):
+    """What is only there to be looked at keeps its materials under other names, so that ours get the plain ones."""
+    ms = {m for o in objects if getattr(o.data, "materials", None) for m in o.data.materials if m}
+    for m in ms:
+        if m.name not in MATS or m.name.split(".")[0] != m.name:
+            m.name = "Backdrop " + m.name
+
+
+def block(name, **kw):
+    b = city.block(name, **kw)
+    _aside([o for o in C.scene.objects if o.name.startswith("Backdrop") and o.type == "MESH" and not o.get("own_road")] if LOOK else [])
+    return b
+
+
 def theatre():
     """The approved theatre, cut the way tools/street_cut.py and street_city.py cut it for the game. Only for looking: nothing is brought in when the block is saved."""
     if not LOOK or os.environ.get("THEATRE") == "0":
@@ -22,6 +36,7 @@ def theatre():
     import marlow
     had = {o.name for o in bpy.data.objects}
     marlow.stand()
+    _aside([o for o in bpy.data.objects if o.name not in had and o.type == "MESH"])
     for o in list(bpy.data.objects):
         if o.name in had:
             continue
@@ -64,6 +79,13 @@ def floor(poly, m, z=G, name="Floor", step=4.0):
 
 lib = city.K.lib
 city.lib = lib
+
+
+def by(front, s, out=0.0, turn=0.0):
+    """with by(front, s, out): on the pavement, out metres in front of the building line. turn 180 faces the houses."""
+    a = math.radians(front.yaw)
+    x, y = front.point(s)
+    return at(x + math.sin(a) * out, y - math.cos(a) * out, G, front.yaw + turn)
 
 
 def yard_concrete():
@@ -118,6 +140,17 @@ def tube_light(x, z, L=1.2, watts=40, y=-0.09):
     s.flush("Tube fitting")
     box(x, y, z - 0.012, L, 0.034, 0.034, glow("Shop cold tube", (0.80, 0.92, 1.0), 7, "night"), 0.0, name="Tube")
     light("area", (x, y - 0.05, z - 0.03), (0.72, 0.88, 1.0), watts, "night", L, aim=(x, y - 0.7, 0), size_y=0.06, name="Tube light")
+
+
+def open_gate(s, *a, **k):
+    """F.gate standing open. The kit hangs its chain and lock in mid-air between the leaves however far apart they are, so they are left off."""
+    tube_, box_ = s.tube, s.box
+    s.tube = lambda m, *q, **w: None if m == "Zinc" else tube_(m, *q, **w)
+    s.box = lambda m, *q, **w: None if m == "Zinc" else box_(m, *q, **w)
+    try:
+        F.gate(s, *a, **k)
+    finally:
+        del s.tube, s.box
 
 
 def plain_back(s, L, top, seed=0, wall="Brick common", floors=3, skip=(), doors=(), blind=(), lit=0.22, z0=0.0, pipes=True, first=1):

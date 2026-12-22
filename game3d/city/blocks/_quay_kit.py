@@ -821,7 +821,7 @@ def tug(paint="paint:black", name="n_stubborn"):
     for k in range(7):                                       # the beard: a pudding of old rope over the stem
         z = h.sheer(1.0) - 0.05 - k * 0.14; pts = []
         for t in np.linspace(-1, 1, 9):
-            q = 1 - 0.085 * abs(t) ** 1.3; p = h.p(q, max(0.1, z / h.sheer(q)), 1 if t > 0 else -1); pts.append((p[0] + 0.10, p[1] + 0.10 * t, z))
+            q = 1 - 0.085 * abs(t) ** 1.3; p = h.p(q, min(1.0, max(0.1, z / h.sheer(q))), 1 if t > 0 else -1); pts.append((p[0] + 0.10, p[1] + 0.10 * t, z))
         add("cell:c_rope", rod(pts, 0.10 - 0.004 * k, 7))
     for t in np.linspace(0.06, 0.78, 8):
         for s in (-1, 1):
@@ -874,6 +874,144 @@ def pile_lamp(x, y, z=G, h=3.0, power=110, arm=0.55, yaw=0.0):
         add("paint:green", turned([(0.17, -0.02), (0.165, 0.0), (0.06, 0.09), (0.03, 0.12), (0.0001, 0.125)], (0, -arm, h - 0.27), 16)); add("paint:white", turned([(0.0001, 0.083), (0.055, 0.08), (0.16, -0.008)], (0, -arm, h - 0.275), 16))
         add("Deck lamp", turned([(0.0001, -0.045), (0.032, -0.03), (0.04, 0.0), (0.025, 0.035), (0.0001, 0.05)], (0, -arm, h - 0.24), 9))
         lit(0, -arm, h - 0.34, power, 2600, 0.05)
+
+
+def planks(x0, x1, y0, y1, along="x", w=0.17, z=G, seed=0, piles=True):
+    """A timber deck; boards run along x or y. y0 is the landward side (greater y). Slightly uneven, gaps between, beams and piles under it."""
+    r = random.Random(seed); a, e = (y1, y0) if along == "x" else (x0, x1); n = round((e - a) / w); w = (e - a) / n
+    for k in range(n):
+        p, q, t = a + k * w + 0.004, a + (k + 1) * w - 0.004, z + r.uniform(-0.004, 0.003)
+        v = cube(x0 + r.uniform(-0.015, 0.015), x1 + r.uniform(-0.015, 0.015), p, q, t - 0.05, t) if along == "x" else cube(p, q, y1 + r.uniform(-0.015, 0.015), y0, t - 0.05, t)
+        add(TIMBER, (v[0], [v[1][i] for i in (1, 2, 3, 4, 5)]))
+    for x in np.arange(x0 + 0.3, x1, 1.5) if along == "x" else (x0 + 0.15, x1 - 0.15):
+        add(TIMBER, cube(x - 0.09, x + 0.09, y1 + 0.05, y0, z - 0.31, z - 0.052))
+    if piles:
+        for x in np.linspace(x0 + 0.2, x1 - 0.2, max(2, round((x1 - x0) / 3) + 1)):
+            for y in np.linspace(y1 + 0.2, y0 - 0.6, max(2, round((y0 - y1) / 3) + 1)):
+                fender_pile(x, y, z - 0.30, 0.13, cap=False)
+
+
+def ferry_boat(name="name"):
+    """The passenger ferry, 27 m: a lit saloon the length of her, an open deck with benches above it, the wheelhouse forward, one red funnel. Bow to +x."""
+    h = Hull(27.0, 6.6, lambda t: 2.20 + 0.12 * (1 - t) ** 2 + 1.0 * max(0.0, (t - 0.5) / 0.5) ** 2.0, full=0.60, fine=2.4, stern=0.90, rake=1.1, flare=0.5, keel=-1.0)
+    X = lambda t: h.x0 + h.L * t
+    navy, white, D0, D1 = "paint:blue", "paint:white", 1.70, 4.15
+    Z0, Z1 = D0 + 0.90, D0 + 1.78                           # the windows of the saloon
+    h.skin([(-1, 0, "paint:burgundy"), (0, 0.12, "paint:red"), (0.12, 0.66, navy), (0.66, 0.74, "paint:yellow"), (0.74, 1, white)], 30, cap=TIMBER, inside=white, sections=5, deck="paint:green", deck_z=D0, inner=(0, 0.93), rail=0.13)
+    h.guard(0.60, 0.085, "cell:c_rubber", 26); h.foredeck(0.84, "paint:green", drop=0.32, foot=D0)
+    h.letters(name, 0.80, 0.93, 0.755, 0.97, 0.03); h.port("port", 3.2, 0.32, 0.55)
+    with Q.near(130):                                        # portholes low in the hull
+        for t in np.linspace(0.12, 0.74, 9):
+            for s in (-1, 1):
+                x, w, z = h.p(t, 0.42, s); add("cell:c_brass", ring((x, w + s * 0.012, z), 0.14, 0.025, "y", 12, 5)); disc("Curtain lit" if t < 0.6 else DARK, x, w + s * 0.012, z, 0.14, s, 12)
+    # the saloon: windows its whole length, rounded at the front
+    a, b, w = X(0.13), X(0.76), 2.62
+    f = [(b + 1.35 * math.cos(q), w * math.sin(q)) for q in np.linspace(-math.pi / 2, math.pi / 2, 11)]
+    P = [(a, -w)] + f + [(a, w)]
+    def band(m, z0, z1, o=0.0, pts=P, shut=True):
+        n = len(pts); q = [Vector(p) for p in pts]; c = []
+        for i in range(n):
+            d = (q[(i + 1) % n] - q[i]).normalized() + (q[i] - q[i - 1]).normalized(); d.normalize(); c.append((q[i].x + d.y * o, q[i].y - d.x * o))
+        for i in range(n if shut else n - 1):
+            p, r = c[i], c[(i + 1) % n]; add(m, quad((*p, z0), (*r, z0), (*r, z1), (*p, z1)))
+        return c
+    band(white, D0, Z0); band(white, Z1, D1); band("paint:brown", Z0 - 0.03, Z0 + 0.03, 0.02); band("paint:brown", Z1 - 0.03, Z1 + 0.03, 0.02)
+    n = 11; step = (b - a - 0.5) / n
+    for s in (-1, 1):
+        for i in range(n):
+            x0 = a + 0.35 + i * step; x1 = x0 + step - 0.22; door = i == 3
+            add(white, quad((x1, s * w, Z0), (x1 + 0.22, s * w, Z0), (x1 + 0.22, s * w, Z1), (x1, s * w, Z1)) if s < 0 else quad((x1 + 0.22, s * w, Z0), (x1, s * w, Z0), (x1, s * w, Z1), (x1 + 0.22, s * w, Z1)))
+            with Q.turn((x0 + x1) / 2, s * w, Z0, 0 if s < 0 else 180):
+                add(PANE, quad((-(x1 - x0) / 2, 0.02, 0), ((x1 - x0) / 2, 0.02, 0), ((x1 - x0) / 2, 0.02, Z1 - Z0), (-(x1 - x0) / 2, 0.02, Z1 - Z0)))
+                with Q.near(60):
+                    add("cell:c_brass", *[bar((q0, -0.004, z0), (q1, -0.004, z1), 0.03, 0.02, (0, 1, 0)) for q0, z0, q1, z1 in ((-(x1 - x0) / 2, 0.02, (x1 - x0) / 2, 0.02), (-(x1 - x0) / 2, 0.90, (x1 - x0) / 2, 0.90), (-(x1 - x0) / 2, 0.02, -(x1 - x0) / 2, 0.90), ((x1 - x0) / 2, 0.02, (x1 - x0) / 2, 0.90))])
+        add(white, *[quad((x0, s * w, Z0), (x1, s * w, Z0), (x1, s * w, Z1), (x0, s * w, Z1)) if s < 0 else quad((x1, s * w, Z0), (x0, s * w, Z0), (x0, s * w, Z1), (x1, s * w, Z1)) for x0, x1 in ((a, a + 0.35), (b - 0.15, b))])
+        dx = a + 0.35 + 3 * step + step - 0.11; box(TIMBER, dx - 0.42, dx + 0.42, s * w - 0.02, s * w + 0.035, D0 + 0.05, Z1 + 0.1, c=0.01)
+    for p, r in zip(f, f[1:]):                               # the curved front, all glass
+        add(PANE, quad((*p, Z0), (*r, Z0), (*r, Z1), (*p, Z1))); add(white, bar((*p, Z0 - 0.02), (*p, Z1 + 0.02), 0.07, 0.07))
+    # inside: a floor, a ceiling with its lamps, seats in rows with nobody in them, a bar that sells tea
+    V = [(x - 0.04, y * 0.982) for x, y in P]
+    add("cell:c_deckgreen", ([(*p, D0 + 0.03) for p in V], [tuple(range(len(V)))])); add("Paint cream", ([(*p, D1 - 0.10) for p in V], [tuple(range(len(V)))[::-1]]))
+    for z0, z1 in ((D0, Z0), (Z1, D1)):
+        for p, r in zip(V, V[1:] + V[:1]):
+            add("Paint cream", quad((*r, z0), (*p, z0), (*p, z1), (*r, z1)))
+    with Q.near(90):
+        for i, x in enumerate(np.arange(a + 1.3, b - 0.4, 0.98)):
+            if i in (4, 5):
+                continue
+            for s in (-1, 1):
+                add("cell:c_seat", cube(x - 0.42, x, s * 0.62, s * 2.35, D0 + 0.40, D0 + 0.50)); add(TIMBER, bar((x + 0.02, s * 1.485, D0 + 0.05), (x + 0.12, s * 1.485, D0 + 1.12), 1.76, 0.04, (1, 0, 0)))
+        box(TIMBER, a + 5.1, a + 5.9, -0.55, 0.55, D0 + 0.03, D0 + 1.05, c=0.02); add("cell:c_brass", *[rod([(x, s * 0.56, D0), (x, s * 0.56, D1 - 0.1)], 0.02, 6) for x in (a + 3.2, a + 8.2, a + 12.4) for s in (-1, 1)])
+    for x in np.linspace(a + 1.4, b - 0.3, 6):
+        add("Deck lamp", rod([(x - 0.5, 0, D1 - 0.13), (x + 0.5, 0, D1 - 0.13)], 0.03, 6)); lit(x, 0, D1 - 0.42, 230, 2900, 0.35)
+    add(white, quad((a, w, Z0), (a, -w, Z0), (a, -w, Z1), (a, w, Z1)))
+    for s in (-1, 1):                                        # her name on a board along the side
+        with Q.turn(a + 8.6, s * (w + 0.02), Z1 + 0.17, 0 if s < 0 else 180):
+            box(TIMBER, -1.42, 1.42, -0.035, 0.0, -0.03, 0.42, c=0.012); pic(name, ((-1.37, -0.037, 0.0), (1.37, -0.037, 0.0), (1.37, -0.037, 0.385), (-1.37, -0.037, 0.385)))
+    for y in (-1.2, 1.2):                                    # doors onto the after deck
+        box(TIMBER, a - 0.04, a + 0.02, y - 0.42, y + 0.42, D0 + 0.06, D0 + 1.95, c=0.01); add("Curtain lit", quad((a - 0.045, y + 0.25, D0 + 1.0), (a - 0.045, y - 0.25, D0 + 1.0), (a - 0.045, y - 0.25, D0 + 1.7), (a - 0.045, y + 0.25, D0 + 1.7)))
+    pic("company", ((a - 0.03, 2.2, D1 - 0.55), (a - 0.03, -2.2, D1 - 0.55), (a - 0.03, -2.2, D1 - 0.04), (a - 0.03, 2.2, D1 - 0.04)))
+    # deck over it, out over the side decks and the stern
+    U = [(X(0.03), -2.9), (b + 0.3, -2.95)] + [(b + 0.3 + 1.5 * math.cos(q), 2.95 * math.sin(q)) for q in np.linspace(-1.25, 1.25, 8)] + [(b + 0.3, 2.95), (X(0.03), 2.9)]
+    band(white, D1, D1 + 0.14, 0, U); add("paint:green", ([(*p, D1 + 0.14) for p in U], [tuple(range(len(U)))])); add(white, ([(*p, D1) for p in U], [tuple(range(len(U)))[::-1]])); D2 = D1 + 0.14
+    with Q.near(130):
+        for x in (X(0.035), X(0.08)):
+            add(white, *[rod([(x, s * 2.75, D0), (x, s * 2.75, D1)], 0.045, 7) for s in (-1, 1)])
+        rail_line([(p[0] * 1.0 - 0.0, p[1] * 0.975, D2) for p in U] + [(U[0][0], U[0][1] * 0.975, D2)], 1.05, (0.35, 0.7, 1.05), white, 0.020, 1.5)
+        for i, x in enumerate(np.arange(X(0.06), X(0.40), 1.05)):      # benches, back to back
+            for s in (-1, 1):
+                add(TIMBER, *[bar((x + q, s * 0.45, D2 + z), (x + q, s * 2.35, D2 + z), *e) for q, z, e in ((-0.17, 0.44, (0.11, 0.03)), (-0.04, 0.44, (0.11, 0.03)), (0.09, 0.44, (0.11, 0.03)), (0.20, 0.62, (0.03, 0.10)), (0.22, 0.76, (0.03, 0.10)))]); add(IRON, *[bar((x, s * y, D2), (x + 0.02, s * y, D2 + 0.43), 0.05) for y in (0.65, 2.15)], *[bar((x + 0.18, s * y, D2 + 0.4), (x + 0.24, s * y, D2 + 0.82), 0.04) for y in (0.65, 2.15)])
+    # wheelhouse and bridge wings, funnel, vents, rafts
+    w0, w1 = X(0.60), X(0.735)
+    cabin(w0, w1, 1.75, D2, D2 + 2.35, white, win=((w0 + 0.25, w0 + 1.25), (w0 + 1.5, w0 + 2.6)), fz=D2 + 1.05, wz=(D2 + 1.12, D2 + 2.05), front=5, lit=0.9, roof="paint:cream", rake=-0.18, over=0.3)
+    box("paint:brown", w0 + 0.02, w1 + 0.012, -1.765, 1.765, D2 + 0.92, D2 + 1.0, c=0.01)
+    with Q.turn(w1 + 0.03, 0, D2 + 0.12, 90):
+        pic(name, ((-1.25, -0.02, 0.35), (1.25, -0.02, 0.35), (1.25, -0.02, 0.702), (-1.25, -0.02, 0.702)))
+    fx = X(0.47)
+    O = lambda R, z, k=1.0: [(fx + R * 1.35 * math.cos(q) - 0.10 * z, R * math.sin(q), D2 + z) for q in np.linspace(0, 2 * math.pi, 20, endpoint=False)]
+    for z0, z1, r, m in ((0, 1.75, 0.70, "paint:red"), (1.75, 1.95, 0.72, white), (1.95, 2.15, 0.70, "paint:red"), (2.15, 2.75, 0.72, IRON)):
+        A, B_ = O(r, z0), O(r, z1); add(m, (Round(A + B_), [(i, (i + 1) % 20, 20 + (i + 1) % 20, 20 + i) for i in range(20)]))
+    add(DARK, (O(0.68, 2.70), [tuple(range(20))])); add(IRON, rod(O(0.72, 2.74), 0.03, 5, True))
+    with Q.near(110):
+        for s in (-1, 1):
+            add(white, rod([(fx + 1.7, s * 1.5, D2), (fx + 1.7, s * 1.5, D2 + 0.9), (fx + 1.76, s * 1.5, D2 + 1.12), (fx + 1.95, s * 1.5, D2 + 1.22)], 0.13, 10, taper=(1, 1, 1.2, 2.0))); add("paint:red", turned([(0.24, 0), (0.0001, 0.004)], (fx + 1.955, s * 1.5, D2 + 1.22), 10, RY(math.pi / 2)))
+            for k in range(2):                               # rafts in their drums
+                x = fx - 1.6 - k * 1.45; add(white, turned([(0.0001, -0.55), (0.24, -0.53), (0.29, -0.46), (0.29, 0.46), (0.24, 0.53), (0.0001, 0.55)], (x, s * 2.45, D2 + 0.42), 12, RY(math.pi / 2))); add(IRON, *[rod([(x + q, s * 2.45 + 0.3 * math.cos(e), D2 + 0.42 + 0.3 * math.sin(e)) for e in np.linspace(0, 2 * math.pi, 12, endpoint=False)], 0.012, 4, True) for q in (-0.25, 0.25)], *[bar((x + q, s * 2.2, D2 + 0.08), (x + q, s * 2.7, D2 + 0.08), 0.06, 0.12) for q in (-0.3, 0.3)])
+        for x in (a + 2.0, a + 7.0, a + 12.0):               # lifebuoys on the rail
+            for s in (-1, 1):
+                add("paint:red", ring((x, s * 2.93, D2 + 0.72), 0.26, 0.055, "y", 18, 7))
+        pic("vests", ((fx - 0.9, 1.25, D2 + 0.12), (fx - 2.5, 1.25, D2 + 0.12), (fx - 2.5, 1.25, D2 + 0.53), (fx - 0.9, 1.25, D2 + 0.53))); box(TIMBER, fx - 2.55, fx - 0.85, 0.30, 1.24, D2, D2 + 0.6, c=0.02)
+    # mast on the wheelhouse, a string of lamps from stem to stern, deck lamps
+    mx, mz = w0 + 0.5, D2 + 2.42
+    add(TIMBER, rod([(mx, 0, mz), (mx - 0.25, 0, mz + 4.3)], 0.075, 8, taper=(1.2, 0.6))); add(white, bar((mx - 0.13, -0.9, mz + 2.2), (mx - 0.13, 0.9, mz + 2.2), 0.05), cham(mx - 0.1, mx + 0.35, -0.65, 0.65, mz + 1.45, mz + 1.58, 0.03))
+    top, stem, tail = Vector((mx - 0.24, 0, mz + 4.1)), Vector((X(0.985), 0, h.sheer(0.985) + 0.9)), Vector((X(0.03), 0, D2 + 2.6))
+    add(white, rod([(X(0.985), 0, h.sheer(0.985) - 0.3), stem], 0.03, 6), rod([(X(0.03), 0, D2), tail], 0.035, 6))
+    for p, q, k in ((stem, top, 9), (top, tail, 13)):
+        pts = sag(p, q, 0.35, k + 1); add(IRON, rod(pts, 0.012, 3))
+        for c in pts[1:-1]:
+            add("Deck lamp", turned([(0.0001, -0.115), (0.042, -0.08), (0.03, -0.03), (0.0001, -0.02)], c, 6))
+        m_ = pts[len(pts) // 2]; lit(m_[0], m_[1], m_[2] - 0.3, 90, 2600, 1.2)
+    for s, m, c in ((1, "Red lamp", (1.0, 0.045, 0.02)), (-1, "Green lamp", (0.04, 1.0, 0.35))):
+        add(m, turned([(0.05, 0), (0.06, 0.03), (0.06, 0.13), (0.0001, 0.16)], (w1 - 0.3, s * 2.12, D2 + 2.0), 8)); add(IRON, cube(w1 - 0.6, w1 - 0.2, s * 1.76, s * 2.05, D2 + 1.95, D2 + 1.99))
+    for x in (a + 1.6, a + 5.2, a + 8.8, a + 12.4, a + 16.0):
+        for s in (-1, 1):
+            deck_lamp(x, s * 2.80, D1 - 0.09, 42 if s > 0 else 26, guard=False)
+    deck_lamp(X(0.07), 0, D1 - 0.09, 70, guard=False); lit(fx - 3.0, 0, D2 + 2.6, 60, 2700, 0.6)
+    # foredeck: windlass, anchor, bitts
+    with Q.near(110):
+        z = h.sheer(0.9) - 0.30; add(IRON, rod([(X(0.90), -0.55, z + 0.35), (X(0.90), 0.55, z + 0.35)], 0.16, 12), *[cham(X(0.90) - 0.22, X(0.90) + 0.22, y - 0.04, y + 0.04, z, z + 0.5, 0.02) for y in (-0.35, 0.35)])
+        for t, y in ((0.90, 1.0), (0.90, -1.0), (0.05, 2.0), (0.05, -2.0)):
+            zz = D0 if t < 0.5 else h.sheer(t) - 0.31; add(IRON, *[turned([(0.10, 0), (0.09, 0.4), (0.13, 0.42), (0.13, 0.48), (0.0001, 0.5)], (X(t) + e, y, zz), 10) for e in (-0.2, 0.2)])
+    return h
+
+
+def casing(a, b, c, d, deep=0.13, m="Paint cream", t=0.09, sill=True):
+    """Boards round an opening in a boarded wall (the wall's face is y 0) and the lining of the hole behind them."""
+    for p, q, r, s in ((a - t, a, c if sill else c, d + t), (b, b + t, c, d + t), (a - 0.001, b + 0.001, d, d + t)):
+        box(m, p, q, -0.045, 0.02, r, s, c=0.006)
+    if sill:
+        box(m, a - t - 0.03, b + t + 0.03, -0.085, deep, c - 0.055, c, c=0.01)
+    add(m, quad((a, 0, c), (a, deep, c), (a, deep, d), (a, 0, d)), quad((b, deep, c), (b, 0, c), (b, 0, d), (b, deep, d)), quad((a, 0, d), (a, deep, d), (b, deep, d), (b, 0, d)))
 
 
 def report():

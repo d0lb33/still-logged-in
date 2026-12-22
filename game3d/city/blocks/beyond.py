@@ -90,7 +90,7 @@ def dig(P):
 
 
 wallband = [band(beside(w, 0.05), 0.36) for w in walls]
-H.terrain(lot, [], [("Paving", bay_poly, 0.0), ("Path gravel", apron, 0.0)] + [("Rough grass", w, 0.0) for w in wallband] + [("Path gravel", band(p, w), -0.012) for p, w in paths], soft=soft, lift=dig, step=5.2)
+H.terrain(lot, [], [("Paving", bay_poly, 0.0), ("Path gravel", apron, 0.0)] + [("Rough grass", w, 0.0) for w in wallband] + [("Path gravel", band(p, w), -0.012) for p, w in paths], soft=soft, lift=lambda P: dig(P) + H.bench(P, lot, paths), step=5.2)
 s = Soup(3)
 i0 = min(range(len(edge)), key=lambda i: math.dist(edge[i], (-252, 300))); i1 = min(range(len(edge)), key=lambda i: math.dist(edge[i], (245, 300)))
 back = edge[i0:i1 + 1] if i0 < i1 else edge[i1:i0 + 1]
@@ -287,14 +287,14 @@ s.flush("Edges")
 # ---------------------------------------------------------------- rock where the road is cut into the hill
 n = 0
 for i in range(74):
-    t = i / 73; x = -4 + 132 * t + R.uniform(-1.5, 1.5); k = R.random(); y0 = np.interp(x, [-5, 12, 30, 50, 72, 92, 112, 130], [357.6, 352.4, 352, 352.4, 355, 355.5, 356.2, 353.6]); y = y0 + 3.0 + 8.5 * k
-    big = R.uniform(1.6, 4.6) * (0.55 + 0.6 * k); 
+    t = i / 73; x = -4 + 132 * t + R.uniform(-1.5, 1.5); k = R.random(); y0 = np.interp(x, [-5, 12, 30, 50, 72, 92, 112, 130], [357.6, 352.4, 352, 352.4, 355, 355.5, 356.2, 353.6]); y = y0 + 2.8 + 8.5 * k
+    big = R.uniform(2.0, 5.2) * (0.55 + 0.6 * k)
     if H.noise(x, 0, 17, 8) < -0.22 or not free(x, y, 0.6, 2.6) or H.far_from([(x, y)], H.ROADS)[0] < 1.9 + big * 0.55: continue
-    H.rock(i, x, y, g(x, y) - 0.30 * big, big, R.uniform(0, 6.3), (R.uniform(-0.45, 0.1), R.uniform(-0.25, 0.25)), 260 if big > 2 else 170, reach=None if big > 2.4 else 120, flat=R.uniform(0.75, 1.15)); n += 1
+    H.rock(i, x, y, g(x, y) - 0.32 * big, big, R.uniform(-0.5, 0.5), (R.uniform(0.15, 1.05), R.uniform(-0.35, 0.35)), 280 if big > 2 else 170, reach=None if big > 2.6 else 120, flat=R.uniform(1.0, 1.6)); n += 1
 for i in range(46):                                                 # and where the land meets the sea
     j = R.randrange(1, len(back) - 1); x, y = back[j]
     if x < 150: continue
-    H.rock(i, x + R.uniform(-5, 3), y + R.uniform(-5, 3), g(min(x, 243), y) - R.uniform(1.0, 2.0), R.uniform(2.5, 6), R.uniform(0, 6), (R.uniform(-0.4, 0.4), 0), 130); n += 1
+    H.rock(i, x + R.uniform(-5, 3), y + R.uniform(-5, 3), g(min(x, 243), y) - R.uniform(1.0, 2.0), R.uniform(2.5, 6), math.pi / 2 + R.uniform(-0.7, 0.7), (R.uniform(0, 0.7), 0), 130); n += 1
 print("rocks", n)
 
 # ---------------------------------------------------------------- what grows
@@ -322,11 +322,12 @@ for _ in range(3600):
         if free(x2, y2, 0.4, 1.3): H.clump(x2, y2, kind, 0.85, reach=60 if kind == "long" else 80); n += 1
 
 CT._probes()
-H.swap(Zinc="Steel", Stucco_red="Dressed stone", Street_bark="Street bark dark", Old_timber="Street timber", Paint_colour="Paint dark", Granite="Dressed stone", Concrete="Street concrete", Street_glass="Window glass", Street_cold_tube="Street sheet lit", Curtain_lit="Lit room")
+H.swap(Zinc="Steel", Stucco_red="Dressed stone", Street_bark="Street bark dark", Old_timber="Street timber", Paint_colour="Paint dark", Granite="Dressed stone", Concrete="Street concrete", Street_glass="Window glass", Street_cold_tube="Street sheet lit", Curtain_lit="Lit room", Slate="Paint dark")
 H.report()
 e = lambda x, y, up=1.6: (x, y, height(x, y) + G + up)
 shot("first", (-87.8, 387.6, 21.0), (-112, 385.5, 20.4), 24); shot("bay", (-96, 377, height(-96, 377) + 1.75), (-101, 396, 20.4), 24); shot("station", e(-123, 387), (-131, 402, 23), 24); shot("stationroad", (-113, 379.6, 19), (-131, 402, 23.5), 24)
 shot("hall", e(-20.5, 396), (-34, 411, 29.5), 24); shot("mast", (-47, 368, 20.7), (-40, 420, 34), 20); shot("track", (-18, 350.5, 19.4), (-20, 385, 25), 24)
+shot("board", e(-86.2, 390.6), (-86.6, 395, 20.6), 28); shot("dome", e(-127.5, 396), (-133, 402.5, 23), 22); shot("yard", e(-24, 404), (-40, 427, 34), 22)
 shot("cutting", (20, 343, 17.8), (70, 353, 16.5), 24); shot("east", (150, 338.5, 11.6), (200, 335, 6), 24); shot("west", (-133, 361, 15.8), (-165, 320, 9), 24); shot("northroad", (100, 348, 15.2), (40, 352, 18.5), 24); shot("retaining", (-28, 355, 19.8), (-60, 382, 21), 24)
 shot("above", (-60, 330, 90), (-60, 405, 20), 24); shot("aboveeast", (120, 280, 80), (130, 380, 12), 22); shot("abovewest", (-190, 270, 70), (-160, 370, 12), 24); shot("top", (0, 370, 400), (0, 370.1, 0), 30)
 finish()

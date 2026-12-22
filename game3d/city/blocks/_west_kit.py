@@ -182,6 +182,8 @@ def settle(merge, thin):
                 im.filepath = str(q); im.reload()
     done = set()
     for o in C.scene.objects:
+        if o.type == "LIGHT":
+            o.visible_camera = False
         if o.type != "MESH" or o.name.startswith("Backdrop"):
             continue
         d = o.data
@@ -265,7 +267,7 @@ def floodmast(x, y, z=G, h=13.5, yaw=0.0, heads=3, power=5200, aim=None, color=C
             c = (i - (heads - 1) / 2) * (.82 if heads < 4 else .6)
             q = [(-.10, h + .06), (-.46, h - .10), (-.38, h + .34), (-.06, h + .30)]                 # side of the lamp, leaning down
             s.prism("~black", q, c - .24, c + .24, "x", ends=2)
-            s.add("*tube" if lit else "=face", [(c - .21, -.452, h - .075), (c + .21, -.452, h - .075), (c + .21, -.392, h + .315), (c - .21, -.392, h + .315)], ((0, 1, 2, 3),))
+            s.add(("*sodium" if color == SODIUM_ else "*tube") if lit else "=face", [(c - .21, -.452, h - .075), (c + .21, -.452, h - .075), (c + .21, -.392, h + .315), (c - .21, -.392, h + .315)], ((0, 1, 2, 3),))
             s.box("~steel", c - .03, c + .03, -.14, .04, h, h + .20, "")
         with s.near(45):
             for i in range(26):
@@ -275,7 +277,7 @@ def floodmast(x, y, z=G, h=13.5, yaw=0.0, heads=3, power=5200, aim=None, color=C
             for a in (-.15, .15):
                 for b in (-.15, .15):
                     s.lathe("~steel", a, b, [(.022, .25), (.022, .29), (0, .30)], 6)
-    stamp(f"Floodmast {h} {heads} {lit}", build, x, y, z, yaw)
+    stamp(f"Floodmast {h} {heads} {lit} {color[2]}", build, x, y, z, yaw)
     if lit:
         a = math.radians(yaw); f = (math.sin(a), -math.cos(a))
         t = aim or (x + f[0] * 13, y + f[1] * 13, z)
@@ -346,7 +348,7 @@ def viaduct(n, pitch=10.0, fills=None, seed=0, plain=False, end=(False, False), 
     """n brick arches along x from 0, their face at y 0, the line behind (y .4 .. 8.6). fills: one word an arch:
     brick, doors, lit, roller, sheet, vault (open, 6 m deep), blind. plain: only the shape, for far off."""
     s = West(f"viaduct{seed}"); r = s.rng
-    m, trim, L = "Brick soot", "Dressed stone", n * pitch
+    m, trim, L = "Brick soot", "Brick soot" if plain else "Dressed stone", n * pitch
     fills = fills or ["brick"] * n
     pier, crown, rise = 1.9, 5.0, 2.55
     top = DECK + .95
@@ -655,7 +657,7 @@ def reeded(s, x, y, z, w, name="tube"):
 # ---------------------------------------------------------------- what lies beyond the edge
 def beyond(shapes, lamps=(), name="Far"):
     """Shapes nobody can reach, black against the sky. shapes: ("box", x0, x1, y0, y1, z0, z1), ("stack", x, y, h, r), ("gable", x0, x1, y0, y1, eaves, rise), ("crane", x, y, h, reach). lamps: (x, y, z, size, name of a lit patch)."""
-    mat("Far dark", None, 1.0, (0.020, 0.022, 0.026), 0.9, dirt=0, stain=0)
+    mat("Far dark", None, 1.0, (0.010, 0.011, 0.013), 0.9, dirt=0, stain=0)
     s = West(name)
     for q in shapes:
         k = q[0]
@@ -676,3 +678,93 @@ def beyond(shapes, lamps=(), name="Far"):
     for x, y, z, a, n in lamps:
         s.add("*" + n, [(x, y - a, z), (x, y + a, z), (x, y + a, z + a), (x, y - a, z + a)], ((0, 1, 2, 3),)); s.add("*" + n, [(x - a, y, z), (x + a, y, z), (x + a, y, z + a), (x - a, y, z + a)], ((0, 1, 2, 3),))
     return s.flush(name)
+
+
+# ---------------------------------------------------------------- floors of any outline, dark land, pipes
+def _clip(p, k, c, sign):
+    """Keep the part of polygon p where sign * (p[k] - c) >= 0."""
+    out = []
+    for i in range(len(p)):
+        a, b = p[i - 1], p[i]; da, db = sign * (a[k] - c), sign * (b[k] - c)
+        if (da >= 0) != (db >= 0):
+            t = da / (da - db); out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+        if db >= 0:
+            out.append(b)
+    return out
+
+
+def land(poly, pick, step=6.0, z=None, name="Floor"):
+    """A floor over any outline, cut on a grid. pick(x, y) names the material of a square. z: a number, or None to follow the ground."""
+    s = West(name); xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    for i in range(int(math.floor(min(xs) / step)), int(math.ceil(max(xs) / step))):
+        for j in range(int(math.floor(min(ys) / step)), int(math.ceil(max(ys) / step))):
+            q = poly
+            for k, c, g in ((0, i * step, 1), (0, (i + 1) * step, -1), (1, j * step, 1), (1, (j + 1) * step, -1)):
+                q = _clip(q, k, c, g) if q else q
+            r = []
+            for p in q or ():
+                if not r or math.dist(p, r[-1]) > 1e-4:
+                    r.append(p)
+            if len(r) > 2 and math.dist(r[0], r[-1]) < 1e-4:
+                r.pop()
+            if len(r) < 3 or abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:] + r[:1]))) < .02:
+                continue
+            v = [(x, y, height(x, y) + G if z is None else z) for x, y in r]; m = pick((i + .5) * step, (j + .5) * step)
+            if len(r) == 4:
+                f = [(0, 1, 2, 3)]
+            else:
+                f = [(a, b, c, -1) for a, b, c in F._tess(r)]
+            area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:] + r[:1]))
+            if len(r) == 4 and area < 0:
+                f = [(3, 2, 1, 0)]
+            s.add(m, v, f, off=(0, 0, 0))
+    return s.flush(name)
+
+
+def rounded(pts, r=.6, n=4):
+    """The same path with its corners bent."""
+    p = [Vector(q) for q in pts]; out = [p[0]]
+    for a, b, c in zip(p, p[1:], p[2:]):
+        u, w = (a - b), (c - b); k = min(r, u.length * .45, w.length * .45); a1, c1 = b + u.normalized() * k, b + w.normalized() * k
+        out += [a1.lerp(b, t).lerp(b.lerp(c1, t), t) for t in (i / n for i in range(n + 1))]
+    return [tuple(q) for q in out + [p[-1]]]
+
+
+def pipe(s, pts, r, m="~grey", every=3.0, sides=10, bend=None):
+    """A flanged iron main."""
+    path = rounded(pts, bend or r * 3); s.tube(m, path, r, sides, caps=True)
+    with s.near(90):
+        for a, b in zip(pts, pts[1:]):
+            a, b = Vector(a), Vector(b); L = (b - a).length; d = (b - a) / L; n = max(1, round(L / every))
+            for i in range(n + 1):
+                t = min(max(i * L / n, r * 3.2), L - r * 3.2)
+                if 0 < t < L:
+                    c = a + d * t
+                    for q in (-.035, .035):
+                        s.tube(m, [tuple(c + d * (q - .025)), tuple(c + d * (q + .025))], r * 1.22 + .02, sides, caps=True)
+
+
+def valve(s, x, y, z, r=.36, m="~red", up=True):
+    """A hand wheel on its spindle."""
+    s.tube("~steel", [(x, y, z - .7), (x, y, z + .05)], .03, 5); a = [(x + r * math.cos(t), y + r * math.sin(t), z) for t in np.linspace(0, 2 * math.pi, 14)[:-1]]
+    s.tube(m, a, .028, 5, closed=True)
+    for t in (0, 2.1, 4.2):
+        s.tube(m, [(x, y, z), (x + r * math.cos(t), y + r * math.sin(t), z)], .02, 4)
+
+
+def ring(s, m, r, z0, z1, n=48, rows=1, lap=.018, out=True, x=0, y=0):
+    """A riveted cylinder: every plate its own face, every second course a lap further out."""
+    v, f = [], []
+    a = np.arange(n) * 2 * math.pi / n
+    for j in range(rows):
+        q = r + (lap if j % 2 else 0); za, zb = z0 + (z1 - z0) * j / rows, z0 + (z1 - z0) * (j + 1) / rows; k = len(v)
+        v += [(x + q * math.cos(t), y + q * math.sin(t), zz) for zz in (za, zb) for t in a]
+        g = [(k + i, k + (i + 1) % n, k + n + (i + 1) % n, k + n + i) for i in range(n)]
+        f += g if out else [t[::-1] for t in g]
+    s.add(m, v, f)
+
+
+def band(s, m, r, z, h=.09, t=.03, n=48):
+    """A strip round a cylinder."""
+    a = np.arange(n) * 2 * math.pi / n; p = [(r, z - h / 2), (r + t, z - h / 2), (r + t, z + h / 2), (r, z + h / 2)]
+    s.add(m, [(q * math.cos(b), q * math.sin(b), e) for q, e in p for b in a], [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(3) for i in range(n)])

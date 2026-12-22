@@ -351,7 +351,7 @@ def netstore():
         holes = [(-1.15, 1.15, 0, 2.55), (-0.62, 0.62, 3.05, 4.55)]
         F._boards(Q, "Tarred boards", -w / 2, w / 2, 0, h + 2.3, holes, 0.19, (0.0, h, 2.35))
         with Q.turn(-w / 2, d, 0, -90):
-            F._boards(Q, "Tarred boards", 0, d, 0, h, [(3.2, 4.2, 1.2, 2.2)], 0.19); F.window(Q, 3.7, 1.2, 1.0, 1.0, "fixed", 0, frame="Paint cream", lit=False, depth=0.08)
+            F._boards(Q, "Tarred boards", 0, d, 0, h, [(3.2, 4.2, 1.2, 2.2)], 0.19); F.window(Q, 3.7, 1.2, 1.0, 1.0, "fixed", 0, frame="Paint cream", lit=False, depth=0.08); W.casing(3.2, 4.2, 1.2, 2.2)
         with Q.turn(w / 2, 0, 0, 90):
             F._boards(Q, "Tarred boards", 0, d, 0, h, (), 0.19)
         with Q.turn(w / 2, d, 0, 180):
@@ -392,22 +392,7 @@ W.fish_boxes(-18.4, -26.75, G, (4, 3), 7); W.traps(-14.3, -26.72, G, 2, 9, 4)
 
 
 # ================================================================ staging for the nets, west of it: planks on piles, open to the sea
-def planks(x0, x1, y0, y1, along="x", w=0.17, z=G, seed=0, piles=True):
-    """A timber deck; boards run along x or y. y0 is the landward side (greater y). Slightly uneven, gaps between, beams and piles under it."""
-    r = random.Random(seed); a, e = (y1, y0) if along == "x" else (x0, x1); n = round((e - a) / w); w = (e - a) / n
-    for k in range(n):
-        p, q, t = a + k * w + 0.004, a + (k + 1) * w - 0.004, z + r.uniform(-0.004, 0.003)
-        v = cube(x0 + r.uniform(-0.015, 0.015), x1 + r.uniform(-0.015, 0.015), p, q, t - 0.05, t) if along == "x" else cube(p, q, y1 + r.uniform(-0.015, 0.015), y0, t - 0.05, t)
-        add(TIMBER, (v[0], [v[1][i] for i in (1, 2, 3, 4, 5)]))
-    for x in np.arange(x0 + 0.3, x1, 1.5) if along == "x" else (x0 + 0.15, x1 - 0.15):
-        add(TIMBER, cube(x - 0.09, x + 0.09, y1 + 0.05, y0, z - 0.31, z - 0.052))
-    if piles:
-        for x in np.linspace(x0 + 0.2, x1 - 0.2, max(2, round((x1 - x0) / 3) + 1)):
-            for y in np.linspace(y1 + 0.2, y0 - 0.6, max(2, round((y0 - y1) / 3) + 1)):
-                W.fender_pile(x, y, z - 0.30, 0.13, cap=False)
-
-
-planks(-31.0, -20.2, -27.84, -34.6, "x", 0.18, seed=2)
+W.planks(-31.0, -20.2, -27.84, -34.6, "x", 0.18, seed=2)
 deck([(-31.0, -27.6), (-20.2, -27.6), (-20.2, -34.6), (-31.0, -34.6)])
 W.rail_line([(-31.0, -28.2, G), (-31.0, -34.5, G), (-26.6, -34.5, G)], 1.0, (0.5, 1.0), TIMBER, 0.045, 2.1); W.rail_line([(-24.8, -34.5, G), (-20.3, -34.5, G), (-20.3, -28.2, G)], 1.0, (0.5, 1.0), TIMBER, 0.045, 2.1)
 for x in (-26.6, -24.8):
@@ -521,7 +506,7 @@ W.line((-1.8, -28.75, SEA + 0.55), (-2.6, -27.86, -0.44), 0.10, 0.009)
 
 # ================================================================ harbour master: a hut on piles, one window lit
 mat("Hut boards", "weathered_planks", 3.0, (0.235, 0.245, 0.225), (0.35, 1.0), normal=0.35, dirt=0.5, wear=0.2, stain=0.45, stain_scale=0.6, low=0.4)
-planks(23.0, 31.1, -27.84, -34.4, "x", 0.18, seed=5)
+W.planks(23.0, 31.1, -27.84, -34.4, "x", 0.18, seed=5)
 deck([(23.0, -27.6), (31.1, -27.6), (31.1, -34.4), (23.0, -34.4)])
 with Q.turn(26.3, -28.55, G, 180):                        # local x to the right of somebody in the road, y out over the water
     w, d, h = 5.0, 5.2, 2.75
@@ -531,9 +516,10 @@ with Q.turn(26.3, -28.55, G, 180):                        # local x to the right
     F.door(Q, 1.2, 0.90, 2.10, 0.0, "panel", SHOP_, "Paint cream", 0.10, None, 0, 0.0)
     for x, yaw in ((-w / 2, -90), (w / 2, 90)):
         with Q.turn(x, d if x < 0 else 0, 0, yaw):
-            F._boards(Q, "Hut boards", 0, d, 0, h, [(1.6, 2.8, 0.95, 2.15)], 0.155); F.window(Q, 2.2, 0.95, 1.20, 1.20, "sash", 0, "Paint cream", 1.5 if x > 0 else False, "office", 0.10, "2/2", "bare")
+            F._boards(Q, "Hut boards", 0, d, 0, h, [(1.6, 2.8, 0.95, 2.15)], 0.155); F.window(Q, 2.2, 0.95, 1.20, 1.20, "sash", 0, "Paint cream", 1.5 if x > 0 else False, "office", 0.10, "2/2", "bare"); W.casing(1.6, 2.8, 0.95, 2.15)
     with Q.turn(w / 2, d, 0, 180):
-        F._boards(Q, "Hut boards", 0, w, 0, h, [(1.0, 4.0, 0.95, 2.15)], 0.155); F.window(Q, 2.5, 0.95, 3.0, 1.20, "fixed", 0, "Paint cream", 1.5, "office", 0.10, "2/2", "bare")
+        F._boards(Q, "Hut boards", 0, w, 0, h, [(1.0, 4.0, 0.95, 2.15)], 0.155); F.window(Q, 2.5, 0.95, 3.0, 1.20, "fixed", 0, "Paint cream", 1.5, "office", 0.10, "2/2", "bare"); W.casing(1.0, 4.0, 0.95, 2.15)
+    W.casing(*holes[0]); W.casing(*holes[1], sill=False)
     for x in (-w / 2, w / 2):
         for y in (0, d):
             box("Paint cream", x - 0.075, x + 0.075, y - 0.075, y + 0.075, 0, h, c=0.008)
@@ -572,7 +558,7 @@ with Q.turn(39.0, -30.95, SEA, 180.6):
 for a, b_, d in (((45.3, -29.5, -0.42), (45.1, -27.42, TOP + 0.36), 0.05), ((33.2, -30.0, 0.45), (33.6, -27.42, TOP + 0.36), 0.10), ((40.5, -28.72, -0.55), (39.2, -27.42, TOP + 0.36), 0.04)):
     W.line(a, b_, d, 0.028, 0.16)
 
-planks(46.8, 52.4, -27.84, -31.2, "x", 0.18, seed=8)
+W.planks(46.8, 52.4, -27.84, -31.2, "x", 0.18, seed=8)
 deck([(46.8, -27.6), (52.4, -27.6), (52.4, -31.2), (46.8, -31.2)])
 
 
@@ -704,6 +690,14 @@ shot("nets", (-18.0, -24.4, 1.76), (-29, -32, 1.6), 22)
 shot("deck", (-27.6, -33.6, 1.76), (4, -29.5, 0.6), 24)
 shot("sea", (2.0, -26.4, 1.76), (6, -60, 1.0), 24)
 shot("board", (0.9, -23.6, 1.7), (0.35, -26.5, 1.7), 30)
+shot("wall", (30.6, -33.6, 1.76), (22.0, -27.6, -0.6), 22)
+shot("tug", (32.4, -26.2, 1.76), (40, -31, 1.4), 22)
+shot("patience", (4.6, -26.3, 1.76), (10, -30, 0.0), 22)
+shot("store", (-13.8, -21.5, 1.7), (-16.8, -28, 2.6), 24)
+shot("trawler", (-47.5, -25.0, 1.76), (-51.5, -31, 1.2), 20)
+shot("east", (53.0, -24.6, 1.76), (30.0, -28, 1.6), 24)
+shot("hutwin", (26.9, -24.9, 1.7), (27.6, -28.6, 1.6), 30)
+shot("hutside", (31.0, -30.6, 1.7), (28.8, -30.8, 1.6), 24)
 shot("above", (14, 34, 30), (-2, -34, 0), 24)
 shot("over", (-6, -92, 34), (-2, -24, 0), 20)
 finish()

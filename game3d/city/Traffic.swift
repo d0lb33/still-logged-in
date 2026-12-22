@@ -122,7 +122,11 @@ final class Traffic {
         var nose: Float { length / 2 - front }                                                        // bumper ahead of the front axle
     }
     private static let plain: [(SIMD3<Float>, Float)] = [(rgb(0xB9BBB8), 3), (rgb(0x2B2D30), 3), (rgb(0xD9D5C8), 3), (rgb(0x5A1F1E), 2), (rgb(0x24364F), 2.4), (rgb(0x4B5A4A), 1.3), (rgb(0x8A7A5C), 1.6), (rgb(0x6E7F8D), 1.8), (rgb(0x9B2F24), 1), (rgb(0x3F2E27), 1.2), (rgb(0x74352B), 0.8), (rgb(0x9DB0B4), 0.8)]
-    private static func rgb(_ h: Int) -> SIMD3<Float> { SIMD3(Float(h >> 16 & 255), Float(h >> 8 & 255), Float(h & 255)) / 255 }
+    /// A colour as it looks, turned into light.
+    private static func rgb(_ h: Int) -> SIMD3<Float> {
+        func light(_ v: Int) -> Float { let c = Float(v & 255) / 255; return c < 0.04045 ? c / 12.92 : powf((c + 0.055) / 1.055, 2.4) }
+        return SIMD3(light(h >> 16), light(h >> 8), light(h))
+    }
     static let makes: [Kind: Make] = [
         .sedan: Make(length: 4.52, width: 1.76, height: 1.42, base: 2.64, front: 1.42, wheel: 0.30, mass: 1300, weight: 5, pull: 1.7, paints: plain),
         .hatch: Make(length: 3.69, width: 1.61, height: 1.38, base: 2.40, front: 1.22, wheel: 0.28, mass: 900, weight: 3.5, pull: 1.7, paints: plain),

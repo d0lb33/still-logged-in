@@ -52,38 +52,46 @@ OPEN, SHUT, DARK, DOWN = "open", "closed", "closed", "shuttered"
 D = 11.0
 bar = house(bell, 0.0, 12.0, 5.36, 4, "italianate", 31, [("bar", OPEN, dict(sign="neon", depth=0, seed=2)), ("bar", OPEN, dict(sign="letters", seed=2)), ("tailor", SHUT, dict(seed=3)), ("camera shop", DOWN, dict(seed=5))],
             corner="left", side_ground="shops", ground="shops", back=12.9, right=10.6, wall="Brick red", fire=0, oriel=0, balcony=0, lit=0.3)
-wash = house(bell, 12.02, 7.96, D, 3, "stucco", 12, [("laundrette", OPEN, dict(sign="box", seed=0)), ("barber", SHUT, dict(seed=1))],
+wash = house(bell, 12.0, 8.0, D, 3, "stucco", 12, [("laundrette", OPEN, dict(sign="box", seed=0)), ("barber", SHUT, dict(seed=1))],
              ground="shops", left=12.9, right=True, wall="Stucco cream", balcony=0, shutters=0.7, lit=0.25)
 flats = house(bell, 20.0, 10.5, D, 4, "tenement", 23, [("pawnbroker", SHUT, dict(seed=1)), ("bakery", DOWN, dict(seed=2)), ("empty shop", "empty", dict(seed=1))],
               ground="shops", left=True, right=True, wall="Brick buff", fire=True, oriel=0, lit=0.3)
-row3 = house(bell, 30.52, 8.96, D, 3, "italianate", 44, [("bookshop", SHUT, dict(seed=2, awning="green folded")), ("cafe", SHUT, dict(seed=1))],
+row3 = house(bell, 30.5, 9.0, D, 3, "italianate", 44, [("bookshop", SHUT, dict(seed=2, awning="green folded")), ("cafe", SHUT, dict(seed=1))],
              ground="shops", left=13.9, right=13.9, wall="Brick soot", fire=0, oriel=0, balcony=0, lit=0.25)
 high = house(bell, 39.5, 13.8, D, 4, "commercial", 9, [("bank branch", SHUT, dict(seed=0)), ("hardware", SHUT, dict(seed=1, sign="letters")), ("travel agent", DOWN, dict(seed=2)), ("chemist", OPEN, dict(seed=1))],
              corner="right", side_ground="shops", ground="shops", left=10.6, wall="Brick buff", trim="Limestone", lit=0.14)
 
 # ---------------------------------------------------------------- Lantern Street, and the Passage corner
-mid = house(lantern, 11.02, 6.96, 10.0, 3, "italianate", 52, [("florist", SHUT, dict(seed=1)), ("record shop", SHUT, dict(seed=2))],
+mid = house(lantern, 11.0, 7.0, 10.0, 3, "italianate", 52, [("florist", SHUT, dict(seed=1)), ("record shop", SHUT, dict(seed=2))],
             ground="shops", left=13.9, right=True, wall="Brick red", oriel=0, balcony=0, fire=0, lit=0.3)
-pub = house(lantern, 18.0, 6.9, 10.0, 3, "brownstone", 17, [("bar", OPEN, dict(seed=1, sign="painted")), None],
-            corner="right", side_ground="blank", ground="shops", left=10.6, stoop=0, oriel=0, wall="Brownstone", roof="mansard", lit=0.4)
+pub = house(lantern, 18.0, 6.9, 10.0, 3, "brownstone", 17, [("bar", OPEN, dict(seed=1, sign="painted", depth=0)), None],
+            corner="right", side_ground="blank", ground="shops", left=10.6, stoop=0, oriel=0, wall="Brick common", trim="Limestone", base="Limestone", lit=0.4)
 
 # ---------------------------------------------------------------- the Passage: small houses, and the way into the yard
 W = 8.6
-h1 = house(passage, 10.02, 6.9, W, 3, "stucco", 61, ground="doors", left=True, right=True, wall="Stucco cream", balcony=0, porch=1.0, lit=0.35)
+h1 = house(passage, 10.0, 6.94, W, 3, "stucco", 61, ground="doors", left=True, right=True, wall="Stucco cream", balcony=0, porch=1.0, lit=0.35)
 h2 = house(passage, 16.94, 6.8, W, 2, "italianate", 62, ground="doors", left=10.6, right=True, wall="Brick red", oriel=0, balcony=0, porch=0, fire=0, lit=0.3)
 GATE = (23.74, 26.94)
 h3 = house(passage, 26.94, 7.0, W, 3, "tenement", 63, ground="doors", left=True, right=True, wall="Brick buff", oriel=0, fire=0, porch=1.0, lit=0.4)
-h4 = house(passage, 33.96, 7.28, W, 3, "italianate", 64, ground="doors", left=10.6, right=True, wall="Brick soot", oriel=0, balcony=0, porch=0.0, fire=0, lit=0.3)
+h4 = house(passage, 33.94, 7.3, W, 3, "italianate", 64, ground="doors", left=10.6, right=True, wall="Brick soot", oriel=0, balcony=0, porch=0.0, fire=0, lit=0.3)
 with passage.at(0):
     g = F.Soup("way in")
     with g.turn(GATE[0], 0.55, 0):
         L = GATE[1] - GATE[0]
-        F.gate(g, L - 0.36, 2.35, L / 2, 0.0, "sheet", "Corrugated", 78, True)
+        open_gate(g, L - 0.36, 2.35, L / 2, 0.0, "sheet", "Corrugated", 78, True)
         g.box("Old timber", 0.0, L, -0.09, 0.09, 2.62, 2.86, "")
         g.box("Paint cream", L / 2 - 0.95, L / 2 + 0.95, -0.12, -0.09, 2.63, 2.85, "k")
     g.flush("Way in")
-    with at(GATE[0] + 1.6, 0.42, 0), shops.bags("Yard name") as (bg, fine):
-        shops.channel(bg, "TERRACE YARD", 0, -0.125, 2.67, 0.14, "chip:black", "black", 0.008)
+    with at(GATE[0] + 1.6, 0.43, 0), shops.bags("Yard name") as (bg, fine):
+        shops.channel(bg, "TERRACE YARD", 0, -0.009, 2.67, 0.14, "chip:black", "black", 0.008)
+
+with passage.at(5.3):                                      # the lamp on the corner house, and the one over the gate
+    F.porch(x=0, z=3.35, out=0.46, watts=260)
+with passage.at(GATE[0] - 0.55):
+    F.porch(x=0, z=3.05, out=0.40, watts=200)
+
+with passage.at(GATE[1], back=3.4), at(0, 0, 0, -90):      # round the corner of the gateway, for whoever puts the bins out
+    lamp_wall(0, 3.1, 1100)
 
 # ---------------------------------------------------------------- the yard: x 23.5..28.8, y 12..43.3
 YX0, YX1 = 23.52, 28.78
@@ -109,24 +117,24 @@ for x, y in ((27.9, 24.2), (24.3, 14.4)):
     loose("bin", x, y)
 loose("crate", 24.5, 31.6); loose("chair", 27.6, 30.2)
 with at(YX1, 26.0, G, -90):
-    lamp_wall(0, 3.3, 420)
+    lamp_wall(0, 3.3, 900)
 with at(YX0, 36.4, G, 90):
-    lamp_wall(0, 3.2, 300)
+    lamp_wall(0, 3.2, 700)
 with at(26.0, Y1, G, 180):
-    tube_light(0, 2.65, 1.2, 60)
+    tube_light(0, 2.65, 1.2, 190)
 S.puddle_leaves([(25.4, 19.0, G), (26.8, 28.6, G), (25.0, 38.2, G)], 5)
 with near(60):                                             # a gully down the middle of the yard
     box(26.1, 27.6, G - 0.012, 0.34, 0.34, 0.016, bpy.data.materials["Drain iron"], 0.004, name="Yard drain")
 
 # ---------------------------------------------------------------- pavements
-for y, back, turn_, fn in ((8.4, 2.72, 180, lambda: S.hydrant("red")), (15.9, 2.55, 180, lambda: S.newspaper_boxes(3, 5)), (26.0, 2.6, 180, lambda: S.bin_wire(0.8, 5)), (34.6, 2.5, 180, lambda: S.bike_rack(1, 8)),
+for y, back, turn_, fn in ((8.4, 2.72, 180, lambda: S.hydrant("red")), (15.9, 2.55, 180, lambda: S.newspaper_boxes(3, 5)), (26.0, 2.6, 180, lambda: S.bin_wire(0.8, 5)), (34.6, 2.2, 180, lambda: S.bike_rack(1, 8)),
                            (44.4, 2.6, 180, lambda: S.mailbox("blue"))):
-    with bell.at(y, -back, turn_):
+    with by(bell, y, back, turn_):
         fn()
-with bell.at(28.1, -0.42):
+with by(bell, 28.1, 0.42):
     S.sacks(3, 7)
 for x, back, fn in ((9.0, 2.6, lambda: S.bin_cast("green")), (15.6, 2.62, lambda: S.hydrant("yellow"))):
-    with lantern.at(x, -back, 180):
+    with by(lantern, x, back, 180):
         fn()
 S.puddle_leaves([(41.6, 13.0, G), (42.3, 31.8, G), (22.0, 55.2, G)], 9)
 
@@ -137,7 +145,7 @@ shot("corner", (49.0, -13.0, 1.5), (36, 6, 6.0), 20)
 shot("bell", (47.0, 3.0, 1.3), (39.8, 30, 7.0), 20)
 shot("bellwalk", (41.6, 25.0, 1.76), (40.0, 6.0, 2.8), 20)
 shot("belldown", (47.5, 58, 1.5), (38, 36, 6.5), 20)
-shot("lantern", (18.0, 65.5, 1.5), (24, 53, 6.0), 18)
+shot("lantern", (17.0, 64.5, 1.5), (24, 53, 6.0), 18)
 shot("passage", (11.4, 14.0, 1.4), (15.2, 32.0, 4.4), 20)
 shot("passdown", (11.8, 56.0, 1.6), (15.2, 28, 5.0), 24)
 shot("gate", (11.2, 26.0, 1.5), (18, 28.2, 2.4), 24)
@@ -147,6 +155,4 @@ shot("above", (60, -14, 44), (27, 24, 4), 28)
 shot("top", (6, 66, 46), (27, 26, 4), 28)
 shot("roofs", (27, 26, 62), (27, 26.5, 0), 26)
 bpy.context.view_layer.update()
-for y in (11, 19.5, 30, 39):
-    print("STRING", y, [ray(44, y + d, G + z - G, 180) for d in (-0.2, 0, 0.2) for z in (6.4, 6.8)], flush=True)
-close({"Neon pink": "Neon red"})
+close({"Neon pink": "Neon red", "Neon blue": "Neon teal", "Neon green": "Neon teal", "Neon amber": "Neon white", "Concrete": "Limestone", "Corrugated": "Zinc", "Yard bulb": "Lantern mantle", "Verdigris": "Shop paint green", "Slate": "Tar roof"})

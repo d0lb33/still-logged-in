@@ -44,7 +44,19 @@ def tris(objs=None):
     return by
 
 
+def pictures():
+    """The parked things look for their sheet one folder too high (it comes out magenta): show them where it is."""
+    for i in bpy.data.images:
+        f = K.ART / Path(i.filepath.replace("\\", "/")).name
+        if i.filepath and not Path(bpy.path.abspath(i.filepath)).exists() and f.exists():
+            i.filepath = str(f); i.reload()
+
+
 def report(label):
+    pictures()
+    for o in bpy.data.objects:                                 # gratings and covers in the road come without a reach: nobody can make them out past 60 m
+        if o.type == "MESH" and o.name.startswith(("Street drain", "Street cover", "Street plate")) and not o.get("reach", 0):
+            o["reach"] = 60.0
     b = tris(); used = {s.name for o in bpy.data.objects if o.type == "MESH" and not o.name.startswith("Backdrop") for s in o.data.materials if s}
     print("COUNT", label, "always", b.get(0, 0), "all", sum(b.values()), "materials", len(used), dict(sorted(b.items())), flush=True)
     print("MATERIALS", sorted(used), flush=True)
@@ -209,6 +221,22 @@ def bulb(x, y, z, drop=0.8, watts=70, color=TUNGSTEN, shade=False):
         light("spot", (x, y, z - 0.09), color, watts * GAIN, "night", 0.05, aim=(x, y, z - 2), angle=145, blend=0.7, name="Bulb")
     else:
         light("point", (x, y, z - 0.10), color, watts * GAIN, "night", 0.04, name="Bulb")
+
+
+def flood(p, aim, color=TUNGSTEN, watts=160, angle=62):
+    """A works floodlight on a short post, p its foot, thrown at a wall. City metres."""
+    p, a = Vector(p), Vector(aim); d = a - p; yaw = math.degrees(math.atan2(d.x, -d.y)); up = math.atan2(d.z - 0.5, math.hypot(d.x, d.y))
+    s = F.Soup(f"flood{p.x}{p.y}")
+    with at(p.x, p.y, p.z, yaw):
+        s.tube(ID, [(0, 0, 0), (0, 0, 0.34)], 0.025, 6); s.box(ID, -0.16, 0.16, -0.10, 0.10, 0, 0.02, "b")
+        c, n = math.cos(up), math.sin(up)
+        q = lambda x, y, z: (x, y * c + z * n, 0.5 - y * n + z * c)
+        f = [q(x, -0.09, z) for x, z in ((-0.24, -0.17), (0.24, -0.17), (0.24, 0.17), (-0.24, 0.17))]; k = [q(x, 0.13, z) for x, z in ((-0.13, -0.10), (0.13, -0.10), (0.13, 0.10), (-0.13, 0.10))]
+        s.add("Verdigris", f + k, [(1, 0, 4, 5), (2, 1, 5, 6), (3, 2, 6, 7), (0, 3, 7, 4), (4, 7, 6, 5)])
+        s.add(m("mantle"), [q(x, -0.075, z) for x, z in ((-0.21, -0.14), (0.21, -0.14), (0.21, 0.14), (-0.21, 0.14))], ((0, 1, 2, 3),))
+        s.flush("Floodlight")
+        w = Vector(q(0, -0.16, 0))
+        light("spot", tuple(w), color, watts * GAIN, "night", 0.12, aim=tuple(w + Vector((0, -c, n)) * 5), angle=angle, blend=0.8, name="Floodlight")
 
 
 # ---------------------------------------------------------------- the big neon blade

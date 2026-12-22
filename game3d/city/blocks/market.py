@@ -63,6 +63,7 @@ with s.near(40):
     x = hx0 + 0.02
     while x < hx1:
         s.box("Ironwork", x, x + 0.022, YC - 0.125, YC + 0.125, G - 0.03, G - 0.002, "bfk"); x += 0.075
+NETTING.append(("Quay pictures", art.uv("market", "net")))
 path = [(62.0, -27.75), (W0, -27.75), (W0, QS), (W1, QS), (W1, land(W1)), (172.0, land(172.0))]
 edge = sea_wall(s, path)
 # timber piles and rubbing pieces down the face where the boats lie
@@ -290,11 +291,11 @@ def scale(k):
     """The platform scale: a cast bed, a pillar, a dial as big as a plate."""
     k.box("Ironwork", -0.38, 0.38, -0.50, 0.42, 0.0, 0.09, "b"); k.box("Shop steel", -0.34, 0.34, -0.46, 0.22, 0.09, 0.115)
     k.lathe("chip:oxblood", 0, 0.34, [(0.11, 0.09), (0.085, 0.16), (0.065, 0.30), (0.06, 1.05), (0.09, 1.12), (0.09, 1.16)], 10)
-    k.tube("chip:oxblood", [(0, 0.25, 1.42), (0, 0.42, 1.42)], 0.27, 18, caps=True); k.ring3("Shop brass", (0, 0.248, 1.42), 0.255, 0.014, "y", 18, 4)
-    c = [(0.24 * math.cos(q), 1.42 + 0.24 * math.sin(q)) for q in np.arange(18) * 2 * math.pi / 18]
+    k.tube("chip:oxblood", [(0, 0.25, 1.42), (0, 0.42, 1.42)], 0.27, 26, caps=True); k.ring3("Shop brass", (0, 0.248, 1.42), 0.258, 0.016, "y", 26, 4)
+    c = [(0.24 * math.cos(q), 1.42 + 0.24 * math.sin(q)) for q in np.arange(26) * 2 * math.pi / 26]
     u0, v0, u1, v1 = art.uv("market", "scale")
     p = lambda x, z: (u0 + (u1 - u0) * (0.5 + x / 0.5), v0 + (v1 - v0) * (0.5 + (z - 1.42) / 0.5))
-    k.add("Quay pictures", [(x, 0.246, z) for x, z in c], [(0, i, i + 1, -1) for i in range(1, 17)], uv=[[p(*c[0]), p(*c[i]), p(*c[i + 1]), p(*c[0])] for i in range(1, 17)])
+    k.add("Quay pictures", [(x, 0.246, z) for x, z in c], [(0, i, i + 1, -1) for i in range(1, 25)], uv=[[p(*c[0]), p(*c[i]), p(*c[i + 1]), p(*c[0])] for i in range(1, 25)])
     k.box("Ironwork", -0.03, 0.03, 0.31, 0.37, 1.15, 1.18)
 
 
@@ -381,10 +382,12 @@ with at(0, 0, G):
     s.flush("Market tackle")
 for i, (x, y, yaw) in enumerate(((102.4, -37.3, 8), (134.2, -31.6, 92), (163.4, -34.4, 14))):
     with at(x, y, G, yaw):
-        S.pallets(5 - i, i)
+        with near(120):
+            S.pallets(5 - i, i)
 for x, y, yaw, n in ((93.4, -33.2, 12, 5), (143.2, -29.3, 180, 7), (69.0, -30.4, 200, 6)):
     with at(x, y, G, yaw):
-        S.crates(n, int(x))
+        with near(120):
+            S.crates(n, int(x))
 
 # ---------------------------------------------------------------- the ice house and the net loft
 F.BOOK.setdefault("Paint ice", F.BOOK["Paint cream"])
@@ -427,17 +430,23 @@ with at(0, 0, G):
         buoy(s, 166.2 + R.uniform(-0.5, 0.5), -39.8 + i * 0.36, 0, 0.17, R.choice(("orange", "pink", "yellow", "white")))
     s.heap("Net", 164.9, -36.6, 0, 1.3, 0.9, 0.6, 21, 15, 5, 0.3)
     s.flush("Net yard")
+had = {o.name for o in bpy.data.objects}
 with at(161.2, -29.6, G, 180):
     loft = F.building(8.4, 8.2, 3, "harbour", seed=9, wall="Tarred boards", lit=0.34, ground="doors")
+    for o in bpy.data.objects:                              # boards all the way round, not only to the street
+        if o.name not in had and o.type == "MESH":
+            for i, m in enumerate(o.data.materials):
+                if m.name.startswith("Brick"):
+                    o.data.materials[i] = F.M("Tarred boards")
     print("loft", {k: loft[k] for k in ("bays", "doors", "roof", "top")})
 with at(158.6, -29.6, G, 180):
     shops.blade_sign("NETS/MENDED", z=3.0, paint="oxblood", style="cream", lit=False)
 with at(161.22, -33.6, G, 90):
     shops.gooseneck(0, 4.3)                                 # one lamp for the net yard, one for the ice men
-light("spot", (161.7, -33.6, G + 4.15), kelvin(2700), 420, "night", 0.06, (164.2, -35.0, 0), 140, 0.8, name="Yard lamp")
+light("spot", (161.7, -33.6, G + 4.15), kelvin(2700), 1500, "night", 0.06, (163.6, -34.4, 0), 150, 0.8, name="Yard lamp")
 with at(145.6, -38.02, G, 0):
     shops.gooseneck(0, 4.1)
-light("spot", (145.6, -38.5, G + 3.95), kelvin(2700), 380, "night", 0.06, (146.4, -41.0, 0), 140, 0.8, name="Yard lamp")
+light("spot", (145.6, -38.5, G + 3.95), kelvin(2700), 1400, "night", 0.06, (146.0, -40.2, 0), 150, 0.8, name="Yard lamp")
 s = Kit(6)
 with at(0, 0, G):
     dy = -38.9                                              # a skiff bottom up on two trestles
@@ -445,7 +454,7 @@ with at(0, 0, G):
         s.box("Old timber", x - 0.05, x + 0.05, dy - 0.6, dy + 0.6, 0.55, 0.65); s.tube("Old timber", [(x, dy - 0.5, 0), (x, dy - 0.42, 0.56)], 0.04, 5); s.tube("Old timber", [(x, dy + 0.5, 0), (x, dy + 0.42, 0.56)], 0.04, 5)
     s.flush("Trestles")
 had = {o.name for o in bpy.data.objects}
-k = Kit(7); dinghy(k, 3.6, 1.4, "chip:sky")
+k = Kit(7); dinghy(k, 3.6, 1.4, "chip:navy")
 for o in k.flush("Skiff"):
     o.matrix_world = Matrix.Translation((154.4, dy, G + 1.26)) @ Matrix.Rotation(math.pi, 4, "X")
 k = Kit(8); dinghy(k, 3.4, 1.35, "chip:oxblood")
@@ -471,15 +480,18 @@ with at(131.2, -24.05, G, 180):
     S.bus_stop()
 for x, c in ((74.5, "green"), (109.8, "green"), (134.4, "black"), (160.6, "green")):
     with at(x, -24.35 if x < 150 else -22.35, G, 180):
-        S.bin_cast(c)
+        with near(120):
+            S.bin_cast(c)
 with at(97.2, -24.15, G, 180):
-    S.hydrant("yellow")
+    with near(120):
+        S.hydrant("yellow")
 with at(121.0, -28.6, G, 180):
     S.newspaper_boxes(3, 5)
 for x, c, q in ((81.4, "green", 1), (85.6, "red", 2), (91.2, "blue", 3)):
     if c in S.PAINTS:
         with at(x, -28.62, G, 180 + R.uniform(-3, 3)):
-            S.stall(c, q)
+            with near(120):
+                S.stall(c, q)
 for x in (99.9, 102.6, 109.4, 112.1):                       # stone posts keep the lorries out of the hall
     with at(x, -28.25, G, R.uniform(0, 90)):
         S.bollard("stone")
@@ -488,7 +500,8 @@ with at(114.6, -28.8, G, 180):
 for x, y, yaw in ((118.4, -24.6, 0), (137.2, -26.6, 180), (152.6, -25.7, 184)):
     if yaw:
         with at(x, y, G, yaw):
-            S.bench(1.8)
+            with near(120):
+                S.bench(1.8)
 with at(140.2, -28.3, G, 180):
     k = Kit(12); k.box("Street steel", -0.03, 0.03, 0.02, 0.08, 0, 2.25); k.box("Street steel", -0.52, 0.52, 0.0, 0.02, 1.45, 2.1); picture(k, "quay", 1.0, y=-0.004, z=1.48); k.flush("Quay notice")
 with at(104.4, -40.9, G, 0):
@@ -510,6 +523,7 @@ shot("boats", (99.0, -40.4, 1.76), (87.0, -45.4, 1.7), 24)
 shot("boats2", (99.0, -40.6, 1.76), (114.0, -45.0, 1.2), 24)
 shot("east", (170, -21.5, 1.76), (146, -33, 4), 24)
 shot("yard", (167.0, -40.6, 1.76), (150, -38.2, 1.9), 24)
+shot("nets", (167.2, -28.2, 1.76), (162.6, -36, 1.3), 24)
 shot("yard2", (139.2, -41.2, 1.76), (166, -36.5, 2.2), 24)
 shot("over", (66, 20, 42), (116, -36, 0), 28)
 shot("top", (117, -34, 95), (117, -33.9, 0), 32)

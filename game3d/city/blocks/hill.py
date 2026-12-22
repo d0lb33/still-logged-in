@@ -35,8 +35,8 @@ P_east = line([(49.5, 291), (62, 292), (82, 298), (102, 310), (120, 321), (134, 
 P_lodge = line([(-12, 249.5), (-22, 248.6), (-34, 248.4), (-39.4, 248.8), (-41.5, 250.95)], 0.8, 2)
 T_WALL = line([(-103.4, 369.4), (-104, 365.5), (-101, 361.6), (-95, 359.4), (-86, 358.6), (-77, 359.2), (-70, 361.8), (-66.6, 366.0), (-66.8, 369.6)], 1.5, 2)
 terrace = [tuple(q) for q in line([(-100, 378.5), (-103.5, 372), (-104, 366), (-101, 361.6), (-95, 359.4), (-86, 358.6), (-77, 359.2), (-70, 361.8), (-66.5, 366.5), (-67.5, 372), (-73, 376.6), (-86, 379.5), (-100, 378.5)], 1.6, 1)][:-1]
-flags = beside(T_WALL, -0.1) + beside(T_WALL, 5.2)[::-1]
-way = band(line([(-86.5, 364.5), (-87.5, 370), (-90, 378.6)], 1.6, 2), 2.6)
+flags = beside(T_WALL, 0.1) + beside(T_WALL, -4.6)[::-1]
+way = band(line([(-86.2, 362.4), (-87.5, 370), (-90, 378.6)], 1.6, 2), 2.6)
 court = [(-12.6, 244.0), (-3.4, 244.0), (-3.4, 249.4), (2.6, 251.2), (2.6, 258.2), (-18.6, 258.2), (-18.6, 251.2), (-12.6, 249.4)]
 paths = [(P_west, 2.0), (P_up, 1.8), (P_north, 1.9), (P_east, 1.9), (P_lodge, 1.4)]
 promenade = oval(60.0, 22.35)
@@ -85,7 +85,7 @@ def sunk(P):
 
 
 promenade_ = [("Path gravel", promenade, -0.01)]
-H.terrain(lot, [rim_out], [("Paving", flags, 0.0), ("Paving", way, -0.005), ("Paving", court, 0.0)] + promenade_ + [("Path gravel", band(p, w), -0.015) for p, w in paths], soft=soft, lift=sunk, step=4.4)
+H.terrain(lot, [rim_out], [("Paving", flags, 0.0), ("Paving", way, -0.005), ("Paving", court, 0.0)] + promenade_ + [("Path gravel", band(p, w), -0.015) for p, w in paths], soft=soft, lift=lambda P: sunk(P) + H.bench(P, lot, paths[:4]), step=4.4)
 
 s = Soup(4)
 n = sum(H.steps(s, p, w + 0.25) for p, w in paths[:4]); print("steps on the paths", n)
@@ -349,7 +349,7 @@ for x, y, a in ((-100.2, 366.2, -50), (-70.6, 365.4, 48)):
     with at(x, y, height(x, y) + G, a): works(S.bench(1.8, True, None, int(-x) % 5))
 with at(-68.4, 368.9, height(-68.4, 368.9) + G, 70): works(S.bin_cast())
 lantern(-103.6, 370.6, 90); lantern(-67.0, 371.0, 270)
-lantern(-14.6, 246.6, 0); lantern(-1.4, 246.6, 0); lantern(CX - 9.5, 269.3, 0, TOP); lantern(CX + 9.5, 269.3, 180, TOP); lantern(-65.4, 294.4, 90, height(-65.4, 294.4) + G); lantern(-11.2, 315.2, 0); lantern(6.4, 336.0, 180)
+lantern(-14.6, 246.6, 0); lantern(-1.4, 246.6, 0); lantern(CX - 9.5, 269.3, 0, TOP); lantern(CX + 9.5, 269.3, 180, TOP); lantern(-65.4, 294.4, 90, height(-65.4, 294.4) + G); lantern(-11.2, 315.2, 0); lantern(6.4, 336.0, 180); lantern(-104.6, 279.8, 90); lantern(-101.4, 341.0, 90); lantern(92, 302.0, 0)
 
 # ---------------------------------------------------------------- barriers where the road would throw you down the hill
 s = Soup(16); edge = [tuple(q) for q in lot]
@@ -407,6 +407,7 @@ H.report()
 z = lambda x, y, e=1.6: (x, y, height(x, y) + G + e)
 shot("lookout", (-94, 387.3, 20.1), (-105, 340, 16.6), 24); shot("chase", (-87.8, 387.6, 21.0), (-110, 378, 19.2), 22); shot("chaseleft", (-88.5, 389.2, 21.0), (-96, 340, 17.4), 20)
 shot("terrace", z(-88, 371), (-86, 330, 16.5), 22); shot("terraceside", z(-106.5, 374), (-84, 362, 18.9), 26); shot("scope", z(-93.6, 363.4), (-90.6, 360.4, 19.2), 40)
+shot("table", z(-82.4, 363.0), (-82.0, 360.4, height(-82, 360.5) + 1.0), 30); shot("scopeclose", z(-92.0, 361.9, 1.5), (-90.6, 360.4, height(-90.6, 360.4) + 1.35), 40); shot("bridge", (-8, 270.2, TOP + 1.6), (-8, 283, 11), 22); shot("stairs", z(-13.2, 255.4), (-13.1, 268, 8), 24)
 shot("dam", (-20, 239.5, 1.5), (-6, 262, 4.6), 24); shot("damfront", z(CX, 246.8), (CX, 268, 5.2), 24); shot("street", (-60, 235, 1.35), (-20, 254, 4.0), 24); shot("lodge", z(-33, 246.4), (-41.5, 252, 2.4), 26)
 shot("promenade", (-30, 270.6, TOP + 1.6), (0, 284, 11), 24); shot("tower", (4.5, 270.4, TOP + 1.6), (-8, 283, 13.4), 24); shot("north", (30, 339.5, 17.3), (-8, 290, 10), 26); shot("eastroad", (174, 291, 5.7), (164, 318, 8), 24)
 shot("above", (-8, 205, 95), (-8, 296, 6), 26); shot("abovewest", (-190, 250, 70), (-90, 330, 12), 26); shot("aboveeast", (190, 240, 70), (100, 305, 8), 26); shot("path", z(-117.6, 249), (-104, 278, 4), 24); shot("top", (0, 310, 330), (0, 310.1, 0), 34)

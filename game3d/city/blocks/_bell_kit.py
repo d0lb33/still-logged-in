@@ -17,6 +17,20 @@ from city import G, WHITE, at
 from kit import MATS, light
 
 
+def own_names():
+    """Only for looking with AROUND=1. The neighbours bring materials and pictures with the kits' own names, and a kit that looks one up by name
+    is then handed the neighbour's: every lit room turned to a grey pane. Call it straight after block()."""
+    mine = {m for o in bpy.context.scene.objects if o.type == "MESH" and not o.name.startswith("Backdrop") for m in o.data.materials if m}
+    for o in bpy.context.scene.objects:
+        if o.name.startswith("Backdrop") and o.type == "MESH":
+            for m in o.data.materials:
+                if m and m not in mine and not m.name.startswith("Around"):
+                    m.name = "Around " + m.name
+                    for n in (m.node_tree.nodes if m.node_tree else ()):
+                        if n.type == "TEX_IMAGE" and n.image and not n.image.name.startswith("Around"):
+                            n.image.name = "Around " + n.image.name
+
+
 # ---------------------------------------------------------------- buildings and their shops
 def fill(e, shops_):
     """Shops for one street front of a building. shops_: one (kind, options) or None (shuttered) for each bay, left to right."""
@@ -39,11 +53,20 @@ def tris(objs):
 
 
 def lose(o, cut):
-    """Take these faces out of a mesh."""
+    """Take these faces out of a mesh. The shading of what stays is written down first and put back after: its corners lean on their neighbours."""
     if len(cut):
-        m = bmesh.new(); m.from_mesh(o.data); m.faces.ensure_lookup_table()
+        d = o.data
+        n = np.empty(len(d.loops) * 3, np.float32)
+        d.corner_normals.foreach_get("vector", n)
+        a = d.attributes.new("was", "FLOAT_VECTOR", "CORNER"); a.data.foreach_set("vector", n)
+        m = bmesh.new(); m.from_mesh(d); m.faces.ensure_lookup_table()
         bmesh.ops.delete(m, geom=[m.faces[i] for i in cut], context="FACES")
-        m.to_mesh(o.data); m.free()
+        m.to_mesh(d); m.free()
+        if len(d.loops):
+            n = np.empty(len(d.loops) * 3, np.float32)
+            d.attributes["was"].data.foreach_get("vector", n)
+            d.attributes.remove(d.attributes["was"])
+            d.normals_split_custom_set(n.reshape(-1, 3))
 
 
 def centres(d):
@@ -82,6 +105,30 @@ def lofty(z=8.2, reach=30.0):
         if o.type == "MESH" and o.data.users == 1 and 0 < o.get("reach", 0) <= reach and o.name.startswith("Facade"):
             M = np.array(o.matrix_world, np.float32)
             lose(o, np.flatnonzero(centres(o.data) @ M[2, :3] + M[2, 3] > z))
+
+
+def thin_out(names, ratio=0.6):
+    """Take a share of the triangles out of small things that the street kit makes finer than a phone can show."""
+    done = {}
+    for o in [o for o in bpy.context.scene.objects if o.type == "MESH" and o.name.startswith(names) and not o.name.startswith("Backdrop")]:
+        if o.data.name not in done:
+            q = o.copy(); q.data = o.data.copy(); q.modifiers.clear()
+            bpy.context.scene.collection.objects.link(q)
+            m = q.modifiers.new("thin", "DECIMATE"); m.ratio = ratio; m.use_collapse_triangulate = False
+            bpy.context.view_layer.update()
+            d = bpy.data.meshes.new_from_object(q.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            bpy.data.objects.remove(q)
+            done[o.data.name] = d
+        o.data = done[o.data.name]
+
+
+def whole(names):
+    """The baker looks back from each face at the few nearest places to stand, and drops what none of them sees. A wall over a low roof, or a room
+    behind glass, is seen well enough from further off, and came back with holes. What belongs to a named part it always keeps."""
+    K.node("whole", [o for o in bpy.context.scene.objects if o.type == "MESH" and o.name.startswith(names)])
+
+
+WALLS = tuple("Facade " + m for m in ("Brick", "Stucco", "Limestone", "Brownstone", "Clapboard", "Dressed stone", "Concrete", "Tar roof"))
 
 
 def crevices(reach=0.22, rays=22):
@@ -130,6 +177,16 @@ def crevices(reach=0.22, rays=22):
     print("CREVICES", gone, "triangles taken out", flush=True)
 
 
+def held(points):
+    """What a wire is tied to: prints the first thing behind each eye plate and how far off the building line it is."""
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    for x, y, z, way in points:
+        for dy, dz in ((0.12, 0.0), (-0.12, 0.0), (0.0, 0.15), (0.0, -0.15)):
+            hit, p, n, i, o, _ = bpy.context.scene.ray_cast(dg, Vector((x - way * 0.6, y + dy, z + dz)), Vector((way, 0, 0)), distance=3.0)
+            print("HELD", (x, y, z), (dy, dz), o.name if hit else None, o.data.materials[o.data.polygons[i].material_index].name if hit and o.type == "MESH" else "", round(p.x - x, 3) if hit else "", flush=True)
+
+
 def told(label, had):
     new = [o for o in bpy.data.objects if o not in had]
     a, b = tris([o for o in new if "reach" not in o]), tris([o for o in new if "reach" in o])
@@ -153,13 +210,18 @@ def house(front, s, w, d, floors, style, seed, shops_=(), backs=False, low=3.9, 
     return b
 
 
-def corner(front, s, a, b, floors, style, seed, main=(), side=(), **kw):
+def corner(front, s, a, b, floors, style, seed, main=(), side=(), angle=90, **kw):
     """A corner building: a metres along this front, b round the corner."""
     had = set(bpy.data.objects)
     with front.at(s):
-        r = F.corner_building(a, b, 90, floors, style, seed, **kw)
-        lean([o for o in bpy.data.objects if o not in had], lambda c: (c[:, 1] > 0.9) & (c[:, 0] < a - 0.9) & (c[:, 1] + a - c[:, 0] > 4.0))
-        turned_away([o for o in bpy.data.objects if o not in had], lambda c, n: (c[:, 2] < floors * F.STOREY + 0.5) & (((n[:, 1] > 0.35) & (c[:, 1] < 0.7) & (c[:, 0] < a - 2.6)) | ((n[:, 0] < -0.35) & (c[:, 0] > a - 0.7) & (c[:, 1] > 2.6))))
+        r = F.corner_building(a, b, angle, floors, style, seed, **kw)
+        t = math.radians(180 - angle)
+        ux, uy = math.cos(t), math.sin(t)                               # along the second front; behind it is to its left
+        new = [o for o in bpy.data.objects if o not in had]
+        second = lambda c: -(c[:, 0] - a) * uy + c[:, 1] * ux            # how far behind the second front
+        along = lambda c: (c[:, 0] - a) * ux + c[:, 1] * uy
+        lean(new, lambda c: (c[:, 1] > 0.9) & (second(c) > 0.9) & (c[:, 1] + second(c) > 4.0))
+        turned_away(new, lambda c, n: (c[:, 2] < floors * F.STOREY + 0.5) & (((n[:, 1] > 0.35) & (c[:, 1] < 0.7) & (c[:, 0] < a - 2.6)) | ((n[:, 1] * ux - n[:, 0] * uy > 0.35) & (second(c) < 0.7) & (along(c) > 2.6))))
         told(f"{front.road} {s} {style} corner", had)
         had = set(bpy.data.objects)
         for e in r["sides"]:

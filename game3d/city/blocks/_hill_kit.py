@@ -36,6 +36,9 @@ def M(n):
         "Path gravel": lambda: mat(n, "gravel_floor_02", 1.7, (0.082, 0.076, 0.066), (0.15, 0.8), normal=1.5, coat=0.35, dirt=0.3, stain=0.6, stain_scale=0.35),
         "Dam stone": lambda: _washed(mat(n, "sandstone_blocks_05", 3.4, (0.118, 0.106, 0.086), (0.3, 1.0), normal=1.7, coat=0.15, dirt=0.5, wear=0.1, stain=0.55, stain_scale=0.35, low=0.2)),
         "Rubble wall": lambda: _washed(mat(n, "rock_wall_08", 2.3, (0.082, 0.077, 0.070), (0.25, 0.95), normal=1.7, coat=0.2, dirt=0.4, wear=0.1, stain=0.5, stain_scale=0.4, low=0.2)),
+        "Whitewash": lambda: _washed(mat(n, "rock_wall_08", 2.3, (0.300, 0.285, 0.250), (0.35, 0.95), normal=1.1, coat=0.15, dirt=0.4, wear=0.1, stain=0.5, stain_scale=0.4, low=0.3)),
+        "Cliff stone": lambda: mat(n, color=(1, 1, 1), rough=0.72, image=ART / "city_cliffs.png", coat=0.12, dirt=0.45, stain=0.55, stain_scale=0.35),
+        "Headland rock": lambda: mat(n, "gravel_floor_02", 3.4, (0.060, 0.055, 0.047), (0.2, 0.9), normal=2.4, coat=0.25, dirt=0.5, stain=0.7, stain_scale=0.3),
         "Reservoir water": lambda: mat(n, None, 1.0, (0.0025, 0.0042, 0.0048), 0.05, coat=1.0, dirt=0.0, stain=0.0),
         "Pine heart": lambda: mat(n, "leafy_grass", 1.2, (0.0075, 0.0115, 0.0070), (0.5, 1.0), normal=2.0, dirt=0.3, stain=0.5, stain_scale=0.8),
         "Hill cards": lambda: mat(n, color=(1, 1, 1), rough=0.62, image=SHEET, cutout=True, coat=0.0, dirt=0.0, stain=0.35, stain_scale=0.5),
@@ -189,7 +192,50 @@ def noise(x, y, s, seed=0):
 
 
 # ---------------------------------------------------------------- the ground
-def terrain(lot, holes=(), regions=(), lift=None, soft=None, base="Rough grass", step=4.0, name="Hillside"):
+def bench(P, lot, paths):
+    """A path is cut level across the slope: metres to add so that both its sides lie as high as its middle. The block's own rim never moves."""
+    P = np.asarray(P, float); out = np.zeros(len(P)); rim_ = np.clip(far_from(P, [lot]) / 2.5, 0, 1)
+    for p, w in paths:
+        a = np.asarray(p[:-1], float); ab = np.asarray(p[1:], float) - a; q = P[:, None] - a[None]
+        t = np.clip((q * ab).sum(2) / np.maximum((ab ** 2).sum(1), 1e-9), 0, 1); foot = a[None] + ab * t[..., None]; d = np.linalg.norm(P[:, None] - foot, axis=2); k = d.argmin(1)
+        for i in np.flatnonzero((d.min(1) < w / 2 + 0.12) & (out == 0)):
+            out[i] = (height(*foot[i, k[i]]) - height(*P[i])) * rim_[i]
+    return out
+
+
+def lip(v, z, f, names, name):
+    """On bends the plan's lots stop a hand's breadth short of the pavement. There the ground runs on, just under the slabs, until it meets them."""
+    from mathutils.bvhtree import BVHTree
+    vs, fs = [], []
+    for o in C.scene.objects:
+        if o.type == "MESH" and o.name.startswith("Ground ") and "paint" not in o.name:
+            n = len(vs); vs += [o.matrix_world @ q.co for q in o.data.vertices]; fs += [[n + i for i in p.vertices] for p in o.data.polygons]
+    if not fs:
+        return 0
+    tree = BVHTree.FromPolygons(vs, fs); count = {}
+    for k, q in enumerate(f):
+        for a, b in ((q[0], q[1]), (q[1], q[2]), (q[2], q[0])):
+            count.setdefault((min(a, b), max(a, b)), []).append((a, b, k))
+    s = Soup(1); n = 0
+    for es in count.values():
+        if len(es) > 1:
+            continue
+        a, b, k = es[0]; A, B = Vector((*v[a], z[a])), Vector((*v[b], z[b])); gap = 0.0
+        for t in (0.0, 0.25, 0.5, 0.75, 1.0):
+            q = tree.find_nearest(A.lerp(B, t), 0.6)[0]
+            if q is not None and abs(q.z - A.lerp(B, t).z) < 0.06:
+                gap = max(gap, (q - A.lerp(B, t)).to_2d().length)
+        if gap < 0.004:
+            continue
+        d = (B - A).normalized(); o = Vector((d.y, -d.x, 0)) * (gap + 0.05); e = d * 0.04; dz = Vector((0, 0, -0.012))
+        s.add("Rough grass" if names[k] in ("Paving", "Path gravel") else names[k], [tuple(A), tuple(A - e + o + dz), tuple(B + e + o + dz), tuple(B)], ((0, 1, 2, 3),)); n += 2
+    if n:
+        s.flush(f"{name} lip")
+    print("lip", n, "triangles")
+    return n
+
+
+def terrain(lot, holes=(), regions=(), lift=None, soft=None, base="Rough grass", step=4.0, name="Hillside", fine=None):
     """Replaces the plan's plain grass. regions: (material, outline, up) in order of importance: paths, paved bays, beds.
     soft(P, near) -> array of material names or None for the loose ground. lift(P) -> metres added (only where nobody can walk).
     It meets kerbs, pavements and the next block exactly: its rim is the plan's own outline."""
@@ -220,7 +266,11 @@ def terrain(lot, holes=(), regions=(), lift=None, soft=None, base="Rough grass",
         P = P[within(P, lot)]
         for h in holes:
             P = P[~within(P, h)]
-        d = far_from(P, ROADS); P = P[(d >= a) & (d < b)]; g.append(P)
+        d = far_from(P, ROADS); P = P[(d >= a) & (d < b)]
+        g.append(P[~within(P, fine[0])] if fine else P)
+    if fine:                                                       # rock wants smaller facets
+        s = fine[1]; q = np.asarray(fine[0]); gx, gy = np.meshgrid(np.arange(q[:, 0].min(), q[:, 0].max(), s), np.arange(q[:, 1].min(), q[:, 1].max(), s * 0.87)); gx = gx + (np.arange(gx.shape[0]) % 2)[:, None] * s / 2
+        P = np.stack([gx.ravel(), gy.ravel()], 1); P = P + rng.uniform(-0.22, 0.22, P.shape) * s; g.append(P[within(P, fine[0]) & within(P, lot)])
     P = np.concatenate(g)
     d = far_from(P, rings + [np.asarray(o, float) for _, o, _ in regions]); P = P[d > 0.75]
     allp = [Vector(q) for q in pts] + [Vector(q) for q in P.tolist()]
@@ -257,9 +307,17 @@ def terrain(lot, holes=(), regions=(), lift=None, soft=None, base="Rough grass",
         key = np.stack([q.ravel(), np.repeat(cell[k][:, 0], 3), np.repeat(cell[k][:, 1], 3)], 1)
         u, inv = np.unique(key, axis=0, return_inverse=True)
         e = bpy.data.meshes.new(name); e.from_pydata(co[u[:, 0]].tolist(), [], inv.reshape(-1, 3).tolist()); e.materials.append(M(m)); e.shade_smooth()
-        e.uv_layers.new(name="Tile").data.foreach_set("uv", (co[u[inv.ravel(), 0]][:, :2] / MATS[m]["tile"]).astype(np.float32).ravel())
-        e.normals_split_custom_set_from_vertices(vn[u[:, 0]].tolist())
+        c3 = co[q]; uv = c3[..., :2].copy()
+        if m == "Headland rock":                                   # steep faces take the scan from the side
+            nn = np.abs(np.cross(c3[:, 1] - c3[:, 0], c3[:, 2] - c3[:, 0])); steep = nn[:, 2] < 0.75 * np.linalg.norm(nn, axis=1); ax = np.where(nn[:, 0] > nn[:, 1], 1, 0)
+            uv[steep] = np.stack([np.take_along_axis(c3[steep], ax[steep][:, None, None].repeat(3, 1), 2)[..., 0], c3[steep][..., 2]], 2)
+        e.uv_layers.new(name="Tile").data.foreach_set("uv", (uv / MATS[m]["tile"]).astype(np.float32).ravel())
+        if m == "Headland rock":
+            e.set_sharp_from_angle(angle=math.radians(24))
+        else:
+            e.normals_split_custom_set_from_vertices(vn[u[:, 0]].tolist())
         o = put(e, f"{name} {m}"); o["own"] = True; total += len(q); out.append(o)
+    total += lip(v, z, f, names, name)
     print("terrain", total, "triangles", {m: int((names == m).sum()) for m in sorted(set(names))}, flush=True)
     return out
 
@@ -492,7 +550,7 @@ def pine(x, y, h=8.0, seed=0, bent=0.0, wind=0.0, z=None, reach=None):
 def clump(x, y, kind="bracken", k=1.0, z=None, reach=90, seed=None):
     """Crossed cards low to the ground: bracken, gorse, long (tussocks), reeds."""
     r = random.Random(f"{x:.2f}{y:.2f}"); n = r.randrange(4)
-    size = dict(bracken=(1.7, 0.85), gorse=(1.7, 1.55), long=(1.35, 0.68), reeds=(1.5, 0.95))[kind]
+    size = dict(bracken=(1.7, 0.85), gorse=(2.3, 1.35), long=(1.35, 0.68), reeds=(1.5, 0.95))[kind]
     def build(s):
         q = random.Random(n)
         for i in range(3 if kind != "gorse" else 4):
@@ -522,14 +580,20 @@ def rock(i, x, y, z, size=2.0, yaw=0.0, tilt=(0.0, 0.0), faces=420, reach=None, 
     """One of six scanned boulders, cut down to so many triangles. size: its longest side in metres."""
     key = (i % 6, faces)
     if key not in _rocks:
-        name = f"rock_moss_set_01_rock0{i % 6 + 1}"; src = lib.kit("rock_moss_set_01", 0.55)[name]
+        name = f"rock_moss_set_01_rock0{i % 6 + 1}"; src = lib.kit("rock_moss_set_01")[name]
         o = put(src.data.copy(), "Rock"); o.rotation_mode = "QUATERNION"; o.rotation_quaternion = src.matrix_basis.to_quaternion(); o.scale = src.scale
         q = o.modifiers.new("Less", "DECIMATE"); q.ratio = faces / len(src.data.polygons); C.view_layer.update()
         d = bpy.data.meshes.new_from_object(o.evaluated_get(C.evaluated_depsgraph_get())); d.transform(o.matrix_world); bpy.data.objects.remove(o)
         co = np.array([v.co for v in d.vertices]); lo, hi = co.min(0), co.max(0); d.transform(Matrix.Scale(1 / max(hi - lo), 4) @ Matrix.Translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])))
+        d.materials.clear(); d.materials.append(M("Cliff stone")); d.uv_layers[0].name = "Tile"
+        k = np.empty(len(d.loops) * 2, np.float32); d.uv_layers[0].data.foreach_get("uv", k); k = k.reshape(-1, 2); print("rock uv", key, k.min(0), k.max(0))
+        for q in d.polygons:                                       # back into the picture: the scan's own repeats
+            i = list(q.loop_indices); k[i] -= np.floor(k[i].mean(0))
+        d.uv_layers[0].data.foreach_set("uv", k.ravel())
         d.shade_smooth(); d.set_sharp_from_angle(angle=math.radians(50)); d.name = f"Rock {key}"
         _rocks[key] = d
     o = put(_rocks[key], "Rock"); o.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(tilt[0], 4, "X") @ Matrix.Rotation(tilt[1], 4, "Y") @ Matrix.Diagonal((size, size, size * flat, 1))
+    o["own"] = True
     if reach:
         o["reach"] = float(reach)
     return o
@@ -586,6 +650,8 @@ def report():
                 o["reach"] = 40.0
             elif o.name.startswith(("Street bench", "Street bin", "Path steps", "Rock")):
                 o["reach"] = 110.0
+            elif o.name.startswith(("Street wall Ironwork", "Terrace Ironwork", "Valve tower Ironwork", "Lodge Ironwork")):
+                o["reach"] = 130.0
             elif o.name.startswith("Green") and o.data.materials[0].name == "Street bark dark":
                 o["reach"] = 130.0
     if os.environ.get("DAY"):                                      # to look at shapes only

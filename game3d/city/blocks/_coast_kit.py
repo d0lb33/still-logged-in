@@ -52,7 +52,7 @@ def _tagged(mod, name, label):
 
 
 if os.environ.get("COSTS"):
-    for m_, names_ in ((F, ("building", "corner_building", "fire_escape", "balcony", "wall_strip", "gate")), (shops, ("shopfront", "hotel_sign", "roof_sign", "neon_sign", "blade_sign", "box_sign")), (S, ("tree", "hydrant", "bench", "dumpster", "cafe", "sacks", "crates", "cabinet", "utility_pole", "hedge", "railing", "bin_cast", "bin_wire", "mailbox", "cables", "stall", "planter"))):
+    for m_, names_ in ((F, ("building", "corner_building", "fire_escape", "balcony", "wall_strip", "gate")), (shops, ("shopfront", "hotel_sign", "roof_sign", "neon_sign", "blade_sign", "box_sign")), (S, ("tree", "hydrant", "bench", "dumpster", "cafe", "sacks", "crates", "cabinet", "utility_pole", "hedge", "shrub", "railing", "bin_cast", "bin_wire", "mailbox", "cables", "stall", "planter"))):
         for n_ in names_:
             _tagged(m_, n_, lambda a, k: " ".join(str(q) for q in a if isinstance(q, (int, float, str)))[:40] + " " + str(k.get("style", k.get("seed", ""))))
 
@@ -109,7 +109,7 @@ def terrace(line, s, specs, back=0.0, d=11.0, ends=(True, True), rear=True):
     for i, q in enumerate(specs):
         q = dict(q); q.pop("w")
         style, floors, seed, lit = q.pop("style"), q.pop("floors", 4), q.pop("seed", i), q.pop("lit", None)
-        q.setdefault("ground", None); q.setdefault("roof", None)
+        q.setdefault("ground", "doors"); q.setdefault("roof", None)
         bays = q.pop("bays", None)
         c = F._Plan(style, floors, seed, lit, q)
         t = F.Soup(f"row{seed}{i}{style}")
@@ -242,6 +242,15 @@ def wall_lamp(x=0.0, z=2.7, y=0.0, cold=True, watts=150):
     light("area", (x, y - 0.16, z + 0.02), CT.WHITE if cold else (1.0, 0.62, 0.32), watts, "night", 0.3, (x, y - 1.4, 0), size_y=0.1, name="Yard light")
 
 
+def to_wall(x, y, yaw, z=3.0, off=1.6):
+    """The spot on the wall behind x, y where something facing yaw should be screwed: piers and breasts stand out from a wall further than its plan says."""
+    a = math.radians(yaw); f = Vector((math.sin(a), -math.cos(a), 0))
+    C.view_layer.update()
+    ok, p, *_ = C.scene.ray_cast(C.evaluated_depsgraph_get(), Vector((x, y, z)) + f * off, -f, distance=off + 1.0)
+    print("to_wall", ok, (round(p.x, 2), round(p.y, 2)) if ok else None, (x, y), flush=True)
+    return (p.x, p.y) if ok else (x, y)
+
+
 def floor(points, material, lift=0.02, name="Yard floor"):
     """A patch of ground in the block's metres: setts in a lane, grass in a garden."""
     from mathutils.geometry import tessellate_polygon
@@ -268,6 +277,9 @@ def ramp(x, y, yaw, w=4.2):
 def car(name, x, y, yaw, paint=None, z=0.0):
     for o in thing(name, x, y, z, yaw, paint):
         o["reach"] = 105.0
+    for i in bpy.data.images:                                   # their pictures are named from another folder
+        if i.source == "FILE" and i.filepath and not Path(bpy.path.abspath(i.filepath)).exists() and (CT.ROOT / "art" / Path(i.filepath).name).exists():
+            i.filepath = str(CT.ROOT / "art" / Path(i.filepath).name)
 
 
 def bulbs(points, lit=(), r=0.045, reach=None, cap=True):
@@ -308,6 +320,50 @@ def garden(w, d, door, seed=0, wall="Dressed stone", h=0.72, gate_=True, hedge_=
     if bush:
         with CT.at((w * 0.8 if door < w / 2 else w * 0.2), d - 0.95, 0.03):
             S.shrub(r.uniform(0.7, 1.1), seed)
+
+
+def iron(points, h=1.05, step=0.135, seed=0, spear=True, reach=50, m="Ironwork", stays=2.4):
+    """Railings along points (x, y) in the frame you are in: two flat bars, square spears, a stouter one now and then. The rails and every other
+    spear are always drawn."""
+    s = F.Soup(f"iron{seed}{len(points)}")
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        l = math.dist((x0, y0), (x1, y1))
+        if l < 0.05:
+            continue
+        with s.turn(x0, y0, 0, math.degrees(math.atan2(y1 - y0, x1 - x0))):
+            s.box("Dressed stone", 0, l, -0.09, 0.09, 0, 0.13, "b")
+            for z in (0.24, h - 0.10):
+                s.box(m, 0, l, -0.016, 0.016, z, z + 0.022, "lr")
+            n = max(1, round(l / step)); k = max(1, round(stays / step))
+            def bar(i):
+                x = l * i / n
+                if i % k == 0:
+                    s.box(m, x - 0.019, x + 0.019, -0.019, 0.019, 0.1, h + 0.04, "tb"); s.lathe(m, x, 0, [(0.027, h + 0.04), (0.036, h + 0.075), (0.0, h + 0.15)], 4)
+                else:
+                    s.lathe(m, x, 0, [(0.0105, 0.12), (0.0105, h - 0.01), (0.021, h + 0.02), (0.0, h + 0.11)] if spear else [(0.0105, 0.12), (0.0105, h - 0.09)], 3)
+            for i in range(0, n + 1, 2):
+                bar(i)
+            with s.near(reach):
+                for i in range(1, n + 1, 2):
+                    bar(i)
+    s.flush("Railing")
+
+
+def number(text, x, z, y=-0.02, h=0.16, style="gilt", board=None):
+    """Painted figures by a door. A number on a wall never hurt anybody."""
+    b_ = shops.Bag(random.Random(text))
+    if board:
+        b_.box(x, y + 0.008, z - h * 0.35, h * (0.62 * len(text) + 0.7), 0.012, h * 1.7, board)
+    shops.type_(b_, text, style, x, y, z, h)
+    with near(40):
+        b_.done("Number")
+
+
+def lane(line, a, b, near_, far, material="Street setts", lift=0.02, step=4.0, tail=(), head=()):
+    """A lane that follows a Line at a distance behind it, from s=a to b, between near_ and far metres back. head and tail: more corners at its ends."""
+    n = max(2, round(abs(b - a) / step))
+    q = [a + (b - a) * i / n for i in range(n + 1)]
+    return floor([tuple(line.point(s, near_)) for s in q] + list(tail) + [tuple(line.point(s, far)) for s in q[::-1]] + list(head), material, lift)
 
 
 # ---------------------------------------------------------------- the end of a block
@@ -420,7 +476,9 @@ def swap(names):
 
 
 SAME = {"Street concrete": "Concrete", "Shop steel": "Zinc", "Street steel": "Zinc", "Street timber": "Old timber", "Drain iron": "Ironwork", "Lantern glass": "Window glass", "Street glass": "Window glass", "Shop glass": "Window glass",
-        "Shop paint black": "Paint dark", "Shop paint oxblood": "Paint colour", "Shop paint cream": "Paint cream", "Street rubber": "Paint dark", "Street bark dark": "Street bark", "Street setts lit": "Street setts"}
+        "Shop paint black": "Paint dark", "Shop paint oxblood": "Paint colour", "Shop paint cream": "Paint cream", "Street rubber": "Paint dark", "Street bark dark": "Street bark", "Street setts lit": "Street setts",
+        "Brick buff": "Brick common", "Brick soot": "Brick common", "Granite": "Dressed stone", "Street cast": "Ironwork", "Street earth": "Street bark", "Shop timber": "Old timber", "Shop paint navy": "Paint dark",
+        "Shop tile": "Paint cream", "Neon blue": "Neon teal", "Neon green": "Neon teal"}
 
 
 def day():
@@ -442,7 +500,7 @@ def done(small=95.0, high=None, same=None):
     swap({**SAME, **(same or {})})
     slim(small)
     if high:
-        lose(30, high * 0.6)
+        lose(30, 3.9)
         lose(75, high)
     used, cars, r = set(), set(), {}
     for o in C.scene.objects:

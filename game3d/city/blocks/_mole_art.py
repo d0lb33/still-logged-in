@@ -60,7 +60,7 @@ def main():
     def grain(im, amount=9, seed=1):
         a = np.asarray(im).astype(np.float32); g = np.random.default_rng(seed)
         n = np.asarray(Image.fromarray((g.random((W // 8, W // 8)) * 255).astype(np.uint8)).resize(im.size, Image.BICUBIC)).astype(np.float32) / 255 - 0.5
-        a[..., :3] *= 1 + n[..., None] * 0.25; a[..., :3] += g.normal(0, amount, a.shape[:2])[..., None]
+        a[..., :3] *= 1 + n[..., None] * 0.16; a[..., :3] += g.normal(0, amount, a.shape[:2])[..., None]
         return Image.fromarray(a.clip(0, 255).astype(np.uint8))
 
     # ---- the fish quay
@@ -94,7 +94,7 @@ def main():
         if i % 10 == 0:
             d.text((cx + q * 0.66 * math.cos(a), cy + q * 0.66 * math.sin(a)), str(i), font=F("bold", 17), fill=(30, 30, 30, 255), anchor="mm")
     d.line((cx, cy + q * 0.16, cx, cy - q * 0.76), fill=(150, 20, 16, 255), width=8); d.ellipse((cx - 14, cy - 14, cx + 14, cy + 14), fill=(40, 40, 40, 255))
-    alpha = im.getchannel("A"); im = grain(im); im.putalpha(alpha)
+    alpha = im.getchannel("A"); im = grain(im, 4); im.putalpha(alpha)
     im = im.resize((W, W), Image.LANCZOS); im.save(HERE / "city_market.png")
 
     # ---- the mole
@@ -114,7 +114,7 @@ def main():
     for _ in range(80):
         d.text((r.uniform(x0 + 20, x1 - 40), r.uniform(y0 + 60, y1 - 30)), str(r.randint(2, 19)), font=F("serif", 9), fill=(60, 70, 84, 255))
     fit(d, (424, 440, 1016, 480), "THE HARBOUR AND ITS APPROACHES", "serif", (40, 44, 54, 255), 22)
-    im = grain(im, 7, 3).resize((W, W), Image.LANCZOS); im.save(HERE / "city_mole.png")
+    im = grain(im, 4, 3).resize((W, W), Image.LANCZOS); im.save(HERE / "city_mole.png")
 
 
 if __name__ == "__main__":

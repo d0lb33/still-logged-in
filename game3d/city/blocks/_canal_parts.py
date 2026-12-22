@@ -27,7 +27,7 @@ F.BOOK.update({
     "Quay weed": lambda n: mat(n, "concrete_moss", 1.4, (0.011, 0.016, 0.007), (0.05, 0.6), normal=1.5, coat=0.5, dirt=0.3, stain=0.6, stain_scale=1.5),
     "Hull plate": lambda n: mat(n, "rusty_painted_metal", 2.2, (0.088, 0.026, 0.016), (0.2, 0.8), metal=0.1, normal=1.0, coat=0.25, dirt=0.45, wear=0.1, stain=0.55, stain_scale=0.5),
     "Hull black": lambda n: mat(n, "rusty_metal_sheet", 3.4, (0.024, 0.030, 0.036), (0.15, 0.7), metal=0.15, normal=0.9, coat=0.35, dirt=0.4, wear=0.15, stain=0.55, stain_scale=0.6),
-    "Crane paint": lambda n: mat(n, "rusty_painted_metal", 1.8, (0.200, 0.115, 0.026), (0.2, 0.75), metal=0.1, normal=0.9, coat=0.2, dirt=0.5, wear=0.2, stain=0.5, stain_scale=1.0),
+    "Crane paint": lambda n: mat(n, "green_metal_rust", 1.7, (0.205, 0.118, 0.026), (0.2, 0.75), metal=0.1, normal=0.9, coat=0.2, dirt=0.5, wear=0.2, stain=0.5, stain_scale=1.0),
     "Rust iron": lambda n: mat(n, "rusty_metal_04", 1.3, (0.060, 0.026, 0.015), (0.35, 0.95), metal=0.2, normal=1.2, dirt=0.45, stain=0.5, stain_scale=1.2),
     "Rope": lambda n: mat(n, "hessian_230", 0.22, (0.110, 0.084, 0.050), 0.9, normal=1.2, dirt=0.4, stain=0.4, stain_scale=3.0),
     "Works light": lambda n: mat(n, "concrete_wall_007", 1.9, (0.42, 0.66, 0.70), 0.45, normal=0.2, dirt=0.95, stain=0.95, stain_scale=0.45, emit=(0.42, "night")),
@@ -465,11 +465,24 @@ def flood(s, h=8.2, watts=900, color=None, heads=(-28, 24), lens="Street cold tu
             lamp(s, tuple(c + np.array((0, -0.16, -0.12))), color or CT.WHITE, watts, 0.16, "spot", (0, -7.0, -h), 128, "Yard flood")
 
 
-def post_lamp(s, h=3.7, watts=300):
+def post_lamp(s, h=3.7, watts=560):
     """The old lamps of the towpath: a fluted iron post, a bracket, an enamel shade over the path. It leans toward -Y."""
     s.lathe("Ironwork", 0, 0, [(0.16, 0), (0.16, 0.10), (0.11, 0.18), (0.10, 0.62), (0.13, 0.68), (0.075, 0.78), (0.062, 1.5), (0.048, h - 0.5), (0.07, h - 0.47), (0.07, h - 0.40), (0.035, h - 0.36), (0.03, h - 0.08), (0.05, h - 0.04), (0.0, h + 0.10)], 9)
     s.tube("Ironwork", [(0, 0, h - 0.75), (0, -0.30, h - 0.60), (0, -0.52, h - 0.32), (0, -0.62, h + 0.10)], 0.012, 4)
     shade_lamp(s, 0, h - 0.18, 0.0, 0.72, watts)
+
+
+def bulkhead(s, x, z, y=0.0, watts=120, color=None, up=False):
+    """A caged round lamp bolted to a wall, for under bridges."""
+    with s.turn(x, y, z):
+        P = [[(r * math.cos(a), -d, r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 13)] for r, d in ((0.15, 0.0), (0.15, 0.05), (0.12, 0.07))]
+        grid(s, "Ironwork", P)
+        Q_ = [[(r * math.cos(a), -d, r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 13)] for r, d in ((0.12, 0.06), (0.09, 0.11), (0.0, 0.13))]
+        grid(s, "Lantern mantle", Q_)
+        for a in (0, 60, 120):
+            c, q = 0.125 * math.cos(math.radians(a)), 0.125 * math.sin(math.radians(a))
+            s.tube("Ironwork", [(-c, -0.06, -q), (-c * 0.7, -0.125, -q * 0.7), (0, -0.15, 0), (c * 0.7, -0.125, q * 0.7), (c, -0.06, q)], 0.007, 3)
+        lamp(s, (0, -0.26, 0.0), color or CT.LANTERN, watts, 0.10, name="Bulkhead")
 
 
 # ---------------------------------------------------------------- water's edge
@@ -567,7 +580,7 @@ def tyre(s, x, y, z, r=0.36):
 
 
 # ---------------------------------------------------------------- cargo
-def tins(nx=6, ny=5, layers=5, r=0.078, h=0.18, seed=0, gone=0.1):
+def tins(nx=6, ny=5, layers=5, r=0.078, h=0.18, seed=0, gone=0.1, label="Hull plate"):
     """A pallet of bright tins, a paper between the layers. Returns its objects, standing at the origin."""
     s = F.Soup(f"tins{seed}")
     q = s.rng
@@ -593,6 +606,7 @@ def tins(nx=6, ny=5, layers=5, r=0.078, h=0.18, seed=0, gone=0.1):
                 a, b = -w / 2 + (i + 0.5) * w / nx + q.uniform(-0.002, 0.002), -d / 2 + (j + 0.5) * d / ny + q.uniform(-0.002, 0.002)
                 m = "Zinc" if q.random() < 0.93 else "Rust iron"
                 with s.near(110):
+                    s.lathe(label, a, b, [(r * 0.985, z0 + 0.025), (r * 0.985, z0 + h - 0.03)], 8) if m == "Zinc" and q.random() < 0.94 else None
                     s.lathe(m, a, b, [(r * 0.97, z0 + 0.001), (r * 0.97, z0 + h)] + ([(r * 0.9, z0 + h), (r * 0.88, z0 + h - 0.006), (0, z0 + h - 0.006)] if last else []), 8)
     return s.flush("Tins")
 
@@ -626,39 +640,51 @@ def case(s, x, y, z, w, d, h, yaw=0.0, m="Old timber"):
 
 
 def sheeted(s, x, y, z, w, d, h, yaw=0.0, seed=1, m="Street sheeting"):
-    """A stack under a sheet, roped down: the cloth sags between what it covers and gathers at the ground."""
+    """A stack under a sheet, roped down: the cloth sags between what it covers, rounds the edges and falls in folds to the ground."""
     r = np.random.default_rng(seed)
-    nx, ny = max(6, int(w / 0.28)), max(6, int(d / 0.28))
-    hx, hy = np.linspace(-w / 2 - 0.02, w / 2 + 0.02, nx), np.linspace(-d / 2 - 0.02, d / 2 + 0.02, ny)
-    bumps = r.uniform(-0.22, 0.02, (max(2, nx // 3) + 1, max(2, ny // 3) + 1))
+    c = 0.16                                                       # how round the corners of the stack are
+    loop, corner = [], [(w / 2 - c, d / 2 - c, 0), (-w / 2 + c, d / 2 - c, 90), (-w / 2 + c, -d / 2 + c, 180), (w / 2 - c, -d / 2 + c, 270)]
+    for (cx, cy, a0), (nx, ny, _) in zip(corner, corner[1:] + corner[:1]):
+        for k in range(4):
+            q = math.radians(a0 + 30 * k)
+            loop.append((cx + c * math.cos(q), cy + c * math.sin(q), math.cos(q), math.sin(q)))
+        q = math.radians(a0 + 90)
+        l = math.hypot(nx - cx, ny - cy)
+        n = max(2, round(l / 0.17))
+        for k in range(1, n):
+            loop.append((cx + (nx - cx) * k / n + c * math.cos(q), cy + (ny - cy) * k / n + c * math.sin(q), math.cos(q), math.sin(q)))
+    n = len(loop)
+    bump = r.uniform(-0.20, 0.03, (max(2, round(w / 0.75)) + 1, max(2, round(d / 0.75)) + 1))
 
-    def top(u, v):
-        a, b = u * (bumps.shape[0] - 1.001), v * (bumps.shape[1] - 1.001)
-        i, j = int(a), int(b)
-        a, b = (t * t * (3 - 2 * t) for t in (a - i, b - j))
-        return h + (bumps[i, j] * (1 - a) + bumps[i + 1, j] * a) * (1 - b) + (bumps[i, j + 1] * (1 - a) + bumps[i + 1, j + 1] * a) * b
+    def top(px, py):
+        u, v = (min(max(px / w + 0.5, 0), 1) * (bump.shape[0] - 1.001), min(max(py / d + 0.5, 0), 1) * (bump.shape[1] - 1.001))
+        i, j = int(u), int(v)
+        u, v = (k * k * (3 - 2 * k) for k in (u - i, v - j))
+        return h + (bump[i, j] * (1 - u) + bump[i + 1, j] * u) * (1 - v) + (bump[i, j + 1] * (1 - u) + bump[i + 1, j + 1] * u) * v
+    ph, k1, k2 = r.uniform(0, 6, 3), 2 * math.pi * max(4, round((w + d) * 2 / 0.62)) / n, 2 * math.pi * max(3, round((w + d) * 2 / 1.5)) / n
+    fold = np.array([0.55 * (1 - abs(math.sin(i * k1 / 2 + ph[0] + 0.7 * math.sin(i * k2 + ph[1])))) ** 1.6 + 0.45 * (0.5 + 0.5 * math.sin(i * k2 + ph[2])) for i in range(n)])
+    hem = r.uniform(0.0, 0.05, n) + 0.10 * (np.sin(np.arange(n) * k2 + ph[0]) > 0.55)
+    rows = []
+    for e in (0.0, 0.3, 0.58, 0.82, 0.94):
+        rows.append([(p[0] * e, p[1] * e, top(p[0] * e, p[1] * e)) for p in loop])
+    for e, drop in ((0.985, 0.025), (1.0, 0.085)):
+        rows.append([(p[0] * e, p[1] * e, top(p[0], p[1]) - drop) for p in loop])
+    for q in (0.22, 0.48, 0.74, 1.0):
+        rows.append([(p[0] + p[2] * (0.02 + q * (0.03 + 0.17 * fold[i])), p[1] + p[3] * (0.02 + q * (0.03 + 0.17 * fold[i])), (top(p[0], p[1]) - 0.085) * (1 - q) + hem[i] * q) for i, p in enumerate(loop)])
     with s.turn(x, y, z, yaw):
-        P = [[(a, b, top(i / (nx - 1), j / (ny - 1)) - 0.10 * (max(abs(a) / (w / 2), abs(b) / (d / 2)) > 0.97)) for j, b in enumerate(hy)] for i, a in enumerate(hx)]
-        grid(s, m, P, True)
-        rim = [P[i][0] for i in range(nx)] + [P[nx - 1][j] for j in range(1, ny)] + [P[i][ny - 1] for i in range(nx - 2, -1, -1)] + [P[0][j] for j in range(ny - 2, -1, -1)]
-        rows, n = [rim], len(rim)
-        foot = r.uniform(0.0, 0.16, n)
-        foot[-1] = foot[0]
-        ph = r.uniform(0, 6)
-        for t in (0.35, 0.7, 1.0):
-            q = []
-            for i, (a, b, c) in enumerate(rim):
-                k = math.hypot(a, b) or 1
-                e = 0 if i == n - 1 else i
-                o = t * (0.05 + 0.07 * math.sin(e * 1.9 + ph) + 0.035 * math.sin(e * 0.7))
-                q.append((a + a / k * o, b + b / k * o, c * (1 - t) + foot[i] * t))
-            rows.append(q)
-        grid(s, m, rows, False)
+        grid(s, m, [R + R[:1] for R in rows], False)
         with s.near(60):
-            for a in np.linspace(-w / 2 + 0.4, w / 2 - 0.4, max(2, round(w / 1.1))):
-                i = int(np.argmin(abs(hx - a)))
-                pts = [(hx[i], -d / 2 - 0.15, 0.1), (hx[i], -d / 2 - 0.05, P[i][0][2])] + [(hx[i], P[i][j][1], P[i][j][2] + 0.015) for j in range(1, ny - 1, 2)] + [(hx[i], d / 2 + 0.05, P[i][ny - 1][2]), (hx[i], d / 2 + 0.15, 0.1)]
-                s.tube("Rope", pts, 0.011, 4)
+            for a in np.linspace(-w / 2 + 0.45, w / 2 - 0.45, max(2, round(w / 1.2))):
+                f = [min(rows[k], key=lambda p: abs(p[0] - a) + (0 if p[1] < 0 else 99)) for k in range(len(rows) - 1, 5, -1)]
+                g = [min(rows[k], key=lambda p: abs(p[0] - a) + (0 if p[1] > 0 else 99)) for k in range(6, len(rows))]
+                o = lambda p, q: (a, p[1] + 0.02 * q, p[2] + 0.012)
+                s.tube("Rope", [o(p, -1) for p in f] + [(a, v, top(a, v) + 0.014) for v in np.linspace(-d / 2 + 0.15, d / 2 - 0.15, 5)] + [o(p, 1) for p in g], 0.011, 4)
+
+
+def coil(s, x, y, z=G, r=0.40, turns=4.6, t=0.03):
+    """A mooring line flaked down on itself."""
+    n = int(turns * 13)
+    s.tube("Rope", [(x + (r - 0.022 * (i // 13 % 3) + 0.012 * math.sin(i * 1.7)) * math.cos(i * 2 * math.pi / 13), y + (r - 0.022 * (i // 13 % 3) + 0.012 * math.cos(i * 2.3)) * math.sin(i * 2 * math.pi / 13), z + t + i / 13 * t * 1.5) for i in range(n)] + [(x + r + 0.35, y + 0.15, z + t), (x + r + 0.8, y - 0.1, z + t)], t, 6, caps=True)
 
 
 # ---------------------------------------------------------------- for looking only
@@ -684,7 +710,7 @@ def look():
 
 
 THRIFT = {"Tar roof": "Slate", "Stucco cream": "Dressed stone", "Paint colour": "Paint dark", "Concrete": "Dressed stone", "Street cast": "Ironwork", "Granite": "Granite kerb", "Brick buff": "Brick soot", "Street timber": "Old timber", "Street steel": "Zinc", "Steel": "Zinc", "Street concrete": "Dressed stone", "Chrome": "Zinc", "Black trim": "Paint dark", "Cabin": "Paint dark", "Car glass": "Window glass",
-          "Headlamp": "Window glass", "Red lens": "Hull plate", "Brake lens": "Hull plate", "Amber lens": "Hull plate", "Traffic sheet": "Paint cream", "Tyre": "Street rubber", "Stucco red": "Brick red", "Rope": "Street sheeting",
+          "Headlamp": "Window glass", "Red lens": "Hull plate", "Brake lens": "Hull plate", "Amber lens": "Hull plate", "Traffic sheet": "Paint cream", "Tyre": "Street rubber", "Stucco red": "Brick soot", "Rope": "Street sheeting",
           "Crane paint": "Hull plate", "Street bark dark": "Street bark", "Street earth": "Street bark"}
 
 
@@ -694,6 +720,15 @@ def far(objs, m=FAR):
         if not o.get("reach"):
             o["reach"] = m
     return objs
+
+
+def thin(book):
+    """Give a reach to kit meshes that have none: {start of the object's name: metres}."""
+    for o in K.C.scene.objects:
+        if o.type == "MESH" and not o.get("reach"):
+            for k, m in book.items():
+                if o.name.startswith(k):
+                    o["reach"] = m
 
 
 def thrift(more={}, keep=()):
@@ -709,6 +744,33 @@ def thrift(more={}, keep=()):
             used |= {m.name for m in o.data.materials if m}
     for k in [k for k in MATS if k not in used]:
         del MATS[k]
+
+
+def split(most=3.0):
+    """Cut big faces up. The bake asks of every triangle whether it can be seen, at two spots only, and throws a long wall away if a pier stands before both."""
+    import bmesh
+    for o in K.C.scene.objects:
+        if o.type != "MESH" or o.get("ground") or o.name.startswith("Backdrop") or len(o.modifiers):
+            continue
+        road = {i for i, m in enumerate(o.data.materials) if m and MATS.get(m.name, {}).get("kind") in ("road", "glass", "glow", "cut", "rooms")}
+        big = lambda q: q.material_index not in road and q.calc_area() > most
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        for _ in range(9):
+            q = [f for f in bm.faces if big(f)]
+            if not q:
+                break
+            if any(len(f.verts) > 3 for f in q):
+                q = [f for f in bmesh.ops.triangulate(bm, faces=[f for f in q if len(f.verts) > 3])["faces"]] + [f for f in q if f.is_valid and len(f.verts) == 3]
+                q = [f for f in set(q) if big(f)]
+            e = {max(f.edges, key=lambda e: e.calc_length()) for f in q}
+            if not e:
+                break
+            bmesh.ops.subdivide_edges(bm, edges=list(e), cuts=1)
+            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) == 4 and any(not l.is_convex or abs(l.calc_angle() - math.pi) < 1e-3 for l in f.loops)])
+        bm.to_mesh(o.data)
+        bm.free()
 
 
 def tally():

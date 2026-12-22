@@ -280,13 +280,24 @@ def fish_stack(s, x, y, n, c, yaw=0.0, seed=0, ice=False, z=0.0):
         fish_box(s, x + r.uniform(-0.015, 0.015), y + r.uniform(-0.015, 0.015), z + i * 0.225, yaw + r.uniform(-1.6, 1.6), c if r.random() < 0.88 else r.choice(("navy", "red", "grey", "yellow", "teal")), ice and i == n - 1, inside=i == n - 1)
 
 
+NETTING = []                                               # [(material, uv box)]: a block with a net on its sheet puts it here
+
+
 def pot(s, x, y, z, yaw=0.0, L=0.72):
     """A lobster pot: a flat base, three hoops, netting."""
     with s.turn(x, y, z, yaw):
         s.box("Old timber", -L / 2, L / 2, -0.23, 0.23, 0, 0.03)
         a_ = [(0.22 * math.cos(a), 0.03 + 0.34 * math.sin(a)) for a in np.linspace(0, math.pi, 7)]
         v = [(q, a, b) for q in (-L / 2 + 0.03, L / 2 - 0.03) for a, b in a_]
-        s.add("Net", v, [(i, i + 7, i + 8, i + 1)[::-1] for i in range(6)]); s.prism("Net", a_, -L / 2 + 0.028, L / 2 - 0.028, axis="x", sides=False, ends=2)
+        f = [(i, i + 7, i + 8, i + 1)[::-1] for i in range(6)]
+        if NETTING:                                            # real meshes: you see the hoops through them
+            m, (u0, v0, u1, v1) = NETTING[0]; k = (u1 - u0) * 0.22; h_ = (v1 - v0) * 0.10
+            s.add(m, v, f, uv=[[(u0 + 0.05 + k, v0 + 0.05 + (i + 1) * h_), (u0 + 0.05 + k, v0 + 0.05 + (i + 2) * h_), (u0 + 0.05, v0 + 0.05 + (i + 2) * h_), (u0 + 0.05, v0 + 0.05 + (i + 1) * h_)] for i in range(6)])
+            for e in (0, 7):
+                q = [(e, e + i, e + i + 1, -1) for i in range(1, 6)]; uvq = lambda j: (u0 + 0.3 + v[j][1] * 0.35, v0 + 0.06 + v[j][2] * 0.55)
+                s.add(m, v, q, uv=[[uvq(a), uvq(b), uvq(c), uvq(a)] for a, b, c, _ in q])
+        else:
+            s.add("Net", v, f); s.prism("Net", a_, -L / 2 + 0.028, L / 2 - 0.028, axis="x", sides=False, ends=2)
         with s.near(40):
             for q in (-L / 2 + 0.02, 0, L / 2 - 0.02):
                 s.tube("Rope", [(q, a * 1.03, b * 1.02) for a, b in a_], 0.014, 5)
@@ -334,9 +345,14 @@ def rock(seed, r=1.0):
     return v, f
 
 
+def _far(s, k):
+    with s.near(170):
+        s.add("Sea rock", *rock(40 + k))
+
+
 def boulder(k, x, y, z, r, rng):
     e = Matrix.Rotation(rng.uniform(0, 6.28), 4, "Z") @ Matrix.Rotation(rng.uniform(-0.5, 0.5), 4, "X") @ Matrix.Rotation(rng.uniform(-0.4, 0.4), 4, "Y")
-    return stamp(f"Boulder {k}", lambda s: s.add("Sea rock", *rock(40 + k)), x, y, z, 0, r, e)
+    return stamp(f"Boulder {k}", lambda s: _far(s, k), x, y, z, 0, r, e)
 
 
 def _block_mesh(c=0.07, h=0.5):
@@ -663,7 +679,7 @@ def globe_lamp(s, h=2.75, arms=2, lit=True):
             with s.near(45):
                 s.tube("Ironwork", [(q * (0.17 + 0.09 * math.cos(a) * (1 - a / 9)), 0, h - 0.33 + 0.09 * math.sin(a) * (1 - a / 9)) for a in np.linspace(0, 7.0, 12)], 0.009, 4)
         s.lathe("Ironwork", x, 0, [(0.03, z - 0.05), (0.085, z - 0.01), (0.09, z + 0.02), (0.06, z + 0.03)], 10)
-        s.lathe(g, x, 0, [(0.065, z + 0.02), (0.135, z + 0.07), (0.17, z + 0.16), (0.155, z + 0.26), (0.09, z + 0.33), (0.03, z + 0.35)], 12)
+        s.lathe(g, x, 0, [(0.065, z + 0.02), (0.125, z + 0.055), (0.162, z + 0.11), (0.172, z + 0.175), (0.158, z + 0.24), (0.118, z + 0.30), (0.06, z + 0.34), (0.03, z + 0.35)], 18)
         s.lathe("Ironwork", x, 0, [(0.075, z + 0.335), (0.06, z + 0.36), (0.02, z + 0.39), (0.012, z + 0.45), (0.001, z + 0.46)], 8)
     return P
 
@@ -685,7 +701,7 @@ def festoon(s, a, b, n=9, sag=0.42, dead=0.12):
     for i in range(n):
         x, y, z = p((i + 0.5) / n)
         ok = s.rng.random() > dead
-        s.lathe("Festoon bulb" if ok else "Lamp opal dead", x, y, [(0.001, z - 0.115), (0.036, z - 0.075), (0.022, z - 0.028)], 5)
+        s.lathe("Festoon bulb" if ok else "Lamp opal dead", x, y, [(0.001, z - 0.118), (0.024, z - 0.108), (0.037, z - 0.078), (0.031, z - 0.05), (0.020, z - 0.028)], 7)
         with s.near(40):
             s.lathe("Ironwork", x, y, [(0.022, z - 0.03), (0.024, z + 0.004), (0.001, z + 0.006)], 5)
 

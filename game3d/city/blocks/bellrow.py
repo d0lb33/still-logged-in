@@ -10,6 +10,7 @@ import _bell_kit as B  # noqa: E402
 from _bell_diner import diner  # noqa: E402
 
 b = block("bellrow")
+B.own_names()
 yard(bpy.data.materials["Street setts"])        # the yard is cobbled; the same floor runs on under the houses
 bell, harbour, exchange, lantern = (fronts(r)[0] for r in ("bell", "harbour", "exchange", "lantern"))
 ROOFS = ("chimney", "tank")                # what shows over a parapet from the street; pipes and fans would only cost
@@ -65,12 +66,11 @@ with on(harbour, 23.2): shops.hotel_sign("HOTEL", 0.52, z=4.9, color="red", tag=
 with on(harbour, 47.8): shops.clock_sign(z=3.5)
 with on(lantern, 53.3): shops.blade_sign("FISH", z=2.95, shape="oval", paint="navy", lit=True)
 with on(lantern, 29.0 - 0.2): shops.blade_sign("COATS", z=3.0, paint="oxblood")
-with at(56.2 + 6.2, 9.0, G): shops.painted_wall_ad("soap", 4.8, 5.2)
 
-B.string((56.2, 39.0, 6.6), (39.8, 39.0, 6.6), 7, seed=1)
-B.string((56.2, 30.0, 6.6), (39.8, 30.0, 6.6), 8, seed=2)
-B.string((56.2, 19.5, 6.6), (39.8, 19.5, 6.6), 7, seed=3)
-B.string((56.2, 11.0, 6.6), (39.8, 11.0, 6.6), 8, seed=4)
+B.string((56.2, 38.55, 6.8), (39.8, 39.15, 6.6), 7, seed=1)
+B.string((56.09, 30.3, 6.6), (39.8, 30.0, 6.6), 8, seed=2)
+B.string((56.19, 19.0, 6.6), (39.8, 19.5, 6.6), 7, seed=3)
+B.string((56.2, 11.25, 6.6), (39.8, 11.65, 6.6), 8, seed=4)
 
 # ---------------------------------------------------------------- on the pavements
 with near(70):
@@ -114,6 +114,12 @@ shot("exchange", (143.0, -8.0, 1.4), (131.0, 26.0, 6.0), 22)
 shot("lantern", (128.0, 62.5, 1.4), (92.0, 53.0, 4.6), 22)
 shot("yard", (91.0, 9.0, 1.76), (93.0, 34.0, 3.2), 20)
 shot("yard2", (100.5, 43.0, 1.76), (88.0, 18.0, 2.6), 20)
+shot("mid", (45.5, 45.0, 1.4), (55.5, 30.0, 4.4), 20)
+shot("front", (43.0, 24.0, 1.76), (56.2, 25.0, 4.0), 18)
+shot("stalls", (52.9, 40.5, 1.76), (56.6, 47.5, 1.5), 22)
+shot("alley", (99.0, 57.5, 1.76), (98.6, 30.0, 2.2), 24)
+shot("gate", (89.6, -6.5, 1.5), (90.6, 20.0, 2.4), 26)
+shot("exch2", (136.5, 47.0, 1.4), (130.0, 12.0, 4.2), 22)
 shot("over", (93.0, -30.0, 62.0), (93.0, 25.0, 0.0), 32)
 shot("overn", (93.0, 110.0, 62.0), (93.0, 27.0, 0.0), 32)
 B.flat_iron()
@@ -122,6 +128,8 @@ B.forty()
 B.lofty()
 B.lofty(11.0, 61.0)
 B.crevices()
+B.whole(B.WALLS + ("Diner", "Wing", "Roof sign"))
+B.held([(56.2, 38.55, 6.8, 1), (56.2, 30.3, 6.6, 1), (56.2, 19.0, 6.6, 1), (56.2, 11.25, 6.6, 1)])
 B.report()
 if "WHO" in __import__('os').environ:
     from collections import Counter

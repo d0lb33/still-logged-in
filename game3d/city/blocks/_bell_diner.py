@@ -57,7 +57,7 @@ def cut_path(path, x0, x1):
 
 
 def stool(b, x, y):
-    b.lathe([(0.17, 0.02), (0.155, 0.04), (0.028, 0.06), (0.026, 0.66), (0.17, 0.67), (0.172, 0.72)], x, y, 0, "chip:silver", 9); b.lathe([(0.172, 0.72), (0.16, 0.755), (0, 0.775)], x, y, 0, "chip:red", 9, 60)
+    b.lathe([(0.17, 0.02), (0.155, 0.04), (0.028, 0.06), (0.026, 0.66), (0.17, 0.67), (0.172, 0.72)], x, y, 0, "chip:silver", 11); b.lathe([(0.172, 0.72), (0.16, 0.755), (0, 0.775)], x, y, 0, "chip:red", 11, 80)
 
 
 def bench(b, x, face, seat="chip:oxblood", w=1.15):
@@ -132,16 +132,19 @@ def diner(name="THE LATE PLATE", seed=4):
     dx, dw = (DOOR[0] + DOOR[1]) / 2, DOOR[1] - DOOR[0]
     b.box(dx, 0.02, 0.0, dw, 0.44, 0.045, "tile")
     b.box(dx, 0.12, 2.22, dw, 0.09, 0.05, "steel"); b.pane(dx, 0.12, 2.27, dw - 0.06, GLASS1 - 2.27)
-    for s in (-1, 1):
-        x = dx + s * dw / 4
-        b.pane(x, 0.12, 0.30, dw / 2 - 0.14, 1.88)
-        for q in (-1, 1):
-            b.box(x + q * (dw / 4 - 0.045), 0.12, 0.05, 0.075, 0.05, 2.16, "steel", skip="ud")
-        b.box(x, 0.12, 0.05, dw / 2 - 0.12, 0.05, 0.26, "steel", skip="d"); b.box(x, 0.12, 2.13, dw / 2 - 0.12, 0.05, 0.08, "steel")
-        f.tube([(x - s * 0.24, 0.10, 0.85), (x - s * 0.24, 0.03, 0.88), (x - s * 0.24, 0.03, 1.42), (x - s * 0.24, 0.10, 1.45)], 0.012, "steel", 6)
-        f.pic("sticker.pull", x + s * 0.04, 0.115, 1.12, 0.14)
-        f.box(x, 0.09, 0.09, dw / 2 - 0.16, 0.012, 0.18, "brass", 0.003)
-    f.pic("card.open", dx - dw / 4 + 0.05, 0.112, 1.55, 0.22)
+    for s in (-1, 1):                                            # both leaves hooked back into the room: come in out of the rain
+        with b.at(dx + s * (dw / 2 - 0.03), 0.14, 0, -s * 88), f.at(dx + s * (dw / 2 - 0.03), 0.14, 0, -s * 88):
+            x = -s * dw / 4
+            b.pane(x, 0.0, 0.30, dw / 2 - 0.14, 1.88)
+            for q in (-1, 1):
+                b.box(x + q * (dw / 4 - 0.045), 0.0, 0.05, 0.075, 0.05, 2.16, "steel", skip="ud")
+            b.box(x, 0.0, 0.05, dw / 2 - 0.12, 0.05, 0.26, "steel", skip="d"); b.box(x, 0.0, 2.13, dw / 2 - 0.12, 0.05, 0.08, "steel")
+            for e in (-1, 1):
+                f.tube([(x - s * 0.24, e * 0.02, 0.85), (x - s * 0.24, e * 0.09, 0.88), (x - s * 0.24, e * 0.09, 1.42), (x - s * 0.24, e * 0.02, 1.45)], 0.012, "steel", 6)
+            f.pic("sticker.pull", x + s * 0.04, -0.006, 1.12, 0.14)
+            f.box(x, -0.031, 0.09, dw / 2 - 0.16, 0.012, 0.18, "brass", 0.003)
+            if s < 0:
+                f.pic("card.open", x + 0.05, -0.008, 1.55, 0.22)
     f.box(dx, -0.45, 0.0, 1.15, 0.60, 0.014, "chip:charcoal", 0.004)
 
     # ---- roof and back walls

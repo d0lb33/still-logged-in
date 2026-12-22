@@ -29,27 +29,27 @@ def girder(y, out, x0=WX - 0.15, x1=EX + 0.15, top=1.42, low=-0.98):
     """A riveted plate girder at y; out is +1 when the footway is on its +y side."""
     n = 14
     with s.turn(0, y, 0, 0):
-        s.box("Hull black", x0, x1, -0.02, 0.02, low, top, "")
+        s.box("Verdigris", x0, x1, -0.02, 0.02, low, top, "")
         rise = lambda t: 0.0
         for z, k in ((top, 0.21), (low, 0.21)):
-            s.box("Hull black", x0, x1, -k, k, z - 0.035, z + 0.035, "")
-            s.box("Hull black", x0 + 3.2, x1 - 3.2, -k + 0.02, k - 0.02, z + 0.035, z + 0.06, "b")
+            s.box("Verdigris", x0, x1, -k, k, z - 0.035, z + 0.035, "")
+            s.box("Verdigris", x0 + 3.2, x1 - 3.2, -k + 0.02, k - 0.02, z + 0.035, z + 0.06, "b")
             for q in (-1, 1):
                 a = z - 0.035 if z > 0 else z + 0.035
-                s.box("Hull black", x0, x1, min(q * 0.02, q * 0.13), max(q * 0.02, q * 0.13), min(a, a - 0.02 * (1 if z > 0 else -1)), max(a, a - 0.02 * (1 if z > 0 else -1)), "")
-                s.box("Hull black", x0, x1, min(q * 0.02, q * 0.036), max(q * 0.02, q * 0.036), *((z - 0.16, z - 0.035) if z > 0 else (z + 0.035, z + 0.16)), "")
-                rivets(s, "Hull black", (x0 + 0.1, q * 0.036, z - 0.10 if z > 0 else z + 0.10), (x1 - 0.1, q * 0.036, z - 0.10 if z > 0 else z + 0.10), 0.13, (0, q, 0), 0.017, 26)
+                s.box("Verdigris", x0, x1, min(q * 0.02, q * 0.13), max(q * 0.02, q * 0.13), min(a, a - 0.02 * (1 if z > 0 else -1)), max(a, a - 0.02 * (1 if z > 0 else -1)), "")
+                s.box("Verdigris", x0, x1, min(q * 0.02, q * 0.036), max(q * 0.02, q * 0.036), *((z - 0.16, z - 0.035) if z > 0 else (z + 0.035, z + 0.16)), "")
+                rivets(s, "Verdigris", (x0 + 0.1, q * 0.036, z - 0.10 if z > 0 else z + 0.10), (x1 - 0.1, q * 0.036, z - 0.10 if z > 0 else z + 0.10), 0.13, (0, q, 0), 0.017, 26)
             for q in (-1, 1):
-                rivets(s, "Hull black", (x0 + 0.1, q * 0.15, z + 0.035), (x1 - 0.1, q * 0.15, z + 0.035), 0.13, (0, 0, 1), 0.017, 20)
+                rivets(s, "Verdigris", (x0 + 0.1, q * 0.15, z + 0.035), (x1 - 0.1, q * 0.15, z + 0.035), 0.13, (0, 0, 1), 0.017, 20)
         for i in range(n + 1):
             x = x0 + (x1 - x0) * i / n
             for q in (-1, 1):
-                s.box("Hull black", x - 0.05, x + 0.05, min(q * 0.02, q * 0.034), max(q * 0.02, q * 0.034), low + 0.035, top - 0.035, "tb")
-                s.box("Hull black", x - 0.008, x + 0.008, min(q * 0.03, q * 0.15), max(q * 0.03, q * 0.15), low + 0.035, top - 0.035, "tb")
+                s.box("Verdigris", x - 0.05, x + 0.05, min(q * 0.02, q * 0.034), max(q * 0.02, q * 0.034), low + 0.035, top - 0.035, "tb")
+                s.box("Verdigris", x - 0.008, x + 0.008, min(q * 0.03, q * 0.15), max(q * 0.03, q * 0.15), low + 0.035, top - 0.035, "tb")
                 for e in (-0.033, 0.033):
-                    rivets(s, "Hull black", (x + e, q * 0.034, low + 0.2), (x + e, q * 0.034, top - 0.2), 0.13, (0, q, 0), 0.015, 22)
+                    rivets(s, "Verdigris", (x + e, q * 0.034, low + 0.2), (x + e, q * 0.034, top - 0.2), 0.13, (0, q, 0), 0.015, 22)
                 if i in (4, 7, 10):                                          # plates join under a cover strip
-                    s.box("Hull black", x - 0.17, x + 0.17, min(q * 0.02, q * 0.029), max(q * 0.02, q * 0.029), low + 0.16, top - 0.16, "")
+                    s.box("Verdigris", x - 0.17, x + 0.17, min(q * 0.02, q * 0.029), max(q * 0.02, q * 0.029), low + 0.16, top - 0.16, "")
 
 
 def rail(a, b, z=G, h=1.12, m="Ironwork"):
@@ -105,14 +105,14 @@ for y0, y1 in ((-4.36, -2.30), (-26.10, -24.10)):  # the footways: planks of sto
     deck([(WX - 0.1, y0 + 0.02), (EX + 0.1, y0 + 0.02), (EX + 0.1, y1 - 0.02), (WX - 0.1, y1 - 0.02)])
 for i in range(15):                                # below: cross girders and the trough the road lies in
     x = WX - 0.15 + 20.3 * i / 14
-    Q.ibeam(s, "Hull black", (x, YS + 0.03, -0.62), (x, YN - 0.03, -0.62), 0.22, 0.52)
+    Q.ibeam(s, "Hull plate", (x, YS + 0.03, -0.62), (x, YN - 0.03, -0.62), 0.22, 0.52)
     with s.near(60):
         for y in (YS + 0.05, YN - 0.05):
             o = 1 if y < -14 else -1
             s.prism("Hull black", [(y, -0.92), (y + o * 0.5, -0.88), (y, 0.0 - 0.38 + 0.3)][::o], x - 0.01, x + 0.01, "x", ends=2)
-s.quad("Hull black", (WX, YN - 0.02, -0.355), (EX, YN - 0.02, -0.355), (EX, YS + 0.02, -0.355), (WX, YS + 0.02, -0.355))
+s.quad("Hull plate", (WX, YN - 0.02, -0.355), (EX, YN - 0.02, -0.355), (EX, YS + 0.02, -0.355), (WX, YS + 0.02, -0.355))
 for y in np.linspace(YS + 2.4, YN - 2.4, 6):
-    Q.ibeam(s, "Hull black", (WX, y, -0.50), (EX, y, -0.50), 0.14, 0.26)
+    Q.ibeam(s, "Hull plate", (WX, y, -0.50), (EX, y, -0.50), 0.14, 0.26)
 for y, r in ((-7.4, 0.17), (-8.0, 0.09)):          # the mains cross with the road
     s.tube("Rust iron", [(WX, y, -1.06), (EX, y, -1.06)], r, 8)
 for x, yaw in ((WX, 90), (EX, -90)):               # abutments: cut stone to the dock floor, a bearing shelf, pads
@@ -133,6 +133,10 @@ for x in (WX - 0.62, EX + 0.62):
         pier(x, y, w=0.94)
 with s.turn(EX + 0.62, YN + 0.02 + 0.47, 0, 180):  # its plate, read from the towpath
     word(s, "bridge", 0, 0.62, w=0.62, y=-0.014)
+
+for x, y, yaw in ((EX, -9.0, -90), (EX, -19.0, -90), (WX, -14.0, 90)):          # lamps under it, for the lightermen
+    with s.turn(x, y, 0, yaw):
+        Q.bulkhead(s, 0, -1.32, 0.0, 420)
 
 # ================================================================ Park Street bridge: three flat arches of the same stone as the quay
 Y0, Y1 = 140.75, 159.25                            # outer faces
@@ -214,6 +218,10 @@ for x in (WX - 0.62, EX + 0.62):
     for y, o in ((Y0 + 0.22, 1), (Y1 - 0.22, -1)):
         pier(x, y, w=0.94)
 
+for x, y, yaw in ((EX, 146.0, -90), (EX, 154.0, -90), (spans[0][1], 146.0, -90), (spans[2][0], 143.6, 90), (spans[1][1], 151.0, -90)):
+    with s.turn(x, y, 0, yaw):
+        Q.bulkhead(s, 0, -1.28 if x == EX else -1.45, -0.02, 260)
+
 # ================================================================ the towpath
 with s.turn(EX, 140.3, 0, -90):
     Q.quay_wall(s, 142.4, ladders=(18.0, 57.0, 95.0, 128.0), skip=[(24, 45), (78, 97)])
@@ -258,7 +266,7 @@ def narrowboat(L=15.5, hull="Hull black", cabin="Hull plate", name="patience", l
             for z in (0.06, H - 0.60 - 0.09):
                 s.box("Paint cream", 0.08, l - 0.08, -0.008, 0, z, z + 0.022, "k")
     roof = [(-0.96, H), (-0.5, H + 0.07), (0, H + 0.09), (0.5, H + 0.07), (0.96, H)]
-    s.prism("Slate", [(y, z) for y, z in roof] + [(0.96, H - 0.05), (-0.96, H - 0.05)], k0 - 0.12, k1 + 0.10, "x", ends=2)
+    s.prism(hull, [(y, z) for y, z in roof] + [(0.96, H - 0.05), (-0.96, H - 0.05)], k0 - 0.12, k1 + 0.10, "x", ends=2)
     for x, m_ in ((k0, 0), (k1, 1)):
         with s.turn(x, 0.90 if not m_ else -0.90, 0.60, -90 if not m_ else 90):
             s.wall(cabin, 0, 1.8, 0, H - 0.6)
@@ -314,7 +322,7 @@ rows = [
 ]
 for i, (y, w, d, n, style, more) in enumerate(rows):
     with ferry(y):
-        F.building(w, d, n, style, 31 + i * 3, "doors", back=True, fire=0, oriel=0, balcony=0, porch=1 if i in (1, 4, 6, 9) else 0, stoop=0.3 if style != "harbour" else 0.0, **more)
+        F.building(w, d, n, style, 31 + i * 3, "doors", back=True, fire=0, oriel=0, balcony=0, porch=1 if i in (0, 1, 3, 4, 5, 6, 8, 9) else 0, stoop=0.3 if style != "harbour" else 0.0, **more)
 with at(E, N, G, 180):                             # the corner of Park Street
     F.building(8.2, 10.0, 3, "stucco", 12, "doors", corner="left", right=6.5, back=True, wall="Brick soot", lit=0.35, fire=0, oriel=0, balcony=0, porch=1)
 with at(E - 8.2, N, G, 180):                       # the toll cottage
@@ -340,8 +348,11 @@ with s.turn(E, Y0B, G, 90):
     L = Y1B - Y0B
     F.wall_strip(s, 29.5, 2.3, "Brick soot", gaps=[(17.0, 22.4)])
     F.gate(s, 5.2, 2.5, 19.7, 0.15, "timber", None, 84, True)
-    word(s, "boatyard", 8.6, 1.0, w=4.6, y=-0.03)
-    word(s, "mended", 8.6, 0.42, w=3.2, y=-0.03)
+    s.box("Old timber", 6.2, 11.0, -0.16, -0.12, 0.96, 1.74, ""); s.box("Old timber", 6.95, 10.25, -0.16, -0.12, 0.40, 0.86, "")
+    for x in (6.5, 8.6, 10.7):
+        s.box("Old timber", x - 0.05, x + 0.05, -0.12, 0.0, 0.42 if x == 8.6 else 1.0, 1.70, "")
+    word(s, "boatyard", 8.6, 1.0, w=4.6, y=-0.172)
+    word(s, "mended", 8.6, 0.42, w=3.2, y=-0.172)
     Q.shade_lamp(s, 8.6, 2.25, -0.02, 0.75, 170)
 with s.turn(W, Y1B, G, -90):                                                                         # open to the towpath, but for posts and a chain
     for x in np.arange(13.6, 43.3, 2.3):
@@ -386,7 +397,7 @@ with s.turn(SHED[0], SHED[2], G):                                               
             strut(s, "Old timber", (w / 2 + q * (w / 2 - 0.5), y, h), (w / 2, y, h + r - 0.1), 0.12, 0.18)
     for x in (4.2, 9.4):
         s.box("Zinc", x - 0.7, x + 0.7, 3.9, 4.1, h - 0.42, h - 0.30, ""); s.tube("Street cold tube", [(x - 0.62, 4.0, h - 0.45), (x + 0.62, 4.0, h - 0.45)], 0.022, 6, caps=True)
-        Q.lamp(s, (x, 4.0, h - 0.55), WHITE, 230, 0.3, "spot", (x, 3.4, 0), 165)
+        Q.lamp(s, (x, 4.0, h - 0.55), kelvin(3200), 300, 0.3, "spot", (x, 3.4, 0), 165)
     s.box("Old timber", 0.35, 1.15, 5.2, 11.6, 0.86, 0.93, ""); s.box("Old timber", 0.4, 1.1, 5.4, 11.4, 0.2, 0.26, "")
     for y in (5.4, 8.4, 11.4):
         for x in (0.42, 1.08):
@@ -445,7 +456,7 @@ with s.turn(HX, HY, G + 0.62, 97):                                              
     s.tube("Old timber", [(1.9, 0, 2.2), (1.9, 0, 6.2)], 0.075, 7, caps=True)
     for q in (-1, 1):
         s.tube("Ironwork", [(1.9, 0, 6.0), (0.4, q * 1.5, 2.55)], 0.010, 3)
-    s.tube("Ironwork", [(1.9, 0, 6.0), (5.9, 0, 3.3)], 0.010, 3)
+    s.tube("Ironwork", [(1.9, 0, 6.0), (6.42, 0, 3.10)], 0.010, 3)
     for i in (3, 8, 13, 18):                                                                         # keel blocks and shores
         x = -5.8 + 11.6 * i / 22
         for z in (0, 1, 2):
@@ -522,9 +533,15 @@ shot("across2", (-223.0, 132.0, 1.76), (-200, 104, 2.0), 24)
 shot("park", (-200.9, 131.0, 1.76), (-213, 142, -0.6), 22)
 shot("park2", (-196, 147, 1.3), (-222, 153, 1.4), 22)
 shot("boat", (-201.2, 101.0, 1.7), (-203.6, 110, -0.8), 28)
+shot("belly", (-203.2, 6.0, 0.9), (-212, -14, -0.9), 24)
+shot("shed", (-193.5, 70.2, 1.76), (-191.5, 84, 2.0), 22)
+shot("toll", (-196, 152, 1.3), (-193, 138, 4.0), 22)
 shot("above", (-246, 10, 44), (-196, 66, 0), 28)
 shot("above2", (-160, 158, 46), (-200, 92, 0), 28)
-Q.thrift()
+Q.thin({"Facade Paint cream": 170, "Facade Ironwork": 150, "Facade Stucco red": 200, "Westbank Ironwork": 170, "Street tree": 200, "Street shrub": 120, "Street bench": 120, "Street hydrant": 90, "Street mailbox": 120, "Street bin": 100, "Street pallets": 120})
+Q.thrift({"Neon dead": "Paint dark", "Neon white": "Lantern mantle", "Neon amber": "Lantern mantle", "Shop brass": "Zinc", "Shop steel": "Zinc", "Shop tile": "Dressed stone", "Shop paint black": "Paint dark", "Shop paint green": "Verdigris",
+          "Brick red": "Brick soot", "Street rubber": "Paint dark", "Tyre": "Paint dark", "Drain iron": "Ironwork", "Works light": "Curtain lit", "Street cold tube": "Lantern mantle", "Street bark": "Old timber", "Street bark dark": "Old timber", "Street earth": "Old timber"})
 Q.look()
+Q.split()
 Q.tally()
 finish()

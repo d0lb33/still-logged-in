@@ -17,7 +17,7 @@ high = lambda n: 4 + 3.3 * (n - 1)
 s0 = exc.length - 13.4
 a = 180 - ((sea.yaw(0, 0.1) - exc.yaw) % 360)
 with exc.at(s0):
-    pub = F.corner_building(13.4, 12.4, a, 3, "stucco", 4, cut=2.6, ground="shops", side_ground="doors", ends=(high(3), high(4)), wall="Stucco blue", side="Brick common", lit=0.45, dish=0, balcony=0, shutters=0)
+    pub = F.corner_building(13.4, 12.4, a, 3, "stucco", 4, cut=2.6, ground="doors", side_ground="shops", ends=(high(3), high(4)), wall="Stucco blue", side="Brick common", lit=0.45, dish=0, balcony=0, shutters=0)
 pf = corner(exc, s0, pub, [("bar", dict(name="THE HALF FATHOM", state="open", seed=5, sign="painted", depth=0)), ("bar", dict(name="ALES & STOUT", state="shuttered", seed=8))])
 with pf(pub["sides"][1]):
     with at(1.85, 0, 0):
@@ -55,7 +55,10 @@ with sea.at(80.3 + 3.9, 3.0):
 
 spin = terrace(sea, 52.0, [dict(w=8.0, style="stucco", floors=4, seed=31, wall="Stucco cream", balcony=0, shutters=0, lit=0.3, side="Brick common", dish=0), dict(w=8.2, style="stucco", floors=4, seed=32, wall="Stucco cream", balcony=0, shutters=0, lit=0.35, side="Brick common", dish=0)], d=11)
 with house(spin[0], spin[0]["w"] - 0.05):                      # the name across both halves, over a canopy
-    shops.hotel_sign("SPINDRIFT", 0.60, 5.2, "red", dead=(6,))
+    shops.hotel_sign("SPINDRIFT", 0.60, 5.75, "red", dead=(6,))
+p0, p1 = sea.point(52.0, 0), sea.point(52.0, 11.0)
+with at(*p0.lerp(p1, 0.29), G, math.degrees(math.atan2(-(p1 - p0).y, -(p1 - p0).x))):    # what the end wall used to say
+    shops.painted_wall_ad("soap", 4.6, 5.2)
 for h in spin:                                                  # one long iron balcony each, to look at the weather from
     with house(h):
         F.balcony(h["w"] / 2, 4.36, h["w"] - 1.3, 0.9, "Dressed stone")
@@ -84,18 +87,18 @@ with sea.at(73.7, 0.6, soft=0.5):
         cx, cy, z0 = 4.8, 1.55, ice["top"] - 0.2
     bag = shops.Bag(random.Random(5))
     with at(-0.1, 1.9, 0):                                      # a cone four metres high: rolled wafer, three scoops, a flake
-        R, H0, z1 = 0.95, z0 + 0.35, z0 + 3.0
+        R, H0, z1 = 0.95, z0 + 1.5, z0 + 4.1
         bag.lathe([(0.05, H0), (0.10, H0 + 0.06), (R, z1), (R + 0.10, z1 + 0.05), (R + 0.10, z1 + 0.30), (R - 0.05, z1 + 0.32)], 0, 0, 0, "chip:tan", 20, 50)
         for k, (x, y, z, r, c) in enumerate(((-0.42, -0.12, z1 + 0.62, 0.74, "chip:pink"), (0.46, 0.04, z1 + 0.60, 0.72, "chip:cream"), (0.02, 0.0, z1 + 1.42, 0.70, "chip:mint"))):
             n = 9
             bag.lathe([(r * 0.86, -r * 0.55), (r * 1.10, -r * 0.42), (r * 1.06, -r * 0.24)] + [(r * math.cos(t), r * math.sin(t)) for t in np.linspace(0, 1.45, n)] + [(0, r)], x, y, z, c, 16, 70)
         with bag.at(0.42, 0, z1 + 1.55, 0, 0, 22):
             bag.lathe([(0.0, 0), (0.10, 0.0), (0.10, 1.05), (0.0, 1.08)], 0, 0, 0, "chip:brown", 8, 40)
-        bag.box(0, 0.0, z0 - 0.5, 0.16, 0.16, 1.2, "chip:charcoal")
+        bag.box(0, 0.0, z0 - 0.5, 0.16, 0.16, 2.3, "chip:charcoal")
         bag.box(0, 0.0, z0 - 0.62, 1.5, 1.5, 0.12, "chip:charcoal")
         for a_ in (40, 140, 220, 320):
             t = math.radians(a_)
-            bag.rod((math.cos(t) * R * 0.75, math.sin(t) * R * 0.75, z0 + 2.4), (math.cos(t) * 1.7, math.sin(t) * 1.3, z0 - 0.45), 0.016, "chip:charcoal", 4)
+            bag.rod((math.cos(t) * R * 0.75, math.sin(t) * R * 0.75, z0 + 3.5), (math.cos(t) * 1.7, math.sin(t) * 1.3, z0 - 0.45), 0.016, "chip:charcoal", 4)
         bag.done("Cone")
         fine = shops.Bag(random.Random(6))
         for k in range(14):                                     # the wafer's lattice
@@ -108,11 +111,8 @@ with sea.at(73.7, 0.6, soft=0.5):
         with near(70):
             fine.done("Cone wafer")
         bulbs([((R + 0.17) * math.cos(t), (R + 0.17) * math.sin(t), z1 + 0.18) for t in np.linspace(0, math.tau, 19)[:-1]], lit=(11, 14), r=0.05)
-        light("spot", (0.2, -2.4, z0 + 0.1), (1.0, 0.72, 0.45), 420, "night", 0.08, aim=(0, 0, z1 + 0.6), angle=62, blend=0.6, name="Cone light")
+        light("spot", (0.2, -2.4, z0 + 0.1), (1.0, 0.72, 0.45), 650, "night", 0.08, aim=(0, 0, z1 + 0.6), angle=62, blend=0.6, name="Cone light")
         box(0.2, -2.35, z0 - 0.02, 0.22, 0.18, 0.16, F.M("Ironwork"), 0.01, "Flood")
-    for x in (-3.4, -2.5):
-        with at(x, -0.75, 0):
-            pass
 
 # ---------------------------------------------------------------- the Gannet, on the point where Lantern Street meets the sea road
 ta = 180 - ((lan.yaw - sea.yaw(sea.length, 0.1)) % 360)
@@ -147,12 +147,27 @@ with gframe(cor):                                              # a glazed lookou
         s.flush("Lookout")
         light("point", (0, 0, 2.6), (1.0, 0.55, 0.22), 160, "night", 0.3, name="Lookout lamp")
 
+with gframe(cor):                                              # the way in: a half-round canopy on the drum, every other bulb still willing
+    mid_ = ln / 2; a_ = mid_ / rr
+    with at(math.sin(a_) * rr, rr - math.cos(a_) * rr, 0, math.degrees(a_)):
+        s = F.Soup("gannet canopy")
+        arc_ = [(1.75 * math.cos(q), -1.5 * math.sin(q) + 0.25) for q in np.linspace(0, math.pi, 13)]
+        arc_ = arc_[::-1]
+        s.prism("Paint dark", arc_, 3.22, 3.46, "z", ends=2)
+        s.sweep("Zinc", arc_, [(0.0, 3.20), (0.05, 3.20), (0.05, 3.27), (0.02, 3.30), (0.02, 3.38), (0.05, 3.41), (0.05, 3.48), (0.0, 3.48)], caps=False)
+        for sg in (-1, 1):
+            s.tube("Ironwork", [(sg * 0.9, 0.1, 4.7), (sg * 1.1, -0.95, 3.46)], 0.018, 5)
+        s.flush("Canopy")
+        ps = [(x * 0.82, (y - 0.25) * 0.82 + 0.1, 3.17) for x, y in arc_[1:-1]]
+        bulbs(ps, lit=(1, 2, 4, 5, 6, 8, 9), r=0.05)
+        light("area", (0, -0.7, 3.12), (1.0, 0.6, 0.28), 330, "night", 1.6, (0, -1.4, 0), size_y=1.0, name="Canopy light")
+
 # ---------------------------------------------------------------- Lantern Street
 with lan.at(24.6):
     t1 = F.building(10.4, 10.0, 4, "office60", 61, ground="shops", spandrel="Stucco red", side="Brick common", lit=0.3, room="home")
 for i, (x0, x1) in enumerate(t1["bays"]):
     with lan.at(24.6 + (x0 + x1) / 2):
-        shops.shopfront(x1 - x0, ("laundrette", "empty shop")[i % 2], state=("open", "empty")[i % 2], seed=60 + i, sign="box", depth=0)
+        shops.shopfront(x1 - x0, ("empty shop", "corner grocery")[i % 2], state=("empty", "shuttered")[i % 2], seed=60 + i)
 with lan.at(40.6):
     t2 = F.building(9.4, 10.5, 3, "stucco", 62, ground="shops", wall="Stucco red", side="Brick common", balcony=0, shutters=0.4)
 for i, (x0, x1) in enumerate(t2["bays"]):
@@ -161,10 +176,10 @@ for i, (x0, x1) in enumerate(t2["bays"]):
 with lan.at(51.2):
     F.building(6.0, 10.0, 2, "harbour", 63, wall="Clapboard", side="Clapboard", lit=0.5, porch=1, hoist=False, shutters=0)
 with lan.at(58.4):
-    r3 = F.building(18.4, 10.5, 3, "deco", 66, ground="doors", wall="Stucco cream", side="Brick common", right=False, lit=0.3, base="Granite", roofs=("aerial", "vents"))
+    r3 = F.building(18.4, 10.5, 3, "office60", 66, ground="doors", spandrel="Stucco blue", side="Brick common", right=False, lit=0.35, room="home", roofs=("aerial", "vents"))
 with lan.at(76.8):
-    nw = F.corner_building(13.31, 12.0, 90, 4, "loft", 8, cut=2.4, wall="Brick red", side="Brick common", ends=(True, high(3)), ground="shops", side_ground="doors", lit=0.3, room="home", fire=0)
-nf = corner(lan, 76.8, nw, [("corner grocery", dict(state="open", seed=71, sign="painted", awning="green")), ("empty shop", dict(state="closed", seed=72))])
+    nw = F.corner_building(13.31, 12.0, 90, 3, "loft", 8, cut=2.4, wall="Brick red", side="Brick common", ends=(True, high(3)), ground="shops", side_ground="doors", lit=0.3, room="home", fire=0)
+nf = corner(lan, 76.8, nw, [("laundrette", dict(name="HARBOUR WASH", state="open", seed=71, sign="box", depth=0)), ("empty shop", dict(state="closed", seed=72))])
 
 # ---------------------------------------------------------------- Exchange
 with exc.at(12.0):
@@ -202,27 +217,26 @@ for a_, b_ in (((160.4, 33.2), (160.4, 41.2)), ((192.2, 33.4), (198.8, 35.0))):
 with lan.at(14.6):
     F.wall_strip(9.9, 2.3, m="Brick common", gaps=[(3.2, 6.8)], glass_=True, seed=5)
     F.gate(3.5, 2.3, x=5.0, kind="mesh", open_=62, seed=6)
-with at(223.6, 47.5, G, 90):
-    S.dumpster("green", 0.6)
 wall_to((214.6, 43.4), (224.6, 47.0), 2.1, seed=7)
 
 # things left in the lane
-for x, y, yaw, f in ((186.0, 32.6, 0, lambda: S.sacks(3, 1)), (156.0, 31.9, 0, lambda: S.pallets(4, 2)), (204.6, 36.6, 90, lambda: S.crates(4, 5)), (154.4, 28.9, 180, lambda: S.cabinet(1.2, "green"))):
+for x, y, yaw, f in ((204.6, 36.6, 90, lambda: S.pallets(3, 5)), (154.4, 28.9, 180, lambda: S.cabinet(1.2, "green"))):
     with at(x, y, G, yaw):
         f()
 for x, y, k in ((170.4, 32.3, "bin"), (171.1, 32.4, "bin"), (190.2, 30.8, "crate"), (201.0, 47.2, "bag"), (177.0, 28.6, "bin")):
     loose(k, x, y)
-car("estate", 158.4, 24.6, 178, GREY, G) if False else None
 car("van", 208.9, 39.6, 184, CREAM, G)
 A = [S.pole_ends(x, y, G, yaw) for x, y, yaw in ((160.8, 28.9, 90), (187.4, 28.9, 80), (204.4, 41.0, 10))]
-for x, y, yaw, t in ((160.8, 28.9, 90, False), (187.4, 28.9, 80, True), (204.4, 41.0, 10, False)):
+for x, y, yaw, t in ((160.8, 28.9, 90, False), (187.4, 28.9, 80, False), (204.4, 41.0, 10, False)):
     with at(x, y, G, yaw):
         S.utility_pole(t)
 for p, q in zip(A, A[1:]):
     for u, v in zip(p, q):
         S.cables([u, v])
-with at(199.2, 44.5, G, -90):
-    wall_lamp(0, 3.1)
+for x, y, yaw, cold in ((198.7, 45.5, 90, True), (155.4, 33.0, 0, False), (204.3, 50.0, -90, False)):
+    x, y = to_wall(x, y, yaw, 3.0)
+    with at(x, y, G, yaw):
+        wall_lamp(0, 2.9, cold=cold, watts=420)
 
 # ---------------------------------------------------------------- the pavements
 def walk_(line, s, out, f, yaw=0.0):
@@ -239,9 +253,8 @@ walk_(sea, 71.4, 0.75, lambda: S.cafe(2, 4))
 le = Line([exc]); ll = Line([lan])
 walk_(le, 16.0, 2.75, lambda: S.mailbox("blue"))
 walk_(le, 38.0, 2.7, lambda: S.bin_wire(0.6, 7))
-walk_(le, 9.0, 2.7, lambda: S.bike_rack(1, 4)) if False else None
 walk_(ll, 28.0, 2.75, lambda: S.bin_wire(1.0, 8))
-loose("cone", *sea.point(51.6, -3.4)); loose("sign", *sea.point(17.4, -1.0)); loose("bin", *sea.point(47.0, -0.6)); loose("chair", *sea.point(76.6, -0.8)); loose("paperbox", *lan.point(47.4)) if False else None
+loose("cone", *sea.point(51.6, -3.4)); loose("sign", *sea.point(17.4, -1.0)); loose("bin", *sea.point(47.0, -0.6)); loose("chair", *sea.point(76.6, -0.8))
 for y, n, c in ((8.5, "sedan", NAVY),):    # Exchange, facing north
     car(n, 144.93 + rng.uniform(-0.05, 0.05), y, 180 + rng.uniform(-1.5, 1.5), c)
 
@@ -263,5 +276,5 @@ shot("above", (252, -34, 62), (192, 28, 2), 30)
 shot("above2", (150, 100, 58), (192, 28, 2), 28)
 shot("top", (195, 26, 120), (195, 26.5, 0), 40)
 exec(os.environ.get("EXTRA", ""))
-done(high=7.7)
+done(high=6.1)
 finish()

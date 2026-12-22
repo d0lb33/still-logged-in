@@ -38,7 +38,7 @@ def parked(name, x, y, z, yaw, paint=None, reach=95):
         box(0, 0.05, 0.45, 1.3, 3.4, 0.35, S.M("rubber"), 0, "Car core"); box(0, 0.3, 0.80, 1.05, 1.5, 0.35, S.M("rubber"), 0, "Car core")
 
 
-def small_window(s, x, z, w, h, frame, lit, y=0.18, room="home", rng=random, dress=None, rows=2, room_w=3.6):
+def small_window(s, x, z, w, h, frame, lit, y=0.18, room="home", rng=random, dress=None, rows=2, room_w=3.6, pick=None, cloth=None):
     """A window high up, in as few faces as will do: frame, meeting rail, one sheet of glass, the room, and curtains or a blind."""
     o = F._outline(x - w / 2, x + w / 2, z, z + h)
     i = F._inset(o, 0.06)
@@ -48,8 +48,8 @@ def small_window(s, x, z, w, h, frame, lit, y=0.18, room="home", rng=random, dre
         s.quad(frame, (x - w / 2 + 0.05, y - 0.006, c - 0.025), (x + w / 2 - 0.05, y - 0.006, c - 0.025), (x + w / 2 - 0.05, y - 0.006, c + 0.025), (x - w / 2 + 0.05, y - 0.006, c + 0.025))
     q = rng.uniform(-0.006, 0.006)
     s.quad("Window glass", (x - w / 2 + 0.03, y + 0.03 + q, z + 0.03), (x + w / 2 - 0.03, y + 0.03 - q, z + 0.03), (x + w / 2 - 0.03, y + 0.03 + q, z + h - 0.03), (x - w / 2 + 0.03, y + 0.03 - q, z + h - 0.03))
-    s.pane(x, y + 0.22, z - 0.05, w + 0.2, h + 0.1, room, lit or 0.0, None, 0.85, room_w)
-    m = "Curtain lit" if lit else "Paint cream"
+    s.pane(x, y + 0.22, z - 0.05, w + 0.2, h + 0.1, room, lit or 0.0, pick, 0.85, room_w)
+    m = cloth or ("Curtain lit" if lit else "Paint cream")
     d = dress or rng.choices(("curtains", "closed", "blind", "bare"), (4, 2, 3, 2))[0]
     if d in ("curtains", "closed"):
         k = 0.5 if d == "closed" else rng.uniform(0.18, 0.32)
@@ -121,6 +121,39 @@ def inset_plan(corners, d):
     return out
 
 
+def bush(x, y, z, h, seed=0, yaw=0.0):
+    """S.shrub without its scene update, which takes a second each time once the neighbours are standing there."""
+    key = f"shrub {seed % 5}"
+    if "Street " + key not in S._book:
+        for o in S.shrub(1.0, seed):
+            bpy.data.objects.remove(o)
+    for o in S.cast(key, None):
+        o.matrix_world = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(yaw), 4, "Z") @ Matrix.Scale(h, 4)
+
+
+def lay(s, m, poly, z, holes=()):
+    """A flat sheet of ground: poly and holes are [(x, y)] outlines."""
+    from mathutils.geometry import delaunay_2d_cdt
+    rings = [[V2(p) for p in poly]] + [[V2(p) for p in h] for h in holes]
+    pts, faces = [], []
+    for r in rings:
+        faces.append(list(range(len(pts), len(pts) + len(r)))); pts += r
+    v, _, f, _, _, orig = delaunay_2d_cdt(pts, [], faces, 1, 1e-4)
+    keep = []
+    for t, o in zip(f, orig):
+        if 0 not in o or any(k > 0 for k in o):
+            continue
+        a, b, c = (v[i] for i in t[:3])
+        if (b - a).cross(c - a) < 0:
+            t = t[::-1]
+        keep.append((*t, -1))
+    s.add(m, [(q.x, q.y, z) for q in v], keep)
+
+
+def arc(cx, cy, r, a0, a1, n=10):
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
+
+
 def flat_roof(s, path, z, m="Tar roof"):
     s.add(m, [(x, y, z) for x, y in path], [(a, b, c, -1) for a, b, c in F._tess(path)])
 
@@ -164,7 +197,7 @@ def tris():
 MERGE = {"Amber lens": "Red lens", "Brake lens": "Red lens", "Headlamp": "Red lens", "Lamp glass": "Red lens", "Black trim": "Tyre", "Cabin": "Tyre", "Street rubber": "Tyre",
          "Chrome": "Steel", "Street steel": "Steel", "Shop steel": "Steel", "Zinc": "Steel", "Corrugated": "Steel", "Neon dead": "Steel", "Drain iron": "Street cast",
          "Street paint": "Paint dark", "Street iron": "Paint dark", "Street sheet": "Paint dark", "Shop paint black": "Paint dark", "Ironwork": "Paint dark", "Black": "Paint dark",
-         "Street earth": "Street bark dark", "Street bark": "Street bark dark", "Street timber": "Old timber", "Street stone": "Granite kerb", "Granite": "Granite kerb", "Street glass": "Window glass"}
+         "Street earth": "Street bark dark", "Street bark": "Street bark dark", "Street timber": "Old timber", "Street stone": "Granite kerb", "Granite": "Granite kerb", "Street glass": "Window glass", "Stucco red": "Brick red", "Street concrete": "Concrete", "Lantern mantle": "Street sodium"}
 
 
 def fold(more=None):
@@ -180,6 +213,48 @@ def fold(more=None):
                     F.M(to) if to in F.BOOK else None
                 if bpy.data.materials.get(to) is not None and to in MATS:
                     o.data.materials[i] = bpy.data.materials[to]
+
+
+def thin_trees(reach=70):
+    """A tree's branches go with distance; trunk, limbs and leaves stay. Every other spray of a pine goes too."""
+    done_ = {}
+    for o in list(C.scene.objects):
+        if o.type != "MESH" or not o.name.startswith("Street tree") or o.name.startswith("Street tree grate") or "reach" in o:
+            continue
+        d = o.data
+        if d.name not in done_:
+            import bmesh
+            pine, parts = "pine" in o.name, []
+            for keep in (True, False):
+                bm = bmesh.new(); bm.from_mesh(d); seen, kill, n = set(), [], 0
+                for v in bm.verts:
+                    if v in seen:
+                        continue
+                    pile, isle = [v], {v}
+                    while pile:
+                        for e in pile.pop().link_edges:
+                            for w in e.verts:
+                                if w not in isle:
+                                    isle.add(w); pile.append(w)
+                    seen |= isle; n += 1
+                    small = (len(isle) == 4 and n % 5 < 2) if pine else (4 < len(isle) <= 20)
+                    if small == keep:
+                        kill += isle
+                bmesh.ops.delete(bm, geom=kill, context="VERTS")
+                m = d.copy(); bm.to_mesh(m); bm.free(); parts.append(m)
+            done_[d.name] = parts
+        a, b_ = done_[d.name]
+        o.data = a
+        if len(b_.polygons):
+            q = o.copy(); q.data = b_; q["reach"] = reach; C.scene.collection.objects.link(q)
+
+
+def fade(**k):
+    """Small iron on the ground that nobody sees from far: fade(drain=60)."""
+    for o in C.scene.objects:
+        for n, r in k.items():
+            if o.name.startswith("Street " + n) and "reach" not in o:
+                o["reach"] = r
 
 
 def pictures():
@@ -204,3 +279,9 @@ def done(more=None):
             k = o.name.split(".")[0]
             who[k] = who.get(k, 0) + sum(len(p.vertices) - 2 for p in o.data.polygons)
     print("SHELL", sorted(who.items(), key=lambda q: -q[1])[:24], flush=True)
+    who = {}
+    for o in C.scene.objects:
+        if o.type == "MESH" and not o.name.startswith("Backdrop") and "reach" in o:
+            k = (o.name.split(".")[0], int(o["reach"]))
+            who[k] = who.get(k, 0) + sum(len(p.vertices) - 2 for p in o.data.polygons)
+    print("NEAR", sorted(who.items(), key=lambda q: -q[1])[:24], flush=True)

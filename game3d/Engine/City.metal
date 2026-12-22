@@ -420,7 +420,7 @@ fragment half4 poolFragment(MarkOut in [[stage_in]], constant Frame &f [[buffer(
         float u = in.st.y * 0.5 + 0.5, x = in.st.x / (0.05 + 0.95 * u);
         return half4(half3(in.color.rgb * exp(-x * x * 3.5) * smoothstep(1.0, 0.75, abs(x)) * pow(1 - u, 1.4) * smoothstep(0.0, 0.01, u) / (0.12 + u)), 1);
     } else k = pow(saturate(1 - dot(in.st, in.st)), 2.0);
-    float g = 0.6 + 0.4 * sin(in.world.x * 9.1 + 2 * sin(in.world.y * 5.3)) * sin(in.world.y * 7.7);
+    float g = 0.88 + 0.12 * sin(in.world.x * 9.1 + 2 * sin(in.world.y * 5.3)) * sin(in.world.y * 7.7);
     return half4(half3(in.color.rgb * k * g * exp(-distance(in.world, f.eye.xyz) * 0.006)), 1);
 }
 

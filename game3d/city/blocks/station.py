@@ -20,7 +20,7 @@ WALL = [(WX, NY), (WX, SY + RC)] + curve(WX + RC, SY + RC, RC, 180, 270, 15)[1:]
 CANOPY = [(WX, NY)] + [(WX - CO + 3, NY)] + curve(WX - CO + 3, NY - 3, 3, 90, 180, 15)[1:] + [(WX - CO, SY + RC)] + curve(WX + RC, SY + RC, RC + CO, 180, 270, 7.5)[1:] + [(EX - 3, SY - CO)] + curve(EX - 3, SY - CO + 3, 3, 270, 360, 15)[1:] + [(EX, SY + 1)]
 TX, TY, TW = -55.8, 87.0, 4.8                              # the tower, standing a little out of the front
 Z0, Z1, HALL = 4.0, 4.46, 5.5                              # under and over the canopy; the hall's ceiling
-GATE_S, GATE_W = (-98.0, -88.0), (111.0, 121.0)            # where the yard opens to Lantern Street and to Mill Street
+GATE_S, GATE_W = (-99.6, -89.6), (111.0, 121.0)            # where the yard opens to Lantern Street and to Mill Street
 NOSE = [97.0, 102.6, 108.2, 113.8, 119.4]                  # the five bays, by where a bus puts its nose
 BAY = 130.0                                                # how a bus stands in one (it faces north-east)
 H_ = (math.sin(math.radians(BAY)), -math.cos(math.radians(BAY)))
@@ -53,8 +53,8 @@ for m, x0, x1, y0, y1 in (("Street setts", GATE_S[0], GATE_S[1], 67.5, Y0), ("St
 s.flush("Crossing")
 for q in (((GATE_S[1], 67.5), (GATE_S[0], 67.5)), ((-107.0, GATE_W[1]), (-107.0, GATE_W[0])), ((-43.5, 67.5), (-60.5, 67.5))):
     ramp(q[1], q[0]) if q[0][1] == q[1][1] else ramp(q[0], q[1])
-words("BUSES", -93.0, 73.4, 1.5, 0, 2.0); words("OUT", -100.0, 116.0, 1.5, 90, 1.8)
-for x, y, yaw in ((-93.0, 80.0, 0), (-93.0, 100.0, 0)):
+words("BUSES", -94.6, 73.4, 1.5, 0, 2.0); words("OUT", -100.0, 116.0, 1.5, 90, 1.8)
+for x, y, yaw in ((-94.0, 80.0, 0), (-94.0, 100.0, 0)):
     lib.mesh([(-0.09, 0, 0), (0.09, 0, 0), (0.09, 2.2, 0), (0.45, 2.2, 0), (0, 3.6, 0), (-0.45, 2.2, 0), (-0.09, 2.2, 0)], [(0, 1, 2, 6), (3, 4, 5), (6, 2, 4)][:2], bpy.data.materials["Road paint"], "Arrow", loc=(x, y, G + 0.006), rot=(0, 0, math.radians(yaw)))
 
 # ---------------------------------------------------------------- the terminal
@@ -153,7 +153,7 @@ with s.turn(0, 0, G):
                 s.tube("Zinc", [(1.5, -0.08, 5.2), (L - 1, -0.08, 5.1)], 0.045, 6); s.tube("Zinc", [(1.5, -0.08, 5.36), (18.0, -0.08, 5.3), (18.0, -0.08, 0.4)], 0.03, 6)
     s.prism("Tar roof", [(x, y) for x, y in shift(WALL, -0.3)] + [(EX - 0.3, NY - 0.3), (WX + 0.3, NY - 0.3)], 8.9, 9.02, "z")
     # what stands on the roof
-    F.penthouse(s, -44, 116, 9.02, 3.0, 3.6, 2.5, "Brick common", True, "box"); F.aircon(s, -52, 119, 9.02, "roof"); F.aircon(s, -49.6, 119.4, 9.02, "roof"); F.vents(s, -57, 112, 9.02, 5, 4.0)
+    F.penthouse(s, -44, 116, 9.02, 3.0, 3.6, 2.5, "Brick common", True, "box"); F.aircon(s, -52, 9.02, 119, "roof"); F.aircon(s, -49.6, 9.02, 119.4, "roof"); F.vents(s, -57, 112, 9.02, 5, 4.0)
     F.skylight(s, -53, 104, 9.02, 5.0, 2.2, True); F.skylight(s, -53, 98, 9.02, 5.0, 2.2, False); F.skylight(s, -45, 106, 9.02, 3.0, 2.0, False)
     s.box("Zinc", -58.5, -57.4, 104, 118, 9.25, 9.85, "b")
     for y in (105, 109, 113, 117):
@@ -208,6 +208,9 @@ with s.turn(TX, TY, G):
             for x in (-h + 0.32, h - 0.32):                                            # fluted piers at the corners
                 for d in (-0.17, 0.0, 0.17):
                     s.box("Stucco cream", x + d - 0.055, x + d + 0.055, -h - 0.10, -h, 0.96, 26.2, "kb")
+            if yaw == 0:                                                               # posters in brass-edged cases, where people wait
+                for x, nme in ((-0.95, "poster2"), (0.0, "times1"), (0.95, "poster1")):
+                    s.block("brass", x - 0.43, x + 0.43, -h - 0.05, -h, 1.18, 2.36, 0.01, ""); s.pic(nme, x, -h - 0.054, 1.22, 0.78, 1.10)
             if yaw in (0, 180):                                                        # a slot of opal glass the height of the tower
                 n = 11; q = 14.4 / n
                 for k in range(n):
@@ -402,7 +405,7 @@ def low_wall(L, seed):
             x = 0.09 + k * 0.14; s.box("Ironwork", x - 0.009, x + 0.009, 0.141, 0.159, 0.99, 2.08, "tb")
 for p, q in (((X0, Y0), (GATE_S[0], Y0)), ((GATE_S[1], Y0), (-73.4, Y0)), ((X0, 127.9), (X0, GATE_W[1])), ((X0, GATE_W[0]), (X0, Y0 + 0.31))):
     x, y, yaw, L = local(p, q)
-    with s.turn(x, y, G, yaw):
+    with s.turn(x, y, G - 0.03, yaw):
         low_wall(L, int(x))
 for x, y in ((GATE_S[0] - 0.02, Y0 + 0.3), (GATE_S[1] + 0.02, Y0 + 0.3), (X0 + 0.3, GATE_W[1] + 0.02), (X0 + 0.3, GATE_W[0] - 0.02)):     # gate piers with a globe on each
     with s.turn(x, y, G):
@@ -494,7 +497,7 @@ with s.turn(0, 0, G):
     for z in (6.06, 7.24): s.sweep(POST, WALLG[:-1], [(0.09, z), (0.13, z + 0.02), (0.13, z + 0.07), (0.09, z + 0.09)], caps=False)
     s.prism("Tar roof", shift(WALLG, -0.28), 6.80, 6.86, "z", sides=False)
     for k in range(4): roof_light(s, X0 + (k + 0.5) * 7.95, 134.2, 6.86, 6.0, 3.0, k == 2)
-    F.vents(s, -90, 130.5, 6.86, 4, 3.0); F.aircon(s, -78, 130.6, 6.86, "roof"); s.lathe("Zinc", -96, 131, [(0.3, 6.86), (0.3, 8.6), (0.42, 8.65), (0.0, 9.1)], 10)
+    F.vents(s, -90, 130.5, 6.86, 4, 3.0); F.aircon(s, -78, 6.86, 130.6, "roof"); s.lathe("Zinc", -96, 131, [(0.3, 6.86), (0.3, 8.6), (0.42, 8.65), (0.0, 9.1)], 10)
     # what the open door shows
     a, c, y0, y1, hh = -88.0, -80.0, GY + 0.3, Y1 - 0.55, 5.6
     s.quad("Paint cream", (a, y1, 0), (c, y1, 0), (c, y1, hh), (a, y1, hh)); s.quad("Brick common", (a, y0, 0), (a, y1, 0), (a, y1, hh), (a, y0, hh)); s.quad("Brick common", (c, y1, 0), (c, y0, 0), (c, y0, hh), (c, y1, hh)); s.quad("Zinc", (a, y1, hh), (c, y1, hh), (c, y0, hh), (a, y0, hh))

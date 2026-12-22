@@ -170,6 +170,22 @@ def staithe():
 
 
 staithe()
+
+
+def quay_end():
+    """The last of the quay, where the canal builder's stops: its wall, its edge, a rail up to the abutment."""
+    s = West("quayend")
+    with s.turn(-352, -27.75, 0, 0):
+        s.wall("Dressed stone", 0, 14.0, -3.0, G - .28, [], 0, off=(0, 0, 0)); s.box("Granite kerb", 0, 14.0, -.10, .02, G - .28, G + .015, "b", off=(0, 0, 0)); s.box("Granite kerb", 8.6, 14.0, .02, .5, G - .1, G + .015, "bf", off=(0, 0, 0))
+        for x in (9.6, 12.8):
+            s.box("Old timber", x - .15, x + .15, -.34, -.10, -2.8, G - .1, "k"); s.box("Ironwork", x - .17, x + .17, -.36, -.10, -.3, -.2, "k")
+    s.flush("Quay end")
+    S.railing([(-343.3, -27.45, G), (-338.0, -27.45, G)], "quay")
+    with at(-341.0, -26.6, G):
+        S.bollard("steel")
+
+
+quay_end()
 light("point", (-343.2, -66.4, 8.4), (1, .05, .02), 60, "night", .1, name="Staithe lamp")
 with at(VX, 0, G, 90):
     wagon("open", -46.0, 2.3, "brown", "road1"); wagon("open", -34.0, 2.3, "olive", "road1")
@@ -177,7 +193,7 @@ with at(VX, 0, G, 90):
 # what lies beyond: flat dark land, sheds, tanks, a crane, a few lamps of somebody else's night
 beyond([("box", -560, -352, -31, 153, -2, .1), ("gable", -420, -372, -30, 6, 7.5, 3), ("gable", -430, -380, 20, 66, 11, 4), ("box", -412, -366, 84, 120, 0, 13), ("stack", -404, 74, 46, 2.4), ("stack", -424, 132, 34, 1.9), ("stack", -417, 132, 34, 1.9), ("crane", -388, 4, 30, 24), ("crane", -452, -22, 34, -26),
         ("box", -500, -440, 60, 100, 0, 19), ("box", -470, -452, 108, 124, 0, 27), ("stack", -376, 146, 14.5, 7), ("stack", -394, 150, 12.5, 7)],
-       [(-365, 2, 14.6, .5, "sodium"), (-399, 110, 16, .5, "sodium"), (-403, 74, 44.4, .5, "red"), (-388, 4, 21, .4, "red"), (-446, 60, 15, .7, "sodium"), (-452, 110, 24, .6, "warm"), (-425, -22, 33.6, .5, "red"), (-370, 40, 12, .4, "tube")])
+       [(-365, 2, 14.6, .5, "sodium"), (-399, 110, 16, .5, "sodium"), (-403, 74, 44.4, .5, "red"), (-388, 4, 21, .4, "red"), (-446, 60, 15, .7, "sodium"), (-452, 110, 24, .6, "warm"), (-478, -15.5, 33.9, .5, "red"), (-370, 40, 12, .4, "tube")])
 
 
 # ---------------------------------------------------------------- the gas station
@@ -293,7 +309,7 @@ def shop():
         with s.turn(0, d, 0, -90):
             s.wall("Stucco cream", 0, d, 0, h, off=(0, 0, 0)); s.box("Brick soot", 0, d, -.05, 0, 0, .55, "k"); F.aircon(s, 2.2, 2.3, 0, "wall")
         with s.turn(w, d, 0, 180):
-            s.wall("Stucco cream", 0, w, 0, h, [(2.0, 2.9, 1.7, 2.3, 0)], off=(0, 0, 0)); s.box("~dark"[:0] + "~black", 2.0, 2.9, .02, .05, 1.7, 2.3, "k"); s.box("Brick soot", 0, w, -.05, 0, 0, .55, "k"); F.downpipe(s, 6.0, .1, h - .1, 0)
+            s.wall("Stucco cream", 0, w, 0, h, [(2.0, 2.9, 1.7, 2.3, 0)], off=(0, 0, 0)); s.box("~black", 2.0, 2.9, .02, .05, 1.7, 2.3, "k"); s.box("Brick soot", 0, w, -.05, 0, 0, .55, "k"); F.downpipe(s, 6.0, .1, h - .1, 0)
         s.sweep("~teal", [(0, 0), (w, 0), (w, d), (0, d)], [(-.25, h), (.09, h), (.09, h + .22), (-.05, h + .22), (-.05, h), (-.25, h)], closed=True)
         s.quad("Tar roof", (0, 0, h + .04), (w, 0, h + .04), (w, d, h + .04), (0, d, h + .04))
         s.lathe("Zinc", 3, 4, [(.14, h), (.12, h + .5), (.22, h + .55), (.22, h + .7), (0, h + .85)], 8); F.aircon(s, 9.0, h + .05, 4.2, "roof"); 
@@ -354,7 +370,7 @@ def garage():
         s.box("~steel", 3.0, 9.6, -.10, -.02, 3.62, 5.26, "f"); s.pic("tires", 6.3, -.104, 3.65, 6.5, 1.58)
         for x, y, n in ((.75, -.10, 5), (13.15, 3.2, 6), (13.35, 4.1, 4), (13.2, 5.0, 3)):
             for i in range(n):
-                tyre(s, x + r.uniform(-.03, .03), y + .0 + r.uniform(-.03, .03) + (.0 if x > 1 else .0), i * .205, .33)
+                tyre(s, x + r.uniform(-.03, .03), y + r.uniform(-.03, .03), i * .205, .33)
         tyre(s, 13.0, 6.3, 0, .36, .2, True)
         s.lathe("~blue", 13.3, 7.4, [(.28, 0), (.29, .3), (.285, .32), (.29, .6), (.28, .88), (.25, .87), (0, .86)], 12); s.lathe("~olive", 13.25, 8.2, [(.28, 0), (.29, .3), (.285, .32), (.29, .6), (.28, .88), (.25, .87), (0, .86)], 12)
         s.flush("Tire heap")
@@ -367,7 +383,7 @@ S.M("paint")
 with at(-324.2, 14.2, G, 90):
     def air(s):
         s.box("Concrete", -.5, .5, -.4, .4, 0, .12, "b"); s.box("~teal", -.26, .26, -.2, .2, .12, 1.35, "b"); s.box("~cream", -.28, .28, -.22, .22, 1.35, 1.40, ""); s.lathe("~cream", 0, 0, [(.10, 1.40), (.16, 1.5), (.16, 1.62), (.05, 1.7), (0, 1.7)], 10)
-        s.pic("face", 0, -.205, .95, .32, .28); s.tube("Street rubber", [(.2, -.22, .8), (.34, -.3, .4), (.1, -.36, .15), (-.25, -.3, .3), (-.2, -.24, .85)], .016, 5)
+        s.pic("clock", 0, -.205, .95, .3, .3); s.tube("Street rubber", [(.2, -.22, .8), (.34, -.3, .4), (.1, -.36, .15), (-.25, -.3, .3), (-.2, -.24, .85)], .016, 5)
     stamp("Air", air, 0, 0, 0)
 with at(-306.6, 18.9, G):
     S.bin_cast("green")
@@ -416,7 +432,7 @@ def shed():
         # what shows where a door is up: 5 m of lit store
         for i, wide in ((3, 1), (6, 0), (7, 1)):
             c = doors[i]; a, e, y1, z1 = c - 3.4, c + 3.4, 5.6, FL + 3.9
-            s.quad("Concrete", (a, .3, FL), (e, .3, FL), (e, y1, FL), (a, y1, FL)); s.grid("~cream", (a, y1, FL), (e, y1, FL), (e, y1, z1), (a, y1, z1)); s.grid("~cream", (a, .3, FL), (a, y1, FL), (a, y1, z1), (a, .3, z1)); s.grid("~cream", (e, y1, FL), (e, .3, FL), (e, .3, z1), (e, y1, z1))
+            s.quad("Concrete", (a, .3, FL), (e, .3, FL), (e, y1, FL), (a, y1, FL)); s.quad("Stucco cream", (a, y1, FL), (e, y1, FL), (e, y1, z1), (a, y1, z1)); s.quad("Stucco cream", (a, .3, FL), (a, y1, FL), (a, y1, z1), (a, .3, z1)); s.quad("Stucco cream", (e, y1, FL), (e, .3, FL), (e, .3, z1), (e, y1, z1))
             s.quad("~black", (a, y1, z1), (e, y1, z1), (e, .3, z1), (a, .3, z1)); s.quad("Corrugated", (c - 1.75, .31, FL), (a, .31, FL), (a, .31, z1), (c - 1.75, .31, z1)); s.quad("Corrugated", (e, .31, FL), (c + 1.75, .31, FL), (c + 1.75, .31, z1), (e, .31, z1)); s.quad("Corrugated", (c + 1.75, .31, FL + 3.4), (c - 1.75, .31, FL + 3.4), (c - 1.75, .31, z1), (c + 1.75, .31, z1))
             reeded(s, c, 2.2, z1 - .1, 2.2)
         # the dock
@@ -533,7 +549,7 @@ def weighbridge():
         o = F._outline(.5, 2.7, .95, 2.05); s.ring("~cream", o, F._inset(o, .06), .04, .12); s.box("~cream", 1.57, 1.63, .04, .1, .95, 2.05, "ktb"); s.quad("Window glass", (.5, .08, .95), (2.7, .08, .95), (2.7, .08, 2.05), (.5, .08, 2.05)); s.box("Dressed stone", .4, 2.8, -.1, .02, .85, .95, "k")
         s.pane(1.6, .95, .55, 2.6, 1.8, "office", 1.6, 4, .55, 2.6); s.quad("~brown", (.4, .12, .9), (2.8, .12, .9), (2.8, .96, .9), (.4, .96, .9))
         s.box("~grey", 2.05, 2.45, .3, .6, .9, 1.35, "b"); s.pic("clock", 2.25, .295, 1.02, .28, .28); s.lathe("~green", .95, .5, [(.09, .9), (.02, .93), (.02, 1.2), (.13, 1.22), (.05, 1.34), (0, 1.34)], 8); s.lathe("~cream", 1.35, .35, [(.035, .9), (.04, .99), (.03, .99), (0, .92)], 8)
-        s.box("~green", 3.2, 4.1, .07, .11, 0, 2.1, "kb"); s.pic("face", 3.65, .065, 1.35, .55, .5); bulkhead(s, 3.65, 0, 2.28, "sodium")
+        s.box("~green", 3.2, 4.1, .07, .11, 0, 2.1, "kb"); s.pic("noadmit", 3.65, .065, 1.4, .5); bulkhead(s, 3.65, 0, 2.28, "sodium")
         s.pic("weigh", 1.6, -.03, 2.14, 1.8); s.box("~steel", .68, 2.52, -.028, 0, 2.13, 2.70, "f")
         for (a, e, q), dd in (((w, 0, 90), d), ((0, d, -90), d), ((w, d, 180), w)):
             with s.turn(a, e, 0, q):
@@ -637,7 +653,7 @@ def clutter():
     # the open arch: tyres, drums, a bench under a lamp. Arch 4 stands at y 33..43
     with s.turn(VX, 33.0, G, 90):
         for i in range(5):
-            tyre(s, 2.0 + .75 * (i % 3), 4.6 + .4 * (i // 3), (i // 3) * .0 + .21 * (i % 2), .36)
+            tyre(s, 2.0 + .75 * (i % 3), 4.6 + .4 * (i // 3), .21 * (i % 2), .36)
         for x, y, c in ((7.9, 3.0, "blue"), (8.3, 3.7, "olive"), (7.7, 4.4, "orange")):
             s.lathe("~" + c, x, y, [(.28, 0), (.29, .3), (.285, .32), (.29, .6), (.28, .88), (.25, .87), (0, .86)], 12)
         s.box("Old timber", 3.2, 6.6, 5.3, 5.95, .84, .92, "")
@@ -656,7 +672,7 @@ def clutter():
 
 
 clutter()
-thing("van", VX - 2.7, 37.2, G, 92, (.050, .075, .055))
+thing("hatch", VX - 2.4, 37.2, G, 92, (.050, .075, .055))
 with at(-341.9, 43.6, G, 90):
     S.pallets(6, 2)
 with at(-341.8, 30.6, G, 80):
@@ -684,6 +700,13 @@ spot("pumps", (-303.5, 9.8, G), (-314, 17, 2)); spot("yard", (-304, 57, G), (-33
 shot("sta_road", (-287.5, -9.5, 1.3), (-312, 12, 3.0), 24)
 shot("sta_pave", (-297.2, 21.5, 1.76), (-314, 11, 2.2), 24)
 shot("sta_in", (-316.0, 3.0, 1.76), (-313.0, 21, 1.9), 26)
+shot("pump", (-309.6, 5.6, 1.76), (-312.6, 7.6, 1.2), 28)
+shot("dockend", (-315.5, 152, 1.76), (-321, 120, 2.6), 24)
+shot("hut", (-303.6, 59.2, 1.76), (-306.2, 65.5, 1.5), 24)
+shot("tires", (-327.0, -3.0, 1.76), (-336, 4, 2.2), 24)
+shot("arch", (-337.0, 38.5, 1.76), (-346, 37, 1.8), 22)
+shot("boxes", (-333, 62, 1.76), (-341, 54, 2.4), 22)
+shot("gatewalk", (-297.0, 62.8, 1.76), (-300, 48, 1.6), 24)
 shot("west", (-292, -16.5, 1.3), (-352, -13, 5.0), 24)
 shot("west2", (-318, -11, 1.3), (-348, -13.5, 3.2), 24)
 shot("yard_in", (-300.5, 57, 1.3), (-335, 60, 4.0), 22)
@@ -695,7 +718,6 @@ shot("cannery_s", (-288.5, 140, 1.3), (-303, 60, 5), 24)
 shot("quay", (-300, -25.8, 1.76), (-348, -36, 5), 24)
 shot("above", (-262, -30, 60), (-325, 62, 0), 22)
 shot("top", (-325, 70, 150), (-325, 74, 0), 24)
-shot("hill", (-181, 236, 14), (-330, 60, 0), 40)
-settle({**W.CARS, **W.KITS, "Paint cream": "Stucco cream", "Slate": "Corrugated", "Road paint yellow": "Road paint yellow", "Amber lens": "Red lens", "Brick common": "Brick red", "Body paint (0.16, 0.035, 0.022)": "Body paint (0.05, 0.075, 0.055)"}, W.THIN)
+settle({**W.CARS, **W.KITS, "Paint cream": "Stucco cream", "Slate": "Corrugated", "Road paint yellow": "Road paint yellow", "Amber lens": "Red lens", "Street cold tube": "Street sodium", "Coal": "Ballast", "Brick common": "Brick red", "Body paint (0.16, 0.035, 0.022)": "Body paint (0.05, 0.075, 0.055)"}, {**W.THIN, "Street rail": 90})
 tally()
 finish()

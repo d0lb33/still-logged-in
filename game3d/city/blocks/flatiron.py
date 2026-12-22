@@ -25,7 +25,7 @@ Z = c.z
 H = c.H                                                    # 27.1
 STONE = "Limestone"
 SHAFT0, SHAFT1 = Z(2), Z(6)                                # brick from here to there; the arcade above
-s = F.Soup("flatiron")
+s = F.Soup("flatiron"); s.m = np.array(Matrix.Translation((0, 0, G)))
 r = s.rng
 
 # ---- the outline, walked with the street on the right: starting in the middle of a pier on Bell Street, so that no moulding needs a corner where it starts
@@ -314,7 +314,6 @@ for yaw in (0, 90, 180, 270):
         s.wall(STONE, -w, w, Z1, Z2, [], off=c.off)
         s.ring("Dressed stone", [(x * 1.16, ZD + (z - ZD) * 1.16) for x, z in o], [(x * 1.03, ZD + (z - ZD) * 1.03) for x, z in o], -0.20, -0.02, out=0.0)
         s.ring("Verdigris", [(x * 1.04, ZD + (z - ZD) * 1.04) for x, z in o], [(x * 0.95, ZD + (z - ZD) * 0.95) for x, z in o], -0.13, -0.05)
-        for x in (-w + 0.10, w - 0.10):                    # corner strips
         s.prism(STONE, [(-w - 0.10, Z2 + 0.42), (w + 0.10, Z2 + 0.42), (0, Z2 + 1.12)], -0.30, 0.30, ends=2)
     with s.turn(O.x, O.y, 0, yaw + 45):
         d_ = (2 * q - k) / math.sqrt(2)
@@ -341,11 +340,11 @@ s.flush("Flatiron")
 
 dial = glow("Clock dial", (1.0, 0.50, 0.17), 1.15, "night")
 flame = glow("Lantern mantle", kelvin(2350), 90, "night")
-lathe([(0, 0.0), (0.20, 0.06), (0.28, 0.30), (0.26, 0.62), (0.12, 0.80), (0, 0.84)], flame, "Crown lamp", 14, loc=(O.x, O.y, Z3 + 1.05))
-m = F.Soup("hands")
+lathe([(0, 0.0), (0.20, 0.06), (0.28, 0.30), (0.26, 0.62), (0.12, 0.80), (0, 0.84)], flame, "Crown lamp", 14, loc=(O.x, O.y, Z3 + 1.05 + G))
+m = F.Soup("hands"); m.m = np.array(Matrix.Translation((0, 0, G)))
 for yaw in (0, 90, 180, 270):
     a = math.radians(yaw)
-    with at(O.x + math.sin(a) * (q + 0.03), O.y - math.cos(a) * (q + 0.03), ZD, yaw):
+    with at(O.x + math.sin(a) * (q + 0.03), O.y - math.cos(a) * (q + 0.03), ZD + G, yaw):
         o = [(math.cos(t) * D, 0, math.sin(t) * D) for t in np.linspace(0, 2 * math.pi, 40, endpoint=False)]
         lib.mesh(o, [tuple(range(40))], dial, "Dial")
     with m.turn(O.x + math.sin(a) * (q + 0.03), O.y - math.cos(a) * (q + 0.03), 0, yaw):
@@ -373,18 +372,19 @@ m.flush("Clock hands")
 for yaw in (0, 90, 180, 270):
     a = math.radians(yaw)
     x, y = O.x + math.sin(a) * (q + 0.5), O.y - math.cos(a) * (q + 0.5)
-    light("area", (x, y, ZD), (1.0, 0.70, 0.38), 130, "night", 2.0, aim=(x + math.sin(a) * 4, y - math.cos(a) * 4, ZD - 6), name="Dial light")
-light("point", (O.x, O.y, Z3 + 2.35), (1.0, 0.62, 0.30), 420, "night", 0.3, name="Crown light")
+    light("area", (x, y, ZD + G), (1.0, 0.70, 0.38), 130, "night", 2.0, aim=(x + math.sin(a) * 4, y - math.cos(a) * 4, ZD - 6), name="Dial light")
+light("point", (O.x, O.y, Z3 + 2.35 + G), (1.0, 0.62, 0.30), 420, "night", 0.3, name="Crown light")
 
 
 # ---- light thrown up the prow from the cornice of the stone storey, and under the arcade
 def wash(x, y, z, yaw, watts, up=9.0):
+    z += G
     a = math.radians(yaw)
     ox, oy = math.sin(a), -math.cos(a)
     light("spot", (x + ox * 0.30, y + oy * 0.30, z + 0.22), kelvin(2500), watts * 7, "night", 0.06, aim=(x + ox * 0.02, y + oy * 0.02, z + up), angle=96, blend=1.0, name="Wall washer")
 
 
-u = F.Soup("washers")
+u = F.Soup("washers"); u.m = np.array(Matrix.Translation((0, 0, G)))
 spots = []
 for e in (drum,):
     a0 = e["yaw"]
@@ -407,7 +407,7 @@ u.flush("Washers")
 
 
 # ---------------------------------------------------------------- the pavement: the diner in the prow
-g = F.Soup("prow")
+g = F.Soup("prow"); g.m = np.array(Matrix.Translation((0, 0, G)))
 a0 = drum["yaw"]
 with g.turn(p1.x, p1.y, 0, a0):
     g.bend = R
@@ -446,7 +446,7 @@ with at(nose.x, nose.y, G, math.degrees(math.atan2(-IN.y, -IN.x)) + 90):
     light("area", (0, 0.9, 2.6), kelvin(2800), 45, "night", 0.8, aim=(0, -2.0, 0.6), name="Diner room")
 
 # ---- the building's own hall on Lantern Street
-h = F.Soup("hall")
+h = F.Soup("hall"); h.m = np.array(Matrix.Translation((0, 0, G)))
 bx0, bx1 = lant["bays0"][2]
 with h.turn(p0.x, p0.y, 0, 0):
     x, w = (bx0 + bx1) / 2, 3.10
@@ -460,11 +460,13 @@ with h.turn(p0.x, p0.y, 0, 0):
         h.block(STONE, q0 - 0.04, q1 + 0.04, -0.18, 0, 4.60, 4.82, 0.02, "")
     h.block(STONE, x - 0.22, x + 0.22, -0.30, 0, 6.28, 7.05, 0.04, "")
     y = 0.62
-    F.door(h, x, w - 0.2, 2.75, 0.0, "double", "Verdigris", "Ironwork", y, 1, False, 0.0)
+    F.door(h, x, w - 0.2, 2.75, 0.0, "double", "Verdigris", "Ironwork", y, 0, False, 0.0)
+    h.pane(x, y + 0.15, 0.0, w - 0.1, 2.75, "stair", 1.5, pick=63, sill=0.0, room_w=4.6)   # one hall behind all the glass
+    h.pane(x, y + 0.06, 3.35, w - 0.06, 3.0, "stair", 1.1, pick=60, sill=2.2, room_w=4.6)
     for sg in (-1, 1):
         h.box("Ironwork", x + sg * (w / 2 - 0.05) - 0.05, x + sg * (w / 2 - 0.05) + 0.05, y - 0.04, y + 0.1, 0, 4.8, "k")
     h.box("Verdigris", x - w / 2, x + w / 2, y - 0.10, y + 0.1, 2.75, 3.35, "k")
-    F.window(h, x, 3.35, w, 3.0, "fixed", 1.5, "Ironwork", True, "office", y, dress="bare")
+    F.window(h, x, 3.35, w, 3.0, "fixed", 1.5, "Ironwork", 0, "office", y, dark=True)
     for i in range(1, 6):
         t_ = math.pi * i / 6
         h.tube("Ironwork", [(x, y - 0.01, 4.80), (x + math.cos(t_) * 1.5, y - 0.01, 4.80 + math.sin(t_) * 1.5)], 0.022, 4)
@@ -526,7 +528,7 @@ for (d_, f_, t_, o_, fn) in (
         (w_l, A, 17.2, 2.55, lambda: S.newspaper_boxes(3, 2)),
         (w_l, A, 24.2, 2.6, lambda: S.mailbox("blue")),
         (Vector((0, 1)), B, 9.7, 2.65, lambda: S.hydrant("red")),
-        (Vector((0, 1)), B, 16.9, 2.55, lambda: S.bike_rack(1, 4)),
+        (Vector((0, 1)), B, 16.9, 2.2, lambda: S.bike_rack(1, 4)),
         (Vector((0, 1)), B, 25.0, 2.6, lambda: S.bin_wire(0.9, 3))):
     x, y = kerb(d_, f_, t_, o_)
     with at(x, y, G, wall_yaw(d_) + (180 if o_ > 1 else 0)):
@@ -537,7 +539,7 @@ with at(x, y, G, wall_yaw(w_l) - 60):
 for x, y in (kerb(W, T, 20.9, 0.9), kerb(w_l, A, 22.9, 0.5)):
     loose("crate", x, y)
 loose("bin", *kerb(Vector((0, 1)), B, 29.3, 0.5))
-S.puddle_leaves([(q_[0], q_[1], G) for q_ in (kerb(W, T, 9.6, 2.4), kerb(W, T, 24.8, 2.2), kerb(W, T, 25.6, 3.9), kerb(W, T, 8.0, 4.3))], 4)
+S.puddle_leaves([(q_[0], q_[1], G) for q_ in (kerb(W, T, 9.6, 2.4), kerb(W, T, 24.8, 2.2), kerb(W, T, 25.6, 3.5), kerb(W, T, 8.0, 3.4))], 4)
 
 # ---------------------------------------------------------------- where to look at it from
 theatre()

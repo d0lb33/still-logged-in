@@ -18,22 +18,22 @@ Q.words("cannery_quay")
 s = F.Soup("cannery_quay")
 rng = s.rng
 X0, X1, FACE = -338.0, -222.0, -27.75
-CRANE = (-283.2, -25.85)
-SHIP = (-300.5, -32.55)
+CRANE = (-274.5, -25.85)
+SHIP = (-291.8, -32.55)
 
 # ================================================================ the wall
 with s.turn(X0, FACE):
-    Q.quay_wall(s, X1 - X0, low=-3.4, fender=5.2, ladders=(9.0, 66.5, 98.0))
-    for x in (15.0, 24.0, 33.5, 49.0):
+    Q.quay_wall(s, X1 - X0, low=-3.4, fender=5.2, ladders=(9.0, 72.0, 98.0))
+    for x in (30.0, 39.0, 48.0, 58.5):
         Q.tyre(s, x, -0.05, -0.62, 0.42)
 with s.turn(X1, FACE, 0, 90):
     Q.quay_wall(s, 1.42, low=-3.4, fender=0)
 for y in (-24.42, -27.28):                         # the crane's rails, let into the stone
     for q in (-0.045, 0.045):
-        s.box("Rust iron", -304, -243, y + q - 0.022, y + q + 0.022, G - 0.02, G + 0.012, "b")
-    for x in (-304.1, -242.9):
+        s.box("Rust iron", -300, -240, y + q - 0.022, y + q + 0.022, G - 0.02, G + 0.012, "b")
+    for x in (-300.1, -239.9):
         s.box("Rust iron", x - 0.18, x + 0.18, y - 0.2, y + 0.2, G, G + 0.42, "b")
-for x in (-331.0, -319.6, -309.0, -295.5, -277.5, -268.0, -254.0, -240.0, -227.5):
+for x in (-331.0, -322.5, -314.0, -301.5, -287.0, -267.5, -259.5, -245.0, -227.5):
     Q.bollard(s, x, -27.28, G, 0.21, 0.62)
 
 
@@ -50,11 +50,13 @@ def crane():
                 s.box("Hull black", e * a - 0.55, e * a + 0.55, q * w - 0.17, q * w + 0.17, G + 0.18, G + 0.66, "")
                 for c in (-0.33, 0.33):
                     s.tube("Rust iron", [(e * a + c, q * w - 0.10, G + 0.21), (e * a + c, q * w + 0.10, G + 0.21)], 0.20, 12, caps=True)
-                for z in np.arange(1.2, 4.6, 0.32):
-                    with s.near(25):
-                        c = e * (a + (1.75 - a) * (z - 0.78) / 4.2)
-                        for d in (-0.13, 0.13):
-                            s.box(m, c + d - 0.015, c + d + 0.015, q * (w + 0.17) - 0.012 - 0.02 * 0, q * (w + 0.17) + 0.012, z - 0.015, z + 0.015, "")
+                p0, p1 = np.array((e * a, q * w, G + 0.62)), np.array((e * 1.75, q * 1.25, 5.0))
+                for d in (-0.15, 0.15):                                       # rivets down both edges of each face
+                    for o in (-1, 1):
+                        rivets(s, m, p0 + (d, o * 0.172, 0), p1 + (d, o * 0.172, 0), 0.17, (0, o, 0), 0.022, 25)
+                for t in (0.03, 0.5):
+                    c = p0 + (p1 - p0) * t
+                    s.box(m, c[0] - 0.23, c[0] + 0.23, c[1] - 0.19, c[1] + 0.19, c[2], c[2] + 0.24, "")
             strut(s, m, (-a, q * w, 1.35), (a, q * w, 1.35), 0.18, 0.26) if q < 0 else None
             Q.ibeam(s, m, (-2.2, q * 1.25, 5.0), (2.2, q * 1.25, 5.0), 0.34, 0.56, 0.05)
         for e in (-1, 1):
@@ -70,9 +72,9 @@ def crane():
                     s.tube("Ironwork", [(*c, 5.34), (*c, 6.38)], 0.018, 4)
         with s.turn(-a - 0.05, 0, 0, -90):         # up the landward end
             Q.ladder(s, 0, G + 0.9, 5.3, 0.36, 0.42, 0.10, "Ironwork", False, 90, 1.0)
-        with s.turn(-a, -w - 0.20):
-            word(s, "jib", 2.35, 1.0, w=1.15, y=-0.03)
-            s.box("Paint dark", 1.75, 2.95, -0.026, -0.006, 0.97, 1.64, "")
+        with s.turn(a - 0.1, w + 0.22, 0, 180):  # for whoever walks this way
+            word(s, "jib", 0, 1.75, w=0.92, y=-0.03)
+            s.box("Paint dark", -0.48, 0.48, -0.024, 0.04, 1.73, 2.25, "")
         s.lathe(m, 0, 0, [(1.32, 5.34), (1.32, 5.46), (1.18, 5.50), (1.18, 5.72), (1.36, 5.76), (1.36, 5.88), (0, 5.88)], 24)
     dx, dy = SHIP[0] + 6.0 - x, SHIP[1] - y
     yaw = math.degrees(math.atan2(dy, dx))
@@ -200,7 +202,7 @@ def ship():
             for a, c in zip(pts, pts[1:]):
                 rivets(s, "Hull black", pt(a, z + 0.05, q, 0.012), pt(c, z + 0.05, q, 0.012), 0.16, (0, q, 0), 0.018, 24 if q > 0 else 5)
         # portholes along the crew's side, aft and forward
-        for x, z, on in ((-17.0, 2.62, 1), (-15.2, 2.60, 0), (-13.4, 2.6, 1), (-11.6, 2.6, 0), (13.4, 3.55, 1), (14.9, 3.62, 0)):
+        for x, z, on in ((-17.0, 2.62, 1), (-15.2, 2.60, 0), (-13.4, 2.6, 1), (-11.6, 2.6, 0), (13.15, 3.5, 1)):
             z += sheer(x)
             c = np.array(pt(x, z, q, 0.02)); d = np.array(pt(x + 0.3, z, q, 0.02)) - np.array(pt(x - 0.3, z, q, 0.02)); d /= np.linalg.norm(d)
             n = np.cross(d, (0, 0, 1)) * (1 if q < 0 else -1)
@@ -224,8 +226,8 @@ def ship():
                 p0, p1 = u0 + (u1 - u0) * i / k, u0 + (u1 - u0) * (i + 1) / k
                 uv.append([(p0, v0), (p1, v0), (p1, v1), (p0, v1)])
             s.add(Q._sheet["mat"], v, f, uv=uv)
-        cloth("ship", 14.6, 3.1, 3.32)
-        cloth("draught", 17.9, 0.22, 0.55)
+        cloth("ship", 15.7, 2.9, 3.40)
+        cloth("draught", 18.6, 0.22, 0.55)
     top = lambda x, z: z + sheer(x)
     fl = lambda xs, z, m, inn=0.05: s.add(m, [(rake(x, z), q * (half(x, z) - inn), top(x, z)) for x in xs for q in (-1, 1)], [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(len(xs) - 1)])
     fl(X, 2.05, "Old timber"); fl([x for x in X if x >= 12.5], 4.29, "Old timber"); fl([x for x in X if x <= -9.0], 3.79, "Old timber")
@@ -313,15 +315,29 @@ def ship():
                 for i in range(n):
                     x, y = np.array(a) + (np.array(c) - np.array(a)) * i / n
                     s.tube("Paint cream", [(x, y, z + sheer(x)), (x, y, z + sheer(x) + h)], 0.018, 4)
+            x, y = P[-1]
+            s.tube("Paint cream", [(x, y, z + sheer(x)), (x, y, z + sheer(x) + h)], 0.022, 4)
     for q in (-1, 1):
-        rail([(rake(x, 4.3), q * (half(x, 4.3) - 0.12)) for x in X if x >= 12.5], 4.29)
+        rail([(rake(x, 4.3) - 0.1 * (x > 19), q * max(0.0, half(x, 4.3) - 0.12)) for x in X if 12.5 <= x < 19.9], 4.29)
         rail([(x, q * (half(x, 3.8) - 0.12)) for x in X if x <= -9.0], 3.79)
         rail([(-17.4, q * 2.95), (-9.6, q * 2.95), (-9.6, 0)], 6.25 - 0.0)
     s.tube("Ironwork", [(19.2, 0, 4.7), (19.2, 0, 6.9)], 0.05, 6, caps=True); s.box("Rust iron", 15.6, 16.6, -0.75, 0.75, 4.5, 4.75, ""); s.tube("Rust iron", [(16.1, -0.85, 5.0), (16.1, 0.85, 5.0)], 0.30, 10, caps=True)
     for q in (-1, 1):                                                                                  # anchors, held up to the hawse
-        c = np.array(pt(17.0, 3.25 + sheer(17), q, 0.05))
+        c = np.array(pt(17.9, 2.9 + sheer(17.9), q, 0.05))
         s.tube("Rust iron", [c + (0.1, 0, 0.35), c + (-0.05, q * 0.05, -0.55)], 0.06, 6, caps=True)
         s.tube("Rust iron", [c + (-0.45, q * -0.10, -0.25), c + (-0.05, q * 0.08, -0.62), c + (0.36, q * -0.16, -0.25)], 0.07, 6, caps=True)
+    with s.turn(-17.2, 0, 3.8, -90):                                                                   # the after end of the house: a door, two lights, a ladder, a locker
+        s.box("Old timber", -0.38, 0.38, -0.04, 0, 0.1, 1.85, "k"); s.ring("Zinc", [(-0.46, 0.02), (0.46, 0.02), (0.46, 1.93), (-0.46, 1.93)], [(-0.38, 0.1), (0.38, 0.1), (0.38, 1.85), (-0.38, 1.85)], -0.05, 0.0)
+        for x in (-1.5, 1.45):
+            r = [(x + 0.17 * math.cos(t), 1.35 + 0.17 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 13)[:-1]]
+            s.ring("Zinc", [(x + (a - x) * 1.3, 1.35 + (c - 1.35) * 1.3) for a, c in r], r, -0.03, 0.01); s.flat("Curtain lit" if x > 0 else "Window glass", r, -0.008)
+        Q.ladder(s, -2.2, 0.05, 2.4, 0, 0.36, 0.12, "Paint cream", False, 90, 0.9)
+        s.box("Old timber", 0.8, 2.3, -0.75, -0.1, 0, 0.55, "b")
+        s.tube("Paint cream", [(2.45, -0.06, 0), (2.45, -0.06, 2.4)], 0.05, 6)
+        Q.shade_lamp(s, 0.75, 2.05, 0, 0.35, 40)
+    s.tube("Old timber", [(-19.6, 0, 3.9), (-20.3, 0, 6.4)], 0.035, 6, caps=True)
+    for y in (-1.3, 1.3):
+        s.lathe("Hull black", -19.0, y, [(0.13, 3.95), (0.11, 4.3), (0.17, 4.34), (0.0, 4.42)], 10)
     # lamps aboard
     s.lathe("Lantern mantle", -9.7, 1.9, [(0, 5.72), (0.07, 5.78), (0.07, 5.90), (0, 5.96)], 8)
     Q.lamp(s, (-9.35, 1.9, 5.7), LANTERN, 150, 0.06, name="Deck lamp")
@@ -333,7 +349,7 @@ def ship():
 with s.turn(SHIP[0], SHIP[1], Q.WATER):
     ship()
 # ropes and the way aboard
-for a, c, sag in (((-282.2, -30.6, 2.95), (-268.0, -27.28, G + 0.40), 0.7), ((-284.6, -30.2, 2.75), (-277.5, -27.28, G + 0.40), 0.35), ((-319.2, -29.6, 2.35), (-331.0, -27.28, G + 0.40), 0.6), ((-317.8, -29.3, 2.3), (-309.0, -27.28, G + 0.42), 0.4), ((-291.0, -29.0, 1.7), (-295.5, -27.28, G + 0.42), 0.2)):
+for a, c, sag in (((-273.6, -31.2, 3.15), (-259.5, -27.28, G + 0.40), 0.7), ((-275.9, -30.2, 2.75), (-267.5, -27.28, G + 0.40), 0.35), ((-310.5, -29.6, 2.35), (-322.5, -27.28, G + 0.40), 0.6), ((-309.1, -29.3, 2.3), (-301.5, -27.28, G + 0.42), 0.4), ((-282.3, -29.0, 1.7), (-287.0, -27.28, G + 0.42), 0.2)):
     Q.rope(s, a, c, sag, 0.032, 10)
 gx = SHIP[0] - 5.9
 s.box("Old timber", gx - 0.42, gx + 0.42, -29.35, -27.0, G + 0.24, G + 0.30, "")
@@ -346,25 +362,53 @@ for q in (-0.4, 0.4):
         s.tube("Ironwork", [(gx + q, y, G + 0.30), (gx + q, y, G + 1.28)], 0.018, 5)
     Q.rope(s, (gx + q, -29.1, G + 1.24), (gx + q, -28.1, G + 1.24), 0.07, 0.014); Q.rope(s, (gx + q, -28.1, G + 1.24), (gx + q, -27.15, G + 1.24), 0.07, 0.014)
 
+with s.turn(gx - 0.75, -27.05, G):                                    # a lamp by the gangway, on a pole in a drum of concrete
+    Q.barrel(s, 0, 0, 0, 0.26, 0.55, "Rust iron")
+    s.tube("Ironwork", [(0, 0, 0.4), (0, 0, 3.1)], 0.035, 7)
+    Q.shade_lamp(s, 0, 2.95, 0.0, 0.7, 260)
+
 # ================================================================ on the quay, along the sea side, with room to walk by
-for x, w, d, h, a, k in ((-333.2, 3.6, 1.6, 1.7, 1, 4), (-324.6, 2.8, 1.5, 1.35, -2, 9), (-273.0, 3.8, 1.6, 1.75, 1, 12), (-248.4, 3.2, 1.5, 1.45, -1.5, 15)):
+for x, w, d, h, a, k in ((-333.2, 3.6, 1.6, 1.7, 1, 4), (-317.9, 2.8, 1.5, 1.35, -2, 9), (-263.4, 3.8, 1.6, 1.75, 1, 12), (-248.4, 3.2, 1.5, 1.45, -1.5, 15)):
     Q.sheeted(s, x, -26.5, G, w, d, h, a, k)
-for x, y, z, w, d, h, a in ((-314.6, -26.5, 0, 1.4, 1.1, 1.05, 3), (-313.0, -26.6, 0, 1.3, 1.0, 0.95, -5), (-314.3, -26.5, 1.05, 1.2, 0.9, 0.8, 9), (-302.6, -26.7, 0, 1.2, 1.0, 1.0, -3), (-262.8, -26.6, 0, 1.5, 1.1, 1.1, 4), (-261.0, -26.7, 0, 1.1, 1.0, 0.9, -8), (-262.6, -26.6, 1.1, 1.2, 0.9, 0.85, -4)):
+for x, y, z, w, d, h, a in ((-306.8, -26.5, 0, 1.4, 1.1, 1.05, 3), (-305.2, -26.6, 0, 1.3, 1.0, 0.95, -5), (-306.5, -26.5, 1.05, 1.2, 0.9, 0.8, 9), (-291.4, -26.7, 0, 1.2, 1.0, 1.0, -3), (-256.6, -26.6, 0, 1.5, 1.1, 1.1, 4), (-254.8, -26.7, 0, 1.1, 1.0, 0.9, -8), (-256.4, -26.6, 1.1, 1.2, 0.9, 0.85, -4)):
     Q.case(s, x, y, G + z, w, d, h, a)
     with s.turn(x, y, G + z, a):
         word(s, "case", 0, h * 0.36, w=w * 0.56, y=-d / 2 - 0.004)
         with s.turn(0, 0, 0, 180):
             word(s, "case", 0, h * 0.36, w=w * 0.56, y=-d / 2 - 0.004)
-for i, (x, y) in enumerate(((-321.4, -26.9), (-320.8, -26.5), (-321.5, -26.2), (-298.8, -26.8), (-298.1, -26.6), (-257.6, -26.9), (-257.0, -26.5), (-256.4, -26.9), (-256.9, -27.2))):
+for i, (x, y) in enumerate(((-328.6, -26.9), (-328.0, -26.5), (-328.7, -26.2), (-284.4, -26.8), (-283.7, -26.6), (-243.2, -26.9), (-242.6, -26.5), (-242.0, -26.9), (-242.5, -27.2))):
     Q.barrel(s, x, y, G, m=("Hull plate", "Rust iron", "Verdigris", "Rust iron")[i % 4])
-Q.barrel(s, -254.9, -26.3, G, m="Rust iron", lie=True, yaw=24)
-for x, y in ((-306.6, -26.9), (-265.6, -26.8), (-279.0, -26.8)):                                        # rope flaked down
-    for i in range(4):
-        r = 0.42 - 0.02 * i
-        s.tube("Rope", [(x + r * math.cos(t), y + r * math.sin(t), G + 0.03 + i * 0.05) for t in np.linspace(0, 2 * math.pi, 15)[:-1]], 0.03, 5, closed=True)
+Q.barrel(s, -252.7, -26.4, G, m="Rust iron", lie=True, yaw=24)
+for x, y in ((-302.9, -26.8), (-268.9, -26.7), (-260.8, -26.8)):
+    Q.coil(s, x, y)
 for x, h in ((-327.6, 9.2), (-251.6, 9.2)):                                                            # sodium on tall poles; it looks both ways
     with s.turn(x, -24.15, G, 6 if x < -300 else -4):
         Q.flood(s, h, 1300, SODIUM, (-34, 30), "Street sodium")
+
+for i, (x, y, n) in enumerate(((-294.9, -26.9, 5), (-294.2, -26.85, 3), (-248.2 + 3.4, -26.6, 0), (-309.0, -26.9, 4))):       # fish boxes, stacked and slipping
+    for k in range(n):
+        a, dx = rng.uniform(-5, 5), rng.uniform(-0.03, 0.03)
+        with s.turn(x + dx, y + dx, G + k * 0.215, a):
+            for y0 in (-0.24, 0.22):
+                s.box("Old timber", -0.33, 0.33, y0, y0 + 0.02, 0.015, 0.105, ""); s.box("Old timber", -0.33, 0.33, y0, y0 + 0.02, 0.12, 0.21, "")
+            for x0 in (-0.33, 0.31):
+                s.box("Old timber", x0, x0 + 0.02, -0.22, 0.22, 0.015, 0.21, "")
+            s.box("Old timber", -0.31, 0.31, -0.22, 0.22, 0.02, 0.035, "b")
+with s.turn(-288.3, -26.2, G, 62):                                   # a sack truck, left leaning on nothing much
+    for q in (-0.2, 0.2):
+        s.tube("Hull plate", [(q, 0.0, 0.10), (q, -0.12, 0.62), (q, -0.30, 1.22), (q * 0.9, -0.42, 1.30)], 0.02, 5, caps=True)
+        s.tube("Paint dark", [(q * 1.35 - 0.03, 0.06, 0.13), (q * 1.35 + 0.03, 0.06, 0.13)], 0.13, 12, caps=True)
+        s.tube("Hull plate", [(q, 0.06, 0.13), (q, 0.30, 0.02)], 0.018, 5)
+    for z, y in ((0.35, -0.05), (0.7, -0.14), (1.0, -0.23)):
+        s.tube("Hull plate", [(-0.2, y, z), (0.2, y, z)], 0.014, 4)
+    s.box("Rust iron", -0.24, 0.24, -0.26, 0.02, 0.02, 0.035, "")
+with s.turn(-322.0 + 9.3, -26.5, G, 3):                              # a net in a heap with its corks
+    P = [[(1.05 * r * math.cos(t) * (1 + 0.12 * math.sin(3 * t)), 0.72 * r * math.sin(t) * (1 + 0.10 * math.cos(4 * t)), 0.62 * (1 - r ** 2.2) + 0.05 * math.sin(5 * t + 4 * r) * r) for t in np.linspace(0, 2 * math.pi, 23)] for r in (0.0, 0.25, 0.5, 0.75, 0.92, 1.0)]
+    Q.grid(s, "Verdigris", [[(x, y, max(0.0, z)) for x, y, z in R] for R in P], False)
+    with s.near(50):
+        for i in range(26):
+            t, r = i * 0.61, 0.35 + 0.6 * ((i * 0.37) % 1)
+            s.lathe("Hull plate", 1.05 * r * math.cos(t), 0.72 * r * math.sin(t), [(0, 0.60 * (1 - r ** 2.2)), (0.05, 0.60 * (1 - r ** 2.2) + 0.03), (0.05, 0.60 * (1 - r ** 2.2) + 0.07), (0, 0.60 * (1 - r ** 2.2) + 0.10)], 6)
 
 # ---------------------------------------------------------------- the watchman's hut, warm as toast
 with s.turn(-235.6, -27.45, G):
@@ -393,25 +437,26 @@ s.flush("Quay")
 # a rail where no ship can lie: by the bridge, and round the far corner
 with at(-240.6, -24.0, G, 0): S.bin_cast("green")
 with at(-229.6, -26.95, G, 180): S.bench(1.8, True, None, 3)
-with at(-317.4, -26.6, G, 4): S.pallets(4, 6)
+with at(-321.4, -26.4, G, 4): S.pallets(4, 6)
 with at(-246.0, -26.7, G, 0): S.pallets(3, 11)
-for k, x, y in (("crate", -300.8, -26.8), ("barrel", -271.0 + 0.4, -26.0 - 0.7), ("cone", -286.7, -24.2), ("cone", -279.6, -24.2), ("chair", -232.5, -26.4), ("crate", -260.0, -25.9)):
+for k, x, y in (("crate", -289.6, -26.8), ("barrel", -282.6, -26.7), ("cone", -278.0, -24.2), ("cone", -271.0, -24.2), ("chair", -232.5, -26.4), ("crate", -253.2, -25.7)):
     loose(k, x, y)
 
 # ---------------------------------------------------------------- pictures
 shot("road", (-252, -17.5, 1.3), (-292, -30, 4.5), 24)
 shot("road2", (-330, -18.0, 1.3), (-296, -30, 4.0), 24)
-shot("walk", (-267.5, -24.6, 1.76), (-300, -28.5, 3.4), 24)
-shot("under", (-277.0, -24.8, 1.76), (-292, -28.6, 5.2), 20)
+shot("walk", (-259.5, -24.6, 1.76), (-292, -28.5, 3.4), 24)
+shot("under", (-268.6, -24.8, 1.76), (-284, -28.6, 5.2), 20)
 shot("walk2", (-322.5, -24.8, 1.76), (-300, -29.5, 3.0), 22)
-shot("name", (-272.8, -25.0, 1.76), (-284, -30, 1.6), 30)
+shot("name", (-264.6, -25.0, 1.76), (-275, -30, 1.6), 30)
 shot("hut", (-229.5, -22.0, 1.5), (-240, -27, 1.9), 24)
 shot("wall", (-226.5, -26.6, 1.76), (-262, -29, 0.2), 24)
-shot("gangway", (-309.6, -25.0, 1.76), (-304.0, -30, 0.9), 24)
+shot("gangway", (-303.6, -25.0, 1.76), (-296.0, -30, 0.9), 24)
 shot("sea", (-262, -52, 1.4), (-298, -31, 4), 28)
 shot("above", (-256, -62, 34), (-292, -27, 2), 28)
 shot("above2", (-345, -4, 32), (-298, -29, 1), 26)
 Q.thrift(keep=("Crane paint", "Rope"))
 Q.look()
+Q.split()
 Q.tally()
 finish()
