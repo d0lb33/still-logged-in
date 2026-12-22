@@ -1213,7 +1213,8 @@ v, f, _ = cloth("sheet")
 v = eased(v, f, 2, 0.45)
 v[:, 0] += P2
 v[:, 2] += FL
-mesh(v, f, dust_sheet, "Dust sheet", 180)
+soft = mesh(v, f, dust_sheet, "Dust sheet", 180).modifiers.new("Soft folds", "SUBSURF")      # coarse folds throw saw-toothed shadows on themselves
+soft.levels = soft.render_levels = 1
 pedestal(P2, False)
 use("projector2", (P2, 11.0, 8.7), (0.9, 1.5, 1.9), "Under the sheet", 1.7)
 fl2 = (P2, 10.62)

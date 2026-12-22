@@ -54,6 +54,7 @@ struct Lost: Error, CustomStringConvertible { let description: String }
     func pass(_ seconds: Float) async { for _ in 0..<Int(seconds * 30) { await frame() } }
     /// Until nothing is loading, fading or being said by the script.
     var exploring = false
+    var heaviest = 0
     func settle(_ limit: Float = 60) async throws {
         var n = 0
         let began = Date()
@@ -272,6 +273,12 @@ struct Lost: Error, CustomStringConvertible { let description: String }
             if game.room == was { throw Lost(description: "walked to \(next) but still in \(was) at \(game.at), path \(p.count) from \(p.first!) to \(p.last!), phone \(game.hud.phone), lines \(game.hud.lines != nil)") }
         }
         try await settle()
+        weigh()
+    }
+    /// What the graphics chip is holding, so a phone's memory is never a surprise.
+    func weigh() {
+        let mb = renderer.device.currentAllocatedSize / 1_000_000
+        if mb > heaviest { heaviest = mb; print("    \(mb) MB in \(game.room) with \(game.loaded.keys.sorted().joined(separator: ", "))") }
     }
     func stand(_ room: String, _ spot: String) async throws {
         try await enter(room)
