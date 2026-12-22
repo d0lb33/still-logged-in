@@ -45,10 +45,10 @@ struct FaceQuality: Equatable {
 private struct FaceFile: Decodable {
     struct Ball: Decodable { var at: V3, r: Float, count: Int, first: Int }
     struct Iris: Decodable { var R: Float, iris: Float, pupil: Float, span: Float }
-    struct Hair: Decodable { var points: Int, strands: Int, full: Int, r: [Float] }
+    struct Hair: Decodable { var points: Int, strands: Int, full: Int, r: [Float], reach: Float? }       // reach: how far a point may lie from its root, in metres
     struct Group: Decodable { var kind: Int, first: Int, count: Int, points: Int, axis: V3, spread: Float, at: V3, r: Float }
     struct Run: Decodable { var at: Int, count: Int, stride: Int }
-    var name: String, ranges: [String: [Int]], draws: [String: [Int]], shapes: [String], pivot: V3, balls: [Ball], iris: Iris, hair: [String: Hair], groups: [Group], stiff: [String: [Int]], points: Int, cage: Int, arrays: [String: Run], pictures: [String]
+    var name: String, ranges: [String: [Int]], draws: [String: [Int]], shapes: [String], pivot: V3, balls: [Ball], iris: Iris, hair: [String: Hair], groups: [Group], stiff: [String: [Int]], points: Int, cage: Int, arrays: [String: Run], pictures: [String], dye: V4?, rest: [String: Float]?, bust: Int?       // dye: the hair's colour, and how rough it is; rest: shapes that are never quite at nought; bust: how much of the neck shows above the bust's own shirt
 }
 
 /// Mirrors `FaceU` in Face.metal.
@@ -61,7 +61,7 @@ private struct FaceU {
 private struct FaceRig { var turn = V4(0, 0, 0, 1), pivot = V4(), shift = V4() }
 private struct Lobe { var way = V4(), color = V4() }
 private struct AirU { var lobe = (Lobe(), Lobe(), Lobe(), Lobe(), Lobe(), Lobe(), Lobe(), Lobe()), even = V4(), count = V4(), grid = V4(), at = V4() }
-private struct HairU { var first: UInt32 = 0, points: UInt32 = 0, count: UInt32 = 0, k: UInt32 = 0, thick = V4(), what = V4() }
+private struct HairU { var first: UInt32 = 0, points: UInt32 = 0, count: UInt32 = 0, k: UInt32 = 0, thick = V4(), what = V4(), dye = V4() }
 
 /// A picture with all its sizes in one file; only the sizes that can be seen are kept.
 final class FacePicture {
@@ -197,6 +197,7 @@ final class FaceModel {
         at = file.arrays.mapValues(\.at)
         shapes = file.shapes
         weights = [Float](repeating: 0, count: shapes.count)
+        if let r = file.rest { resting = shapes.map { r[$0] ?? 0 } }
         for (i, n) in shapes.enumerated() { index[n] = i }
         func compute(_ n: String) throws -> MTLComputePipelineState {
             guard let f = library.makeFunction(name: n) else { throw PackFault.damaged(n) }
@@ -307,7 +308,10 @@ final class FaceModel {
     private lazy var eyesL = eyeShapes("_L")
     private lazy var eyesR = eyeShapes("_R")
     private func eyeShapes(_ q: String) -> SIMD4<Int> { SIMD4(shape("eyeLookOut" + q), shape("eyeLookIn" + q), shape("eyeLookUp" + q), shape("eyeLookDown" + q)) }
-    private func w(_ n: String) -> Float { index[n].map { weights[$0] } ?? 0 }
+    private func w(_ n: String) -> Float { index[n].map { eased($0) } ?? 0 }
+    /// How far a shape goes, counted from the face at rest: some people hold their lids lower than others.
+    private func eased(_ i: Int) -> Float { resting.isEmpty ? weights[i] : resting[i] + weights[i] * (1 - resting[i]) }
+    private var resting: [Float] = []
     private func w2(_ n: String) -> Float { (w(n + "_L") + w(n + "_R")) / 2 }
 
     /// What this takes just now, in bytes.
@@ -424,7 +428,7 @@ final class FaceModel {
 
         let b = ring[slot], o = b.contents()
         o.copyMemory(from: &u, byteCount: MemoryLayout<FaceU>.stride)
-        weights.withUnsafeBytes { (o + Self.wAt).copyMemory(from: $0.baseAddress!, byteCount: min($0.count, 512)) }
+        let to = (o + Self.wAt).assumingMemoryBound(to: Float.self); for i in 0..<min(weights.count, 128) { to[i] = eased(i) }
         var rig = FaceRig(turn: turn.vector, pivot: V4(file.pivot, 0), shift: V4(shift, 0))
         (o + Self.rigAt).copyMemory(from: &rig, byteCount: MemoryLayout<FaceRig>.stride)
         (o + Self.airAt).copyMemory(from: &air, byteCount: MemoryLayout<AirU>.stride)
@@ -517,8 +521,9 @@ final class FaceModel {
 
     private func list(_ e: MTLRenderCommandEncoder, _ n: String) {
         guard let r = file.draws[n], r[1] > 0 else { return }
-        e.drawIndexedPrimitives(type: .triangle, indexCount: r[1], indexType: .uint32, indexBuffer: data, indexBufferOffset: at["index"]! + r[0] * 4)
-        triangles += r[1] / 3
+        let n = n == "neck" && shirt ? min(r[1], file.bust ?? r[1]) : r[1]
+        e.drawIndexedPrimitives(type: .triangle, indexCount: n, indexType: .uint32, indexBuffer: data, indexBufferOffset: at["index"]! + r[0] * 4)
+        triangles += n / 3
     }
     private func stiff(_ e: MTLRenderCommandEncoder, _ head: [String], _ body: [String]) {
         for (m, names) in [(headPlace, head), (matrix_identity_float4x4, shirt ? body : [])] {
@@ -527,12 +532,12 @@ final class FaceModel {
             for n in names { if let r = file.stiff[n] { e.drawIndexedPrimitives(type: .triangle, indexCount: r[1], indexType: .uint32, indexBuffer: data, indexBufferOffset: at["stiffindex"]! + r[0] * 4); triangles += r[1] / 3 } }
         }
     }
-    private static let kinds = ["hair", "beard", "stub", "brow", "lash"]
+    private static let kinds = ["hair", "beard", "stub", "brow", "lash", "loose"]
     private func strands(_ e: MTLRenderCommandEncoder, eye: V3, shadow: Bool) {
         e.setVertexBuffer(data, offset: at["strand"]!, index: 3); e.setVertexBuffer(data, offset: at["root"]!, index: 4); e.setVertexBuffer(posed, offset: 0, index: 5)
         for g in file.groups {
             let kind = Self.kinds[g.kind]
-            guard let h = file.hair[kind], !(shadow && (kind == "stub" || kind == "lash")) else { continue }
+            guard let h = file.hair[kind], !(shadow && (kind == "stub" || kind == "lash" || kind == "loose")) else { continue }
             let mid = (headPlace * V4(g.at, 1)).xyz, to = eye - mid, far = simd_length(to)
             if g.kind < 3 {                                                                             // all of it on the far side of the head
                 let a = simd_dot((headPlace * V4(g.axis, 0)).xyz, to / far), s = simd_clamp(g.spread, -1, 1), lean = acos(simd_clamp(a, -1, 1)) - acos(s)
@@ -546,7 +551,7 @@ final class FaceModel {
             share = min(1, max(0.02, share))
             let count = max(1, Int(Float(g.count) * share))
             let missing = Float(h.full) / (Float(h.strands) * share)                                       // fewer than the head has: each a little wider
-            var q = HairU(first: UInt32(g.first), points: UInt32(g.points), count: UInt32(count), k: UInt32(h.points), thick: V4(h.r[0], h.r[1], pow(missing, shadow ? 0.9 : 0.6) * (step == 2 ? 1.3 : 1) * (g.kind == 3 ? 1.35 : g.kind == 1 ? 1.15 : 1), quality.thinnest), what: V4(Float(g.kind), view.pixel, Float(step), 0))
+            var q = HairU(first: UInt32(g.first), points: UInt32(g.points), count: UInt32(count), k: UInt32(h.points), thick: V4(h.r[0], h.r[1], pow(missing, shadow ? (h.reach == nil ? 0.9 : 0.55) : 0.6) * (step == 2 ? 1.3 : 1) * (g.kind == 3 ? 1.35 : g.kind == 1 ? 1.15 : 1), quality.thinnest), what: V4(Float(g.kind), view.pixel, Float(step), h.reach ?? 0.03), dye: file.dye ?? V4(0.030, 0.012, 0.005, 0.38))
             e.setVertexBytes(&q, length: MemoryLayout<HairU>.stride, index: 2)
             if !shadow { e.setFragmentBytes(&q, length: MemoryLayout<HairU>.stride, index: 2) }
             e.drawIndexedPrimitives(type: .triangle, indexCount: n, indexType: .uint16, indexBuffer: list, indexBufferOffset: 0, instanceCount: (count + 15) / 16)

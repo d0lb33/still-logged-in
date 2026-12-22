@@ -374,10 +374,10 @@ fragment half4 faceEyeFragment(EyeOut in [[stage_in]], constant FaceU &f [[buffe
 // ---------------------------------------------------------------- hair
 struct Strand { packed_short3 p; ushort t; char4 sh; };
 struct Root { uint v; uint rnd; };
-struct HairU { uint first, points, count, k; float4 thick; float4 what; };  // root and tip radius, how much wider, least width in pixels; kind, a pixel at one metre, 1 or 2: every other point
+struct HairU { uint first, points, count, k; float4 thick; float4 what; float4 dye; };  // root and tip radius, how much wider, least width in pixels; kind, a pixel at one metre, 1 or 2: every other point, how far the longest hair reaches; its colour, how rough
 struct HairOut { float4 position [[position]]; float3 p; float3 t; float across; float along; float4 sh; float rnd; float faint; float2 lit; };
-static float3 strandAt(const device Strand &s, const device Posed &r) {
-    float3 q = float3(short3(s.p)) * (0.03 / 32767.0);
+static float3 strandAt(const device Strand &s, const device Posed &r, float reach) {
+    float3 q = float3(short3(s.p)) * (reach / 32767.0);
     return r.p.xyz + r.t.xyz * q.x + cross(r.t.xyz, r.n.xyz) * q.y + r.n.xyz * q.z;
 }
 struct Point { float3 p, t; uint i; Root root; float side; bool gone; };
@@ -386,7 +386,7 @@ static Point strandPoint(uint vid, uint iid, constant HairU &h, const device Str
     uint a = iid * 16 + n; o.gone = a >= h.count; a = min(a, h.count - 1);
     o.root = roots[h.first + a]; o.i = h.points + a * h.k + j;
     const device Posed &r = v[o.root.v];
-    o.p = strandAt(s[o.i], r); o.t = normalize(strandAt(s[j + 1 < h.k ? o.i + 1 : o.i], r) - strandAt(s[j > 0 ? o.i - 1 : o.i], r) + 1e-9);
+    o.p = strandAt(s[o.i], r, h.what.w); o.t = normalize(strandAt(s[j + 1 < h.k ? o.i + 1 : o.i], r, h.what.w) - strandAt(s[j > 0 ? o.i - 1 : o.i], r, h.what.w) + 1e-9);
     return o;
 }
 // Shadow on a hair, found where its points are: steady from picture to picture, and far less work than at every dot.
@@ -428,7 +428,7 @@ static float3 hairLight(float3 t, float3 l, float3 v, float3 tint, float rough) 
 static float3 hairColor(HairOut in, constant FaceU &f, constant HairU &h, const device float4 *sh) {
     float3 v = normalize(f.eye.xyz - in.p), t = normalize(in.t), a = normalize(cross(t, v)), n = normalize(cross(a, t) + a * in.across * 0.8);
     if (dot(n, v) < 0) n = -n;
-    float3 tint = float3(0.030, 0.012, 0.005) * (0.10 + in.rnd * in.rnd * in.rnd) * (h.what.x > 0.5 && h.what.x < 2.5 ? 1.6 : 1.0);
+    float3 tint = h.dye.rgb * (0.10 + in.rnd * in.rnd * in.rnd) * (h.what.x > 0.5 && h.what.x < 2.5 ? 1.6 : 1.0);
     float3 c = shine(sh, rows(f.back, n)) * saturate(in.sh.x) * (tint + 0.03);
     float root = h.what.x < 1.5 ? mix(0.30, 1.0, smoothstep(0.0, 0.55, in.along)) : 1.0;           // deep in the coat little arrives
     c *= root;
@@ -436,7 +436,7 @@ static float3 hairColor(HairOut in, constant FaceU &f, constant HairU &h, const 
         Ray q = lampAt(k, in.p, f);
         float see = saturate((in.sh.x + dot(in.sh.wyz, rows(f.back, q.l))) * 1.05 - 0.05);     // what the rest of the hair lets by
         if (q.m >= 0) see *= mix(0.25, 1.0, in.lit[k]);
-        c += q.c * see * root * (hairLight(t, q.l, v, tint, 0.38) * (h.what.x > 0.5 && h.what.x < 3.5 ? 0.72 : 1.0) + tint * 0.5 * saturate(0.45 + 0.55 * dot(n, q.l)));
+        c += q.c * see * root * (hairLight(t, q.l, v, tint, h.dye.w) * (h.what.x > 0.5 && h.what.x < 3.5 ? 0.72 : 1.0) + tint * 0.5 * saturate(0.45 + 0.55 * dot(n, q.l)));
     }
     return c;
 }
@@ -529,12 +529,12 @@ fragment half4 faceBeadFragment(BeadOut in [[stage_in]], constant FaceU &f [[buf
     float3 v = normalize(f.eye.xyz - in.p), n = normalize(in.n), up = normalize(in.up); float nv = saturate(dot(n, v)) + 0.02;
     half4 g = gathered.sample(smooth, float2(in.uv.x, in.uv.y * f.sheer.x) * f.sheer.y); float3 e = float3(g.rgb) / max(float(g.a), 0.05), skin = float3(color.sample(tiled, in.uv).rgb);
     Around s = {f, ra, rb, pa, pb, cabin, sh};
-    float3 c = skin * 0.9 * e * mix(0.85, 0.30, smoothstep(0.45, 1.0, in.h)) + surround(in.p, reflect(-v, n), 0.03, s) * (0.02 + 0.98 * pow(1 - nv, 5.0)) * 0.7;
+    float3 c = skin * e * mix(0.98, 0.74, smoothstep(0.55, 1.0, in.h)) + surround(in.p, reflect(-v, n), 0.03, s) * (0.02 + 0.98 * pow(1 - nv, 5.0)) * 0.7;
     for (int k = 0; k < int(f.info.z); k++) {
         Ray q = lampAt(k, in.p, f); float nl = saturate(dot(n, q.l)); float3 b = q.c * (q.m >= 0 ? lampShade(q.m, in.p, up, q.l, f, dark, 0, 5, 0.0010).lit : 0.6), h = normalize(q.l + v);
-        c += b * nl * min(skinGloss(saturate(dot(n, h)), nv, nl, saturate(dot(v, h)), 0.13, q.size, 0.02), 60.0);
+        c += b * nl * min(skinGloss(saturate(dot(n, h)), nv, nl, saturate(dot(v, h)), 0.13, q.size, 0.02), 60.0) * 1.6;
         float3 away = -normalize(q.l - up * dot(q.l, up) + 1e-4);           // the light it gathers falls on its far foot
-        c += skin * b * saturate(dot(up, q.l) + 0.15) * 1.0 * pow(saturate(dot(normalize(n - up * dot(n, up) + 1e-4), away)), 3.0) * smoothstep(0.30, 0.85, in.h);
+        c += skin * b * saturate(dot(up, q.l) + 0.15) * 1.5 * pow(saturate(dot(normalize(n - up * dot(n, up) + 1e-4), away)), 3.0) * smoothstep(0.30, 0.85, in.h);
     }
     return half4(half3(c), 1);
 }
