@@ -5,6 +5,7 @@ import sys
 import numpy as np
 
 sys.dont_write_bytecode = True
+SIZE = 1.0                                                 # 1 is Sam's; things/_sam_drape.py sets it for others
 ANKLE = 0.100                                              # the ankle joint is this far off the ground
 TOE = np.array([[-1.0, 0.0]])
 
@@ -112,7 +113,7 @@ def boot(n=96, m=40, fine=True):
 
 def on(V, n, J, R, REST):
     """One boot's points put on foot n of the posed skeleton."""
-    d = REST["toe" + n] - REST["ankle" + n]; d = d * [1, 1, 0]; d /= np.linalg.norm(d); d = d + np.array([0.10 if n == "L" else -0.10, 0, 0]) * -1; d /= np.linalg.norm(d); o = np.cross(d, [0, 0, 1.0]) * (-1 if n == "L" else 1); o *= np.sign(o[0]) * (1 if n == "L" else -1); M = np.stack([o, d, [0, 0, 1.0]], 1); return ((V - [0, 0, ANKLE]) @ M.T) @ R["foot" + n].T + J["ankle" + n]
+    d = REST["toe" + n] - REST["ankle" + n]; d = d * [1, 1, 0]; d /= np.linalg.norm(d); d = d + np.array([0.10 if n == "L" else -0.10, 0, 0]) * -1; d /= np.linalg.norm(d); o = np.cross(d, [0, 0, 1.0]) * (-1 if n == "L" else 1); o *= np.sign(o[0]) * (1 if n == "L" else -1); M = np.stack([o, d, [0, 0, 1.0]], 1); return (((V - [0, 0, ANKLE]) * SIZE) @ M.T) @ R["foot" + n].T + J["ankle" + n]
 
 
 if __name__ == "__main__":
