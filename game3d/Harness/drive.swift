@@ -15,7 +15,7 @@ import simd
         let renderer = try Renderer(device: device, library: device.makeLibrary(URL: URL(fileURLWithPath: a[3])), pack: URL(fileURLWithPath: a[1]), output: .bgra8Unorm)
         let folder = URL(fileURLWithPath: a[2])
         let (city, front) = try renderer.openCity(folder); renderer.street = front
-        renderer.city = city
+        renderer.city = city; City.whole = o["whole"] != nil
         let roam = try Roam(renderer: renderer, city: city, folder: folder)
         let w = Int(a[5])!, h = Int(a[6])!, every = Float(o["every"] ?? "3")!, top = Float(o["top"] ?? "50")! / 3.6, long = Float(o["for"] ?? "60")!, draw = o["draw"] != "0"
         roam.aspect = Float(w) / Float(h)
@@ -82,6 +82,23 @@ import simd
                 let ms = (c.gpuEndTime - c.gpuStartTime) * 1000
                 worst = max(worst, ms); sum += ms
                 tris = max(tris, renderer.drawn); calls = max(calls, renderer.calls); memory = max(memory, device.currentAllocatedSize / 1_000_000)
+                // check=1: the same picture again with nothing left out; what differs is what the visibility map got wrong
+                if o["check"] != nil, t >= next {
+                    func shoot(_ blind: Bool) -> [UInt8] {
+                        city.blind = blind; front?.blind = blind
+                        renderer.slots.wait()
+                        let c = renderer.queue.makeCommandBuffer()!
+                        renderer.draw(shot, effort: Effort(), to: target, commands: c); c.commit(); c.waitUntilCompleted()
+                        var px = [UInt8](repeating: 0, count: w * h * 4)
+                        target.getBytes(&px, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+                        return px
+                    }
+                    let whole = shoot(true), k = (renderer.drawn, renderer.calls), less = shoot(false)
+                    var off = 0
+                    for i in 0..<w * h where (0..<3).contains(where: { abs(Int(whole[i * 4 + $0]) - Int(less[i * 4 + $0])) > 10 }) { off += 1 }
+                    print(String(format: "    check: %.3f %% differs; %dk/%d -> %dk/%d", Float(off) * 100 / Float(w * h), k.0 / 1000, k.1, renderer.drawn / 1000, renderer.calls))
+                }
+                if o["tally"] != nil { print("   ", renderer.tally.map { "\($0.0) \($0.1 / 1000)k/\($0.2)" }.joined(separator: "  "), " all \(renderer.drawn / 1000)k/\(renderer.calls)") }
                 if t >= next {
                     save(target, w, h, "\(a[4])/\(String(format: "%03d", n)).png")
                     print(String(format: "%03d  %5.1f s  at %6.1f %6.1f  %3.0f km/h  %@  %d blocks  %d cars %d people  %.1f ms", n, t, p.x, p.y, v * 3.6, roam.here, city.tiles.count, roam.traffic.autos.count, roam.traffic.walkers.count, ms))

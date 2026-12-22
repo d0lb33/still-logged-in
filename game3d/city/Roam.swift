@@ -228,7 +228,7 @@ final class Roam {
         if d < 95, hall == nil, !asked {
             asked = true
             hallShelf.async { [weak self, renderer] in
-                let r = try? renderer.open("lobby")
+                let r = try? renderer.open("lobby"); r?.thinOut()
                 DispatchQueue.main.async { guard let self, !self.closed else { return }; self.hall = r }
             }
         } else if d > 130, hall != nil { hall = nil; asked = false; renderer.rooms = [] }

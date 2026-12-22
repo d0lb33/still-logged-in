@@ -2759,9 +2759,10 @@ def gate(s, w=3.2, h=2.5, x=0.0, y=0.12, kind="iron", m=None, open_=0.0, posts=T
                 for e in (0.35, h - 0.35):
                     c0, c1 = (0, l * 0.6) if sgn < 0 else (-l * 0.6, 0)
                     s.box("Ironwork", c0, c1, -0.042, -0.028, e, e + 0.05, "k")
-    with s.near(FINE):                                         # a chain and a lock that costs more than the gate
-        s.tube("Zinc", [(x - 0.06, y - 0.05, 1.10), (x, y - 0.07, 1.03), (x + 0.06, y - 0.05, 1.10)], 0.012, 5)
-        s.box("Zinc", x - 0.03, x + 0.03, y - 0.09, y - 0.055, 0.93, 1.01, "")
+    if open_ < 20:                                             # a chain and a lock that costs more than the gate; nothing hangs in an open gateway
+        with s.near(FINE):
+            s.tube("Zinc", [(x - 0.06, y - 0.05, 1.10), (x, y - 0.07, 1.03), (x + 0.06, y - 0.05, 1.10)], 0.012, 5)
+            s.box("Zinc", x - 0.03, x + 0.03, y - 0.09, y - 0.055, 0.93, 1.01, "")
 
 
 def shed(w=4.0, d=3.0, h=2.5, seed=0, m="Corrugated", door_="plank"):

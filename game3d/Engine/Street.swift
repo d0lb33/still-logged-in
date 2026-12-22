@@ -4,9 +4,11 @@ import simd
 
 /// The approved outside of the theatre: baked sheets, neon, bulbs, wet road, rain.
 final class Street {
-    private struct Part { let name: String; let vertices: Int; let indices: Int; let count: Int }
-    private var parts: [Part] = []
-    private var mesh: MTLBuffer!
+    struct Part { let name: String; let vertices: Int; let indices: Int; let count: Int; var lo = V3(repeating: -.infinity), hi = V3(repeating: .infinity), lite: [(at: Int, count: Int)] = [] }
+    private(set) var parts: [Part] = []
+    private(set) var mesh: MTLBuffer!
+    private var sight: Sight?, shown: [UInt32]?, light: MTLBuffer?, eye = V3()
+    private(set) var drawn = 0, calls = 0
     private var sheets: [String: [MTLTexture]] = [:]
     private var textures: [String: MTLTexture] = [:]
     private var bulbs: MTLBuffer!, bulbShape: MTLBuffer!, bulbIndex: MTLBuffer!, lamps: MTLBuffer!, ground: MTLBuffer!, panes: MTLBuffer!, edge: MTLBuffer!
@@ -46,6 +48,7 @@ final class Street {
             at += v * 20 + i * 4
         }
         mesh = data.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress! + 4 + head, length: at, options: .storageModeShared) }
+        if let other { cutUp(); sight = Sight(other.deletingLastPathComponent().appendingPathComponent("street.see"), count: parts.count, sum: parts.reduce(0) { $0 + $1.count } / 3) }
         for k in Self.chunks + ["ground"] { sheets[k] = try ["night", "neon", "house"].map { try shelf.texture("rooms/street/\(k)-\($0).ktx") } }
         for k in ["water", "tar-color", "tar-shape", "slab-color", "slab-shape", "sky"] { textures[k] = try shelf.texture("rooms/street/\(k).ktx") }
         let live = try JSONSerialization.jsonObject(with: Data(contentsOf: url.appendingPathComponent("live.json"))) as! [String: Any]
@@ -158,6 +161,35 @@ final class Street {
         edge = buffer(e)
     }
 
+    /// In the city it is one block among many, so what is out of the picture must not be drawn: big parts become pieces 12 m across.
+    private func cutUp() {
+        var flat: [UInt32] = []
+        parts = parts.flatMap { p -> [Part] in
+            let at = mesh.contents() + p.vertices, list = (mesh.contents() + p.indices).bindMemory(to: UInt32.self, capacity: p.count)
+            func spot(_ i: UInt32) -> V3 { let q = at.advanced(by: Int(i) * 20).assumingMemoryBound(to: Float.self); return V3(q[0], q[1], q[2]) }
+            var piles: [SIMD2<Int32>: [UInt32]] = [:]
+            for t in stride(from: 0, to: p.count, by: 3) {
+                let c = (spot(list[t]) + spot(list[t + 1]) + spot(list[t + 2])) / 36
+                piles[SIMD2(Int32(c.x.rounded(.down)), Int32(c.y.rounded(.down))), default: []] += [list[t], list[t + 1], list[t + 2]]
+            }
+            var first = 0, out: [Part] = []
+            for (_, pile) in piles.sorted(by: { ($0.key.x, $0.key.y) < ($1.key.x, $1.key.y) }) {
+                var q = Part(name: p.name, vertices: p.vertices, indices: p.indices + first * 4, count: pile.count, lo: V3(repeating: .infinity), hi: V3(repeating: -.infinity))
+                for (k, i) in pile.enumerated() { list[first + k] = i; let v = spot(i); q.lo = simd_min(q.lo, v); q.hi = simd_max(q.hi, v) }
+                first += pile.count
+                out.append(q)
+            }
+            let n = (p.indices - p.vertices) / 20, spots = (0..<n).map { spot(UInt32($0)) }
+            let up = (0..<n).map { i in at.loadUnaligned(fromByteOffset: i * 20 + 12, as: SIMD4<Int8>.self) }.map { V3(Float($0.x), Float($0.y), Float($0.z)) }
+            let lists = out.map { Array(UnsafeBufferPointer(start: (mesh.contents() + $0.indices).assumingMemoryBound(to: UInt32.self), count: $0.count)) }
+            for cell in [Float(0.022), 0.06] { for (i, l) in Thin.out(spots, up, lists, cell: cell).enumerated() { out[i].lite.append((flat.count * 4, l.count)); flat += l } }
+            return out
+        }
+        light = buffer(flat)
+    }
+    var blind = false
+    func look(_ a: V3, _ b: V3) { eye = a; shown = blind ? nil : sight?.seen(a, b); drawn = 0; calls = 0 }
+
     // MARK: drawing
 
     func prepare(_ c: MTLCommandBuffer, _ frame: MTLBuffer) {
@@ -177,19 +209,26 @@ final class Street {
         b.endEncoding()
     }
 
-    func solids(_ e: MTLRenderCommandEncoder, mirrored: Bool, mirror: MTLTexture?, shadow: MTLTexture, write: MTLDepthStencilState, read: MTLDepthStencilState) {
+    func solids(_ e: MTLRenderCommandEncoder, _ view: float4x4, mirrored: Bool, mirror: MTLTexture?, shadow: MTLTexture, write: MTLDepthStencilState, read: MTLDepthStencilState) {
         let tag = mirrored ? "-mirror" : ""
         e.setDepthStencilState(write)
         e.setFragmentTexture(shadow, index: 11)
-        func part(_ p: Part) {
+        func part(_ i: Int) {
+            let p = parts[i]
+            if let shown, shown[i >> 5] & (1 << UInt32(i & 31)) == 0 { return }
+            if inCity, Renderer.outside(p.lo, p.hi, view) { return }
+            let level = inCity && Self.chunks.contains(p.name) ? City.level(simd_length(simd_max(simd_max(p.lo - eye, eye - p.hi), .zero)), mirrored ? 0.36 : 1) : 0
+            let (list, at, count) = level == 0 || light == nil ? (mesh!, p.indices, p.count) : (light!, p.lite[level - 1].at, p.lite[level - 1].count)
+            guard count > 0 else { return }
+            drawn += count / 3; calls += 1
             e.setVertexBuffer(mesh, offset: p.vertices, index: 0)
-            e.drawIndexedPrimitives(type: .triangle, indexCount: p.count, indexType: .uint32, indexBuffer: mesh, indexBufferOffset: p.indices)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: count, indexType: .uint32, indexBuffer: list, indexBufferOffset: at)
         }
         e.setRenderPipelineState(states["tube" + tag]!)
         for (name, power) in [("name", Float(9)), ("trim", Float(6))] {
             var p = power
             e.setFragmentBytes(&p, length: 4, index: 3)
-            parts.filter { $0.name == name }.forEach(part)
+            parts.indices.filter { parts[$0].name == name }.forEach(part)
         }
         e.setRenderPipelineState(states["bulb" + tag]!)
         e.setVertexBuffer(bulbShape, offset: 0, index: 0)
@@ -198,7 +237,7 @@ final class Street {
         e.setRenderPipelineState(states["solid" + tag]!)
         for k in Self.chunks {
             for (i, t) in sheets[k]!.enumerated() { e.setFragmentTexture(t, index: i) }
-            parts.filter { $0.name == k }.forEach(part)
+            parts.indices.filter { parts[$0].name == k }.forEach(part)
         }
         if inCity { return }
         if !mirrored, let mirror {

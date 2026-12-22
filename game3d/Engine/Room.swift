@@ -111,7 +111,7 @@ struct NodeU { var m = matrix_identity_float4x4, held = V4() }
 final class Room {
     enum Look { case solid, cut, glow, glass, film, road, rooms }
     struct Paint { var look: Look, u: MatU, color: MTLTexture, shape: MTLTexture, dynamic: String? }
-    struct Piece { var node: Int, paint: Int, first: Int, count: Int, lo: V3, hi: V3, reach: Float = 0 }
+    struct Piece { var node: Int, paint: Int, first: Int, count: Int, lo: V3, hi: V3, reach: Float = 0, id = 0 }
 
     let file: RoomFile
     let name: String
@@ -129,6 +129,11 @@ final class Room {
     var only: Set<Int>?              // a room behind a shut door: draw nothing of it but the door
     var levels: [Float]
     private(set) var constants = RoomU()
+    /// A block knows what of it can be seen from where; the city sets `shown` for each picture.
+    let sight: Sight?
+    var shown: [UInt32]?
+    /// A thing's lighter versions, for further and further away.
+    private(set) var lite: [(list: MTLBuffer, pieces: [Piece])] = []
 
     static let probeSize = 256, probeMips = 6
     static let styles = ["tar", "white", "yellow", "setts", "slab"]
@@ -198,7 +203,7 @@ final class Room {
             made.append(Paint(look: look, u: u, color: try q.c.map(shelf.texture) ?? shelf.white, shape: try q.s.map(shelf.texture) ?? shelf.even, dynamic: q.dynamic))
         }
         paints = made
-        pieces = file.parts.compactMap { p in at[p.mat].map { Piece(node: index[p.node]!, paint: $0, first: p.first, count: p.count, lo: p.lo, hi: p.hi, reach: p.reach ?? 0) } }
+        pieces = file.parts.enumerated().compactMap { i, p in at[p.mat].map { Piece(node: index[p.node]!, paint: $0, first: p.first, count: p.count, lo: p.lo, hi: p.hi, reach: p.reach ?? 0, id: i) } }
             .sorted { (made[$0.paint].look == .cut ? 1 : 0, $0.paint, $0.node) < (made[$1.paint].look == .cut ? 1 : 0, $1.paint, $1.node) }
 
         if sort == .room {
@@ -215,7 +220,9 @@ final class Room {
             probes = sort == .tile ? maker.make(try m.probes.indices.map { try shelf.texture("\(place)/probe-\($0).ktx") }, size: 128, mips: Self.probeMips) : nil
         }
         vary = try shelf.texture("\(place)/vary.ktx")
+        sight = sort == .tile ? Sight(folder.appendingPathComponent("see.bin"), count: file.parts.count, sum: file.parts.reduce(0) { $0 + $1.count } / 3) : nil
 
+        if sort == .thing { thinOut() }
         constants.air = V4(m.air, m.haze)
         constants.info = V4(Float(m.probes.count), Float(Self.probeMips - 1), Float(light.count), 0)
         func fill(_ t: inout (V4, V4, V4, V4, V4, V4), _ f: (RoomFile.Probe) -> V3) {
@@ -224,6 +231,20 @@ final class Room {
         fill(&constants.at) { $0.at }
         fill(&constants.lo) { $0.lo }
         fill(&constants.hi) { $0.hi }
+    }
+
+    /// Makes the lighter versions. Slow, so not while a picture is waiting.
+    func thinOut() {
+        let nv = vertices, p = mesh.contents()
+        let at = (0..<nv).map { i in p.loadUnaligned(fromByteOffset: i * 28, as: MTLPackedFloat3.self) }.map { V3($0.x, $0.y, $0.z) }
+        let up = (0..<nv).map { i in p.loadUnaligned(fromByteOffset: i * 28 + 12, as: SIMD4<Int8>.self) }.map { V3(Float($0.x), Float($0.y), Float($0.z)) }
+        let all = (p + nv * 28).assumingMemoryBound(to: UInt32.self)
+        let lists = pieces.map { Array(UnsafeBufferPointer(start: all + $0.first, count: $0.count)) }
+        lite = [Float(0.022), 0.06].map { cell in
+            var flat: [UInt32] = [], q: [Piece] = []
+            for (was, l) in zip(pieces, Thin.out(at, up, lists, cell: cell)) where !l.isEmpty { var n = was; n.first = flat.count; n.count = l.count; q.append(n); flat += l }
+            return (flat.withUnsafeBytes { mesh.device.makeBuffer(bytes: $0.baseAddress!, length: max(4, $0.count), options: .storageModeShared)! }, q)
+        }
     }
 
     var uniforms: RoomU {

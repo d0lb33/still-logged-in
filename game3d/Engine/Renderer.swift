@@ -227,6 +227,8 @@ final class Renderer {
         resize(target.width, target.height, effort)
         turn = (turn + 1) % 3
         (drawn, calls) = (0, 0)
+        tally = []
+        outer = (0, 0)
         let lens = Self.lens(shot, aspect: Float(target.width) / Float(target.height))
         var f = Frame()
         f.viewProj = lens.viewProj
@@ -286,6 +288,8 @@ final class Renderer {
             return d
         }
 
+        if let city { city.look(f.eye.xyz, f.torchAt.w > 0 ? f.torchAt.xyz : f.eye.xyz); street?.look(f.eye.xyz, f.eye.xyz) }
+
         let s = MTLRenderPassDescriptor()
         s.depthAttachment.texture = shadow
         s.depthAttachment.loadAction = .clear
@@ -298,10 +302,11 @@ final class Renderer {
             q.setDepthStencilState(depthNear)
             q.setDepthBias(1.5, slopeScale: 2, clamp: 0.01)
             q.setVertexBuffer(uniforms, offset: 0, index: 1)
-            for r in rooms { geometry(r, q, f.torchProj, skipHeld: true) { [.solid, .cut].contains($0.look) } }
+            for r in rooms { geometry(r, q, f.torchProj, skipHeld: true, level: city == nil ? 0 : 1) { [.solid, .cut].contains($0.look) } }
             city?.shadows(self, q, f)
         }
         q.endEncoding()
+        tally("torch")
 
         let outside = shot.street == nil ? nil : street
         outside?.prepare(c, uniforms)
@@ -312,6 +317,7 @@ final class Renderer {
             opaque(m, uniforms, f, mirrored: true, outside: outside)
             city?.solids(self, m, f, mirrored: true)
             m.endEncoding()
+            tally("mirror")
             let blit = c.makeBlitCommandEncoder()!
             blit.generateMipmaps(for: mirror)
             blit.endEncoding()
@@ -320,7 +326,9 @@ final class Renderer {
         let e = c.makeRenderCommandEncoder(descriptor: scenePass(colorMS, depthMS, color))!
         e.label = "Room"
         opaque(e, uniforms, f, mirrored: false, outside: outside)
+        tally("street")
         city?.solids(self, e, f, mirrored: false)
+        tally("city")
         e.setDepthStencilState(depthRead)
         e.setVertexBuffer(uniforms, offset: 0, index: 1)
         e.setFragmentBuffer(uniforms, offset: 0, index: 1)
@@ -399,14 +407,16 @@ final class Renderer {
         e.setVertexBytes(&flag, length: 4, index: 2)
         let tag = mirrored ? "-mirror" : "", m = mirrored ? f.mirrorProj : f.viewProj
         e.setDepthStencilState(depthWrite)
+        // from the street the hall is only a glimpse through the doors
+        let level = city == nil ? 0 : City.level(simd_distance(f.eye.xyz, V3(0, 1, 1.6)), mirrored ? 0.36 : 0.8)
         for r in rooms {
             bind(r, e)
             for (look, name) in [(Room.Look.solid, "solid"), (.cut, "cut"), (.glow, "glow")] {
                 e.setRenderPipelineState(states[name + tag]!)
-                geometry(r, e, m, paint: true) { $0.look == look }
+                geometry(r, e, m, paint: true, level: level) { $0.look == look }
             }
         }
-        outside?.solids(e, mirrored: mirrored, mirror: mirror, shadow: shadow, write: depthWrite, read: depthRead)
+        outside?.solids(e, m, mirrored: mirrored, mirror: mirror, shadow: shadow, write: depthWrite, read: depthRead)
     }
 
     func bind(_ r: Room, _ e: MTLRenderCommandEncoder) {
@@ -423,11 +433,28 @@ final class Renderer {
     }
 
     func count(_ n: Int) { drawn += n; calls += 1 }
+    /// What each part of the picture took, for the measurements.
+    private(set) var tally: [(String, Int, Int)] = []
+    private var outer = (0, 0)
+    private func tally(_ name: String) {
+        if name == "mirror" || name == "street", let street, city != nil { drawn += street.drawn - outer.0; calls += street.calls - outer.1; outer = (street.drawn, street.calls) }
+        let was = tally.reduce((0, 0)) { ($0.0 + $1.1, $0.1 + $1.2) }; tally.append((name, drawn - was.0, calls - was.1)) }
     /// eye: skip fine work that is too far from it to be seen. thin: how much sooner than usual.
-    func geometry(_ r: Room, _ e: MTLRenderCommandEncoder, _ m: float4x4, paint: Bool = false, skipHeld: Bool = false, eye: V3? = nil, thin: Float = 1, base: float4x4? = nil, pose: [float4x4]? = nil, dressed: ((Room.Paint) -> Void)? = nil, _ want: (Room.Paint) -> Bool) {
+    func geometry(_ r: Room, _ e: MTLRenderCommandEncoder, _ m: float4x4, paint: Bool = false, skipHeld: Bool = false, eye: V3? = nil, thin: Float = 1, level: Int = 0, base: float4x4? = nil, pose: [float4x4]? = nil, dressed: ((Room.Paint) -> Void)? = nil, _ want: (Room.Paint) -> Bool) {
         e.setVertexBuffer(r.mesh, offset: 0, index: 0)
-        var last = (-1, -1)
-        for p in r.pieces where want(r.paints[p.paint]) && !r.hidden.contains(p.node) && r.only?.contains(p.node) != false {
+        let lite = level > 0 && r.lite.count >= level ? r.lite[level - 1] : nil, list = lite?.list ?? r.mesh, from = lite == nil ? r.vertices * 28 : 0
+        var last = (-1, -1), run = (first: 0, count: 0)
+        // Neighbours in the file that wear the same thing go in one draw.
+        func flush() {
+            guard run.count > 0 else { return }
+            e.drawIndexedPrimitives(type: .triangle, indexCount: run.count, indexType: .uint32, indexBuffer: list, indexBufferOffset: from + run.first * 4)
+            drawn += run.count / 3
+            calls += 1
+            run.count = 0
+        }
+        defer { flush() }
+        for p in lite?.pieces ?? r.pieces where want(r.paints[p.paint]) && !r.hidden.contains(p.node) && r.only?.contains(p.node) != false {
+            if let s = r.shown, s[p.id >> 5] & (1 << UInt32(p.id & 31)) == 0 { continue }
             if p.reach > 0, let eye {
                 let far = simd_max(simd_max(p.lo - eye, eye - p.hi), V3(repeating: 0)), k = p.reach * thin
                 if simd_length_squared(far) > k * k { continue }
@@ -436,6 +463,8 @@ final class Renderer {
             if let base { n = NodeU(m: base * (pose?[p.node] ?? n.m)) }
             if skipHeld && n.held.x > 0.5 { continue }
             if Self.outside(p.lo, p.hi, p.node == 0 && base == nil ? m : m * n.m) { continue }
+            if last.0 == p.node, !paint || last.1 == p.paint, run.count > 0, run.first + run.count == p.first { run.count += p.count; continue }
+            flush()
             if last.0 != p.node {
                 var u = n
                 e.setVertexBytes(&u, length: MemoryLayout<NodeU>.stride, index: 3)
@@ -456,9 +485,7 @@ final class Renderer {
                 dressed?(q)
                 last.1 = p.paint
             }
-            e.drawIndexedPrimitives(type: .triangle, indexCount: p.count, indexType: .uint32, indexBuffer: r.mesh, indexBufferOffset: r.vertices * 28 + p.first * 4)
-            drawn += p.count / 3
-            calls += 1
+            run = (p.first, p.count)
         }
     }
 }

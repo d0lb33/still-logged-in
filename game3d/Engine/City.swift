@@ -38,7 +38,7 @@ struct Body {
 /// Somebody on the pavement.
 struct Folk { var figure: Int, at: V3, yaw: Float, walked: Float, still: Float, time: Float }
 private struct FolkU { var at: V4, frame: V4, lamp: SIMD4<UInt32> }
-private struct Person { let buffer: MTLBuffer, points: Int, triangles: Int, stride: Float, look: Int, mesh: Int }
+private struct Person { let buffer: MTLBuffer, points: Int, triangles: Int, stride: Float, look: Int, mesh: Int, lite: [(MTLBuffer, Int)] }
 
 /// The open city: blocks that come and go as you near them, the far ones, the sea, the lamps and the weather, and whatever moves.
 final class City {
@@ -54,7 +54,7 @@ final class City {
     /// Distance at which a block is drawn in full, and at which it is let go.
     var reach: Float = 75, keep: Float = 105
 
-    private let shelf: Shelf, maker: ProbeMaker, device: MTLDevice
+    let shelf: Shelf; private let maker: ProbeMaker, device: MTLDevice
     private(set) var tiles: [String: Room] = [:]
     private var asked: Set<String> = []
     private let loader = DispatchQueue(label: "city.blocks", qos: .userInitiated)
@@ -72,7 +72,7 @@ final class City {
     private var memory: [MTLBuffer] = [], turn = 0, used = 0
     private var order: [(String, Float)] = []
     private var posts: [V4] = []
-    private var people: [Person] = [], crowd: [(Person, Int, Int)] = []      // who, how many, where their places start
+    private var people: [Person] = [], crowd: [(Person, Int, Int, Int)] = []      // who, how many, where their places start, how light a version
 
     init(shelf: Shelf, maker: ProbeMaker, library: MTLLibrary, hdr: MTLPixelFormat, samples: Int, street: URL) throws {
         (self.shelf, self.maker, device) = (shelf, maker, shelf.device)
@@ -161,7 +161,13 @@ final class City {
                 let points = Int(b.loadUnaligned(fromByteOffset: 4 + i * 16, as: UInt32.self)), triangles = Int(b.loadUnaligned(fromByteOffset: 8 + i * 16, as: UInt32.self))
                 let look = up(points * 8 * 48), mesh = look + up(points * 8), all = mesh + up(triangles * 6)
                 guard at + all <= d.count, let m = device.makeBuffer(bytes: b.baseAddress! + at, length: all, options: .storageModeShared) else { throw PackFault.damaged("folk.bin") }
-                people.append(Person(buffer: m, points: points, triangles: triangles, stride: b.loadUnaligned(fromByteOffset: 12 + i * 16, as: Float.self), look: look, mesh: mesh))
+                let p = m.contents(), at3 = (0..<points).map { i in p.loadUnaligned(fromByteOffset: i * 8, as: SIMD4<Int16>.self) }.map { V3(Float($0.x), Float($0.y), Float($0.z)) * 0.0005 }
+                let list = (0..<triangles * 3).map { UInt32(p.loadUnaligned(fromByteOffset: mesh + $0 * 2, as: UInt16.self)) }
+                let lite = [Float(0.025), 0.06].map { cell -> (MTLBuffer, Int) in
+                    let l = Thin.out(at3, at3.map { _ in V3(0, 0, 1) }, [list], cell: cell)[0].map { UInt16($0) }
+                    return (l.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: max(4, $0.count), options: .storageModeShared)! }, l.count / 3)
+                }
+                people.append(Person(buffer: m, points: points, triangles: triangles, stride: b.loadUnaligned(fromByteOffset: 12 + i * 16, as: Float.self), look: look, mesh: mesh, lite: lite))
                 at += all
             }
         }
@@ -258,7 +264,7 @@ final class City {
         used = (used + n + 255) & ~255
         return (b, at)
     }
-    private struct Ready { var room: Room, body: Body, pose: [float4x4], u: ThingU, a: Room, b: Room }
+    private struct Ready { var room: Room, body: Body, pose: [float4x4], u: ThingU, a: Room, b: Room, far: Float }
     private var cast: [Ready] = [], lit: (MTLBuffer, Int)?, lights = 0
 
     func prepare(_ r: Renderer, _ c: MTLCommandBuffer, _ frame: MTLBuffer, _ f: Frame, _ shot: Shot) {
@@ -307,20 +313,22 @@ final class City {
             for i in 0..<4 { q.lamp[i] = UInt32(i < l.count ? l[i].0 : 15) }
             var pose = [float4x4](repeating: matrix_identity_float4x4, count: room.nodeNames.count)
             for (n, m) in body.pose { if let i = room.nodeIndex[n] { pose[i] = m } }
-            cast.append(Ready(room: room, body: body, pose: pose, u: q, a: one.0, b: two.0))
+            cast.append(Ready(room: room, body: body, pose: pose, u: q, a: one.0, b: two.0, far: simd_distance(p, eye)))
         }
 
         // people, the same ones together
         crowd = []
         for (k, who) in people.enumerated() {
-            let list: [FolkU] = folk.filter { $0.figure % people.count == k && simd_distance_squared($0.at, eye) < 85 * 85 }.map { w in
+            for level in 0...2 {
+            let list: [FolkU] = folk.filter { $0.figure % people.count == k && Self.level(simd_distance($0.at, eye), 1) == level && simd_distance_squared($0.at, eye) < 85 * 85 }.map { w in
                 let l = close.enumerated().map { ($0.offset, simd_distance_squared($0.element.xyz, w.at)) }.sorted { $0.1 < $1.1 }
                 var near = SIMD4<UInt32>(repeating: 15)
                 for i in 0..<min(4, l.count) { near[i] = UInt32(l[i].0) }
                 let turn = (w.walked / who.stride).truncatingRemainder(dividingBy: 1)
                 return FolkU(at: V4(w.at, w.yaw), frame: V4(turn * 24, (w.time * 6).truncatingRemainder(dividingBy: 24), w.still, Float(who.points)), lamp: near)
             }
-            if let (_, at) = put(list) { crowd.append((who, list.count, at)) }
+            if let (_, at) = put(list) { crowd.append((who, list.count, at, level)) }
+            }
         }
 
         // lamps
@@ -337,20 +345,28 @@ final class City {
         lit = put(shown)
     }
 
+    /// Leaves out what cannot be seen from here, nor lit up by the torch.
+    func look(_ a: V3, _ b: V3) { for t in tiles.values { t.shown = blind ? nil : t.sight?.seen(a, b) } }
+    var blind = false                        // draw everything, to compare
+    static var whole = false                 // and all of it at its heaviest
+
     func shadows(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ f: Frame) {
         for t in tiles.values { r.geometry(t, e, f.torchProj, eye: f.torchAt.xyz, thin: 0.7) { [.solid, .cut].contains($0.look) } }
-        for q in cast where q.body.casts { r.geometry(q.room, e, f.torchProj, base: q.body.m, pose: q.pose) { $0.look == .solid } }
+        for q in cast where q.body.casts { r.geometry(q.room, e, f.torchProj, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look == .solid } }
         e.setRenderPipelineState(states["folk-shadow"]!)
-        walkers(r, e)
+        walkers(r, e, less: 1)
     }
-    private func walkers(_ r: Renderer, _ e: MTLRenderCommandEncoder) {
-        for (who, n, at) in crowd {
+    /// 0 is the whole mesh. near: how much sooner than in plain sight it may be lighter.
+    static func level(_ d: Float, _ near: Float) -> Int { whole || d < 14 * near ? 0 : d < 36 * near ? 1 : 2 }
+    private func walkers(_ r: Renderer, _ e: MTLRenderCommandEncoder, less: Int = 0) {
+        for (who, n, at, near) in crowd {
+            let level = min(2, near + less), (list, from, count) = level == 0 ? (who.buffer, who.mesh, who.triangles) : (who.lite[level - 1].0, 0, who.lite[level - 1].1)
             e.setVertexBuffer(who.buffer, offset: 0, index: 0)
             e.setVertexBuffer(who.buffer, offset: who.look, index: 3)
             e.setVertexBuffer(memory[turn], offset: at, index: 4)
             e.setFragmentBuffer(memory[turn], offset: at, index: 5)
-            e.drawIndexedPrimitives(type: .triangle, indexCount: who.triangles * 3, indexType: .uint16, indexBuffer: who.buffer, indexBufferOffset: who.mesh, instanceCount: n)
-            r.count(who.triangles * n)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: count * 3, indexType: .uint16, indexBuffer: list, indexBufferOffset: from, instanceCount: n)
+            r.count(count * n)
         }
     }
 
@@ -379,9 +395,9 @@ final class City {
         for q in cast {
             dress(q, r, e)
             e.setRenderPipelineState(states["thing" + tag]!)
-            r.geometry(q.room, e, m, paint: true, base: q.body.m, pose: q.pose) { $0.look == .solid || $0.look == .cut }
+            r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { $0.look == .solid || $0.look == .cut }
             e.setRenderPipelineState(states["glow" + tag]!)
-            r.geometry(q.room, e, m, paint: true, base: q.body.m, pose: q.pose) { $0.look == .glow }
+            r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { $0.look == .glow }
         }
         let near = order.compactMap { n, _ in tiles[n] }
         if !crowd.isEmpty, var a = near.first?.uniforms {
@@ -389,7 +405,7 @@ final class City {
             e.setVertexBytes(&flag, length: 4, index: 2)
             e.setFragmentBytes(&a, length: MemoryLayout<RoomU>.stride, index: 2)
             e.setRenderPipelineState(states["folk" + tag]!)
-            walkers(r, e)
+            walkers(r, e, less: mirrored ? 1 : 0)
         }
         for t in near {
             r.bind(t, e)
@@ -478,7 +494,7 @@ final class City {
         for q in cast.sorted(by: { simd_distance_squared($0.body.m.columns.3.xyz, shot.eye) > simd_distance_squared($1.body.m.columns.3.xyz, shot.eye) }) {
             dress(q, r, e)
             e.setRenderPipelineState(states["pane"]!)
-            r.geometry(q.room, e, f.viewProj, paint: true, base: q.body.m, pose: q.pose) { $0.look == .glass }
+            r.geometry(q.room, e, f.viewProj, paint: true, level: Self.level(q.far, 1), base: q.body.m, pose: q.pose) { $0.look == .glass }
         }
         if !inCar { rain() }
     }
