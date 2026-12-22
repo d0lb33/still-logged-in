@@ -235,4 +235,5 @@ shot("above", (-60, -50, 75), (-72, 30, 0), 30)
 B.report("gusset")
 if os.environ.get("BY"):
     exec(open(os.environ["BY"]).read())
+import _lamps; _lamps.night()
 finish()

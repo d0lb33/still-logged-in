@@ -404,4 +404,5 @@ shot("above", (-92, 40, 62), (-144, 104, 4), 26)
 B.report("print")
 if os.environ.get("BY"):
     exec(open(os.environ["BY"]).read())
+import _lamps; _lamps.night()
 finish()

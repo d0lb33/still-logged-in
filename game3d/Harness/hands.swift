@@ -36,8 +36,10 @@ import simd
         let eye = stand.columns.3.xyz, yaw = atan2(stand.columns.1.x, stand.columns.1.y)
         var shot = Shot(); shot.eye = eye; shot.yaw = yaw + num("yaw", 0) * .pi / 180; shot.pitch = num("pitch", 0) * .pi / 180; shot.fov = num("fov", 62)
         let z3 = nums("zoom"); if z3.count == 3 { shot.yaw = yaw + z3[0] * .pi / 180; shot.pitch = z3[1] * .pi / 180; shot.fov = z3[2] }
+        let from = nums("cam"), to = nums("look")                    // cam=x,y,z look=x,y,z: somebody else's hands, seen from anywhere
+        if from.count == 3, to.count == 3 { let e = V3(from[0], from[1], from[2]), d = V3(to[0], to[1], to[2]) - e; shot.eye = e; shot.yaw = atan2(d.x, d.y); shot.pitch = atan2(d.z, (d.x * d.x + d.y * d.y).squareRoot()) }
         shot.gain = num("gain", 1)
-        me.place = stand
+        me.place = stand; me.closer = num("closer", 0)
         let clip = o["clip"] ?? "phone_hold"
 
         // the thing each movement is made for
@@ -49,20 +51,20 @@ import simd
         case "key_turn": base = stand * at(0.10, 0.46, -0.32); dress = { a in [("door", base * at(-0.3, 0, 0)), ("lock", base * turn(Y, a))] }
         case "door_push": let m = stand * at(0.12, 0.52, -0.22); me.moves = { a in m * at(0.33, 0, 0) * turn(Z, -a * 48) * at(-0.33, 0, 0) }; dress = { _ in [("door", me.thing * at(-0.05, 0, 0))] }
         case "handle_pull": let m = stand * at(0.13, 0.50, -0.38); me.moves = { a in m * at(0.45, 0.05, 0) * turn(Z, max(0, a - 1) * 13) * at(-0.45, -0.05, 0) }; dress = { a in [("door", me.thing * at(-0.1, 0.085, 0)), ("handle", me.thing * at(0, 0.05, 0) * turn(X, -min(1, a) * 28.7) * at(0, -0.05, 0) * turn(Y, 90))] }
-        case "steer": base = stand * float4x4(V4(1, 0, 0, 0), V4(0, 0.4067, 0.9135, 0), V4(0, -0.9135, 0.4067, 0), V4(0, 0.442, -0.302, 1)); dress = { a in [("wheel", base * turn(Z, -a))] }
+        case "steer", "drive": base = stand * float4x4(V4(1, 0, 0, 0), V4(0, 0.4067, 0.9135, 0), V4(0, -0.9135, 0.4067, 0), V4(0, 0.442, -0.302, 1)); dress = { a in [("wheel", base * turn(Z, -a))] }
         case "gear_push": base = stand * at(0.34, 0.36, -0.504); dress = { a in [("gear", base * at(0, 0, -0.16) * turn(X, -a * 9) * at(0, 0, 0.16))] }
         case "brake_down": base = stand * at(0.315, 0.05, -0.62); dress = { a in [("brake", base * at(0, -0.198, 0) * turn(X, -a) * at(0, 0.198, 0) * turn(X, -90))] }
-        case "window_down": base = stand * float4x4(V4(0, 1, 0, 0), V4(0, 0, 1, 0), V4(1, 0, 0, 0), V4(-0.42, 0.28, -0.60, 1)); dress = { a in [("crank", base * turn(Z, -(a + 34)) * at(0, 0, 0) * turn(Z, 0) * at(-0.103, 0, 0))] }
+        case "window_down": base = stand * float4x4(V4(0, 1, 0, 0), V4(0, 0, 1, 0), V4(1, 0, 0, 0), V4(-0.42, 0.28, -0.60, 1)); dress = { a in [("crank", base * turn(Z, a + 34.4) * at(0, 0, 0) * turn(Z, 0) * at(0.093, 0, 0))] }
         case "phone_pick": base = stand * at(0.05, 0.42, -0.42); dress = { _ in [("desk", base)] }
         default: break
         }
         me.thing = base
 
         // light: a lamp of one watt throws 0.1013 on a white wall at a metre
-        func lamp(_ p: V3, _ watt: Float, _ size: Float, _ c: V3) -> FaceLamp { FaceLamp(at: (stand * V4(p, 1)).xyz, color: (c * watt * 0.1013), size: size) }
+        func lamp(_ p: V3, _ watt: Float, _ size: Float, _ c: V3) -> FaceLamp { FaceLamp(at: from.count == 3 && to.count == 3 ? shot.eye + V3(cos(shot.yaw) * p.x + sin(shot.yaw) * p.y, cos(shot.yaw) * p.y - sin(shot.yaw) * p.x, p.z) : (stand * V4(p, 1)).xyz, color: (c * watt * 0.1013), size: size) }
         switch o["light"] ?? "night" {
         case "room": me.even = V3(0.055, 0.047, 0.038); me.lamps = [lamp(V3(-0.75, -0.35, 1.05), 42, 0.28, V3(1, 0.78, 0.55)), lamp(V3(1.8, 1.4, 0.9), 30, 0.35, V3(1, 0.70, 0.42))]; me.glow = V3(0.05, 0.055, 0.065)
-        case "hall": me.lamps = []; me.glow = V3(0.15, 0.20, 0.27)
+        case "hall": me.lamps = []; me.glow = V3(0.36, 0.48, 0.66)
         case "phone": me.even = V3(repeating: 0.0015); me.glow = V3(0.30, 0.36, 0.44) * 0.6
         case "day": me.even = V3(0.10, 0.11, 0.12); me.lamps = [lamp(V3(-1.6, -0.4, 1.4), 90, 0.8, V3(1, 0.96, 0.9))]
         default: me.even = V3(0.0045, 0.006, 0.0085); me.lamps = [lamp(V3(-1.7, -0.1, 1.8), 34, 0.14, V3(1, 0.52, 0.18)), lamp(V3(1.7, 0.2, 0.9), 9, 0.3, V3(0.45, 0.62, 1))]; me.glow = V3(0.20, 0.24, 0.29)
@@ -117,19 +119,25 @@ import simd
             if let e = c.error { print("chip:", e) }
             return (c.gpuEndTime - c.gpuStartTime) * 1000
         }
+        // from=clip: comes out of that one's end, so that joins can be looked at
+        if let f = o["from"] { me.play(f); me.update(0); me.seek(me.clips[f]?.loop == true ? 0.5 : 99); for _ in 0..<30 { me.update(1 / 60) } }
         let tq = nums("touch"); if tq.count == 3 { me.touch = HandTouch(at: SIMD2(tq[0], tq[1]), down: tq[2]) }
+        // clip=drive: the wheel goes round to turn=degrees in take= seconds, stays a second and comes back
+        let most = num("turn", 420), take = num("take", 2); var clock: Float = 0
+        func wheelAt(_ t: Float) -> Float { func s(_ x: Float) -> Float { simd_smoothstep(0, 1, x) }; return most * .pi / 180 * (s((t - 0.2) / take) - s((t - take - 1.2) / take)) }
+        func go(_ dt: Float) { if clip == "drive" { clock += dt; me.wheel(wheelAt(clock), dt); if let l = o["lever"], abs(clock - num("when", 0.4)) < dt * 0.6 { me.reach(for: l, at: stand * at(0.37, 0.40, -0.52)) } } else { me.update(dt) } }
         if let n = nums("frame").first { me.scrub(clip, n) } else { me.play(clip, then: o["then"]) }
-        me.update(0); me.seek(num("t", 0)); me.update(0); if tq.count == 3 { for _ in 0..<60 { me.update(1 / 60) } }
+        me.update(0); if o["from"] != nil { } else if o["frame"] == nil { me.seek(num("t", 0)) } else { me.seek(num("frame", 0) / 60) }; me.update(0); if clip == "drive" { for _ in 0..<Int(num("t", 0) * 60 + 1) { go(1 / 60) } }; if tq.count == 3 { for _ in 0..<60 { me.update(1 / 60) } }
         for _ in 0..<6 { _ = picture(grade: false); usleep(60000) }
         if o["time"] != nil {
             var cpu = 0.0
-            let all = (0..<240).map { _ -> Double in let c0 = CFAbsoluteTimeGetCurrent(); me.update(1 / 60); cpu += CFAbsoluteTimeGetCurrent() - c0; return picture(grade: false) }.sorted()
+            let all = (0..<240).map { _ -> Double in let c0 = CFAbsoluteTimeGetCurrent(); go(1 / 60); cpu += CFAbsoluteTimeGetCurrent() - c0; return picture(grade: false) }.sorted()
             print(String(format: "chip: %.3f ms in the middle, %.3f best, %.3f worst of 240; processor %.3f ms; %d triangles; %.1f MB", all[120], all[0], all[239], cpu / 240 * 1000, me.drawn, Double(me.bytes) / 1e6)); return
         }
         let n = Int(num("frames", 1)), step = num("step", 1 / 30), wide = Int(num("sheet", 0))
         var tiles: [[UInt8]] = []
         for i in 0..<n {
-            if i > 0 { let k = max(1, Int((step * 60).rounded())); for _ in 0..<k { if o["frame"] != nil { me.scrub(clip, num("frame", 0) + Float(i) * num("by", 10)); me.update(1 / 60) } else { me.update(step / Float(k)) } } }
+            if i > 0 { let k = max(1, Int((step * 60).rounded())); for _ in 0..<k { if o["frame"] != nil { me.scrub(clip, num("frame", 0) + Float(i) * num("by", 10)); me.update(1 / 60) } else { go(step / Float(k)) } } }
             _ = picture()
             var q = [UInt8](repeating: 0, count: w * h * 4); target.getBytes(&q, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
             if wide > 0 { tiles.append(q) } else { save(q, w, h, n == 1 ? out : out.replacingOccurrences(of: ".png", with: String(format: "-%02d.png", i))) }

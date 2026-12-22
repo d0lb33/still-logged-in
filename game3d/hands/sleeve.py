@@ -17,11 +17,13 @@ def tube(rows, n):
 def make(seed=3, n=256, m=300, long=290.0, wide=1.0, start=-30.0):
     """Returns parts: name -> (V, F, UV in mm)."""
     t = np.linspace(0, 1, n, endpoint=False); th = t * 2 * np.pi; out = {}
-    s = np.linspace(0, 1, m) ** 1.25 * long; T, S_ = np.meshgrid(t, s); hem = ease((S_ - 26) / 18); rx = (39.5 + 17 * ease(S_ / long)) * wide; ry = (33.0 + 20 * ease(S_ / long)) * wide
-    f = 1.1 * noise(T + S_ * 0.0012, S_ / 27, seed, 5) + 0.6 * noise(T - S_ * 0.002, S_ / 14, seed + 1, 7); fold = (np.abs(f) ** 0.8 - 0.72) * -4.6; under = 0.5 + 0.5 * np.cos((T - 0.75) * 2 * np.pi); d = fold * hem * (0.55 + 0.75 * under) + 1.5 * noise(T, S_ / 60, seed + 2, 3) + 0.5 * noise(T, S_ / 5, seed + 3, 22) * hem
+    s = np.linspace(0, 1, m) ** 1.25 * long; T, S_ = np.meshgrid(t, s); hem = ease((S_ - 26) / 18); rx = (39.5 + 23 * ease(S_ / long)) * wide; ry = (33.0 + 27 * ease(S_ / long)) * wide
+    # folds: long and slanting where the arm pulls the cloth, short and stacked just above the hem, deepest round the elbow
+    stack = np.exp(-(S_ / 95) ** 2); bend = np.exp(-((S_ - 262) / 70) ** 2); f = (1 - stack) * (1.15 * noise(T + S_ * 0.0034, S_ / 74, seed, 4) + 0.62 * noise(T - S_ * 0.0052, S_ / 47, seed + 1, 5) + 0.26 * noise(T + S_ * 0.009, S_ / 26, seed + 7, 9)) + stack * (1.0 * noise(T + S_ * 0.0022, S_ / 30, seed, 4) + 0.6 * noise(T - S_ * 0.003, S_ / 16, seed + 1, 6)); fold = (np.abs(f) ** 0.8 - 0.72) * -(4.4 + 2.6 * bend); under = 0.5 + 0.5 * np.cos((T - 0.75) * 2 * np.pi); d = fold * hem * (0.55 + 0.75 * under) + 1.5 * noise(T, S_ / 60, seed + 2, 3) + 0.5 * noise(T, S_ / 5, seed + 3, 22) * hem
     d += -0.9 * np.exp(-((S_ - 27) / 1.6) ** 2) + 0.5 * np.exp(-((S_ - 22) / 7) ** 2) + (0.35 * noise(T, S_ / 9, seed + 4, 40)) * np.exp(-((S_ - 22) / 10) ** 2)          # the pull of the stitching
     R = lambda T, S_, d, rx, ry: np.stack([(rx + d) * np.cos(T * 2 * np.pi), (ry + d) * np.sin(T * 2 * np.pi), start - S_ + 1.6 * np.sin(T * 4 * np.pi + 1)], -1)
     shell = R(T, S_, d, rx, ry); lip = [(0.4, -0.7), (1.0, -1.6), (3, -2.1), (12, -2.4), (30, -2.8)]; inn = np.stack([R(t, np.full(n, a if k else -0.45), d[0] + b, rx[0], ry[0]) for k, (a, b) in enumerate(lip)]); V = np.concatenate([inn[::-1], shell]); uv = np.stack([np.tile(t, len(V)) * 250, np.repeat(np.concatenate([-A([l[0] for l in lip])[::-1] - 1, s]), n)], 1); out["coat"] = (V.reshape(-1, 3), tube(len(V), n), uv)
+    lap = sum(np.roll(d, k, 1) for k in (-3, 3)) / 2 - d; lap[2:-2] += (d[:-4] + d[4:]) / 2 - d[2:-2]; make.ridge = np.concatenate([np.full((len(lip), n), 0.7), np.clip(-lap * 0.55, 0, 1) * hem + (1 - hem) * 0.5 * np.exp(-(S_ / 3.5) ** 2)]).ravel()      # where the wax has rubbed off: along the tops of the folds and the edge
     st = []                                                                       # stitches: short ropes sunk at both ends
     for row in (23.5, 27.5):
         k = 86

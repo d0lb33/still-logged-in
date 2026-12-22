@@ -1185,14 +1185,15 @@ letters = mat("Tyre letters", image=SHEET2, rough=0.60, dirt=0.3, stain=0, cutou
 
 
 def wheels():
-    n = 96
+    n = 176; step_ = [0.0, 0.70, 0.745, 0.955]; turn_ = [2 * PI * (i // 4 + step_[i % 4]) / (n // 4) for i in range(n)]      # a block and a slot, forty-four times round
     #            r       z     tooth
     prof = [(0.176, -0.066, 0), (0.190, -0.077, 0), (0.206, -0.0846, 0), (0.2075, -0.0866, 0), (0.2100, -0.0868, 0), (0.2115, -0.0866, 0), (0.248, -0.0925, 0), (0.2495, -0.0940, 0), (0.2530, -0.0940, 0), (0.2545, -0.0922, 0), (0.276, -0.087, 0), (0.2850, -0.0815, 0), (0.299, -0.071, 1), (0.3065, -0.058, 1), (0.3085, -0.046, 0), (0.3015, -0.0445, 0), (0.3015, -0.0385, 0), (0.3092, -0.037, 0), (0.3100, -0.007, 0), (0.3025, -0.0055, 0)]
     prof = prof + [(r, -z, t) for r, z, t in prof[::-1]]
-    V = [((r - (0.0055 if t and i % 2 else 0)) * math.cos(2 * PI * i / n), (r - (0.0055 if t and i % 2 else 0)) * math.sin(2 * PI * i / n), z) for r, z, t in prof for i in range(n)]
+    dip = lambda t, i: 0.0052 if t and i % 4 > 1 else 0
+    V = [((r - dip(t, i)) * math.cos(turn_[i]), (r - dip(t, i)) * math.sin(turn_[i]), z) for r, z, t in prof for i in range(n)]
     F = [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(len(prof) - 1) for i in range(n)]
     T_ = mesh(V, F, tyre, "Tyre", smooth=34).data
-    rim_ = lathe([(0.150, -0.070), (0.176, -0.072), (0.1795, -0.066), (0.170, -0.050), (0.164, -0.020), (0.164, 0.030), (0.168, 0.052), (0.1765, 0.063), (0.1825, 0.0665), (0.1840, 0.0735), (0.1800, 0.0745), (0.1745, 0.0690)], steel, "Rim", 36, 50).data
+    rim_ = lathe([(0.150, -0.070), (0.176, -0.072), (0.1795, -0.066), (0.170, -0.050), (0.164, -0.020), (0.164, 0.030), (0.168, 0.052), (0.1765, 0.063), (0.1825, 0.0665), (0.1840, 0.0735), (0.1800, 0.0745), (0.1745, 0.0690)], steel, "Rim", 72, 50).data
     # full trim: sixteen vanes round an eight-sided boss
     def h(r, a):
         d = 0.066 - 0.020 * ease((0.166 - r) / 0.05) + 0.014 * ease((0.080 - r) / 0.030)
@@ -1247,7 +1248,7 @@ def under():
             mesh(V[n:], [tuple(range(n)) if q < 0 else tuple(range(n))[::-1]], dark, "Wheel arch wall")
             y = yc + ARCH + 0.004                                 # mudflap
             R = [[(q * (0.725 + s * 0.092), y + 0.030 * t * t + d, 0.330 - 0.215 * t) for s, d in ((-1, 0), (1, 0), (1, 0.005), (-1, 0.005))] for t in np.linspace(0, 1, 5)]
-            rings(R, rubber, "Mudflap", smooth=30)
+            rings(R, dark, "Mudflap", smooth=30)
     slab = lambda x0, x1, y0, y1, z0, z1, n: box((x0 + x1) / 2, (y0 + y1) / 2, z0, x1 - x0, y1 - y0, z1 - z0, dark, 0, n)
     slab(-0.525, 0.525, -2.02, 1.70, 0.215, 0.235, "Floor"); slab(-0.70, 0.70, 1.68, 2.10, 0.262, 0.280, "Boot floor")
     for q in (1, -1):
@@ -1467,7 +1468,7 @@ paper_in = indoors(mat("Cabin pictures", image=SHEET, rough=0.55, dirt=0.3, stai
 badge_in = indoors(mat("Cabin badge", image=SHEET, rough=0.30, dirt=0, stain=0, cutout=True))
 SECOND |= set(_book2["at"])
 sheet2 = indoors(mat("Cabin papers", image=SHEET2, rough=0.62, dirt=0.25, stain=0))
-pine = indoors(mat("Pine tree", image=SHEET2, rough=0.7, dirt=0, stain=0, cutout=True))
+pine = indoors(mat("Pine tree", image=SHEET2, color=(0.50, 0.42, 0.45), rough=0.7, dirt=0, stain=0, cutout=True))
 dials = indoors(mat("Halden dials", image=SHEET2, rough=0.5, dirt=0, stain=0, coat=1.0, emit=(1.25, "lamps")))
 dome_m = indoors(mat("Roof lamp lens", None, 1, (0.62, 0.58, 0.50), 0.25, coat=0.6, dirt=0.35, stain=0.3, stain_scale=40), 3)
 indoors(mirror, 2)
@@ -1841,14 +1842,16 @@ def door_cards():
         belt([Q_(1.205, 0.068, -0.004, 0.25), Q_(1.13, 0.066, 0.001, 0.25), Q_(1.05, 0.064, 0.006, 0.20), Q_(0.92, 0.070, 0.012, 0.22), Q_(0.70, 0.078, 0.014, 0.25), Q_(0.40, 0.078, 0.016, 0.25)])
         # the other run has turned over on itself on its way down, as they all do
         tw = PI if q > 0 else -PI * 0.55
-        belt([Q_(1.200, 0.066, -0.010, 0.35), Q_(1.10, 0.080, 0.016, 0.35), Q_(1.02, 0.092, 0.030, 0.35 + tw * 0.10), Q_(0.95, 0.098, 0.036, 0.35 + tw * 0.45), Q_(0.88, 0.098, 0.042, 0.35 + tw * 0.85), Q_(0.78, 0.095, 0.048, 0.35 + tw), Q_(0.62, 0.094, 0.050, 0.35 + tw), Q_(0.36, 0.085, 0.045, 0.35 + tw)])
+        hang = [belt([Q_(1.200, 0.066, -0.010, 0.35), Q_(1.10, 0.080, 0.016, 0.35), Q_(1.02, 0.092, 0.030, 0.35 + tw * 0.10), Q_(0.95, 0.098, 0.036, 0.35 + tw * 0.45), Q_(0.88, 0.098, 0.042, 0.35 + tw * 0.85), Q_(0.78, 0.095, 0.048, 0.35 + tw), Q_(0.62, 0.094, 0.050, 0.35 + tw), Q_(0.36, 0.085, 0.045, 0.35 + tw)])]
         for k_ in range(3):                                           # the sewn anchor at its foot: a box of thread
-            ob_ = [(x(post(0.42), 0.0885), YB + 0.030 + 0.012 * k_, 0.40), (x(post(0.42), 0.0885), YB + 0.030 + 0.012 * k_, 0.47)]; stitch(ob_, (-q, 0, 0), slant=0.002)
+            ob_ = [(x(post(0.42), 0.0885), YB + 0.030 + 0.012 * k_, 0.40), (x(post(0.42), 0.0885), YB + 0.030 + 0.012 * k_, 0.47)]; hang.append(stitch(ob_, (-q, 0, 0), slant=0.002))
         M = lean((x(t, 0.060), YB - 0.006, 1.215), (0, 0, 1), (-q, 0, 0))
         stick(slab(0.062, 0.050, 0, 0.012, 0.012, hard, "Belt guide", 0.004, 3), M)
         stick(lathe([(0.0001, 0.020), (0.010, 0.019), (0.013, 0.014), (0.013, 0.010)], bright, "Belt bolt", 10, loc=(0, 0.012, 0)), M)
         M = lean((x(post(0.72), 0.088), YB + 0.030, 0.745), (0, 0, 1), (-q, 0, 0))
-        stick(slab(0.050, 0.030, 0, 0.004, 0.006, bright, "Belt tongue", 0.0015, 3), M)
+        hang.append(stick(slab(0.050, 0.030, 0, 0.004, 0.006, bright, "Belt tongue", 0.0015, 3), M))
+        if q < 0:                                                     # the run from the reel up to the guide stays: it is there whether the belt is worn or not
+            move("belt.fr", hang, (x(t, 0.060), YB - 0.006, 1.215), (0, 0, 1), note="the passenger's belt, hanging unworn: hide it when somebody sits there")
         box(q * 0.700, YB + 0.03, 0.255, 0.09, 0.13, 0.16, hard, 0.012, "Belt reel")
 
 
@@ -2258,7 +2261,42 @@ for k, v in MOVES.items():
     part(k, v.pop("objects"), tuple(v["pivot"]), tuple(v["axis"]))
 taken = {o.name for o in bpy.data.objects if o.get("node")}      # the rest of the inside never moves, but it is a part of its own: what a shut door or lid hides must still be there when it opens
 part("inside", [o for o in C.scene.objects if o.get("inside") and o.type in ("MESH", "CURVE", "FONT") and not o.get("node") and o.name not in taken], (0, 0, 0), (0, 0, 1))
-part("outside", [o for o in C.scene.objects if o.type == "MESH" and o.name.split(".")[0] in ("Rear wing", "Front wing") and not o.get("node")], (0, 0, 0), (0, 0, 1))      # the baker looks from too far off to see in under the bumpers
+
+
+def right_way_out(shots=700_000):
+    """Turns what shows its back to everyone. The baker does that only for what never moves. Rays from round the car and from the seats: what is hit from behind, and never from in front, is inside out."""
+    import random
+    from collections import Counter
+    from mathutils.bvhtree import BVHTree
+    C.view_layer.update(); deps = C.evaluated_depsgraph_get(); P_, F_, W_, r = [], [], [], random.Random(1)
+    for o in C.scene.objects:
+        if o.type != "MESH" or any(m and MATS.get(m.name, {}).get("kind") == "glass" for m in o.data.materials): continue
+        e = o.evaluated_get(deps); d = e.to_mesh(); k = len(P_); P_ += [o.matrix_world @ v.co for v in d.vertices]
+        for f in d.polygons: F_.append([k + i for i in f.vertices]); W_.append(o.name)
+        e.to_mesh_clear()
+    tree, front, back = BVHTree.FromPolygons(P_, F_), Counter(), Counter()
+    seats = [Vector(v) for v in ((0.36, 0.18, 1.18), (0.30, 0.0, 1.22), (0.0, 0.1, 1.2), (-0.36, 0.19, 1.18), (0.42, 0.35, 1.25))]
+    for k in range(shots):
+        if k % 2:
+            a = r.uniform(0, 2 * PI); q = r.choice((3.2, 4.5)); e = Vector((q * math.cos(a), q * math.sin(a) * 1.25, r.choice((0.25, 0.5, 1.2, 1.7))))
+            d = Vector((r.uniform(-0.9, 0.9), r.uniform(-2.4, 2.4), r.uniform(0.05, 1.45))) - e
+        else:
+            e, d = r.choice(seats), Vector((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 1)))
+        d.normalize(); h = tree.ray_cast(e, d, 20)
+        if h[0] is None: continue
+        q = [P_[i] for i in F_[h[2]]]; n = Vector()
+        for i in range(len(q)): n += q[i].cross(q[(i + 1) % len(q)])
+        (front if n.dot(d) < 0 else back)[W_[h[2]]] += 1
+    turned = [n for n in back if back[n] >= 5 and back[n] > 8 * front[n] and bpy.data.objects[n].data.users == 1]
+    for n in turned:
+        bpy.data.objects[n].data.flip_normals()
+    print("TURNED", len(turned), sorted({n.split(".")[0] for n in turned}), flush=True)
+
+
+right_way_out()
+# what is seen from outside is a part of its own too: the baker judges by a few eyes, and takes faces from under a strip or a bumper that others do see. Only what is under the floor is left to it.
+part("outside", [o for o in C.scene.objects if o.type == "MESH" and not o.get("node") and o.name not in taken and not o.get("inside") and not any(m and MATS.get(m.name, {}).get("kind") == "glass" for m in o.data.materials)
+                 and o.name.split(".")[0] not in ("Floor", "Floor side", "Boot floor", "Axle", "Differential", "Prop shaft", "Sump", "Front arm", "Wheel arch wall", "Silencer", "Exhaust pipe")], (0, 0, 0), (0, 0, 1))
 meta["moves"], meta["glasses"] = MOVES, GLASSES
 for k, v in MOVES.items():
     print("MOVE", k, json.dumps(v), flush=True)

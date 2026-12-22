@@ -1,8 +1,9 @@
 """Clay pictures. IN=file.npz (V_name, F_name in mm) VIEWS=back,palm,... NAMES=a,b Blender -b -P hands/clay.py -> build/hands/shots/OUT.png, one row a mesh"""
-import os, bpy, numpy as np
+import os, sys, bpy, numpy as np
 from pathlib import Path
 from mathutils import Vector
-P = Path(__file__).resolve().parents[1] / "build/hands"; env = os.environ.get; bpy.ops.wm.read_factory_settings(use_empty=True); S = bpy.context.scene; d = np.load(P / env("IN")); names = env("NAMES").split(","); R = int(env("RES", 700))
+sys.path.insert(0, str(Path(__file__).parent)); from persons import OUT as P
+env = os.environ.get; bpy.ops.wm.read_factory_settings(use_empty=True); S = bpy.context.scene; d = np.load(P / env("IN")); names = env("NAMES").split(","); R = int(env("RES", 700))
 S.render.engine = "BLENDER_WORKBENCH"; s = S.display.shading; s.light = "MATCAP" if env("MAT") else "STUDIO"; s.studio_light = env("MAT") or "Default"; s.show_cavity = True; s.cavity_type = "BOTH"; s.show_shadows = bool(env("SHADOW")); S.display.render_aa = "16"; S.render.resolution_x = S.render.resolution_y = R; S.view_settings.view_transform = "Standard"
 V_ = dict(back=(0, 1, 0), palm=(0, -1, 0), thumb=(1, 0, 0), little=(-1, 0, 0), q=(0.7, 0.7, 0.35), pq=(0.7, -0.7, 0.2), pl=(-0.6, -0.7, 0.3), top=(0.0, 0.35, 1), bl=(-0.7, 0.7, 0.2))
 objs = {}

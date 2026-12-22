@@ -1,8 +1,8 @@
-"""Each digit seen from its side and from its back, with the joints drawn over it. -> build/hands/joints_WHO.png"""
+"""Each digit seen from its side and from its back, with the joints drawn over it. hands/seejoints.py WHO -> build/hands/joints_WHO.png"""
 import json, sys, numpy as np, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt; from pathlib import Path; sys.path.insert(0, str(Path(__file__).parent)); from rig import *
-for who in ("jules", "sam"):
-    if (OUT / f"rig_{who}.npz").exists() and len(sys.argv) > 1: d = np.load(OUT / f"rig_{who}.npz"); G, V, J, R = d["G"], d["V"], d["J"], d["R"]; N, F = tangent(V, G)
-    else: G, U, V = load(who); N, F = tangent(V, G); J = joints(V, N, who, json.load(open(OUT / "rings.json"))); R = None
+for who in [asked()]:
+    if (OUT / f"rig_{who}.npz").exists(): d = np.load(OUT / f"rig_{who}.npz"); G, V, J, R = d["G"], d["V"], d["J"], d["R"]; N, F = tangent(V, G)
+    else: G, U, V = load(who); N, F = tangent(V, G); J = joints(V, N, who, json.load(open(RINGS))); R = None
     f, ax = plt.subplots(2, 5, figsize=(30, 14)); C = V[F].mean(1); Cn = N[F].mean(1)
     for c, n in enumerate(DIG):
         b = FIRST[n]; b0 = b + (n == "thumb"); z = unit(J[b + 2] - J[b0]); p = J[b + 1]; q = np.cross(J[b + 2] - J[b + 1], J[b + 1] - J[b0]) if n != "thumb" else A([0.3, 1, 0.1]); x = unit(q) if n != "thumb" else unit(np.cross(A([0.7, 0.7, 0.0]), z)); y = np.cross(z, x) 

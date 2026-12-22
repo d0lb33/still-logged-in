@@ -1,76 +1,81 @@
 # Still Logged In
 
-**Story 01 · The Last Showing** is a self-contained murder mystery set on closing night at the Marlow. You’re Jules Vale. Your sister Maya ran the last reel. You stayed home with her cat. Six minutes after the ovation an usher found Maya dead below the balcony. In her kitchen, a phone starts to buzz.
+A first-person mystery for iPhone, set in one harbor city, at night, in the rain. It runs on its own Metal engine, written in Swift with no third-party packages.
 
-**Story 02 · [Wish You Were Here](previews/Wish-You-Were-Here.png)** is a 10–15 minute relationship mystery. Tomorrow you marry Theo. Tonight he hands his ex a motel key. You have his phone and the length of a rehearsal dinner to work out why.
+![The Marlow theatre on closing night, with rain on the street](previews/3d/theatre.jpg)
 
-**Story 03 · [Please Hold](previews/Please-Hold.png)** is an 8–12 minute radio ghost story. A boy has been humming on a dead frequency for twenty years. Tonight you recognize the voice that takes his place.
+**Story one: The Last Showing.** Your sister Maya died on closing night at the Marlow, the theatre your family runs. The police say she fell. You are Jules, and you keep calling her phone to hear her voicemail. Then somebody declines the call.
 
-## Play
+> [!NOTE]
+> This is a work in progress. The first fifteen minutes play from start to finish, and you can drive and walk around the city. The game isn't in the App Store, and there's no download here yet.
 
-Open the [story library](previews/Library.png) on the title screen or use the arrows to browse the covers. Each story has its own save. Switch stories through **Story menu → Return to title → Library**. The two shorts each have three deductions, a final question and two endings. A wrong answer gives you a reason to look again. All three stories are included.
+> [!WARNING]
+> **Spoilers.** This repository holds the whole story, including who did it. Stay out of `src/story`, `playtests`, `game3d/packs`, `game3d/Slice` and the `.md` files in `game3d` if you want to play it first.
 
-[Watch build 7 in motion](previews/Build-7.mp4) · [Home screen](previews/Phone.png) · [Duo layout](previews/Duo.png) · [Messages and evidence side by side](previews/Duo-messages.png)
+## What's in it
 
-These previews use browser touch emulation. The video skips the opening narration, marks the finger position during gestures and uses the Marlow score.
+| | |
+|---|---|
+| ![Driving in the rain, with wipers clearing the windshield](previews/3d/driving.jpg) | ![Raindrops on the paint of a parked car](previews/3d/car.jpg) |
+| ![A hand holding a phone in the theatre lobby](previews/3d/phone.jpg) | ![Sam, a character with round glasses and a short beard](previews/3d/sam.jpg) |
 
-**iPhone and iPad** · The [unsigned IPA](releases/StillLoggedIn-unsigned-build7.ipa) is a Release build for arm64 devices running iOS or iPadOS 16.4 or later. Follow the [signing and installation notes](releases/iOS.md). Sign the app and its embedded frameworks before installing. No payment or store integration is enabled.
+*All pictures are from the game's engine, running on a Mac. The hand and Sam's face are still being fitted into the game.*
 
-**Browser** · Open [The Last Showing.html](The%20Last%20Showing.html) in a desktop browser, or load the web build. The standalone file keeps its original filename and now includes all three stories. No login, phone access or network connection is required. Themes include family loss, murder, a fatal fire, infidelity concerns and a child’s disappearance. All characters and records are fictional.
+- **An open city.** 28 blocks to drive and walk, with traffic, people on foot, a minimap and a car radio.
+- **Rain that behaves like water.** It bounces off the ground, rings the puddles, beads on paint and gets pushed off the windshield by the wipers.
+- **A theatre to search.** Explore its rooms by flashlight. What you find goes with what's on your sister's phone.
+- **Voices, score and sound** placed in the space around you, with subtitles.
+- **Models made in code.** Blender scripts build the theatre, streets, cars and props. Scanned surfaces from Poly Haven add texture.
 
-- Tap the speaker on the title screen for the score, interface sounds and ringtone. Each story has an original score. Eight records across the library have playable highlights. These short clips leave out dialogue and pauses. Timestamps in the written transcripts refer to the full recordings. Every clue can be solved silently. Spoken dialogue appears as text.
-- On each phone, use [Contacts](previews/Contacts.png) to trace one person’s conversations, mail and Loop posts. Search understands names, phrases, comments and times. The three phones have 47, 17 and 16 records respectively.
-- Pull down in the middle of the home screen to search. Tap the clock or drag down from the status bar to open [Notification Center](previews/Alerts.png). An alert stays unread until you open the record. Swipe through notifications, or hold an app for shortcuts. Swipe from the left edge of an inbox or a text record to go back. Swipe up on the phone’s home bar to leave an app. Swipe sideways on the bar to switch to the previous app. **Recents** reopens the last record you viewed in an app.
-- In **Messages**, **Mail**, **Notes**, **Loop** and **Memos**, hold a row for a preview without marking it read. Swipe left to reveal the pin button or swipe all the way to toggle the pin. Each app has search and an unread filter.
-- Conversations open on the newest text. Scroll up to read earlier messages. Slide a thread left to peek at saved timestamps, or tap the clock to keep them visible. Tap a conversation name or email sender for details. Switch Notes to a gallery, find text in an open note, jump directly to Loop comments or drag a waveform to replay a moment in a sound clue.
-- **Loop** fits a whole post image inside the visible phone area, including in the feed and press-and-hold previews. On [short landscape screens](previews/Loop-turn.png), the caption sits beside the image. On a [small phone](previews/Loop-small.png), scroll for longer captions and comments. Tap the image to inspect it full screen.
-- In **Photos**, swipe sideways or tap a thumbnail to switch pictures. Pinch from 1× to 5× or double-tap a detail for 2.5×. Drag to inspect it. Return to 1× to swipe again. Tap a picture at 1× for full screen, tap again to hide or show controls, or pull down at 1× to close. The pin follows the displayed photo. On desktop, use the arrow keys to browse, + and − to zoom, and 0 to reset.
-- Use **Pin to case** to save a record. Tap or swipe up on the case toolbar to open the board. Pull down on the board header to go back. When there’s enough space, the board stays beside the phone. Returning to a narrow window keeps the last pane you touched in view. Pick two pins and press **Connect**. The eye reopens a source. If a connection fails, keep the part that fits and replace the other pin.
+## Requirements
 
-### The Last Showing
+| To | You need |
+|---|---|
+| Play | iPhone 12 or newer, iOS 17 or newer, about 2 GB of space |
+| Work on the code | A Mac with Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen) |
+| Make rooms, city blocks and characters | Blender 5.3 and Python 3 with NumPy and Pillow |
 
-- Four connections open a puzzle. Align recordings, track key handovers, compare transcripts and recover a sequence of photographs. Each offers hints and an assisted solution. Each of the six deductions is saved in **Review**. The fifth accepts alternate pairs.
-- At the halfway point, follow a suspicion or keep an open mind. Your first theory is private and has no effect on whom you can accuse. Read the original conversations and compare notes, or revisit people under **Guide → People**. After solving all six questions, use **Name the killer** to pick a provisional suspect. **Test my case** lets you check a final piece of evidence and change your mind before accusing anyone.
-- The **Guide** shows a suggested next step, people and an optional lost film. Hints get more specific until they link directly to evidence. There’s no timer or penalty for asking. The story menu has a reduced motion option and a briefing.
-- Both endings include an animated film. You can step through it manually, pause or replay it. Find three personal records and focus Maya’s projector for an extended cut. After the ending, you can still return to the phone and watch the restored film directly.
+## Work on it
 
-## Local saves
+> [!IMPORTANT]
+> **A fresh copy doesn't build into a playable game.** The baked rooms, city blocks and people come to nearly 2 GB, too big for GitHub. You can read, check and reuse the code without them.
 
-The native app saves each story separately with a recovery copy. It remembers the sound, haptics and motion settings across stories and pauses playback in the background. Progress includes the final evidence check, confession and call. Keep the same app ID and signing identity for updates.
+Check the Swift code against the iPhone SDK. This works in a fresh copy:
 
-Saves stay on the device and do not sync between the app and the browser. The standalone file and the localhost preview have separate saves. Moving the file, clearing browser data or using private browsing can affect save availability. **Restart story** asks before erasing the current run.
+```bash
+game3d/tools/check.sh
+```
 
-## Develop
+With the baked files in `game3d/packs`, build it for the Mac or as an unsigned iPhone app:
 
-Use a recent Node release and npm. Development was tested with Node 26.7, npm 11 and Expo SDK 58. Run `npm ci` in a clean copy, then `npm run web` or `npm start`. Use `npm run ios` or `npm run android` with a configured simulator or emulator and compatible Expo client.
+```bash
+game3d/tools/app.sh mac
+```
 
-- `npm run typecheck` checks TypeScript.
-- `npm test` checks evidence, unlocks, recovery, reconstructions and endings.
-- `npm run test:playthrough` exercises desktop, phone, unfolded Duo proportions and a small-screen guided path using local Chrome against port 8081. Set GAME_URL to test a different hosted URL or a file URL. PREVIEW_DIR captures playthrough images **with spoilers**.
-- `npx playwright test tools/episodes.test.ts tools/loop.test.ts` checks all four short-story endings, save isolation and full photo visibility on resize. The browser tests use the same GAME_URL.
-- `npm run test:mobile` checks app navigation, opening and scrolling through conversations, search, long presses, row actions, the case drawer and live window resizing with touch emulation. It uses the same GAME_URL.
-- `npm run test:photos` checks pinch, pan, swiping, fullscreen controls and evidence persistence with emulated touch input in Chrome. It accepts the same GAME_URL.
-- `npm run ipa:unsigned` creates the unsigned iPhone and iPad archive on macOS with Xcode and CocoaPods. See the [release guide](releases/iOS.md) for prerequisites and device checks.
-- `npm run portable` exports the static site in dist and repackages the single Expo web bundle and assets as a standalone HTML file.
-- `npx expo export --platform all --output-dir dist-platforms` checks bundling. Native installation requires a compatible client or build.
+```bash
+game3d/tools/app.sh ios
+```
 
-## Project map
+The scripts that make those files are here, and they take many hours to run. Some of them expect Python in `/opt/miniconda3` and Blender in `/Applications`. Start with [ROOMS.md](game3d/ROOMS.md) for rooms and [CITY.md](game3d/CITY.md) for the city. Both contain story details.
 
-| Path | Purpose |
-| --- | --- |
-| App.tsx and src/shell | Title, library, scenes, navigation, guide, projector and endings |
-| src/mobile and src/game/saveStore.ts | Native preferences, app lifecycle, local storage and recovery |
-| src/story/catalog.ts | Three included stories and access rules for future episodes. Verified store entitlements stay separate from progress |
-| src/phone | Launcher, apps, search, photo viewer and touch gestures |
-| src/game | Evidence board, reconstructions, reducer, save recovery and tests |
-| src/model.ts and src/story | Story contract and episodes. The two shorts are in tide.ts and signal.ts. SPOILERS.md includes the full solution |
-| src/art.ts and assets | Fictional photography, fonts via Expo packages and bundled audio |
-| src/motion.tsx and src/sound.tsx | Motion preferences, transitions and audio playback |
-| tools/score.mjs and tools/effects.mjs | Recreate music, ringtone, effects and sound clues with Node and ffmpeg |
-| tools/short-scores.mjs and tools/short-effects.mjs | Recreate the two new scores and the four short-story sound clues with Node and ffmpeg |
-| tools/waveforms.mjs | Run after regenerating effects to rebuild the waveform data |
-| tools/night-sky.mjs | Regenerate the street, lamps and star field for the final film |
-| previews | Spoiler-free screenshots |
-| playtests | [Round 1](playtests/01/Blind%20playtest.html), [round 2](playtests/02/Blind%20comparison.html) and [comparison of all three rounds](playtests/03/Blind%20comparison.html). Story details are collapsed in each report. Raw play diaries contain spoilers. [Short-story playtests](playtests/04/Shorts.md) cover the two new episodes |
+## Find your way around
 
-The engine uses episode data. Some guide text, reconstruction scenes and the title treatment are specific to the Marlow story. Storybook.md and the Maya study directory are preproduction experiments.
+| Path | What's there |
+|---|---|
+| `game3d/Engine` | The Metal renderer, rain, wet glass, faces, hands and sound |
+| `game3d/city` | Driving, traffic, routes and the minimap, plus the scripts that build each block |
+| `game3d/App`, `Game`, `Phone` | The iPhone app, its rules and the phone you carry |
+| `game3d/Slice` | The first fifteen minutes (spoilers) |
+| `game3d/rooms`, `things`, `people`, `hands` | Scripts that model the rooms, vehicles, characters and hands |
+| `game3d/blender`, `tools` | Modeling, baking, packing, building and testing |
+| `game3d/audio`, `art` | Sounds, voices, music and pictures |
+| `benchmark` | The first test of the engine: one street, one theatre |
+| `films` | The Blender scenes that set the look |
+| `releases` | Notes for each test build |
+| `src`, `assets`, `App.tsx` | The original Expo app. See [OLD-APP.md](OLD-APP.md) |
+
+## License
+
+- **The engine is free to use.** The renderer, driving, traffic, rain, sound engine and build tools are under the MIT License. [LICENSE-ENGINE.md](LICENSE-ENGINE.md) lists exactly which files.
+- **The game is not.** You may read it, and build and play it yourself. You may not redistribute it or reuse its story, characters, art, voices, music or sounds. See [LICENSE](LICENSE).
+- Some parts come from other people and keep their own licenses. See [THIRD-PARTY.md](THIRD-PARTY.md).

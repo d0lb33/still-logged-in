@@ -1,0 +1,42 @@
+name: People
+options:
+  deploymentTarget: { iOS: "17.0" }
+settings:
+  base:
+    PRODUCT_BUNDLE_IDENTIFIER: com.stillloggedin.people
+    PRODUCT_NAME: PeopleSandbox
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+targets:
+  People:
+    type: application
+    platform: iOS
+    sources:
+      - path: src
+      - App/Media.xcassets
+      - { path: res/people, type: folder, buildPhase: resources }
+      - { path: res/cast, type: folder, buildPhase: resources }
+      - { path: res/voice, type: folder, buildPhase: resources }
+      - { path: res/touch, type: folder, buildPhase: resources }
+      - { path: res/film.lut, buildPhase: resources }
+      - { path: res/lips.json, buildPhase: resources }
+      - { path: res/voices.json, buildPhase: resources }
+      - { path: res/sandbox.metallib, buildPhase: resources }
+    info:
+      path: People.plist
+      properties:
+        CFBundleDisplayName: People
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: "" }
+        UIStatusBarHidden: true
+        ITSAppUsesNonExemptEncryption: false
+        CADisableMinimumFrameDurationOnPhone: true
+        NSPhotoLibraryAddUsageDescription: To save a picture of the face you are looking at.
+        UIRequiredDeviceCapabilities: [arm64, metal]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

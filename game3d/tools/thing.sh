@@ -3,13 +3,12 @@
 set -o pipefail
 cd "$(dirname "$0")/.."
 B=/Applications/Blender.app/Contents/MacOS/Blender
-mkdir -p build/city/log
+mkdir -p build/city/log; . tools/turn.sh
 for n in "$@"; do
-  while ! mkdir build/.bake 2>/dev/null; do sleep 0.3; done
-  trap 'rmdir build/.bake 2>/dev/null' EXIT
+  turn
   $B -b "build/things/$n/scene.blend" -P blender/bake_city.py -- "${SIZE:-1024}" "${SAMPLES:-96}" ${WHAT:-} > "build/city/log/thing-$n-bake.log" 2>&1
-  rmdir build/.bake; trap - EXIT
+  done_turn
   if ! grep -q ^DONE "build/city/log/thing-$n-bake.log"; then echo "FAILED: $n would not bake"; grep -E "rror" "build/city/log/thing-$n-bake.log" | head -3; continue; fi
-  $B -b --factory-startup -P blender/pack_city.py -- "things/$n" > "build/city/log/thing-$n-pack.log" 2>&1
+  packing $B -b --factory-startup -P blender/pack_city.py -- "things/$n" > "build/city/log/thing-$n-pack.log" 2>&1
   grep -E "^things|FAILED|rror:" "build/city/log/thing-$n-pack.log"
 done

@@ -27,10 +27,16 @@ struct CabinIn {
     float2 t, l;
     float3 sky0 [[flat]], sky1 [[flat]], sky2 [[flat]], sky3 [[flat]];
 };
-vertex CabinIn cabinVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant Node &node [[buffer(3)]], constant CityU &u [[buffer(6)]], constant CabinU &k [[buffer(14)]],
+/// Somebody who sits here breathes, sways with the car and shivers: s = breath 0..1, shoulders to his left and backward in metres, shiver. The same sum is Sit.moved in Cabin.swift, for his head. The belt's upper end stays in its guide.
+static float3 sitting(float3 p, float4 s) {
+    float up = smoothstep(0.58, 1.04, p.z) * smoothstep(0.02, 0.24, distance(p, float3(-0.654, 0.285, 1.207))); float3 c = (p - float3(-0.36, 0.33, 0.88)) / float3(0.20, 0.20, 0.17);
+    float chest = exp(-dot(c, c)) * smoothstep(0.43, 0.27, p.y);
+    return p + float3(s.y * up + s.w * up, s.z * up - 0.0055 * s.x * chest, 0.0020 * s.x * up + 0.0022 * s.x * chest);
+}
+vertex CabinIn cabinVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant Node &node [[buffer(3)]], constant CityU &u [[buffer(6)]], constant CabinU &k [[buffer(14)]], constant float4 &sits [[buffer(15)]],
                              texture2d_array<half> air [[texture(14)]]) {
     CabinIn o;
-    o.world = (node.m * float4(float3(v[i].p), 1)).xyz;
+    o.world = (node.m * float4(any(sits != 0) ? sitting(float3(v[i].p), sits) : float3(v[i].p), 1)).xyz;
     o.n = (node.m * float4(float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0, 0)).xyz;
     o.position = f.viewProj * float4(o.world, 1);
     o.car = (k.inv * float4(o.world, 1)).xyz; o.cn = (k.inv * float4(o.n, 0)).xyz;
@@ -64,7 +70,7 @@ static float3 looking(float2 t, float3 v, float3 n, constant CabinU &k, texture2
 }
 
 fragment half4 cabinFragment(CabinIn in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]], constant CityU &u [[buffer(6)]], constant RoomU &rb [[buffer(7)]], constant CabinU &k [[buffer(14)]],
-                             texture2d<half> vary [[texture(6)]], texture2d<half> color [[texture(7)]], texture2d<half> shape [[texture(8)]], texturecube_array<half> probes [[texture(9)]], texturecube_array<half> probes2 [[texture(15)]],
+                             texture2d<half> folds [[texture(0)]], texture2d<half> vary [[texture(6)]], texture2d<half> color [[texture(7)]], texture2d<half> shape [[texture(8)]], texturecube_array<half> probes [[texture(9)]], texturecube_array<half> probes2 [[texture(15)]],
                              texture2d<half> ways [[texture(16)]], texture2d<half> own [[texture(17)]], texture2d_array<half> back [[texture(18)]],
                              constant CabinGlass &glass [[buffer(9)]], array<texture2d<half>, 7> water [[texture(32)]]) {
     half4 tex = color.sample(tiled, in.t), s = shape.sample(tiled, in.t);
@@ -85,17 +91,23 @@ fragment half4 cabinFragment(CabinIn in [[stage_in]], constant Frame &f [[buffer
 
     // ---- soft light: what each opening and each lamp of its own sends to this spot, bounces and all
     float4 sees; float3 e;
-    if (SEATED) { sees = cabinSees(in.car, cn); e = cabinOwn(in.car, cn, k); }
+    float deep = 1;                                                           // how far down in a fold of their clothes
+    if (SEATED) { deep = saturate(float(folds.sample(sheet, in.l).g) * 1.15); sees = cabinSees(in.car, cn) * deep; e = cabinOwn(in.car, cn, k) * deep; }
     else {
         float3 a = float3(ways.sample(sheet, in.l).rgb), b = float3(own.sample(sheet, in.l).rgb);
         sees = float4(a, b.r);
         e = DOME * k.glow.x * b.g + DIALS * k.glow.y * b.b * 7.0;
         e *= 1 + 0.5 * (dot(cn, float3(0, 0, 1)) - dot(cg, float3(0, 0, 1)));
     }
+    if (SEATED) {                                                             // the glow of the dash on the front of him: broad, so it gives him his shape between the street lamps
+        float3 to = float3(-0.02, -0.44, 0.86) - in.car; float r2 = dot(to, to);
+        e += DIALS * k.glow.y * 0.22 * saturate(dot(cn, to) / sqrt(r2) * 0.65 + 0.35) / (r2 + 0.10) * deep;
+    }
     float turn = SEATED ? 0.0 : 1.0;                                          // the grain catches it as it leans
     float3 way = float3(sees.y - sees.z, sees.w - sees.x, 0.35 * dot(sees, float4(1))) / max(dot(sees, float4(1)), 1e-4);
     float3 soft = in.sky0 * sees.x + in.sky1 * sees.y + in.sky2 * sees.z + in.sky3 * sees.w;
     soft = mix(float3(dot(soft, float3(0.30, 0.59, 0.11))), soft, 0.72) * k.more.y;          // in the dark the eye loses some of the colour
+    soft *= 1 + 0.4 * smoothstep(0.98, 0.72, in.car.z) * max(smoothstep(0.58, 0.68, abs(in.car.x)), smoothstep(-0.05, -0.25, in.car.y));                     // below the windows: door cards and footwells get back what the rest of the car throws down
     e += soft * max(0.25, 1 + turn * 0.9 * dot(cn - cg, way));
 
     float3 f0 = mix(float3(0.04), base, metal), c = 0;
@@ -125,7 +137,7 @@ fragment half4 cabinFragment(CabinIn in [[stage_in]], constant Frame &f [[buffer
     Way w = cabinWay(in.car, cd, 0.02 + rough * 0.30, k);
     float3 seen = dim;
     if (w.open > 0.01) seen = mix(dim, around(in.world, d, max(rough, 0.18), q, r, rb, probes, probes2), w.open * (0.85 - 0.35 * rough));
-    c += seen * envelope(f0, rough, nv) * (SEATED ? 0.8 : saturate(dot(sees, float4(3.0)) + 0.25 + k.glow.x));
+    c += seen * envelope(f0, rough, nv) * (SEATED ? 0.8 * saturate(deep * 1.6) : saturate(dot(sees, float4(3.0)) + 0.25 + k.glow.x));
     if (m.more.x > 0.05 && !SEATED) {                                          // lacquer, and the glass over a dial
         float3 g = reflect(-v, ng), cgd = reflect(-cv, cg);
         float fr = (0.045 + 0.955 * pow(1 - saturate(dot(ng, v)), 5.0)) * m.more.x;

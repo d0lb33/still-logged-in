@@ -45,7 +45,7 @@ final class Cabin {
     /// Set every frame by whoever drives. Nil: the car is drawn as any other thing is.
     var now: Inside?
     /// Things (by name) that sit in the car and are to take its light.
-    var seated: Set<String> = []
+    var seated: Set<String> = [], sits = V4()
     /// One mirror is brought up to date every so many pictures. 0: never (they stay dark). 2 is smooth at 60 pictures a second.
     var every = 2
     /// How far the eye has got used to the dark in here: 1 is what the street would really send in.
@@ -185,7 +185,7 @@ final class Cabin {
         } else { rest.speed = nil }
         rest.at = p
         turn("freshener", -rest.tree.x / deg, axis: V3(0, 1, 0)); turn("freshener", rest.tree.y / deg, axis: V3(1, 0, 0))
-        if !s.map { o["map"] = float4x4(diagonal: V4(0, 0, 0, 1)) }
+        if !s.map { for n in ["map", "belt.fr"] { o[n] = float4x4(diagonal: V4(0, 0, 0, 1)) } }          // somebody sits there: no map and torch under him, and he wears a belt of his own
         return o
     }
 
@@ -197,6 +197,7 @@ final class Cabin {
         let solid = { (p: Room.Paint) in p.look == .solid || p.look == .cut }, sits = seated.contains(body.thing)
         guard car != nil, sits || body.wiper != nil else { return solid }
         e.setRenderPipelineState(sits ? person : inside)
+        var still = sits ? self.sits : V4(); e.setVertexBytes(&still, length: 16, index: 15)
         bind(e)
         r.geometry(room, e, m, paint: true, base: body.m, pose: pose) { sits ? solid($0) : Self.mine($0) }
         return { !sits && solid($0) && !Self.mine($0) }
@@ -276,5 +277,34 @@ final class Cabin {
             c.makeBlitCommandEncoder().map { $0.generateMipmaps(for: sheet); $0.endEncoding() }
             return
         }
+    }
+}
+
+/// How the man beside the driver moves while he sits: he breathes, the car sways him, and now and then he shivers. Millimetres, all of it.
+/// Every frame: sit.step(dt, ahead: car.ahead, aside: car.aside), then cabin.sits = sit.now and city.seat = Sit.eyes + Sit.moved(Sit.eyes, sit.now).
+struct Sit {
+    static let eyes = SIMD3<Float>(-0.36, 0.19, 1.18)
+    private(set) var now = SIMD4<Float>()               // breath 0…1; shoulders to his left, backward (metres); shiver (metres)
+    private var clock: Float = 0, breath: Float = 0, lean = SIMD2<Float>(), pace = SIMD2<Float>(), next: Float = 7, since: Float = 9, turn: Float = 0.37
+
+    mutating func step(_ dt: Float, ahead: Float, aside: Float) {
+        guard dt > 0 else { return }
+        clock += dt; since += dt; next -= dt
+        // cold and tired: in over 1.4 s, out over 1.7, a short rest, and no two quite alike
+        breath += dt / (3.5 + 0.5 * sin(clock * 0.23))
+        breath -= breath.rounded(.down)
+        let b = breath < 0.40 ? 0.5 - 0.5 * cos(.pi * breath / 0.40) : breath < 0.88 ? 0.5 + 0.5 * cos(.pi * (breath - 0.40) / 0.48) : 0
+        // a heavy body on a soft seat, held by the belt: a spring that swings once and settles
+        let want = SIMD2(simd_clamp(aside * 0.0042, -0.020, 0.020), simd_clamp(ahead * 0.0036, -0.024, 0.012))
+        for _ in 0..<4 { let h = min(dt, 0.05) / 4; pace += ((want - lean) * 70 - pace * 9) * h; lean += pace * h }
+        if next <= 0 { since = 0; turn = (turn * 7.13 + 0.31).truncatingRemainder(dividingBy: 1); next = 11 + 14 * turn }
+        let k = since < 1.3 ? sin(.pi * since / 1.3) : 0
+        now = SIMD4(b, lean.x, lean.y, 0.0009 * k * k * sin(clock * 2 * .pi * 9.3) * (0.7 + 0.3 * sin(clock * 17)))
+    }
+    /// The same sum as sitting() in Cabin.metal: how far a point of him goes. Give it the eyes for the head.
+    static func moved(_ p: SIMD3<Float>, _ s: SIMD4<Float>) -> SIMD3<Float> {
+        let up = simd_smoothstep(0.58, 1.04, p.z) * simd_smoothstep(0.02, 0.24, simd_distance(p, SIMD3(-0.654, 0.285, 1.207))), c = (p - SIMD3(-0.36, 0.33, 0.88)) / SIMD3(0.20, 0.20, 0.17)
+        let chest = exp(-simd_dot(c, c)) * simd_smoothstep(0.43, 0.27, p.y)
+        return SIMD3(s.y * up + s.w * up, s.z * up - 0.0055 * s.x * chest, 0.0020 * s.x * up + 0.0022 * s.x * chest)
     }
 }

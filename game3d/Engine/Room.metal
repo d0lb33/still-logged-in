@@ -51,6 +51,14 @@ fragment half4 roomFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
     } else {
         lit = gather(in, ng, n, r, light, way);
         lit.e += node.held.yzw * (0.8 + 0.2 * n.z);
+        if (r.door.w > 0) {
+            float3 lean = 0, e = streetLight(in.world, n, r, FAR, lean);
+            float a = dot(lit.e, float3(0.3, 0.59, 0.11)), b = dot(e, float3(0.3, 0.59, 0.11));
+            lit.way = (lit.way * a + lean) / max(a + b, 1e-5);
+            // What has bounced about in here falls where the room's own lamps would have put it, less and less towards the back.
+            e += r.bulbs.rgb * r.door.w * dot(float3(light[1].sample(sheet, in.l).rgb), float3(0.3, 0.59, 0.11)) * exp(-0.26 * max(0.0, in.world.y - r.door.x));
+            lit.e += e;
+        }
     }
     float3 f0 = mix(float3(0.04), base, metal);
     float3 c = base * (1 - metal) * lit.e;
@@ -151,7 +159,21 @@ fragment half4 glassFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]]
     float nv = saturate(dot(n, v));
     float fr = 0.04 + 0.96 * pow(1 - nv, 5.0);
     float3 bent = normalize(reflect(-v, n) + n.yzx * tilt.x * 0.3 + float3(0, 0, tilt.y * 0.3));
-    float3 c = reflection(in.world, bent, in.probe, m.rough.x, r, probes) * fr * 1.6;
+    // A leaf that has swung away from where the pictures were taken would drag them out into streaks.
+    float swung = r.door.w > 0 ? smoothstep(0.02, 0.3, distance(in.world, in.home)) : 0;
+    float3 c = reflection(in.world, bent, in.probe, mix(m.rough.x, 0.5, swung), r, probes) * fr * mix(1.6, 0.7, swung);
+    if (r.door.w > 0 && n.y < -0.5 && abs(in.world.y - r.door.x) < 0.1) {   // from the street it is the street that shows in it
+        c = float3(0.004, 0.007, 0.012);
+        if (bent.z > 0.02) {
+            float3 q = in.world + bent * (r.bulbs.w - in.world.z) / bent.z;
+            float2 edge = smoothstep(0.0, 0.1, q.xy - r.roof.xz) * smoothstep(0.0, 0.1, r.roof.yw - q.xy), row = fract(float2((q.x - r.roof.x) / 0.36, (q.y - r.roof.z) / 0.26)) - 0.5;
+            c += r.bulbs.rgb * edge.x * edge.y * (0.35 + 6.0 * exp(-dot(row, row) * 60));
+        } else {
+            float2 q = in.world.xy + bent.xy * (r.wet.w - in.world.z) / min(bent.z, -0.01), edge = smoothstep(0.0, 1.2, q - r.ground.xz) * smoothstep(0.0, 1.2, r.ground.yw - q);
+            c += r.wet.rgb * edge.x * edge.y;
+        }
+        c *= fr;
+    }
     if (wet > 0) c += reflection(in.world, normalize(-v + n.yzx * tilt.x + float3(0, 0, -tilt.y)), in.probe, 0.2, r, probes) * wet * 0.10;
     float3 e = 0;
     for (int k = 0; k < int(r.info.z); k++) e += float3(light[k].sample(sheet, in.l).rgb) * r.level[k];

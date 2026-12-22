@@ -38,7 +38,7 @@ final class Roam {
     struct Cast: Equatable { var thing: String, at = V3(), facing: Float = 0, yaw: Float = 0, pitch: Float = 0, jaw: Float = 0, round: Float = 0 }
     var passenger: Cast? { didSet { if passenger == nil { city.beside = nil } else if city.beside == nil { seatSam(Self.sam) } } }
     /// Once his body is in the city it brings its own collar.
-    private func seatSam(_ f: FaceModel?) { f?.shirt = !has("sam_seat"); city.beside = f }
+    private func seatSam(_ f: FaceModel?) { f?.shirt = !has(Self.seat); city.beside = f }
     /// Sam's own face, opened ahead of time and away from the picture. It is kept: it takes a while and the story comes back to it.
     private static var sam: FaceModel?, opening = false
     func openSam(_ folder: URL) {
@@ -57,7 +57,9 @@ final class Roam {
     var lamp: Float = 0, window: Float = 0, lampGoal: Float = 0, windowGoal: Float = 0
     var look2: P2 { rig.look }
     func height(at p: V3) -> Float { ground.height(P2(p.x, p.y)) }
-    static let cast = ["sam_seat", "sam_stand", "sam_look"]
+    /// Beside the driver he is there in full, or a little lighter on a small phone.
+    static let seat = Means.size == .small ? "sam_seat_light" : "sam_seat"
+    static let cast = [seat, "sam_stand", "sam_look"]
 
     // from one to the other
     private struct Lens { var eye = V3(), yaw: Float = 0, pitch: Float = 0, roll: Float = 0, fov: Float = 60 }
@@ -78,8 +80,12 @@ final class Roam {
     private var solids: [Solid] = [], movers: [Car.Mover] = []
     private var pivots: [String: [String: V3]] = [:], axes: [String: [String: V3]] = [:]
     private var last = V3(), moved = V3()
-    private var hall: Room?, asked = false
-    private let hallShelf = DispatchQueue(label: "city.hall", qos: .userInitiated)
+    let halls: Halls
+    /// Walls the city's own map does not know: how far the nearest is, and which way is clear of it.
+    var walls: ((P2) -> (distance: Float, away: P2)?)?
+    /// Somebody else has the player: the rooms behind an entrance.
+    private(set) var lent = false
+    private var sit = Sit()                             // how whoever is beside the driver breathes and sways
     static let kinds = Traffic.Kind.allCases.map(\.rawValue)
     static let me = "halden"
 
@@ -90,6 +96,7 @@ final class Roam {
         plan = try JSONDecoder().decode(CityPlan.self, from: Data(contentsOf: folder.appendingPathComponent("city.json")))
         ground = try CityGround(folder: folder, plan: plan)
         car = Car(.halden)
+        halls = Halls(renderer)
         traffic = Traffic(plan, on: ground)
         loose = Loose(city.file.loose)
         let there = [Self.me] + (Self.kinds + Loose.makes.keys.sorted() + Self.cast).filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent("things/\($0)/room.json").path) }
@@ -121,8 +128,7 @@ final class Roam {
         rig.view = Rig.View(rawValue: rig.view.rawValue + 1) ?? .chase; rig.reset()
     }
     /// The city is being put away.
-    func close() { closed = true; hall = nil; sound = nil }
-    private var closed = false
+    func close() { halls.close(); walls = nil; sound = nil }
 
     private func hit(_ k: Float) {
         guard k > 0.25 else { return }
@@ -140,7 +146,7 @@ final class Roam {
             visited = Set(s.visited)
             rig.view = Rig.View(rawValue: s.view) ?? .chase
             car.put(V3(s.car[0], s.car[1], s.car[2]), yaw: s.yaw, on: ground)
-            at = P2(s.at[0], s.at[1]); yaw = s.turn; way = s.way; shoulder = s.shoulder ?? true
+            at = P2(s.at[0], s.at[1]); if let e = Entrance.all.first(where: { $0.covers(at) && $0.local(at).before < 0.6 }) { at = e.at - e.way * 3.3 }; yaw = s.turn; way = s.way; shoulder = s.shoulder ?? true
         } else {
             // On foot at the lookout, with all of the city below and the car behind.
             park(near: P2(-95.9, 389.3))
@@ -151,12 +157,14 @@ final class Roam {
     }
     func keep() -> Data? {
         let p = car.position
+        // Never left inside a building: the city starts again on the step outside.
+        let e = Entrance.all.first { $0.covers(at) && $0.local(at).before < 0.6 }, at = e.map { $0.at - $0.way * 3.3 } ?? self.at
         return try? JSONEncoder().encode(Saved(car: [p.x, p.y, p.z], yaw: car.yaw, at: [at.x, at.y], turn: yaw, way: way, view: rig.view.rawValue, visited: visited.sorted(), shoulder: shoulder))
     }
     private func arrive() {
         car.occupied = way == .driving && !cold
         if way == .driving { voice?.running = !cold; rig.reset() } else { high = ground.height(at) }
-        front = yaw; arm = Self.arm
+        front = yaw; arm = Self.arm; glide = 1; lent = false
         blend = 1; door = 0; black = 1; blackGoal = 0; last = V3(repeating: .nan)
         aim(0.001)
         city.stream(lens.eye)
@@ -256,6 +264,7 @@ final class Roam {
         key += dt
         let before = blend
         blend = min(1, blend + dt / 0.95)
+        glide = min(1, glide + dt / 0.8)
         // the door swings while the eye moves between seat and street
         let swing = blend < 1 ? sin(min(1, blend * 1.15) * .pi) : 0
         door += (max(0, swing) - door) * min(1, dt * 14)
@@ -272,25 +281,75 @@ final class Roam {
         if simd_length(moved) > 90 { moved = .zero }
         last = e
         city.stream(e, going: way == .driving ? car.velocity : V3(pace, 0))
-        theatre(e)
+        look(into: e)
         let dark = blackGoal > 0 || !city.ready
         black += ((dark ? 1 : 0) - black) * min(1, dt * (dark ? 9 : 2.4))
         dress(dt)
         hear(dt)
     }
 
-    /// The Marlow's front room is really there behind its glass doors, when somebody is close enough to look in.
-    private func theatre(_ e: V3) {
-        let d = simd_length(P2(e.x, e.y + 3))
-        if d < 95, hall == nil, !asked {
-            asked = true
-            hallShelf.async { [weak self, renderer] in
-                let r = try? renderer.open("lobby"); r?.thinOut()
-                DispatchQueue.main.async { guard let self, !self.closed else { return }; self.hall = r }
-            }
-        } else if d > 130, hall != nil { hall = nil; asked = false; renderer.rooms = [] }
-        if hall != nil { renderer.rooms = e.y < 3 && d < 95 ? [hall!] : [] }
+    /// The rooms behind the glass doors are really there, when somebody is close enough to look in.
+    private func look(into e: V3) { halls.tend(P2(e.x, e.y)); renderer.rooms = halls.seen(from: e); shine() }
+    private func shine() { for e in Entrance.all { if let r = halls.open[e.id] { e.shine(into: r, sign: marquee) } } }
+
+    // MARK: through a door, and back
+
+    var settled: Bool { way == .walking && blend >= 1 && glide >= 1 && black < 0.5 }
+    func hand() -> Carry {
+        lent = true; hands = Hands(); horn = false
+        return Carry(at: at, yaw: yaw, pitch: pitch, pace: pace, step: swing, foot: foot, bob: bob, eye: lens.eye, lookYaw: lens.yaw, lookPitch: lens.pitch, fov: lens.fov)
     }
+    func take(_ c: Carry) {
+        lent = false; way = .walking
+        place(c)
+        stride = c.step * 0.62; swing = c.step; foot = c.foot; bob = c.bob
+        from = lens; glide = 0
+        front = yaw; arm = shoulder ? 0.3 : Self.arm; rest = 0
+        listened = 0; bed = ""; unhush()
+    }
+    private func place(_ c: Carry) {
+        (at, yaw, pitch, pace) = (c.at, c.yaw, c.pitch, c.pace); high = ground.height(at)
+        lens = Lens(eye: c.eye, yaw: c.lookYaw, pitch: c.lookPitch, roll: 0, fov: c.fov)
+    }
+    /// The street goes on while the player is in a room off it. seen: some of it is in the picture. open: how far the doors stand open, 0 to 1.
+    func follow(_ dt: Float, _ c: Carry, seen: Bool, open: Float) {
+        let dt = min(dt, 0.1)
+        guard dt > 0 else { return }
+        clock += dt; key += dt
+        walked += simd_distance(at, c.at)
+        place(c)
+        if simd_length(pace) > 0.25 { front += Self.wrap(atan2(pace.x, pace.y) - front) * min(1, dt * 9) }
+        black += ((city.ready ? 0 : 1) - black) * min(1, dt * 2.4)
+        let through = seen ? 0.22 + 0.78 * open : 0
+        voice?.level = through; others?.level = through
+        guard seen else {
+            // Deep inside, the far streets are let go. In the lobby again they come back, long before the doors.
+            if !last.x.isNaN, Means.size < .large { city.thin(to: Means.size == .small ? 46 : 70) }
+            last = V3(repeating: .nan); return
+        }
+        shine()
+        drive(dt)
+        let e = lens.eye
+        traffic.step(dt, time: clock, eye: e, look: ahead(lens), car: mine, foot: at)
+        moved = last.x.isNaN ? .zero : (e - last) / dt
+        if simd_length(moved) > 20 { moved = .zero }
+        last = e
+        city.stream(e)
+        dress(dt)
+        if let sound {
+            others?.update(dt: dt, ear: e, yaw: lens.yaw, cars: traffic.autos.map { .init(id: $0.id, position: V3($0.at.x, $0.at.y, $0.z + 0.5), speed: $0.speed, kind: $0.kind == .bus || $0.kind == .lorry ? .bus : .car) }, inside: false)
+            for (id, _) in spoken where !id.hasPrefix("horn") { sound.muffle(id: id, amount: 0.75 * (1 - open)) }
+        }
+    }
+    /// The car's lamps, for whoever draws the picture.
+    var lampLight: (torch: (at: V3, dir: V3, power: Float), across: V3)? {
+        guard lampsOn else { return nil }
+        let m = car.matrix, a = m * V4(0, -2.20, 0.678, 1), d = m * V4(0, -1, -0.030, 0)
+        return ((a.xyz, simd_normalize(d.xyz), 620), car.right)
+    }
+    /// Tubes, bulbs and name of the theatre's front, 0 to 1 each, after how dark the night is.
+    var marquee = V4(1, 1, 1, 1)
+    private var glide: Float = 1
 
     private func drive(_ dt: Float) {
         if way == .driving, blend >= 0.85, !cold {
@@ -362,6 +421,7 @@ final class Roam {
             for _ in 0..<2 {
                 let c = ground.clear(p)
                 if c.distance < r0 { p += c.away * (r0 - c.distance) }
+                if let w = walls?(p), w.distance < r0 { p += w.away * (r0 - w.distance) }
                 p = off(p, mine, r0)
                 for i in loose.near(p, within: 1.2) {
                     let q = off(p, loose.things[i].solid, r0)
@@ -446,6 +506,11 @@ final class Roam {
             if rig.view == .chase { e.z += sin(k * .pi) * 0.25 }
             l = Lens(eye: e, yaw: turn(from.yaw, l.yaw), pitch: from.pitch + (l.pitch - from.pitch) * k, roll: from.roll + (l.roll - from.roll) * k, fov: from.fov + (l.fov - from.fov) * k)
         }
+        if glide < 1 {
+            let k = glide * glide * (3 - 2 * glide)
+            func turn(_ a: Float, _ b: Float) -> Float { a + Self.wrap(b - a) * k }
+            l = Lens(eye: from.eye + (l.eye - from.eye) * k, yaw: turn(from.yaw, l.yaw), pitch: from.pitch + (l.pitch - from.pitch) * k, roll: l.roll * k, fov: from.fov + (l.fov - from.fov) * k)
+        }
         lens = l
     }
 
@@ -508,9 +573,12 @@ final class Roam {
             bend("wiper.l", blade * Self.sweep); bend("wiper.r", blade * Self.sweep)
             bend("needle.speed", min(1, abs(car.speed) * 2.237 / 120) * Self.dial); bend("needle.rev", min(1, (car.occupied ? car.rpm : 0) / 7000) * Self.dial)
             let on: Float = lampsOn ? 1 : 0, stop: Float = car.braking && !cold ? 1 : 0
+            city.rain.pipes = car.occupied && abs(car.speed) < 9 ? [((car.matrix * V4(-0.43, 2.37, 0.246, 1)).xyz, car.matrix.columns.1.xyz, car.load)] : []
             if let c = city.cabin, let room = city.things[Self.me] {
                 var s = Inside(dome: max(lamp, min(1, door * 3)), dials: on * (car.occupied ? 1 : 0), windows: P2(window, 0), doors: P2(door * 1.08, 0))
                 s.gear = car.occupied ? car.gear : 0; s.handbrake = car.occupied ? hands.handbrake : 1; s.wiping = stroke < 1 ? 1 : 0
+                c.seated = ["sam_seat", "sam_seat_light"]
+                sit.step(dt, ahead: car.ahead, aside: car.aside); c.sits = sit.now; city.seat = Sit.eyes + Sit.moved(Sit.eyes, sit.now)
                 if passenger != nil { s.head = V3(-0.36, 0.15, 1.2); s.map = false }
                 for a in traffic.autos where a.lamps.contains(.head) && simd_distance(P2(a.at.x, a.at.y), P2(car.position.x, car.position.y)) < 28 && s.beams.count < 4 {
                     let from = (a.body * V4(0, -2.2, 0.65, 1)).xyz, to = simd_normalize(car.position + V3(0, 0, 1.1) - from), straight = simd_dot(to, -a.body.columns.1.xyz)
@@ -608,7 +676,7 @@ final class Roam {
     /// Jules, whenever they are out of the car and the eye is far enough back to see them.
     private var me: Folk? {
         let seen = way == .walking && shoulder && simd_distance(P2(lens.eye.x, lens.eye.y), at) > 0.62 && (blend >= 1 || blend > 0.35)
-        return seen ? Folk(figure: Self.me2, at: V3(at.x, at.y, high), yaw: .pi - front, walked: walked, still: rest, time: clock) : nil
+        return seen ? Folk(figure: city.jules == nil ? Self.me2 : Jules.figure, at: V3(at.x, at.y, high), yaw: .pi - front, walked: walked, still: rest, time: clock) : nil
     }
     private var still: [Int: Float] = [:]
     static let stranger = (UserDefaults.standard.object(forKey: "stranger") as? Int) ?? 412      // stands in for somebody who has no model yet
@@ -636,18 +704,14 @@ final class Roam {
         var s = Shot()
         (s.eye, s.yaw, s.pitch, s.roll, s.fov) = (lens.eye, lens.yaw, lens.pitch, lens.roll, lens.fov)
         s.time = clock
-        s.street = simd_length(P2(lens.eye.x, lens.eye.y)) < 420 ? V4(1, 1, 1, 1) : V4(1, 0, 0, 0)
+        s.street = simd_length(P2(lens.eye.x, lens.eye.y)) < 420 ? marquee : V4(1, 0, 0, 0)
         s.mirror = lens.eye.z < 5.5 && lens.eye.y < 252 ? 0 : nil           // the hill has no level water worth drawing the city twice for
         s.dust = false
         s.film = city.film
         s.gain = options.bright
         s.black = black
         s.touches = touches
-        if lampsOn {
-            let m = car.matrix, a = m * V4(0, -2.20, 0.678, 1), d = m * V4(0, -1, -0.030, 0)
-            s.torch = (a.xyz, simd_normalize(d.xyz), 620)
-            s.drive = car.right
-        }
+        if let l = lampLight { s.torch = l.torch; s.drive = l.across }
         return s
     }
 

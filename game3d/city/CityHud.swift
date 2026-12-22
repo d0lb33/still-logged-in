@@ -129,6 +129,7 @@ final class DriveControls: UIView {
     private var quiet: [Float] = [0, 0, 0], shown: [Float] = [-1, -1, -1], exit: Float = 0            // seconds without a touch, and what is drawn: steering, pedals, buttons
     private let motion = CMMotionManager()
     private var level: Double?
+    private var laid = CGSize.zero
     private var home = CGPoint.zero                                                 // where the track rests
 
     override init(frame: CGRect) {
@@ -174,6 +175,8 @@ final class DriveControls: UIView {
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
     private func arrange() {
         guard bounds.width > 1 else { return }
+        // The phone was turned, opened or folded: what the thumbs held is somewhere else now, and so is level.
+        if bounds.size != laid { laid = bounds.size; fingers = [:]; aim = 0; foot = (0, 0); level = nil }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         let s = safeAreaInsets, wide = bounds.width > bounds.height, l = max(s.left, 16) + (wide ? 2 : 0), r = bounds.width - max(s.right, 16) - (wide ? 2 : 0), b = bounds.height - max(s.bottom, 14) - (wide ? 4 : 10)
         let g = wide ? CGSize(width: 66, height: 122) : CGSize(width: 64, height: 128), k = wide ? CGSize(width: 78, height: 88) : CGSize(width: 74, height: 90)
@@ -373,6 +376,7 @@ final class DriveControls: UIView {
     var car: SIMD2<Float>? { didSet { map.car = car } }
     var nearCar = false { didSet { if nearCar != oldValue { offer() } } }
 
+    private let plate = UIView()                             // dark glass behind the speed: the car has things of its own back there
     private let speed = UILabel(), unit = UILabel(), road = UILabel(), hint = UILabel(), way = UIImageView(), enter = UIButton(configuration: .filled()), veil = CAGradientLayer()
     private var choices = CityChoices.now, wrote = -1, said = "", sinceRoad = 9.0, wasRoad = "", watch: NSObjectProtocol?, low = false
 
@@ -390,6 +394,8 @@ final class DriveControls: UIView {
         addSubview(way); addSubview(map)
         road.alpha = 0; hint.alpha = 0; way.alpha = 0
         speed.isAccessibilityElement = false; unit.isAccessibilityElement = false
+        plate.backgroundColor = UIColor.black.withAlphaComponent(0.38); plate.layer.cornerRadius = 10; plate.layer.cornerCurve = .continuous; plate.isUserInteractionEnabled = false
+        insertSubview(plate, belowSubview: speed)
         var c = UIButton.Configuration.filled()
         c.baseBackgroundColor = UIColor.black.withAlphaComponent(0.55); c.baseForegroundColor = CityInk.cream; c.cornerStyle = .capsule; c.image = UIImage(systemName: "car.side", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)); c.imagePadding = 10
         c.contentInsets = .init(top: 14, leading: 20, bottom: 14, trailing: 22); c.title = "Get in"
@@ -424,7 +430,7 @@ final class DriveControls: UIView {
         isHidden = mode == .hidden
         drive.isHidden = mode != .driving
         guide.driving = mode == .driving
-        speed.isHidden = mode != .driving; unit.isHidden = speed.isHidden
+        speed.isHidden = mode != .driving; unit.isHidden = speed.isHidden; plate.isHidden = speed.isHidden
         if mode == .driving { drive.begin(); becomeFirstResponder() }
         else if old == .driving { drive.end(); if isFirstResponder { resignFirstResponder(); walker?.becomeFirstResponder() } }
         offer(); setNeedsLayout()
@@ -464,6 +470,7 @@ final class DriveControls: UIView {
             speed.frame = CGRect(x: tx, y: max(map.frame.maxY - h - 2, (low ? road : hint).frame.maxY + 2), width: sw, height: h)
         }
         unit.frame.origin = CGPoint(x: speed.frame.minX + sw + 4, y: speed.frame.maxY - unit.bounds.height - (speed.font.lineHeight - speed.font.ascender) / 2)
+        plate.frame = speed.frame.union(unit.frame).insetBy(dx: -8, dy: -2)
         indent()
         let e = enter.sizeThatFits(CGSize(width: 260, height: 90))
         enter.bounds.size = CGSize(width: max(120, e.width), height: max(52, e.height))

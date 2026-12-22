@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(pwd -P); n=$1; name="TheLastShowing-3D-unsigned-build$n.ipa"; out="$root/../releases/$name"
 [ ! -e "$out" ] || { echo "$name already exists" >&2; exit 1; }
-[ ! -d build/.bake ] || { echo "a room is still being baked" >&2; exit 1; }
+! ls -d build/.bake* >/dev/null 2>&1 || { echo "a room is still being baked" >&2; exit 1; }
 /opt/miniconda3/bin/python3 tools/check_pack.py
 sed -i '' "s/CURRENT_PROJECT_VERSION: .*/CURRENT_PROJECT_VERSION: \"$n\"/" project.yml
 rm -rf build/derived-ios build/ipa

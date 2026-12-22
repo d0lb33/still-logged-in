@@ -115,10 +115,10 @@ struct CityScreen: View {
                     Text(p.line).font(.callout).foregroundStyle(Ink.cream.opacity(0.85))
                 }
                 .multilineTextAlignment(.center).shadow(color: .black, radius: 4).shadow(color: .black.opacity(0.8), radius: 14)
-                .frame(maxWidth: 420).padding(.horizontal, 24).padding(.top, box.size.width > box.size.height ? 18 : 150)
+                .frame(maxWidth: 420).padding(.horizontal, 24).padding(.top, box.size.width > min(800, box.size.height * 1.7) ? 18 : 150)   // on a squarer screen it goes under the map, clear of the way ahead
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).allowsHitTesting(false)
             }.allowsHitTesting(false).transition(.opacity) }
-            if city.door, stage.slice?.s.beat != .street, stage.slice?.s.beat != .drive, stage.slice?.s.beat != .lookout, stage.slice.map({ $0.s.declined || $0.s.beat == .after }) ?? true {
+            if city.door, !stage.doorway.walkable(Entrance.all[0]), stage.slice?.s.beat != .street, stage.slice?.s.beat != .drive, stage.slice?.s.beat != .lookout, stage.slice.map({ $0.s.declined || $0.s.beat == .after }) ?? true {
                 Button { stage.enterMarlow() } label: {
                     Text("Go inside").font(.system(.title3, weight: .semibold)).foregroundStyle(Ink.black).padding(.horizontal, 30).frame(minHeight: 54).background(Ink.cream, in: Capsule())
                 }

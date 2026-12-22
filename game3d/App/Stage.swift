@@ -13,6 +13,7 @@ import simd
     @Published private(set) var game: Game?
     @Published private(set) var city: CityPlay?
     @Published private(set) var slice: Slice?
+    private(set) lazy var doorway = Doorway(self)
     private var first: Game?                                 // the earlier story, waiting behind this one
     @AppStorage("stats") var showStats = false
     @AppStorage("quality") var quality = Governor.Mode.auto { didSet { governor.mode = quality } }
@@ -33,7 +34,7 @@ import simd
         load()
     }
 
-    private let folder = Bundle.main.resourceURL!.appendingPathComponent("packs/marlow")
+    let folder = Bundle.main.resourceURL!.appendingPathComponent("packs/marlow")
     private func load() {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsFamily(.apple7) else {
             failure = "The Last Showing needs an iPhone 12 or newer."
@@ -119,31 +120,79 @@ import simd
             try? await Task.sleep(for: .milliseconds(650))
             g.fold()
             do {
-                let (roam, city, street) = try await Task.detached(priority: .userInitiated) {
-                    let a = CFAbsoluteTimeGetCurrent()
-                    let (c, s) = try r.openCity(folder)
-                    let b = CFAbsoluteTimeGetCurrent()
-                    let m = try Roam(renderer: r, city: c, folder: folder, sound: sound)
-                    if City.timed { print(String(format: "city %.2f s, roam %.2f s", b - a, CFAbsoluteTimeGetCurrent() - b)) }
-                    return (m, c, s)
-                }.value
-                guard act == .city else { return }
-                (r.city, r.street, r.rooms) = (city, street, [])
-                let p = CityPlay(roam: roam, renderer: r) { [weak self, weak g] k in
-                    self?.slice?.bumped(k)
-                    guard g?.settings.haptics == true else { return }
-                    (k > 0.35 ? self?.hard : self?.soft)?.impactOccurred(intensity: CGFloat(min(1, k)))
+                while fetching { try await Task.sleep(for: .milliseconds(30)) }
+                if city == nil {
+                    let (roam, c, street) = try await Self.fetch(r, folder, sound)
+                    guard act == .city else { return }
+                    r.rooms = []
+                    unfold(roam, c, street, g)
                 }
-                p.hud.walker = lens
                 governor.forget()
-                withAnimation(.easeInOut(duration: 0.8)) { self.city = p }
-                story?.arrived(in: roam)
+                story?.arrived(in: city!.roam)
             } catch {
                 print("the city would not open:", error)
                 leaveCity()
             }
         }
     }
+    private static func fetch(_ r: Renderer, _ folder: URL, _ sound: SoundStage?) async throws -> (Roam, City, Street?) {
+        try await Task.detached(priority: .userInitiated) {
+            let a = CFAbsoluteTimeGetCurrent()
+            let (c, s) = try r.openCity(folder)
+            let b = CFAbsoluteTimeGetCurrent()
+            let m = try Roam(renderer: r, city: c, folder: folder, sound: sound)
+            if City.timed { print(String(format: "city %.2f s, roam %.2f s", b - a, CFAbsoluteTimeGetCurrent() - b)) }
+            return (m, c, s)
+        }.value
+    }
+    private func unfold(_ roam: Roam, _ c: City, _ street: Street?, _ g: Game) {
+        (g.renderer.city, g.renderer.street) = (c, street)
+        let p = CityPlay(roam: roam, renderer: g.renderer) { [weak self, weak g] k in
+            self?.slice?.bumped(k)
+            guard g?.settings.haptics == true else { return }
+            (k > 0.35 ? self?.hard : self?.soft)?.impactOccurred(intensity: CGFloat(min(1, k)))
+        }
+        p.hud.walker = lens
+        withAnimation(.easeInOut(duration: 0.8)) { city = p }
+        doorway.opened(p)
+    }
+    private var fetching = false
+    /// While somebody is in the rooms: the city comes up quietly behind the doors.
+    func fetchBehind() {
+        guard act == .playing, city == nil, !fetching, let s = slice, let g = game else { return }
+        fetching = true
+        let r = g.renderer, sound = g.sound, folder = self.folder.deletingLastPathComponent().appendingPathComponent("city")
+        Task {
+            defer { fetching = false }
+            guard let (roam, c, street) = try? await Self.fetch(r, folder, sound), slice === s, game === g, city == nil else { return }
+            unfold(roam, c, street, g)
+            if let e = Entrance.all.first(where: { g.pack.rooms[$0.room] != nil }), let hall = g.loaded[e.room] { roam.halls.lend(hall, for: e) }
+            s.stands(roam)
+            if act == .playing { _ = roam.hand(); g.cityCame() }
+        }
+    }
+    /// The rooms go on without it.
+    func putCityAway() { guard act == .playing, city != nil else { return }; closeCity(); game?.cityWent() }
+    /// Somebody who only looks round. Made before the doors are reached, and in nobody's way until then.
+    func guest() -> Slice? {
+        guard slice == nil, let g = game else { return nil }
+        return try? make(visiting: true, g)
+    }
+    func install(_ s: Slice) {
+        guard slice == nil, let g = game else { return }
+        s.game.settings = g.settings
+        first = g; game = s.game; slice = s
+    }
+    /// One frame of everything, in order. The picture is then `shot`.
+    func advance(_ dt: Float, _ t: Thumbs) {
+        doorway.step(dt)
+        slice?.update(dt)
+        guard let game else { return }
+        if act == .city { city?.update(dt, t, game.settings) } else { game.update(dt, t) }
+        doorway.follow(dt)
+    }
+    var shot: Shot? { act == .playing ? game?.shot() : city?.roam.shot() ?? game?.shot() }
+
     private func closeCity() {
         guard let g = game else { return }
         if let c = city { c.keep(); c.roam.hush(); c.roam.close(); c.hud.mode = .hidden }
@@ -175,29 +224,34 @@ import simd
     private func open(visiting: Bool) -> Slice? {
         guard slice == nil, let g = game else { return nil }
         do {
-            let store = CaseStore(pack: g.store.pack, file: nil)
-            store.send(.start)
-            let own = try Game(folder: folder, store: store, renderer: g.renderer, sound: g.sound)
-            own.settings = g.settings; own.onBump = g.onBump
+            let s = try make(visiting: visiting, g)
             g.fold()
-            first = g; game = own
-            let s = visiting ? Slice(game: own, file: nil, visiting: true) : Slice(game: own)
-            s.stage = self
-            slice = s
+            install(s)
             return s
         } catch { failure = "The story could not be opened. \(error.localizedDescription)"; return nil }
     }
+    private func make(visiting: Bool, _ g: Game) throws -> Slice {
+        let store = CaseStore(pack: g.store.pack, file: nil)
+        store.send(.start)
+        let own = try Game(folder: folder, store: store, renderer: g.renderer, sound: g.sound)
+        own.settings = g.settings; own.onBump = g.onBump
+        let s = visiting ? Slice(game: own, file: nil, visiting: true) : Slice(game: own)
+        s.stage = self
+        return s
+    }
     /// The story goes from a room to the street, or from the title to the car.
-    func city(for s: Slice) { if city != nil { s.arrived(in: city!.roam) } else { if act == .city { act = .playing }; enterCity() } }
+    func city(for s: Slice) { if city != nil { if act != .city { act = .city }; city!.roam.unhush(); s.arrived(in: city!.roam) } else { if act == .city { act = .playing }; enterCity() } }
     /// And from the street into a room.
     func rooms(for s: Slice, _ room: String, _ spot: String) {
-        closeCity()
+        if let e = Entrance.all.first(where: { $0.room == room }), let hall = city?.roam.halls.open[e.id] { s.game.standBy(hall) }
+        if let c = city { _ = c.roam.hand(); c.hud.mode = .hidden }
         s.game.begin(at: room, spot: spot)
         withAnimation(.easeInOut(duration: 0.5)) { act = .playing }
     }
     func leaveSlice() {
         guard let s = slice else { return }
         s.end()
+        doorway.forget()
         closeCity()
         s.game.fold()
         slice = nil
@@ -212,7 +266,7 @@ import simd
 
     func run(_ on: Bool) {
         if shortOfMemory == nil {
-            shortOfMemory = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.game?.lighten(); self?.city?.roam.city.lighten() } }
+            shortOfMemory = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.doorway.lighten(); self?.doorway.lighten() } }
         }
         if on, link == nil {
             last = 0
@@ -239,29 +293,25 @@ import simd
         last = now
         game.aspect = Float(layer.drawableSize.width / layer.drawableSize.height)
         UIApplication.shared.isIdleTimerDisabled = act == .playing || act == .city
-        slice?.update(dt)
-        if act == .city {
-            guard let city else { return }
-            city.roam.aspect = game.aspect
-            city.update(dt, thumbs, game.settings)
-            thumbs.look = .zero
-        } else {
-            game.update(dt, thumbs)
-            thumbs.look = .zero
-            pictures?.refresh(game, now)
-        }
+        slice?.game.aspect = game.aspect
+        city?.roam.aspect = game.aspect
+        advance(dt, thumbs)
+        thumbs.look = .zero
+        if act == .city, city == nil { return }
+        guard let game = self.game else { return }                  // a visitor may just have stepped in
+        if act != .city { pictures?.refresh(game, now) }
         if now - reviewed >= 1 {
             reviewed = now
             governor.review()
-            if showStats { stats = String(format: "%.0f fps   %.1f ms   %d%%   %@   %d MB   %@", governor.rate, governor.gpu, Int(governor.effort.scale * 100), governor.heat.word, layer.device!.currentAllocatedSize / 1_000_000, city?.roam.here ?? game.room) }
+            if showStats { stats = String(format: "%.0f fps   %.1f ms   %d%%   %@   %d MB (%@)   %@", governor.rate, governor.gpu, Int(governor.effort.scale * 100), governor.heat.word, layer.device!.currentAllocatedSize / 1_000_000, Means.words, act == .city ? city?.roam.here ?? "" : game.room) }
         }
         let r = game.renderer
         guard r.slots.wait(timeout: .now()) == .success else { return }
         guard let drawable = layer.nextDrawable(), let c = r.queue.makeCommandBuffer() else { r.slots.signal(); return }
         // Behind the phone the room only needs to breathe.
         var e = governor.effort
-        if slice?.screen == .maya || (city == nil ? game.hud.phone : city!.paused) { e.scale = min(e.scale, 0.6) }
-        r.draw(city?.roam.shot() ?? game.shot(), effort: e, to: drawable.texture, commands: c) { [governor] b in governor.finished((b.gpuEndTime - b.gpuStartTime) * 1000) }
+        if slice?.screen == .maya || (act != .city ? game.hud.phone : city?.paused == true) { e.scale = min(e.scale, 0.6) }
+        r.draw(shot ?? game.shot(), effort: e, to: drawable.texture, commands: c) { [governor] b in governor.finished((b.gpuEndTime - b.gpuStartTime) * 1000) }
         c.present(drawable)
         c.commit()
         governor.tick(now)
@@ -275,7 +325,7 @@ final class LensView: UIView {
     private enum Job { case walk, look, door, spin }
     private var fingers: [ObjectIdentifier: Finger] = [:]
     private var held = Set<UIKeyboardHIDUsage>()
-    private var gap: CGFloat = 0
+    private var gap: CGFloat = 0, was = CGSize.zero
     private let ring = CAShapeLayer(), knob = CAShapeLayer()
 
     init(_ s: Stage) {
@@ -303,6 +353,13 @@ final class LensView: UIView {
         let k = window?.screen.nativeScale ?? traitCollection.displayScale
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        if bounds.size != was {                                    // the phone was opened, folded or turned: a thumb is not where it was
+            was = bounds.size
+            if fingers.values.contains(where: { $0.job == .door }) { stage.game?.letGo() }
+            fingers = [:]; gap = 0
+            stage.thumbs.walk = .zero; stage.thumbs.look = .zero
+            stick(.zero, .zero, false)
+        }
         stage.layer.frame = bounds
         stage.layer.contentsScale = k
         stage.layer.drawableSize = CGSize(width: (bounds.width * k).rounded(), height: (bounds.height * k).rounded())
@@ -381,7 +438,7 @@ final class LensView: UIView {
 
     // A keyboard works too.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if let c = stage.city, presses.reduce(false, { c.hud.key($1.key?.keyCode, down: true) || $0 }) { return }
+        if stage.act == .city, let c = stage.city, presses.reduce(false, { c.hud.key($1.key?.keyCode, down: true) || $0 }) { return }
         for p in presses { if let k = p.key?.keyCode { held.insert(k) } }
         keys()
         guard let g = stage.game, stage.act == .playing, let k = presses.first?.key?.keyCode else { return }

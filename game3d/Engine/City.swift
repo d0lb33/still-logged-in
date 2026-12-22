@@ -48,6 +48,7 @@ final class City {
     var marks: [RoadMark] = [], flares: [Flare] = []
     var wind = V4(0, 0, 0, 1)                // how the lens moves; w = how much of the rain reaches it
     var inCar = false
+    private(set) var jules: Jules?           // drawn in full: Jules.swift. Nil keeps the old figure
     private(set) var cabin: Cabin?           // the inside of the player's car, and its mirrors
     var ground: Float = 0                    // height of the road under the lens
     /// 0 red, 1 amber, 2 green for one signal.
@@ -123,6 +124,7 @@ final class City {
             states["folk-shadow"] = try device.makeRenderPipelineState(descriptor: d)
         }
         try readFolk(folder.appendingPathComponent("folk.bin"))
+        jules = Jules(device: device, library: library, folder: folder.deletingLastPathComponent().appendingPathComponent("people/walkers"), queue: shelf.queue, hdr: hdr, samples: samples)
         cabin = Cabin(device, shelf.queue, library, shelf: shelf, hdr: hdr, samples: samples)
         try state("road", "roomVertex", "roadFragment", samples: samples)
         try state("pane", "roomVertex", "thingGlassFragment", samples: samples, blend: "over")
@@ -251,7 +253,9 @@ final class City {
         if wait, !asked.isEmpty { stream(p, going: v) }
     }
     /// The phone is short of memory: only what is close stays.
-    func lighten() { for (n, d) in order where d > reach * 0.6 { tiles[n] = nil }; reach = 60; keep = 80 }
+    @discardableResult func lighten() -> Bool { let had = tiles.count; reach = 48; keep = 60; thin(to: reach); return tiles.count < had }      // never less than `ready` asks for, or it would come and go for ever
+    /// Lets go of every block further off than this. They come back by themselves the next time `stream` asks.
+    func thin(to m: Float) { for (n, d) in order where d > m { tiles[n] = nil } }
     /// How much of what is close is there. 1 when nothing is missing.
     var ready: Bool { order.allSatisfy { $0.1 > 45 || tiles[$0.0] != nil || broken[$0.0] != nil } }
     /// Blocks that would not open, and when to try again. The city goes on without them rather than staying dark.
@@ -315,7 +319,7 @@ final class City {
         crowd = []
         for (k, who) in people.enumerated() {
             for level in 0...2 {
-            let list: [FolkU] = folk.filter { $0.figure % people.count == k && Self.level(simd_distance($0.at, eye), 1) == level && simd_distance_squared($0.at, eye) < 85 * 85 }.map { w in
+            let list: [FolkU] = folk.filter { $0.figure != Jules.figure && $0.figure % people.count == k && Self.level(simd_distance($0.at, eye), 1) == level && simd_distance_squared($0.at, eye) < 85 * 85 }.map { w in
                 let l = close.enumerated().map { ($0.offset, simd_distance_squared($0.element.xyz, w.at)) }.sorted { $0.1 < $1.1 }
                 var near = SIMD4<UInt32>(repeating: 15)
                 for i in 0..<min(4, l.count) { near[i] = UInt32(l[i].0) }
@@ -325,6 +329,9 @@ final class City {
             if let (_, at) = put(list) { crowd.append((who, list.count, at, level)) }
             }
         }
+
+        jules?.prepare(c, folk, lamps: posts, eye: eye, time: shot.time, rain: shot.rain, scale: Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)).scale.y, tall: Float(r.color.height), spots: spots)
+        jules?.head(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)).scale.y * Float(r.color.height))), time: shot.time, rain: shot.rain, posts: posts, air: (air, u.air), ground: ground)
 
         // lamps
         var shown = flares
@@ -374,6 +381,7 @@ final class City {
         for q in cast where q.body.casts { r.geometry(q.room, e, f.torchProj, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look == .solid } }
         e.setRenderPipelineState(states["folk-shadow"]!)
         walkers(r, e, less: 1)
+        jules?.shadows(e, f.torchProj)
     }
     /// 0 is the whole mesh. near: how much sooner than in plain sight it may be lighter.
     static func level(_ d: Float, _ near: Float) -> Int { whole || d < 14 * near ? 0 : d < 36 * near ? 1 : 2 }
@@ -427,6 +435,8 @@ final class City {
             e.setRenderPipelineState(states["folk" + tag]!)
             walkers(r, e, less: mirrored ? 1 : 0)
         }
+        jules?.draw(e, mirrored: mirrored)
+        if !mirrored, jules?.solids(e) == true { common(e); e.setDepthStencilState(r.depthWrite) }
         for t in near {
             r.bind(t, e)
             for (look, name) in [(Room.Look.solid, "solid"), (.cut, "cut"), (.glow, "glow"), (.rooms, "rooms")] {
@@ -481,7 +491,9 @@ final class City {
     func air(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ f: Frame, _ shot: Shot, _ effort: Effort) {
         common(e)
         drops = effort.drops
-        let shade = marks.filter { $0.color.w < 0.5 }, pools = marks.filter { $0.color.w > 0.5 }
+        jules?.drips(e)
+        if jules?.clear(e) == true { common(e) }
+        let marks = marks + (jules?.marks ?? []), shade = marks.filter { $0.color.w < 0.5 }, pools = marks.filter { $0.color.w > 0.5 }
         for (name, list) in [("shade", shade), ("pool", pools)] {
             guard let (b, at) = put(list) else { continue }
             e.setRenderPipelineState(states[name]!)

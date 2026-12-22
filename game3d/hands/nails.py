@@ -1,4 +1,4 @@
-"""Where each nail's edge is: walk out from its middle and find the bottom of the groove. -> build/hands/nails.npz: centre (a, s along the last bone), radius at 72 angles, per hand and digit"""
+"""Where each nail's edge is: walk out from its middle and find the bottom of the groove. hands/nails.py WHO -> build/hands/nails_WHO.npz: for each digit 72 points of the edge (across, along the last bone, mm); nails_WHO.png shows them"""
 import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).parent)); from rig import *
 from scipy.sparse import coo_matrix, diags; from scipy.interpolate import LinearNDInterpolator; from scipy.ndimage import gaussian_filter1d
 FOUR = dict(thumb=(333, 334, 91, 92), index=(87, 88, 89, 90), middle=(83, 84, 85, 86), ring=(79, 80, 81, 82), little=(75, 76, 77, 78))
@@ -8,7 +8,7 @@ def find(who):
     d = np.load(OUT / f"rig_{who}.npz"); G, V = d["G"], d["V"]; N, F = tangent(V, G); e = edges(F); n = len(V); w = 1 / np.linalg.norm(V[e[:, 0]] - V[e[:, 1]], axis=1); S = coo_matrix((np.r_[w, w], (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (n, n)).tocsr(); S = diags(1 / np.asarray(S.sum(1)).ravel()) @ S; H = ((S @ V - V) * N).sum(1); H = S @ (S @ H); o = {}                       # + in a groove
     for i, dg in enumerate(DIG):
         b = FIRST[dg] + 2; q = (V - d["J"][b]) @ d["R"][b]; L = np.linalg.norm(d["tip"][i] - d["J"][b]); up = (N @ d["R"][b][:, 1] > -0.15) & d["own"][:, i] & (q[:, 2] > 2) & (q[:, 1] > -2); I = LinearNDInterpolator(q[up][:, [0, 2]], H[up], fill_value=-1)
-        c = A([0.0, 0.70 * L]); ro = (6.6 if dg != "thumb" else 9.0) * (0.85 if dg == "little" else 1) * (1.0 if who == "jules" else 1.12)
+        c = A([0.0, 0.70 * L]); ro = (6.6 if dg != "thumb" else 9.0) * (0.85 if dg == "little" else 1) * BASES[PEOPLE[who]["base"]]["nail"]
         for _ in range(3):
             ph = np.linspace(0, 2 * np.pi, 73)[:-1]; r = np.linspace(0.45, 1.75, 80); base = ro * (np.abs(np.cos(ph) / 0.78) ** 3 + np.abs(np.sin(ph) / 1.0) ** 3) ** (-1 / 3); R = base[:, None] * r[None]; h = I(c[0] + R * np.cos(ph)[:, None], c[1] + R * np.sin(ph)[:, None]); h = h - 0.10 * h[h > -1].std() * ((r - 1) / 0.25) ** 2
             # the smoothest strong groove round the loop
@@ -22,8 +22,7 @@ def find(who):
 
 
 if __name__ == "__main__":
-    import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt; f, ax = plt.subplots(2, 5, figsize=(26, 13)); s = {}
-    for k, who in enumerate(("jules", "sam")):
-        o, H = find(who); d = np.load(OUT / f"rig_{who}.npz"); N, F = tangent(d["V"], d["G"])
-        for i, dg in enumerate(DIG): b = FIRST[dg] + 2; q = (d["V"] - d["J"][b]) @ d["R"][b]; on = (N @ d["R"][b][:, 1] > 0.0) & d["own"][:, i] & (q[:, 2] > 2) & (q[:, 1] > -2); ax[k, i].scatter(q[on, 0], q[on, 2], c=H[on], cmap="coolwarm", s=26, vmin=-0.02, vmax=0.02); ax[k, i].plot(*np.vstack([o[dg], o[dg][:1]]).T, "k"); ax[k, i].set_aspect("equal"); s[f"{who}_{dg}"] = o[dg]
-    plt.tight_layout(); plt.savefig(OUT / "nails.png", dpi=60); np.savez(OUT / "nails.npz", **s)
+    import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt; f, ax = plt.subplots(1, 5, figsize=(26, 7)); s = {}
+    who = asked(); o, H = find(who); d = np.load(OUT / f"rig_{who}.npz"); N, F = tangent(d["V"], d["G"])
+    for i, dg in enumerate(DIG): b = FIRST[dg] + 2; q = (d["V"] - d["J"][b]) @ d["R"][b]; on = (N @ d["R"][b][:, 1] > 0.0) & d["own"][:, i] & (q[:, 2] > 2) & (q[:, 1] > -2); ax[i].scatter(q[on, 0], q[on, 2], c=H[on], cmap="coolwarm", s=26, vmin=-0.02, vmax=0.02); ax[i].plot(*np.vstack([o[dg], o[dg][:1]]).T, "k"); ax[i].set_aspect("equal"); s[dg] = o[dg]
+    plt.tight_layout(); plt.savefig(OUT / f"nails_{who}.png", dpi=60); np.savez(OUT / f"nails_{who}.npz", **s)

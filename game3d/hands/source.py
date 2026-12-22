@@ -1,8 +1,10 @@
 """Cut the left hands out of the CC0 bodies (Blender Studio, Human Base Meshes), with every sculpted level. Blender -b --factory-startup --disable-autoexec -P hands/source.py -> build/hands/src.npz
-Both bodies share one topology, so one skeleton, one picture sheet and one set of corrections serve Jules and Sam."""
+Both bodies share one topology, so one skeleton, one picture sheet and one set of corrections serve everybody."""
+import sys
 from pathlib import Path
 import bpy, numpy as np
-ROOT = Path(__file__).resolve().parents[1]; F = ROOT / "scans/people/bodies/files/human-base-meshes-bundle-v1.4.1/human_base_meshes_bundle.blend"
+sys.path.insert(0, str(Path(__file__).parent)); from persons import ROOT, OUT
+F = ROOT / "scans/people/bodies/files/human-base-meshes-bundle-v1.4.1/human_base_meshes_bundle.blend"
 bpy.ops.wm.read_factory_settings(use_empty=True); o = {}
 with bpy.data.libraries.load(str(F)) as (a, b): b.objects = ["GEO-body_female_realistic", "GEO-body_male_realistic"]
 for x in bpy.data.objects:
@@ -15,4 +17,4 @@ for x in bpy.data.objects:
         if (P == 4).all(): o[f"{k}{L}_F"], o[f"{k}{L}_U"] = I.reshape(-1, 4), U.reshape(-1, 4, 2)
         else: at = np.r_[0, np.cumsum(P)[:-1]]; q = at[P == 4]; o[f"{k}{L}_F"], o[f"{k}{L}_U"] = I[q[:, None] + np.arange(4)], U[q[:, None] + np.arange(4)]
         o[f"{k}{L}_V"] = V
-np.savez(ROOT / "build/hands/src.npz", **o)
+OUT.mkdir(parents=True, exist_ok=True); np.savez(OUT / "src.npz", **o)

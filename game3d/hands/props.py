@@ -2,7 +2,7 @@
 A point: where, which way (w: what it is made of), uv in millimetres (the screen: 0..1), how much light it sees, which bone it follows."""
 import numpy as np
 from rig import *
-KIND = dict(coat=0, knit=1, thread=2, stud=3, phone=4, glass=5, screen=6, lens=7, led=8, key=9, frame=10, clear=11, shirt=12, hole=13, bone=14)
+KIND = dict(coat=0, knit=1, thread=2, stud=3, phone=4, glass=5, screen=6, lens=7, led=8, key=9, frame=10, clear=11, shirt=12, hole=13, bone=14, plaster=15)
 PT = np.dtype([("p", "<f4", 3), ("n", "i1", 3), ("kind", "i1"), ("uv", "<f4", 2), ("more", "u1", 4)]); TAU = 2 * np.pi
 
 
@@ -11,7 +11,7 @@ def tri(F): F = np.asarray(F); return F if F.shape[1] == 3 else np.concatenate([
 
 class Pile:
     def __init__(s): s.v, s.t, s.n = [], [], 0
-    def add(s, V, F, kind, uv=None, sharp=None, sky=1.0, flip=False, upper=None):
+    def add(s, V, F, kind, uv=None, sharp=None, sky=1.0, flip=False, upper=None, worn=None):
         """sharp: degrees beyond which an edge is an edge; the points there are doubled."""
         V = np.asarray(V, float); T = tri(F); T = T[:, ::-1] if flip else T; c = V[T]; fn = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); keep = np.linalg.norm(fn, axis=1) > 1e-16; T, fn = T[keep], fn[keep]
         if sharp is None: N = np.zeros_like(V); [np.add.at(N, T[:, k], fn) for k in range(3)]; N = unit(N + 1e-30); idx = T; P = V; U = np.zeros((len(V), 2)) if uv is None else np.asarray(uv, float); S = np.broadcast_to(sky, len(V))
@@ -23,7 +23,7 @@ class Pile:
                     if key not in seen: seen[key] = len(P); P.append(V[i]); N.append(n); U.append((0, 0) if uv is None else uv[i]); S.append(sk[i])
                     idx[t, k] = seen[key]
             P, N, U, S = map(np.asarray, (P, N, U, S))
-        a = np.zeros(len(P), PT); a["p"] = P; a["n"] = np.round(N * 127); a["kind"] = KIND[kind]; a["uv"] = U; a["more"][:, 0] = np.round(np.clip(S, 0, 1) * 255); a["more"][:, 1] = 0 if upper is None else np.round(np.clip(upper, 0, 1) * 255); s.v.append(a); s.t.append(idx + s.n); s.n += len(a); return s
+        a = np.zeros(len(P), PT); a["p"] = P; a["n"] = np.round(N * 127); a["kind"] = KIND[kind]; a["uv"] = U; a["more"][:, 0] = np.round(np.clip(S, 0, 1) * 255); a["more"][:, 1] = 0 if upper is None else np.round(np.clip(upper, 0, 1) * 255); a["more"][:, 2] = 0 if worn is None else np.round(np.clip(worn, 0, 1) * 255); s.v.append(a); s.t.append(idx + s.n); s.n += len(a); return s
     def done(s): return np.concatenate(s.v), np.concatenate(s.t)
 
 
@@ -71,13 +71,38 @@ def tube_along(P, r, n=10):
 
 
 def sleeve_parts(sleeve, put, who, b, V, d):
-    """Only the player's: Sam's clothes are his own."""
-    if who != "jules": return {}
-    from bake import open_sky; from flesh import tangent; p = Pile(); o = sleeve.make(3, n=100, m=124, long=520.0, wide=0.93); full = {k: (put(v, k), f, uv) for k, (v, f, uv) in o.items()}; G2 = d["G"][:, ::2, ::2]; F2 = np.stack([G2[:, :-1, :-1], G2[:, :-1, 1:], G2[:, 1:, 1:], G2[:, 1:, :-1]], -1).reshape(-1, 4); bl = [(V, F2)] + [(v, f) for k, (v, f, _) in full.items() if k in ("coat", "knit")]
+    """Only the player's: the clothes of the others are made with their bodies."""
+    if PEOPLE[who]["set"] != "player": return {}
+    from bake import open_sky; from flesh import tangent; p = Pile(); o = sleeve.make(3, n=100, m=136, long=580.0, wide=PEOPLE[who]["sleeve"]); full = {k: (put(v, k), f, uv) for k, (v, f, uv) in o.items()}
+    v, f, uv = full["coat"]; r = v.reshape(-1, 100, 3).copy(); mid = r.mean(1); far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(mid, axis=0), axis=1))]; far = far[-1] - far; k = np.sqrt(np.clip(1 - np.clip(1 - far / 74, 0, 1) ** 2, 0, 1)); r = mid[:, None] + (r - mid[:, None]) * k[:, None, None]; full["coat"] = (r.reshape(-1, 3), f, uv)      # round and closed at the shoulder
+    G2 = d["G"][:, ::2, ::2]; F2 = np.stack([G2[:, :-1, :-1], G2[:, :-1, 1:], G2[:, 1:, 1:], G2[:, 1:, :-1]], -1).reshape(-1, 4); bl = [(V, F2)] + [(v, f) for k, (v, f, _) in full.items() if k in ("coat", "knit")]
     for k, (v, f, uv) in full.items():
         if k == "knit": s = v.reshape(60, 480, 3)[::4, ::2]; v = s.reshape(-1, 3); I = np.arange(len(v)).reshape(15, 240); f = np.stack([I[:-1], np.roll(I, -1, 1)[:-1], np.roll(I, -1, 1)[1:], I[1:]], -1).reshape(-1, 4); uv = np.asarray(uv).reshape(60, 480, 2)[::4, ::2].reshape(-1, 2)
-        f = f[:, ::-1]; c = v[f]; n = np.zeros_like(v); m = np.cross(c[:, 2] - c[:, 0], c[:, 3] - c[:, 1]); [np.add.at(n, f[:, q], m) for q in range(4)]; n = unit(n + 1e-9); sky = open_sky(v, n, bl, 200); p.add(v * 0.001, f, dict(coat="coat", tab="coat", stitch="thread", stud="stud", knit="knit")[k], uv=uv, sky=np.sqrt(sky), upper=(lambda t: t * t * (3 - 2 * t))(np.clip((-((v - d['J'][1]) @ d['R'][0][:, 2]) - 212) / 86, 0, 1)))
-    return dict(sleeve=p.done())
+        f = f[:, ::-1]; c = v[f]; n = np.zeros_like(v); m = np.cross(c[:, 2] - c[:, 0], c[:, 3] - c[:, 1]); [np.add.at(n, f[:, q], m) for q in range(4)]; n = unit(n + 1e-9); sky = open_sky(v, n, bl, 200); p.add(v * 0.001, f, dict(coat="coat", tab="coat", stitch="thread", stud="stud", knit="knit")[k], uv=uv, sky=np.sqrt(sky), upper=(lambda t: t)(np.clip((-((v - d['J'][1]) @ d['R'][0][:, 2]) - 185) / 140, 0, 1)), worn=sleeve.make.ridge if k == "coat" else None)
+    return dict(sleeve=p.done(), shoulder=shoulder())
+
+
+def shoulder(n=72, m=46):
+    """The coat from the neck to the armhole, where the sleeve goes in: x outwards, y ahead, z up, 0 in the shoulder joint. The left one is its mirror picture."""
+    from sleeve import noise; from scipy.interpolate import PchipInterpolator as Pch; path = [(-0.155, -0.030, 0.082), (-0.105, -0.020, 0.062), (-0.050, -0.008, 0.026), (0, 0, 0)]; ry, rz = (0.062, 0.066, 0.064, 0.0575), (0.036, 0.044, 0.052, 0.0575); t = np.linspace(0, 1, m); k = np.linspace(0, 1, 4); at = lambda q, u: Pch(k, np.asarray(q))(u)
+    a = np.linspace(0, TAU, n, endpoint=False); rows, uv = [], []
+    for i, u in enumerate(np.r_[t, np.linspace(0, 1, 16)[1:]]):
+        cap = i >= m; f = 0.0042 * (np.abs(noise(a / TAU + u * 0.25 + cap * 0.25, np.full(n, (u + cap) * 3.1), 5, 4)) ** 0.8 - 0.7) + 0.0016 * noise(a / TAU, np.full(n, (u + cap) * 9), 6, 9)
+        if cap: w = u * np.pi / 2 * 0.999; c = np.array([np.sin(w) * 0.054, 0, 0]); r = np.cos(w) * (0.0575 - f)
+        else: c = at(path, u); r = -f
+        rows.append(np.c_[np.full(n, c[0]) - 0.35 * (np.sin(a) * (0 if cap else at(rz, u))) * (1 - u) * (not cap), c[1] + np.cos(a) * (r if cap else at(ry, u) + r), c[2] + np.sin(a) * (r if cap else at(rz, u) + r)]); uv.append(np.c_[a / TAU * 250, np.full(n, 470 + 60 * (u + cap))])
+    V, F = loft(rows, (False, True)); uv = np.vstack([np.concatenate(uv), [[0, 590]]]); p = Pile(); p.add(V, F, "coat", uv=uv, sky=0.85, worn=0.0); return p.done()
+
+
+def plaster(d, b=11, half=9.5, n=112, m=33):
+    """A cloth plaster round the bone b of the right hand (11: the middle of the middle finger). It is stiff enough to go with the bone. uv: mm round the finger, mm along it."""
+    J, R, V = d["J"], d["R"], d["V"]; c = J[b] + 0.50 * (J[b + 1] - J[b]); L = (V - c) @ R[b]; on = d["own"][:, (b - 4) // 3] & (np.abs(L[:, 2]) < half + 5) & (np.hypot(L[:, 0], L[:, 1]) < 16); L = L[on]; a0 = np.arctan2(L[:, 1], L[:, 0]); r0 = np.hypot(L[:, 0], L[:, 1]); turn = lambda t: np.angle(np.exp(1j * t))
+    th = np.linspace(0, 2 * np.pi, n, endpoint=False); z = np.linspace(-half, half, m); rad_ = np.zeros((m, n))
+    for i in range(m):
+        for k in range(n): w = np.exp(-((turn(a0 - th[k]) * 8 / 1.2) ** 2 + ((L[:, 2] - z[i]) / 1.4) ** 2)); rad_[i, k] = (w * r0).sum() / w.sum()
+    edge = np.clip((half - np.abs(z)) / 1.1, 0, 1); lap = 0.35 * (turn(th + 0.9) > 0) * (turn(th + 0.9) < 1.1); fold = 0.16 * np.sin(z[:, None] * 2.3 + 1.2 * np.sin(th * 2) + 0.6 * np.sin(th * 5 + 1)) * (0.25 + 0.75 * np.exp(-(turn(th + np.pi / 2) / 1.0) ** 2))[None] * edge[:, None]; pad = 0.40 * np.exp(-(turn(th - np.pi / 2) / 0.75) ** 4)[None] * np.exp(-(z / 6.2) ** 6)[:, None]      # the end lapped over, and the pad under the cloth on the back of the finger
+    r = rad_ + (0.10 + 0.34 * edge ** 0.5)[:, None] + lap[None] * edge[:, None] + pad + fold; P = np.stack([r * np.cos(th), r * np.sin(th), np.zeros((m, n)) + z[:, None] + (0.22 * np.sin(th * 7) + 0.15 * np.sin(th * 13 + 2))[None] * (z / half)[:, None] ** 3], -1); under = P[[0, -1]].copy(); k = 1 - 1.1 / np.hypot(under[..., 0], under[..., 1]); under[..., :2] *= k[..., None]; P = np.concatenate([under[:1], P, under[1:]]); uv = np.stack([np.repeat((th * 9)[None], m + 2, 0), np.repeat(np.r_[-half, z, half][:, None], n, 1)], -1); I = np.arange((m + 2) * n).reshape(m + 2, n); F = np.stack([I[:-1], np.roll(I, -1, 1)[:-1], np.roll(I, -1, 1)[1:], I[1:]], -1).reshape(-1, 4)
+    p = Pile(); p.add((P.reshape(-1, 3) @ R[b].T + c) * 0.001, F, "plaster", uv=uv.reshape(-1, 2)); return p.done()
 
 
 def goods(): return dict(phone=phone(), key=key())

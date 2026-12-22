@@ -5,7 +5,7 @@ from pathlib import Path
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 sys.path.insert(0, str(Path(__file__).parent)); from paint import *; import sleeve; import props
-PACK = OUT.parents[1] / "packs/city/things"; Image.MAX_IMAGE_PIXELS = None
+Image.MAX_IMAGE_PIXELS = None
 
 
 def grid_quads(G): return np.stack([G[:, :-1, :-1], G[:, :-1, 1:], G[:, 1:, 1:], G[:, 1:, :-1]], -1).reshape(-1, 4)
@@ -65,7 +65,7 @@ def maps(who, d, keep, uv, dst, Nk, Tk, Bk):
 
 
 if __name__ == "__main__":
-    who = sys.argv[1]; t0 = time.time(); dst = PACK / f"hands_{who}"; dst.mkdir(parents=True, exist_ok=True); d = dict(np.load(OUT / f"rig_{who}.npz")); b = np.load(OUT / f"bake_{who}.npz"); u = np.load(MAPS / f"{who}_uv.npz"); keep, uv = u["keep"], u["uv"]
+    who = asked(); t0 = time.time(); dst = PACK / f"hands_{who}"; dst.mkdir(parents=True, exist_ok=True); d = dict(np.load(OUT / f"rig_{who}.npz")); b = np.load(OUT / f"bake_{who}.npz"); u = np.load(MAPS / f"{who}_uv.npz"); keep, uv = u["keep"], u["uv"]
     G, V = d["G"][:, ::2, ::2], d["V"]; F = grid_quads(G); used, inv = np.unique(F, return_inverse=True); F = inv.reshape(F.shape); g = np.full(len(V), -1); g[used] = np.arange(len(used)); G = g[G]; P = V[used]; n = len(P); R = ring(F, n)
     N = facing(P, R); sg = np.median((N * tangent(V, d["G"])[0][used]).sum(1)); print("points", n, "facing agrees", round(float(sg), 3)); R = R if sg > 0 else R[:, ::-1]
     thin = np.asarray(Image.open(MAPS / f"{who}_thin.png"), np.float32) / 255
@@ -75,22 +75,23 @@ if __name__ == "__main__":
         m = P[ids[first]][T].mean(1); z = ((m - m.min(0)) / np.ptp(m, axis=0).max() * 63).astype(int); code = sum((((z[:, a] >> i) & 1) << (3 * i + a)) for i in range(6) for a in range(3)); return T[np.argsort(code, kind="stable")]
     T, T4 = order(T), order(T4); tx = (st[first] * [4095, -4095] + [0, 4095]).astype(int).clip(0, 4095); drawn = np.zeros(len(first), np.dtype([("base", "<u4"), ("uv", "<u2", 2), ("way", "<f2", 4)])); sf = st[first].astype(float) * [1, -1] + [0, 1]; way, Tu, Tv = ways(sf, T, P, ids[first], N * np.sign(sg), R); drawn["way"] = way; print("ways", np.abs(way).max().round(1))
     if "maps" in sys.argv: maps(who, d, keep, uv, dst, (N * np.sign(sg))[k], Tu[back], Tv[back])
+    elif not (dst / "color.ktx").exists() or (dst / "color.ktx").stat().st_mtime < (MAPS / f"{who}_color.png").stat().st_mtime: print("ATTENTION: the skin was painted after the pictures in this pack were made. Run it again with the word maps")
     drawn["base"] = ids[first]; drawn["uv"] = np.round(np.c_[st[first][:, 0], 1 - st[first][:, 1]].clip(0, 1) * 65535); th = np.zeros(n); th[ids[first]] = thin[tx[:, 1], tx[:, 0]]
     slot, delta, bi, bw = b["slot"][used], b["delta"][used], b["bi"][used], b["bw"][used]; from scipy.spatial import cKDTree
     base = np.zeros(n, np.dtype([("p", "<f4", 3), ("sky", "<f4"), ("bone", "u1", 4), ("weight", "u1", 4), ("ring", "<u4", 6), ("feel", "u1", 4)])); base["feel"] = feel(P, N * np.sign(sg), R, th, d, used); base["p"] = P * 0.001; base["sky"] = b["sky"][used]; base["bone"] = bi; w = np.round(bw * 255).astype(int); w[:, 0] += 255 - w.sum(1); base["weight"] = w; base["ring"] = R
     m = slot.shape[1]; fix = np.zeros(n, np.dtype([("id", "u1", 8), ("d", "<f2", (8, 2, 3))])); fix["id"][:, :m] = slot; fix["d"][:, :m] = delta; left = np.zeros((len(b["names"]), n, 4), np.float16); left[..., :3] = b["left"][:, used]; left[..., 3] = b["dim"][:, used]; left[[str(x) == "press" for x in b["names"]], :, 3] = b["sky"][used]
     clips = np.load(OUT / f"clips_{who}.npz", allow_pickle=True); info = json.loads(str(clips["info"])); grips = json.load(open(OUT / f"grip_{who}.json")); names = [str(x) for x in b["names"]]; frames, table, at = [], [], 0
     for c_ in clips["names"]:
-        c_ = str(c_); hs = [clips[f"{c_}_{i}"] for i in range(2) if f"{c_}_{i}" in clips]; m = info[c_]; e = dict(name=c_, first=at, count=len(hs[0]), hands=len(hs), side=m.get("side", "right"), loop=m.get("loop", False), scrub=m.get("scrub", False), a=names.index(m["a"]) if m.get("a") in names else -1, b=names.index(m["b"]) if m.get("b") in names else -1, act=m.get("act", ""), out=m.get("out", 0.42)); table.append(e); frames += [h.astype(np.float32) for h in hs]; at += sum(len(h) for h in hs)
+        c_ = str(c_); hs = [clips[f"{c_}_{i}"] for i in range(2) if f"{c_}_{i}" in clips]; m = info[c_]; e = dict(name=c_, first=at, count=len(hs[0]), hands=len(hs), side=m.get("side", "right"), loop=m.get("loop", False), scrub=m.get("scrub", False), a=names.index(m["a"]) if m.get("a") in names else -1, b=names.index(m["b"]) if m.get("b") in names else -1, act=m.get("act", ""), out=m.get("out", 0.42), touch=m.get("touch"), elbow=m.get("elbow"), zoom=m.get("zoom")); table.append(e); frames += [h.astype(np.float32) for h in hs]; at += sum(len(h) for h in hs)
     # the sleeve, made to measure, and what the hands hold
     from still import to_arm; from types import SimpleNamespace as NS; f = NS(V=V, J=d["J"], R=d["R"]); parts = props.sleeve_parts(sleeve, lambda v, k: to_arm(f, v, k), who, b, V, d); shut = np.ones(n)
     if parts:                                                                    # the cuff keeps light from the wrist
         from bake import open_sky; v, t = parts["sleeve"]; near = np.where(P[:, 2] < 40)[0]; me = (V, np.stack([d["G"][:, :-1:2, :-1:2], d["G"][:, :-1:2, 2::2], d["G"][:, 2::2, 2::2], d["G"][:, 2::2, :-1:2]], -1).reshape(-1, 4)); q = np.c_[t, t[:, 2]]; No = N * np.sign(sg); a = open_sky(P[near], No[near], [me]); c = open_sky(P[near], No[near], [me, (v["p"] * 1000.0, q)]); shut[near] = np.clip(c / np.maximum(a, 0.02), 0, 1); print("cuff", shut.min().round(2)); base["sky"] *= shut; left[..., 3] = left[..., 3] * shut
-    goods = {**props.goods(), **(props.bench() if who == 'jules' else {})}
+    goods = {**props.goods(), **(props.bench() if PEOPLE[who]['set'] == 'player' else {}), **(dict(plaster=props.plaster(d, PEOPLE[who]['plaster'])) if 'plaster' in PEOPLE[who] else {})}
     vs, ts, runs = [], [], {}; nv = nt = 0
     for nm, (v, t) in {**parts, **goods}.items(): runs[nm] = [nt * 3, len(t) * 3]; vs.append(v); ts.append(t + nv); nv += len(v); nt += len(t)
-    arrays = dict(base=base, fix=fix, left=left, drawn=drawn, list=T.astype("<u4"), list4=T4.astype("<u4"), frames=np.concatenate(frames), stuff=np.concatenate(vs), stufflist=np.concatenate(ts).astype("<u4"), thumb=np.asarray(clips["thumb"], np.float32)); blob, runs_ = b"", {}
+    arrays = dict(base=base, fix=fix, left=left, drawn=drawn, list=T.astype("<u4"), list4=T4.astype("<u4"), frames=np.concatenate(frames), stuff=np.concatenate(vs), stufflist=np.concatenate(ts).astype("<u4"), thumb=np.asarray(clips["thumb"], np.float32), thumb2=np.asarray(clips["thumb2"], np.float32)); blob, runs_ = b"", {}
     for nm, a in arrays.items(): blob += b"\0" * (-len(blob) % 256); runs_[nm] = dict(at=len(blob), bytes=a.nbytes, count=len(a) if nm not in ("list", "list4", "stufflist") else a.size); blob += a.tobytes()
     (dst / "hands.bin").write_bytes(blob); B = Bends(d["J"], d["R"], dict(zip(DIG, d["tip"]))); rest = [list(map(float, B.rest[q])) for q in DIG]
-    json.dump(dict(who=who, points=n, joints=d["J"].tolist(), axes=[r.T.tolist() for r in d["R"]], tips=d["tip"].tolist(), parent=PARENT, rest=rest, half=b["half"].tolist(), full=b["full"].tolist(), grips=names, holds={k: dict(R=A(v["R"]).T.tolist(), at=v["at"]) for k, v in grips.items()}, clips=table, stuff=runs, arrays=runs_, thumbX=[-26.0, 26.0, 5], thumbY=[-52.0, 40.0, 6], width=41), open(dst / "hands.json", "w"), separators=(",", ":"))
+    json.dump(dict(who=who, points=n, joints=d["J"].tolist(), axes=[r.T.tolist() for r in d["R"]], tips=d["tip"].tolist(), parent=PARENT, rest=rest, half=b["half"].tolist(), full=b["full"].tolist(), grips=names, holds={k: dict(R=A(v["R"]).T.tolist(), at=v["at"]) for k, v in grips.items()}, clips=table, stuff=runs, arrays=runs_, thumbX=[-26.0, 26.0, 5], thumbY=[-52.0, 40.0, 6], wideY=[-62.0, -4.0, 6], read=json.loads(str(clips["read"])) or None, width=41), open(dst / "hands.json", "w"), separators=(",", ":"))
     print("wrote", dst, round(len(blob) / 1e6, 1), "MB;", len(T), "triangles a hand,", len(T4), "cheaper;", {k: v[1] // 3 for k, v in runs.items()}, round(time.time() - t0, 1), "s")

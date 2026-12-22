@@ -1,8 +1,9 @@
 """One numbering for both hands, in millimetres, as RIGHT hands. x towards the thumb, y out of the back, z towards the fingertips, origin in the wrist.
-hands/base.py -> build/hands/base.npz: G [face, 9, 9] points of each coarse face at the finest level (every 2nd and 4th give the coarser ones), jules / sam points, U picture places."""
+hands/base.py -> build/hands/base.npz: G [face, 9, 9] points of each coarse face at the finest level (every 2nd and 4th give the coarser ones), female / male points, U picture places."""
 from pathlib import Path
 import numpy as np
-OUT = Path(__file__).resolve().parents[1] / "build/hands"; A = np.array
+from persons import OUT
+A = np.array
 unit = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
 
 
@@ -38,8 +39,8 @@ if __name__ == "__main__":
     # ---- stand each hand in its own frame
     r = np.load(OUT / "raw.npz"); G, U = r["G"], r["U"]; cor = G[:, [0, 0, 8, 8], [0, 8, 8, 0]]; L = np.concatenate([np.stack([G[:, :-1, :-1], G[:, :-1, 1:], G[:, 1:, 1:], G[:, 1:, :-1]], -1).reshape(-1, 4)])
     s = {}; o = dict(G=G, U=U, F=L)
-    for k, who, cut in (("female", "jules", 742), ("male", "sam", 762)):
-        V = r[k].astype(float); t = V[V[:, 2] < cut]; t = t[np.argsort(t[:, 1])]; gap = np.sort(np.argsort(-np.diff(t[:, 1]))[:3]) + 1; tips = [q[np.argmin(q[:, 2])] for q in np.split(t, gap)]; print(who, "tips", np.round(tips))
+    for who, cut in (("female", 742), ("male", 762)):
+        V = r[who].astype(float); t = V[V[:, 2] < cut]; t = t[np.argsort(t[:, 1])]; gap = np.sort(np.argsort(-np.diff(t[:, 1]))[:3]) + 1; tips = [q[np.argmin(q[:, 2])] for q in np.split(t, gap)]; print(who, "tips", np.round(tips))
         # her fingers fan in the plane of the palm: its normal is the least spread of the points of palm and fingers
         arm = V[V[:, 2] > V[:, 2].max() - 40].mean(0); mid = tips[1]; pal = V[(V[:, 2] > cut + 45) & (V[:, 2] < cut + 100)]; c = pal.mean(0); w = np.linalg.svd(pal - c, full_matrices=False)[2]; print(np.round(c), np.round(w, 2))
         wr = V[np.abs(V[:, 2] - (cut + 128)) < 8].mean(0); z = unit(c - wr); y = w[2]; y = y * np.sign(-y[0]); y = unit(y - z * (y @ z)); x = np.cross(y, z); R = np.stack([x, y, z]); Q = (V - wr) @ R.T; print(np.round(R, 2), Q.min(0).round(), Q.max(0).round()); s["V_" + who], s["F_" + who] = Q, L; o[who] = Q

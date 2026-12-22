@@ -1,11 +1,12 @@
-"""The skeleton. hands/rig.py -> build/hands/rig_WHO.npz (rest shape at the finest level, joints, frames, weights).
+"""The skeleton. hands/rig.py WHO -> build/hands/rig_WHO.npz (rest shape at the finest level, joints, frames, weights).
 19 bones: 0 forearm, 1 hand, 2 and 3 the ring and little metacarpals (the palm cups with them), 4-6 thumb, 7-9 index, 10-12 middle, 13-15 ring, 16-18 little.
 Every joint's own axes: x the hinge (towards the thumb), y out of the back, z along the bone. Bending is a turn about -x... see turn()."""
 import json, sys
 from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
-OUT = Path(__file__).resolve().parents[1] / "build/hands"; A = np.array; rad = np.radians
+from persons import PEOPLE, BASES, OUT, PACK, asked
+A = np.array; rad = np.radians; RINGS = Path(__file__).with_name('rings.json')
 unit = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
 ease = lambda t: (lambda t: t * t * (3 - 2 * t))(np.clip(t, 0, 1))
 DIG = ("thumb", "index", "middle", "ring", "little"); FIRST = dict(thumb=4, index=7, middle=10, ring=13, little=16); PARENT = [-1, 0, 1, 1, 1, 4, 5, 1, 7, 8, 1, 10, 11, 2, 13, 14, 3, 16, 17]
@@ -15,13 +16,6 @@ NAMES = ["forearm", "hand", "cup_ring", "cup_little"] + [f"{d}{i}" for d in DIG 
 def about(ax, a):
     """Rotation about ax by a radians; both may be arrays."""
     ax = unit(A(ax, float)); x, y, z = np.moveaxis(ax, -1, 0); o = 0 * x; K = np.stack([np.stack([o, -z, y], -1), np.stack([z, o, -x], -1), np.stack([-y, x, o], -1)], -2); a = np.asarray(a, float)[..., None, None]; return np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * K @ K
-
-
-# where the joints sit: (ring number along the finger) for the middle and end joints, how far behind ring 0 the knuckle is, its depth under the skin of the back
-SIT = dict(jules=dict(thumb=(3.4, 4.5, 9.5), index=(3.45, 6.05, 17, 9.5), middle=(3.4, 6.1, 18, 9.5), ring=(2.85, 5.85, 15, 9.0), little=(2.55, 4.4, 13, 8.0)),
-           sam=dict(thumb=(3.4, 5, 10.5), index=(3.35, 6.0, 17, 10.5), middle=(3.35, 6.05, 18, 10.5), ring=(2.75, 5.8, 15, 10), little=(2.45, 4.35, 13, 9.0)))
-# the person: length of the fingers, thickness of the fingers, length of the thumb, the hand as a whole
-WHO = dict(jules=dict(long=1.05, slim=0.93, thumb=1.02, size=0.985, little=0.88), sam=dict(long=1.07, slim=0.97, thumb=1.03, size=1.03, little=0.97))
 
 
 def tangent(V, G):
@@ -38,9 +32,9 @@ def out_of(V, p, d):
 
 def joints(V, N, who, rings):
     """Places and axes of the 19 joints, read off the shape."""
-    J = np.zeros((19, 3)); R = np.tile(np.eye(3), (19, 1, 1)); ax = {}; tip = {}
+    base = BASES[PEOPLE[who]["base"]]; sit = base["sit"]; J = np.zeros((19, 3)); R = np.tile(np.eye(3), (19, 1, 1)); ax = {}; tip = {}
     for d in DIG:
-        L = [A(l) for l in rings[d]]; P = A([V[l].mean(0) for l in L]); s = SIT[who][d]; P_ = np.vstack([P, P[-1] + unit(P[-1] - P[-2]) * 10]); at = lambda r: A([np.interp(r, range(len(P_)), P_[:, c]) for c in range(3)]); b = FIRST[d]; k = P[0] + unit(P[0] - P[2]) * s[-2]
+        L = [A(l) for l in rings[d]]; P = A([V[l].mean(0) for l in L]); s = sit[d]; P_ = np.vstack([P, P[-1] + unit(P[-1] - P[-2]) * 10]); at = lambda r: A([np.interp(r, range(len(P_)), P_[:, c]) for c in range(3)]); b = FIRST[d]; k = P[0] + unit(P[0] - P[2]) * s[-2]
         e = P[-1]; z = unit(P[-1] - P[-3]); far = V[(np.linalg.norm(V - e, axis=1) < 32) & ((V - e) @ z > 0)]; q = far - e; q = q[np.linalg.norm(q - (q @ z)[:, None] * z, axis=1) < 14]; tip[d] = e + z * (q @ z).max()
         # the hinge: the nail end is wider than it is deep, and a finger bends in one plane
         m = q[(q @ z > 2) & (q @ z < 12)]; m = m - np.outer(m @ z, z); w = np.linalg.svd(m - m.mean(0), full_matrices=False)[2][0]; w = w * np.sign(w[0] if d != "thumb" else -w[1] + w[0]); ax[d] = unit(w - z * (w @ z))
@@ -52,18 +46,18 @@ def joints(V, N, who, rings):
         b = FIRST[d]; ends = [J[b], J[b + 1], J[b + 2], tip[d]]
         for j in range(3):
             z = unit(ends[j + 1] - ends[j]); x = unit(ax[d] - z * (ax[d] @ z)); R[b + j] = np.stack([x, np.cross(z, x), z], 1)
-        if d != "thumb": k = J[b]; y = R[b][:, 1]; J[b] = k + y * (out_of(V, k, y) - SIT[who][d][-1])
-    k = J[5]; y = R[5][:, 1]; J[5] = k + y * (out_of(V, k, y) - SIT[who]["thumb"][-1])
-    J[1] = J[10] * (1 - 92 / np.linalg.norm(J[10])) if who == "jules" else J[10] * (1 - 97 / np.linalg.norm(J[10])); w = J[1]
+        if d != "thumb": k = J[b]; y = R[b][:, 1]; J[b] = k + y * (out_of(V, k, y) - sit[d][-1])
+    k = J[5]; y = R[5][:, 1]; J[5] = k + y * (out_of(V, k, y) - sit["thumb"][-1])
+    J[1] = J[10] * (1 - base["palm"] / np.linalg.norm(J[10])); w = J[1]
     J[2] = J[13] + unit(w - J[13]) * 54; J[3] = J[16] + unit(w - J[16]) * 48
     z = unit(J[10] - w); x = J[7] - J[16]; x = unit(x - z * (x @ z)); H = np.stack([x, np.cross(z, x), z], 1); R[1] = H
-    q = (V - w) @ H; sec = q[np.abs(q[:, 2] - 13) < 2]; c = sec[:, 0].max(); root = w + H @ A([c - 13, np.median(sec[sec[:, 0] > c - 16][:, 1]), 13]); m = J[5]; J[4] = m + unit(root - m) * (43 if who == "jules" else 46)
+    q = (V - w) @ H; sec = q[np.abs(q[:, 2] - 13) < 2]; c = sec[:, 0].max(); root = w + H @ A([c - 13, np.median(sec[sec[:, 0] > c - 16][:, 1]), 13]); m = J[5]; J[4] = m + unit(root - m) * base["root"]
     for j, k in ((4, 5), (2, 13), (3, 16)): z = unit(J[k] - J[j]); h = ax["thumb"] if j == 4 else H[:, 0]; x = unit(h - z * (h @ z)); R[j] = np.stack([x, np.cross(z, x), z], 1)
     arm = V[V[:, 2] < V[:, 2].min() + 25].mean(0); z = unit(w - arm); x = unit(H[:, 0] - z * (H[:, 0] @ z)); R[0] = np.stack([x, np.cross(z, x), z], 1); J[0] = w - z * 110
     return J, R, tip
 
 
-def load(who): d = np.load(OUT / "base.npz"); return d["G"], d["U"], d[who]
+def load(who): d = np.load(OUT / "base.npz"); return d["G"], d["U"], d[PEOPLE[who]["base"]]
 
 
 def edges(F): e = np.sort(np.stack([F, np.roll(F, -1, 1)], 2).reshape(-1, 2), 1); return np.unique(e, axis=0)
@@ -142,7 +136,7 @@ def skin(V, W, M, t): return np.einsum("nb,bij,nj->ni", W, M, V, optimize=True) 
 
 def person(V, W, J, R, tip, who):
     """Longer or shorter fingers, thinner or thicker, without moving the palm."""
-    w = WHO[who]; O = np.zeros_like(V); J2 = J.copy(); tip2 = dict(tip); shift = np.zeros((19, 3)); S = np.tile(np.eye(3), (19, 1, 1))
+    w = PEOPLE[who]["form"]; O = np.zeros_like(V); J2 = J.copy(); tip2 = dict(tip); shift = np.zeros((19, 3)); S = np.tile(np.eye(3), (19, 1, 1))
     for d in DIG:
         b = FIRST[d]; slim = w["little"] if d == "little" else w["slim"]; lng = w["long"] if d != "thumb" else w["thumb"]; ends = [J[b], J[b + 1], J[b + 2], tip[d]]; at = J[b] if d != "thumb" else J[b + 1]
         for j in range(0 if d != "thumb" else 1, 3):
@@ -151,10 +145,23 @@ def person(V, W, J, R, tip, who):
     O = np.einsum("nb,bij,nj->ni", W, S, V, optimize=True) + W @ shift; k = w["size"]; return O * k, J2 * k, {d: v * k for d, v in tip2.items()}
 
 
+def bony(V, W, J, R, own, F, k):
+    """k 0 .. 1: little flesh. The finger joints stand out against thinner bones, the back sinks in between the cords that run to the knuckles, the web of the thumb is hollow. Millimetres along the skin."""
+    if not k: return V
+    n = np.cross(V[F[:, 2]] - V[F[:, 0]], V[F[:, 3]] - V[F[:, 1]]); N = np.zeros_like(V); [np.add.at(N, F[:, i], n) for i in range(4)]; N = unit(N); d = np.zeros(len(V)); gone = np.zeros(len(V)); back = ease((N[:, 1] + 0.1) / 0.6)
+    for i, g in enumerate(DIG):
+        b = FIRST[g]
+        for j, up in ((b + 1, 0.75), (b + 2, 0.45)): z = (V - J[j]) @ R[j][:, 2]; d += own[:, i] * (up * np.exp(-(z / 5.5) ** 2) - 0.45 * up * np.exp(-((np.abs(z) - 13) / 6) ** 2))          # wider at the joint, thinner beside it
+        if g == "thumb": continue
+        a, e = J[b], J[1] * 0.75 + J[b] * 0.25; u = unit(e - a); q = V - a; t = q @ u; off = np.linalg.norm((q - t[:, None] * u) * [1, 0, 1], axis=1); along = ease((t + 2) / 8) * ease((np.linalg.norm(e - a) - t) / 25); gone = np.maximum(gone, np.exp(-(off / 3.0) ** 2) * along); d += 0.9 * np.exp(-((V[:, 0] - a[0]) ** 2 + (V[:, 2] - a[2]) ** 2) / 45) * back * ~own.any(1)      # the cord, and the knuckle's head
+    palm = back * ~own.any(1) * ease((V[:, 2] - 12) / 20) * ease((J[10, 2] + 4 - V[:, 2]) / 16); d += palm * (1.1 * gone - 1.5 * (1 - gone)); from scipy.sparse import coo_matrix, diags; e = edges(F); S = coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (len(V), len(V))).tocsr(); S = diags(1 / np.asarray(S.sum(1)).ravel()) @ S
+    for _ in range(12): d = 0.4 * d + 0.6 * (S @ d)
+    return V + N * (k * d)[:, None]
+
+
 if __name__ == "__main__":
-    for who in ("jules", "sam"):
-        G, U, V = load(who); N, F = tangent(V, G); rings = json.load(open(OUT / "rings.json")); J, R, tip = joints(V, N, who, rings)
-        # stand it in the hand's own frame
-        H, w = R[1].copy(), J[1].copy(); V = (V - w) @ H; J = (J - w) @ H; tip = {d: (t - w) @ H for d, t in tip.items()}; R = np.einsum("ji,bjk->bik", H, R)
-        W, own = weights(V, F, J, R, tip, G, rings); V, J, tip = person(V, W, J, R, tip, who); N, F = tangent(V, G)
-        L = lambda a, b: np.linalg.norm(J[a] - J[b]).round(1); B = Bends(J, R, tip); print("rests", {d: np.round(v).tolist() for d, v in B.rest.items()}); print("\n", who, {d: (L(FIRST[d], FIRST[d] + 1), L(FIRST[d] + 1, FIRST[d] + 2), np.linalg.norm(tip[d] - J[FIRST[d] + 2]).round(1)) for d in DIG}, "size", V.min(0).round(), V.max(0).round(), "hand length", tip["middle"][2].round(1)); np.savez(OUT / f"rig_{who}.npz", G=G, U=U, V=V, F=F, J=J, R=R, W=W, own=own, tip=A([tip[d] for d in DIG]))
+    who = asked(); G, U, V = load(who); N, F = tangent(V, G); rings = json.load(open(RINGS)); J, R, tip = joints(V, N, who, rings)
+    # stand it in the hand's own frame
+    H, w = R[1].copy(), J[1].copy(); V = (V - w) @ H; J = (J - w) @ H; tip = {d: (t - w) @ H for d, t in tip.items()}; R = np.einsum("ji,bjk->bik", H, R)
+    W, own = weights(V, F, J, R, tip, G, rings); V, J, tip = person(V, W, J, R, tip, who); V = bony(V, W, J, R, own, F, PEOPLE[who]["form"].get("bony", 0)); N, F = tangent(V, G)
+    L = lambda a, b: np.linalg.norm(J[a] - J[b]).round(1); B = Bends(J, R, tip); print("rests", {d: np.round(v).tolist() for d, v in B.rest.items()}); print("\n", who, {d: (L(FIRST[d], FIRST[d] + 1), L(FIRST[d] + 1, FIRST[d] + 2), np.linalg.norm(tip[d] - J[FIRST[d] + 2]).round(1)) for d in DIG}, "size", V.min(0).round(), V.max(0).round(), "hand length", tip["middle"][2].round(1)); np.savez(OUT / f"rig_{who}.npz", G=G, U=U, V=V, F=F, J=J, R=R, W=W, own=own, tip=A([tip[d] for d in DIG]))

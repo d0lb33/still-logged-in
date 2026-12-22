@@ -146,7 +146,7 @@ struct Spoken: Decodable {
     /// Sam is somewhere. Turn your head and he stays there.
     private func aim() {
         (pan, loud) = (0, 1)
-        guard speech?.line.who == "Sam", let r = roam else { return }
+        guard speech?.line.who == "Sam", let r = beyond else { return }
         if r.way == .driving { pan = max(-0.75, min(0.75, sin(-1.2 - (r.look2.x)) * 0.8)); return }
         guard let b = r.bystander else { return }
         let d = SIMD2(b.at.x, b.at.y) - r.at, l = simd_length(d)
@@ -169,7 +169,9 @@ struct Spoken: Decodable {
 
     // MARK: where we are
 
-    var roam: Roam? { stage?.city?.roam }
+    /// The street, while it has the player. It may stand outside for longer than that.
+    var roam: Roam? { stage?.act == .city ? stage?.city?.roam : nil }
+    private var beyond: Roam? { stage?.city?.roam }
     var inRooms: Bool { stage?.act == .playing && game.room != "" }
     /// From the title, or after quitting.
     func begin() {
@@ -205,7 +207,52 @@ struct Spoken: Decodable {
         }
     }
     private func back() async throws { black = false; advise("The Marlow is where her phone is.") }
-    /// Through the glass doors.
+
+    // MARK: walking in and out
+
+    /// Out in the street, or on the step: the next time a foot is set in the lobby, it is an arrival.
+    private var out = true, across = false
+    private func power() {
+        for f in ["key.front", "phone"] { game.store.send(.flag(f)) }
+        game.store.send(s.beat == .after ? .unflag("power.off") : .flag("power.off"))
+    }
+    /// The lobby is about to be looked into from the street. It has to be as the story left it.
+    func ready() { power() }
+    /// The rooms have the player now, a step before the doors.
+    func atTheDoors() { power(); black = false; out = true }
+    /// The city has come up behind somebody who is indoors.
+    func stands(_ r: Roam) {
+        r.own = s.beat != .after
+        if s.beat != .after, !s.rode { r.park(near: SIMD2(6, -4.5)) }
+        r.stand(SIMD2(0, -3.6), facing: .pi)
+    }
+    /// The same as `goInside`, with one's own hand on the door.
+    private func walkedIn() {
+        guard out else { return }
+        out = false
+        screen = .none; advise(nil)
+        if s.beat == .car { set { $0.beat = .marlow } }
+        if s.beat == .marlow { run { [self] in try await marlow(walked: true) } }
+    }
+    /// The same as `outside`, and the street is already there.
+    private func walkedOut() {
+        guard !out else { return }
+        out = true; cameOut = true
+        if s.beat == .booth { set { $0.beat = .street } }
+        guard let r = beyond else { return }
+        r.own = s.beat != .after
+        switch s.beat {
+        case .street:
+            guard !across else { return }
+            r.openSam(game.renderer.shelf.folder.deletingLastPathComponent().appendingPathComponent("people/sam"))
+            if simd_distance(SIMD2(r.car.position.x, r.car.position.y), SIMD2(0, -4.5)) > 30 { r.park(near: SIMD2(6, -4.5)) }
+            run(street)
+        case .marlow: run(back)
+        case .after: advise(nil)
+        default: break
+        }
+    }
+    /// Through the glass doors, by the button: the way in when the lobby could not be fetched in time.
     func goInside() {
         guard s.declined || s.beat == .after else { return }
         black = true
@@ -214,10 +261,13 @@ struct Spoken: Decodable {
     }
     private func enterRooms(_ room: String, _ spot: String) {
         screen = .none; advise(nil)
-        for f in ["key.front", "phone"] { game.store.send(.flag(f)) }
-        if s.beat == .after { game.store.send(.unflag("power.off")) } else { game.store.send(.flag("power.off")) }
+        power(); out = false
         stage?.rooms(for: self, room, spot)
-        run(s.beat == .booth ? booth : s.beat == .after ? visit : marlow)
+        switch s.beat {
+        case .booth: run(booth)
+        case .after: run(visit)
+        default: run { [self] in try await marlow(walked: false) }
+        }
     }
     private func visit() async throws { try await until { [self] in inRooms }; try await throughTheDoors(stuck: false) }
     /// The front doors are heard, and when it is light again you are on the carpet with them behind you.
@@ -229,7 +279,7 @@ struct Spoken: Decodable {
     }
     private var cameOut = false
     private func outside() {
-        black = true; cameOut = true
+        black = true; cameOut = true; out = true
         if s.beat == .booth { set { $0.beat = .street } }
         stage?.city(for: self)
     }
@@ -354,11 +404,11 @@ struct Spoken: Decodable {
 
     // MARK: 2. The Marlow
 
-    private func marlow() async throws {
+    private func marlow(walked: Bool) async throws {
         try await until { [self] in inRooms }
         try await wait(0.4)
         if s.dark { black = false; try await gone(); return }
-        if s.crossed { black = false } else { try await throughTheDoors(stuck: true) }
+        if s.crossed || walked { black = false } else { try await throughTheDoors(stuck: true) }
         game.hud.torch = true
         advise(s.crossed ? "Light, or a call. Not both." : nil)
         try await until { [self] in game.room == "lobby" }
@@ -501,7 +551,8 @@ struct Spoken: Decodable {
 
     static let spot = SIMD3<Float>(-11.4, -26.2, 0.16)
     private func street() async throws {
-        guard let r = roam else { return }
+        guard let r = beyond else { return }
+        across = true
         r.bystander = .init(thing: "sam_stand", at: SIMD3<Float>(Self.spot.x, Self.spot.y, r.height(at: Self.spot)), facing: .pi - 0.38)
         try await until { r.black < 0.5 }
         black = false
@@ -523,6 +574,7 @@ struct Spoken: Decodable {
         try await wait(0.9)
         r.bystander = nil
         set { $0.beat = .drive }
+        stage?.doorway.shut()
         r.park(near: SIMD2(-8, -20)); r.sit()
         try await wait(0.6)
         run(drive)
@@ -533,8 +585,9 @@ struct Spoken: Decodable {
     private var hill: CityPlace { .named("lookout")! }
     private func drive() async throws {
         guard let r = roam, let c = stage?.city else { return }
-        if !s.gone { r.passenger = .init(thing: "sam_seat") }
+        if !s.gone { r.passenger = .init(thing: Roam.seat) }
         set { $0.rode = true }
+        try await until { r.black < 0.5 }                // nobody speaks before there is a street to see
         try await wait(0.7); black = false
         c.hud.guide.head(for: hill, from: c.position, heading: c.heading)
         if !s.said.contains("s.lookout") {
@@ -735,7 +788,8 @@ struct Spoken: Decodable {
     func told(_ what: String) {
         switch what {
         case "stuck door.front": if s.beat != .after { aside { [self] in try await once("j.lift") } }
-        case "enter street": if !black, s.crossed || s.beat == .after { outside() }
+        case "enter lobby": walkedIn()
+        case "enter street": if beyond != nil { if !black { walkedOut() } } else if !black, s.crossed || s.beat == .after { outside() }
         default: break
         }
     }

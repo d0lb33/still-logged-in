@@ -79,7 +79,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     private var lightSpeed: [String: Float] = [:], flicker: [String: Float] = [:]
     private var oldFilm: MTLTexture?, filmMix: Float = 1
     private var visible: [String] = [], within: [String] = []
-    private var seesStreet = false
+    private(set) var seesStreet = false
     private(set) var hands: (room: String, node: String, turn: simd_quatf, amount: Float, putting: Bool, center: V3, size: Float)?
     private var shifts: [String: (from: V3, to: V3, t: Float, over: Float)] = [:]     // things nudged from their place
     var pictureMaker: ((String) -> MTLTexture?)?
@@ -169,13 +169,70 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         for n in Array(world.places.keys) { drop(n) }
         for t in loading.values { t.cancel() }
         left = [:]
-        renderer.street = nil; streetReady = false
-        renderer.rooms = []
+        streetReady = false
+        if !outdoors { renderer.street = nil; renderer.rooms = [] }
         room = ""
         going = nil
         sound?.music(nil, fade: 1); sound?.dread(0); sound?.hush(0)
     }
     private var folded = false
+
+    // MARK: the street outside
+
+    /// The open city stands round the building and draws the street. Then this knows only the pavement, to walk on.
+    private var outdoors: Bool { renderer.city != nil }
+    private lazy var street = pack.rooms.first { $0.value.baked == "street" }?.key ?? "street"
+    var isStreet: Bool { room == street }
+    var unfolded: Bool { !folded && room != "" }
+    var travelling: Bool { going != nil || black > 0.5 }
+    /// From the city: what its lamps and tubes are doing, a car's headlamps, and where to look for what can be seen of it.
+    var marquee = V4(1, 1, 1, 1), lampLight: (torch: (at: V3, dir: V3, power: Float), across: V3)?, peek: (V3, V3)?
+    private var arrival: Carry?, glide: Float = 1, heading = SIMD2<Float>()
+
+    /// Somebody is coming along the street: have this room, its doors and the pavement ready, and let nobody notice.
+    func standBy(_ hall: Room) {
+        if folded || room == "" || going != nil || attract { folded = false; attract = false; telling = false; going = nil; (black, blackGoal, filmMix, eyeOpen) = (0, 0, 1, 1); room = street }
+        world.near = [street, hall.name]
+        load(street)
+        if loaded[hall.name] == nil { arrive(hall.name, Place(room: hall), hall) }
+        left[hall.name] = nil
+    }
+    func standsBy(_ n: String) -> Bool { unfolded && loaded[n] != nil && streetReady }
+    /// While somebody else has the player: doors finish their swing and lamps their change.
+    func tend(_ dt: Float, person: SIMD2<Float>) {
+        clock += dt
+        if !left.isEmpty { release(after: 12) }
+        var p = V3(person, at.z)
+        swing(dt, &p)
+        light(dt)
+    }
+    func take(_ c: Carry) {
+        at = V3(c.at, 0.16); (yaw, pitch) = (Self.wrap(c.yaw), c.pitch); (torchYaw, torchPitch) = (yaw, pitch)
+        pace = min(1.75, simd_length(c.pace)); if pace > 0.05 { heading = simd_normalize(c.pace) }
+        stride_ = c.step * 0.66; foot = c.foot; bob = min(1, c.bob); lean = .zero
+        arrival = c; glide = 0
+        (black, blackGoal) = (0, 0)
+        room = street
+        if let f = world.floor(at) { at.z = f.z }
+        nearby = []
+        tidy(walked: true)
+        see()
+    }
+    func hand() -> Carry {
+        let s = shot()
+        return Carry(at: SIMD2(at.x, at.y), yaw: yaw, pitch: pitch, pace: heading * pace, step: min(1, stride_ / 0.66), foot: foot, bob: bob, eye: s.eye, lookYaw: s.yaw, lookPitch: s.pitch, fov: s.fov)
+    }
+    /// The city has come up behind the rooms, or gone.
+    func cityCame() { load(street); tidy(walked: true) }
+    func cityWent() { drop(street); if !folded, room != "" { tidy(walked: true) } }
+    /// 0 to 1: the widest leaf of these doors.
+    func stands(open use: String, in r: String) -> Float { world.leaves.values.filter { $0.place == r && $0.use == use }.map(\.amount).max() ?? 0 }
+    func shut(_ use: String, in r: String) { for l in world.leaves.values where l.place == r && l.use == use { pose(r, l.info.name, 0, held: false) } }
+    /// Next door. With the city outside, the pavement leads to the doors on it and nowhere else.
+    private func around(_ r: String) -> [String] {
+        guard outdoors, r == street else { return pack.neighbours(r) }
+        return pack.joins.filter { ($0.a == r || $0.b == r) && $0.door != nil }.map { $0.a == r ? $0.b : $0.a }
+    }
 
     // MARK: conditions
 
@@ -217,7 +274,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     }
     func run(_ name: String, _ steps: [Step]) { scripts.append(Script(name: name, steps: steps)) }
     var missing: [String] { pack.neighbours(room).filter { !ready($0) }.map { "\($0)\(loading[$0] == nil ? " idle" : " loading")\(broken.contains($0) ? " broken" : "")" } }
-    var surrounded: Bool { pack.neighbours(room).allSatisfy { ready($0) || broken.contains($0) } }     // everything through the doors is in
+    var surrounded: Bool { around(room).allSatisfy { ready($0) || broken.contains($0) } }     // everything through the doors is in
     var busy: Bool { !scripts.isEmpty || going != nil || black > 0.4 }
 
     private func heard(_ e: CaseEvent) {
@@ -265,10 +322,19 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             do {
                 if info.baked == "street" {
                     let folder = r.shelf.folder.appendingPathComponent("rooms/street")
+                    if r.city != nil {
+                        let p = try await Task.detached(priority: .userInitiated) { try Place(name: n, folder: folder) }.value
+                        guard let self else { return }
+                        guard !self.folded else { self.loading[n] = nil; return }
+                        self.streetReady = true
+                        self.arrive(n, p, nil)
+                        self.loading[n] = nil
+                        return
+                    }
                     let (s, p) = try await Task.detached(priority: .userInitiated) { (try r.openStreet(), try Place(name: n, folder: folder)) }.value
                     guard let self else { return }
                     guard !self.folded else { self.loading[n] = nil; return }
-                    self.renderer.street = s
+                    if !self.outdoors { self.renderer.street = s }
                     self.streetReady = true
                     self.arrive(n, p, nil)
                 } else {
@@ -305,7 +371,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         for s in p.meta.sounds { sound?.stop(id: "\(n).\(s.id)") }
         world.remove(n)
         loaded[n] = nil
-        if pack.rooms[n]?.baked == "street" { renderer.street = nil; streetReady = false }
+        if pack.rooms[n]?.baked == "street" { if !outdoors { renderer.street = nil }; streetReady = false }
     }
 
     /// When each room that is no longer needed was left. Somebody hovering in a doorway must not have the next place taken away and fetched again.
@@ -314,12 +380,12 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         for (n, t) in left where clock - t >= s { left[n] = nil; drop(n) }
     }
     /// The phone is short of memory.
-    func lighten() { release(after: 0) }
+    @discardableResult func lighten() -> Bool { let any = !left.isEmpty; release(after: 0); return any }
 
     /// Keep this room and its neighbours; let the rest go, at once if we were taken somewhere else, after a while if we walked.
     private func tidy(walked: Bool) {
-        world.near = Set([room] + pack.neighbours(room))
-        let near = [room] + pack.neighbours(room) + (telling ? pack.opening!.map(\.room) : attract ? [] : pack.rooms[room]?.ahead ?? [])
+        world.near = Set([room] + around(room))
+        let near = [room] + around(room) + (telling ? pack.opening!.map(\.room) : attract || outdoors && isStreet ? [] : pack.rooms[room]?.ahead ?? [])
         for n in near { left[n] = nil }
         for n in Array(world.places.keys) where !near.contains(n) && left[n] == nil { left[n] = clock }
         if !walked { release(after: 0) }
@@ -365,10 +431,8 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         look(still ? .zero : thumbs.look, dt)
         let free = !still && going == nil && hands == nil && hud.lines == nil
         step(free ? thumbs.walk : .zero, dt)
-        for l in world.swing(dt, person: &at) {
-            loaded[l.place]?.set(l.info.name, l.matrix)
-            if l.amount == 0 { let p = middle(l); if let k = noise(l.info.sound, ["door_", ""], ["_close"]) { sound?.play(k, at: p, volume: 0.8) }; l.goal = nil }
-        }
+        swing(dt, &at)
+        glide = min(1, glide + dt / 0.8)
         hold(dt)
         nudge(dt)
         proximity()
@@ -382,6 +446,12 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         if saveIn < 0, going == nil, !attract, ready(room) {
             saveIn = 2
             stand()
+        }
+    }
+    private func swing(_ dt: Float, _ person: inout V3) {
+        for l in world.swing(dt, person: &person) {
+            loaded[l.place]?.set(l.info.name, l.matrix)
+            if l.amount == 0 { let p = middle(l); if let k = noise(l.info.sound, ["door_", ""], ["_close"]) { sound?.play(k, at: p, volume: 0.8) }; l.goal = nil }
         }
     }
     private func stand() { store.send(.stand(place: room, spot: [at.x, at.y, at.z, yaw, pitch].map { ($0 * 1000).rounded() / 1000 })) }
@@ -426,7 +496,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
 
     private func entered(from old: String?) {
         tidy(walked: old != nil)
-        sound?.enter(zone: pack.rooms[room]?.sound ?? room, fade: old == nil ? 0.6 : 2.2)
+        sound?.enter(zone: outdoors && isStreet ? "oldtown" : pack.rooms[room]?.sound ?? room, fade: old == nil ? 0.6 : 2.2)
         nearby = []
         tell("enter \(room)")
     }
@@ -463,6 +533,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         guard pace > 0.02, l > 0.02 || pace > 0.3 else { bob *= exp(-dt * 6); return }
         let d = l > 0.02 ? w / max(simd_length(w), 1e-4) : SIMD2(0, 0)
         let way = V3(cos(yaw), -sin(yaw), 0) * d.x + V3(sin(yaw), cos(yaw), 0) * d.y
+        heading = SIMD2(way.x, way.y)
         let (p, floor) = world.walk(at, by: way * pace * dt)
         let gone = simd_length(V3(p.x - at.x, p.y - at.y, 0))
         at.x = p.x
@@ -476,7 +547,8 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             if let f = floor { sound?.step(surface: f.surface, wet: f.wet) }
             if bob > 0.4 { onBump?(0.12) }
         }
-        if let n = floor?.place.name, n != room {
+        // Both maps know the sill of a door on to the street. Standing on it is not going in and out.
+        if let n = floor?.place.name, n != room, !(outdoors && (n == street ? at.y > 0.34 : isStreet && at.y < 0.6)) {
             let old = room
             oldFilm = film(old)
             filmMix = 0
@@ -768,6 +840,12 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         if !l.freed {
             g.lift -= d.y
             dragging = g
+            if l.info.stiff > 0.3, sticky[l.use, default: 0] == 0, abs(g.lift) > 0.015 || abs(d.x) > 0.01 {      // it sticks once for everybody, by hand too
+                sticky[l.use] = 1; dragging = nil
+                if let k = noise(l.info.sound, ["door_", ""], ["_stuck", "_stick"]) { sound?.play(k, at: middle(l)) }
+                onBump?(0.7); tell("stuck \(l.use)")
+                return
+            }
             if g.lift > 0.07 { release(l); if let k = noise(l.info.sound, ["door_", ""], ["_open"]) { sound?.play(k, at: middle(l)) }; onBump?(0.9) }
             return
         }
@@ -916,7 +994,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         eyeOpen += (open - eyeOpen) * min(1, dt * 0.9)
     }
     private var eyeOpen: Float = 1
-    private func film(_ n: String) -> MTLTexture? { pack.rooms[n]?.baked == "street" ? renderer.street?.film : loaded[n]?.film }
+    private func film(_ n: String) -> MTLTexture? { pack.rooms[n]?.baked == "street" ? renderer.city?.film ?? renderer.street?.film : loaded[n]?.film }
 
     private func close(_ j: Pack.Join) -> Bool {
         guard let r = j.near, let d = j.door else { return true }
@@ -967,8 +1045,14 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         s.pitch = pitch + breath * 0.5
         s.roll = settings.steady ? 0 : sin(t) * 0.0035 * sway + sin(clock * 0.31) * 0.012 * dread
         s.fov = (aspect < 1 ? 58 : 60) / zoom
+        if glide < 1, let c = arrival {
+            let k = glide * glide * (3 - 2 * glide)
+            s.eye = c.eye + (s.eye - c.eye) * k
+            s.yaw = c.lookYaw + Self.wrap(s.yaw - c.lookYaw) * k; s.pitch = c.lookPitch + (s.pitch - c.lookPitch) * k; s.fov = c.fov + (s.fov - c.fov) * k
+        }
         s.time = clock
-        s.street = seesStreet ? (levels[pack.rooms.first { $0.value.baked == "street" }!.key]).map { V4($0[0], $0[1], $0[2], $0[3]) } : nil
+        s.peek = outdoors && !isStreet ? peek : nil
+        s.street = seesStreet && outdoors ? marquee : seesStreet ? (levels[pack.rooms.first { $0.value.baked == "street" }!.key]).map { V4($0[0], $0[1], $0[2], $0[3]) } : nil
         s.mirror = pack.rooms[room]?.baked == "street" ? 0 : world.places[room]?.meta.mirrors.min { abs($0 - at.z) < abs($1 - at.z) }
         if let m = s.mirror, m > s.eye.z - 0.2 { s.mirror = nil }
         s.dust = pack.rooms[room]?.baked != "street"
@@ -1003,7 +1087,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         } else if let g = glow, g.power > 0.001 {
             s.torch = (g.at + V3(0, 0, 0.03), simd_normalize(glowWay), g.power * 5)
             s.bounce = V4(g.at + V3(0, 0, 0.22), g.power)
-        }
+        } else if outdoors, seesStreet, let l = lampLight { s.torch = l.torch; s.drive = l.across }
         return s
     }
 

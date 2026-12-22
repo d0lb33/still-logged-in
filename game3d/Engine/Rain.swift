@@ -128,6 +128,8 @@ final class Rain {
     }
     /// Somebody breathes out: from the mouth, the way they face. For a face seen close; people in the street do it by themselves.
     func breathe(_ mouth: V3, _ way: V3, now: Float) { breaths.append((mouth, way, now)); if breaths.count > 8 { breaths.removeFirst() } }
+    /// Tail pipes: the mouth, the way it points, how hard the engine works 0…1. Set every frame.
+    var pipes: [(at: V3, way: V3, load: Float)] = []
     private var breaths: [(at: V3, way: V3, born: Float)] = []
 
     private func put<T>(_ a: [T]) -> (MTLBuffer, Int)? {
@@ -404,6 +406,13 @@ final class Rain {
         for w in city.folk where simd_distance(w.at, eye) < 10 {
             let every = 3.4 + 0.9 * hash(w.figure * 71), x = w.time / every
             puffs(w.at + V3(sin(w.yaw) * 0.13, -cos(w.yaw) * 0.13, 1.50), V3(sin(w.yaw), -cos(w.yaw), -0.1), (x - x.rounded(.down)) * every, w.figure * 31 + Int(x))
+        }
+        for (i, e) in pipes.enumerated() where simd_distance(e.at, eye) < 24 {
+            for j in 0..<12 {                                            // cold, wet air: it shows for a second and a half, and lies low
+                let life: Float = 1.5, x = now / life + (Float(j) + 0.6 * hash(i * 61 + j)) / 12, k = x - x.rounded(.down), t = k * life, s = hash(i * 17 + j * 29 + Int(x) * 13)
+                let out = (1 - exp(-2.6 * t)) * (0.30 + 0.45 * e.load), p = e.at + e.way * out + V3(wind.x * t * t * 0.16 + (s - 0.5) * 0.10 * t, wind.y * t * t * 0.16, 0.05 * t + 0.10 * t * t)
+                a.append(Cloud(at: V4(p, k), go: V4(0, 0, 0, (0.20 + 0.16 * e.load) * (0.65 + 0.35 * s) * simd_smoothstep(0, 0.08, k) * pow(1 - k, 1.4)), how: V4(0.035 + 0.34 * k, p.z - 9, s, 1)))
+            }
         }
         for (i, b) in breaths.enumerated() { puffs(b.at, b.way, now - b.born, i * 19 + Int(b.born * 10)) }
         if a.count > 1000 { a.removeLast(a.count - 1000) }

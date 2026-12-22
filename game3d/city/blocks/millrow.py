@@ -446,4 +446,5 @@ shot("above", (-144, -45, 62), (-144, 26, 2), 28)
 B.report("millrow")
 if os.environ.get("BY"):
     exec(open(os.environ["BY"]).read())
+import _lamps; _lamps.night()
 finish()

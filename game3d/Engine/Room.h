@@ -19,6 +19,13 @@ struct RoomU {
     float4 air;              // rgb, thickness
     float4 info;             // reflections, their last mip, layers
     float4 at[6], lo[6], hi[6];
+    // The street outside, shining in by the doors. The front stands across y.
+    float4 door;             // y of the doors, what glass lets by, lamps, and how much the floor throws back; 0 when nothing comes in
+    float4 roof, bulbs;      // the lit ceiling out there: x from, x to, y from, y to; colour, height
+    float4 ground, wet;      // the pavement it lights, the same way
+    float4 from[3], to[3];   // x of the glass: six panes in the doors, three over them
+    float4 band, gap;        // how high both sorts stand: z from, z to, twice; and what is open between two leaves: x from, x to, z from, z to
+    float4 lamp[4], sodium;  // street lamps: place, strength; their colour
 };
 struct Node { float4x4 m; float4 held; };   // held.x = lifted into the hand; yzw = light from the room it swings into
 
@@ -59,6 +66,59 @@ static Lit gather(In in, float3 ng, float3 n, constant RoomU &r, array<texture2d
     }
     o.way /= sum;
     return o;
+}
+// How much of a bright level sheet shows through the doors, from p. Its rows are summed; along a row the answer is exact, so the frames throw soft shadows.
+static float sheetLight(float3 p, float3 n, float4 s, float h, int rows, constant RoomU &r, thread float3 &way) {
+    float d = p.y - r.door.x, dy = (s.w - s.z) / rows, rise = h - p.z, e = 0;
+    for (int k = 0; k < rows; k++) {
+        float y = s.z + (k + 0.5) * dy, near = d / (p.y - y - 0.5 * dy), far = d / (p.y - y + 0.5 * dy), t = d / (p.y - y);
+        float z = p.z + t * rise, wide = abs((near - far) * rise) * 0.5 + 0.006;
+        float3 up = saturate((min(float3(r.band.yw, r.gap.w), z + wide) - max(float3(r.band.xz, r.gap.z), z - wide)) / (2 * wide)) * float3(r.door.yy, 1);
+        if (up.x + up.y + up.z <= 0) continue;
+        float a = mix(p.x, s.x, t), b = mix(p.x, s.y, t);
+        float3 l0 = max(a, r.from[0].xyz), h0 = min(b, r.to[0].xyz), o0 = max(0.0, h0 - l0) * up.x, l1 = max(a, r.from[1].xyz), h1 = min(b, r.to[1].xyz), o1 = max(0.0, h1 - l1) * up.x;
+        float3 l2 = max(a, r.from[2].xyz), h2 = min(b, r.to[2].xyz), o2 = max(0.0, h2 - l2) * up.y;
+        float l3 = max(a, r.gap.x), h3 = min(b, r.gap.y), o3 = max(0.0, h3 - l3) * up.z;
+        float all = dot(o0 + o1 + o2, float3(1)) + o3;
+        if (all <= 0) continue;
+        float mid = 0.5 * (dot(o0, l0 + h0) + dot(o1, l1 + h1) + dot(o2, l2 + h2) + o3 * (l3 + h3)) / all;
+        float3 q = float3((mid - p.x) / t, y - p.y, rise);
+        float q2 = dot(q, q), inv = rsqrt(q2), g = all / t * dy * abs(rise) * inv * saturate(dot(n, q) * inv) / q2;
+        e += g; way += q * inv * g;
+    }
+    return e;
+}
+static float3 streetLight(float3 p, float3 n, constant RoomU &r, bool rough, thread float3 &way) {      // rough: only for a reflection
+    float d = p.y - r.door.x;
+    if (r.door.w <= 0) return 0;
+    if (d < 0.03) {              // the outer side of a shut door stands right under the bulbs
+        if (n.y > -0.2) return 0;
+        float3 e = 0;
+        for (int k = 0; k < 9; k++) {
+            float2 s = float2(k % 3 + 0.5, k / 3 + 0.5) / 3;
+            float3 q = float3(mix(r.roof.x, r.roof.y, s.x), mix(r.roof.z, r.roof.w, s.y), r.bulbs.w) - p, g = float3(mix(r.ground.x, r.ground.y, s.x), mix(r.ground.z, r.ground.w, s.y), r.wet.w) - p;
+            float q2 = dot(q, q) + 0.3, g2 = dot(g, g) + 0.3, a = saturate(dot(n, q)) * abs(q.z) / (q2 * q2), b = saturate(dot(n, g)) * abs(g.z) / (g2 * g2);
+            e += r.bulbs.rgb * a * (r.roof.y - r.roof.x) * (r.roof.w - r.roof.z) / 9 + r.wet.rgb * b * (r.ground.y - r.ground.x) * (r.ground.w - r.ground.z) / 9;
+            way += normalize(q) * a * r.bulbs.g * 3;
+        }
+        return e;
+    }
+    float3 w = 0, e = r.bulbs.rgb * sheetLight(p, n, r.roof, r.bulbs.w, rough ? 2 : 4, r, w);
+    way += w * r.bulbs.g; w = 0;
+    e += r.wet.rgb * sheetLight(p, n, r.ground, r.wet.w, 1, r, w);
+    way += w * r.wet.g;
+    if (rough) return e;
+    for (int k = 0; k < int(r.door.z); k++) {
+        float3 q = r.lamp[k].xyz - p;
+        float t = d / -q.y, x = p.x + t * q.x, z = p.z + t * q.z, soft = 0.004 + 0.11 * t, k1 = 1 / soft;
+        float3 up = saturate((z - float3(r.band.xz, r.gap.z)) * k1 + 0.5) * saturate((float3(r.band.yw, r.gap.w) - z) * k1 + 0.5) * float3(r.door.yy, 1);
+        if (up.x + up.y + up.z <= 0) continue;
+        float3 a = saturate((x - r.from[0].xyz) * k1 + 0.5) * saturate((r.to[0].xyz - x) * k1 + 0.5) + saturate((x - r.from[1].xyz) * k1 + 0.5) * saturate((r.to[1].xyz - x) * k1 + 0.5), b = saturate((x - r.from[2].xyz) * k1 + 0.5) * saturate((r.to[2].xyz - x) * k1 + 0.5);
+        float by = dot(a, float3(1)) * up.x + dot(b, float3(1)) * up.y + saturate((x - r.gap.x) * k1 + 0.5) * saturate((r.gap.y - x) * k1 + 0.5) * up.z;
+        float q2 = dot(q, q), inv = rsqrt(q2), g = min(by, 1.0) * r.lamp[k].w * saturate(dot(n, q) * inv) / q2;
+        e += r.sodium.rgb * g; way += q * inv * g * r.sodium.g;
+    }
+    return e;
 }
 static float3 reflection(float3 p, float3 d, uint k, float rough, constant RoomU &r, texturecube_array<half> probes) {
     // Send the ray to the walls of its box, so the picture sits still as you walk.
