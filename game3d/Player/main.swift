@@ -265,7 +265,10 @@ struct Lost: Error, CustomStringConvertible { let description: String }
             let was = game.room
             try await follow(p)
             var n = 0
-            while game.room == was, n < 40 { await frame(Thumbs(walk: SIMD2(0, 1))); n += 1 }
+            let end = p.last! + { simd_length($0) > 0.05 ? simd_normalize($0) * 0.8 : V3() }(p.last! - p[max(0, p.count - 4)])
+            // The test walks many times faster than rooms arrive. A person would see the street and wait.
+            if game.room == was, !game.surrounded { try await settle(); if way({ _, n in n == next }) != nil { continue } }
+            while game.room == was, n < 60 { let d = end - game.at, a = Game.wrap(atan2(d.x, d.y) - game.yaw); await frame(Thumbs(walk: SIMD2(sin(a), cos(a)))); n += 1 }
             if game.room == was { throw Lost(description: "walked to \(next) but still in \(was) at \(game.at), path \(p.count) from \(p.first!) to \(p.last!), phone \(game.hud.phone), lines \(game.hud.lines != nil)") }
         }
         try await settle()
@@ -284,6 +287,7 @@ struct Lost: Error, CustomStringConvertible { let description: String }
         if game.room != room { try await enter(room) }
         try await settle()
         guard let place = game.world.places[room], let u = place.meta.uses.first(where: { $0.id == p[1] }) else { throw Lost(description: "no such thing \(key)") }
+        if wandering, let n = u.node, let q = game.loaded[room], let i = q.nodeIndex[n], q.hidden.contains(i) { return }      // picked up already
         var said = "nothing"
         for d in game.pack.behind[key] ?? [] {
             guard let l = game.world.leaves.values.filter({ $0.place == room && $0.use == d }).min(by: { $0.info.name < $1.info.name }), l.amount < 0.5 else { continue }
@@ -336,8 +340,28 @@ struct Lost: Error, CustomStringConvertible { let description: String }
         guard store.isRead(record) else { throw Lost(description: "\(key) did not give \(record)") }
         print("  found \(record) at \(key)")
     }
+    /// Poke at everything that can be got at, in every room that can be got into, whether or not it is time for it.
+    var wandering = false
+    private func wander() async throws {
+        exploring = true
+        defer { exploring = false }
+        var places = [game.room] + game.pack.rooms.keys.sorted().filter { $0 != game.room }
+        if store.solved == 0 { places = [game.room] }
+        for r in places {
+            do { try await enter(r) } catch { if !"\(error)".hasPrefix("no way") { game.complain("wandering, \(store.solved) solved: \(error)") }; continue }
+            for u in game.world.places[r]?.meta.uses ?? [] where game.pack.things["\(r)/\(u.id)"] != nil || u.record != nil {
+                // The way out of the kitchen and back is walked elsewhere, and things already picked up are gone.
+                if ["kitchen/door.hall", "quay/home"].contains("\(r)/\(u.id)") { continue }
+                do { try await touch("\(r)/\(u.id)", picture: false); try await done(); if game.room != r { try await enter(r) } }
+                catch { print("  wandering: \(error)") }
+            }
+        }
+        for rec in store.story.items where store.isRead(rec.id) && rec.unlock > store.solved { game.complain("\(rec.id) was read before its time (\(store.solved) solved)") }
+        try await settle()
+    }
     func deduce(_ ids: [String]) async throws {
         let n = store.solved
+        if wandering { try await wander(); try await relaunch() }
         game.raisePhone()
         await pass(0.5)
         for id in ids where !store.isPinned(id) { guard store.isAvailable(id) else { throw Lost(description: "\(id) is not on the phone") }; store.send(.pin(id)) }
@@ -379,6 +403,7 @@ struct Lost: Error, CustomStringConvertible { let description: String }
             switch w[0] {
             case "walk": try await walk(p, w[1], Array(w.dropFirst(2)))
             case "story": try await story(p, ending: Int(w[1]) ?? 0)
+            case "wander": p.wandering = true; try await story(p, ending: Int(w[1]) ?? 0)
             default: throw Lost(description: "unknown part \(run)")
             }
         } catch {

@@ -93,9 +93,13 @@ import simd
         g.showTitle()
         withAnimation(.easeInOut(duration: 1)) { act = .title }
     }
+    private var shortOfMemory: NSObjectProtocol?
     func startOver() { game?.store.send(.reset); game?.showTitle(); act = .title }
 
     func run(_ on: Bool) {
+        if shortOfMemory == nil {
+            shortOfMemory = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.game?.lighten() } }
+        }
         if on, link == nil {
             last = 0
             governor.forget()

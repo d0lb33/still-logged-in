@@ -210,6 +210,18 @@ def hidden(o):
     # A thin shell, like the sink, can be glimpsed from behind and be right all the same: only turn what is hardly ever seen from the front.
     count = lambda w: np.bincount(lab[f[:, 0]], weights=np.minimum(w, 40), minlength=len(v))[lab[f[:, 0]]]
     turn = count(aft) > 6 * count(fore)
+    # A door is seen from the next room as well, and its back can be glimpsed through its own window. Leave the open sheets on
+    # it alone, and turn a closed part of it only if it is truly inside out.
+    names_ = json.loads(d["nodes"])
+    leaf = np.isin(who, [names_.index(x["name"]) for x in META["doors"] if not x.get("slide") and x["name"] in names_])
+    if leaf.any():
+        g = lab[f[:, 0]]
+        e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+        _, back_, many = np.unique(e, axis=0, return_inverse=True, return_counts=True)
+        loose = np.bincount(np.tile(g, 3), weights=many[back_.ravel()] != 2, minlength=len(v))[g] > 0
+        t0 = tri - v[g][:, None]
+        size = np.bincount(g, weights=np.einsum("ij,ij->i", t0[:, 0], np.cross(t0[:, 1], t0[:, 2])), minlength=len(v))[g]
+        turn = np.where(leaf, ~loose & (size < 0), turn)
     print("turned", int(turn.sum()), "triangles the right way out", flush=True)
     bm = bmesh.new(); bm.from_mesh(d); bm.faces.ensure_lookup_table()
     shade = bm.loops.layers.float_vector["shade"]

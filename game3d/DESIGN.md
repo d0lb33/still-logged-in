@@ -51,6 +51,14 @@ The phone is one witness. The building is the other. Every deduction needs at le
 ## Stories are packs
 The app is an engine plus story packs. Nothing about the Marlow is written into the engine. A pack is one folder: `pack.json` (id, title, version, engine version it needs, rooms, how rooms join, what each touchable thing does, beats), `story.json` (the text), `rooms/`, `materials/`, `audio/`, `phone/`. The game opens a pack from any folder it is given, so later ones can be downloaded instead of shipped. Saves are kept per pack and name the pack version. Rooms made for one pack may be reused by another. For now the first pack ships inside the app; downloading is not built.
 
+Adding a place to a story:
+1. Model it in `rooms/NAME.py` with `blender/kit.py`. A door that leads to another room is made by one of the two rooms; that room calls `behind(...)` so the far side of the door gets light.
+2. `tools/room.sh NAME` models, bakes and packs it (`SKIP_MODEL=1` to bake again, `tools/floors.sh NAME` for the walkable floor alone).
+3. In `pack.json`: add it to `rooms` and `joins`. `door` is the door's use; `glass` shows the next room through a shut door, `near` only from that many metres; `ahead` names rooms to fetch early; `levels` choose the light by what has happened.
+4. Say what each thing does in `things`, what must be out of the way first in `behind`, which doors are shut until when in `locks`, and what happens by itself in `events`.
+5. `tools/check_pack.py`, then `tools/play.sh "walk NAME 0"`: it touches everything and complains about what it cannot reach. `tools/play.sh` plays the whole story to both endings; `tools/play.sh "wander 0"` pokes at everything on the way.
+6. `tools/tour.sh` photographs every screen of the app.
+
 ## The world
 Metres, Z up, one shared coordinate system for the theatre. The front faces -Y. Zones load two or three at a time and meet at doors.
 

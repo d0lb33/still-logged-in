@@ -264,11 +264,21 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         if pack.rooms[n]?.baked == "street" { renderer.street = nil; streetReady = false }
     }
 
-    /// Keep this room and its neighbours; let the rest go.
-    private func tidy() {
+    /// When each room that is no longer needed was left. Somebody hovering in a doorway must not have the next place taken away and fetched again.
+    private var left: [String: Float] = [:]
+    private func release(after s: Float) {
+        for (n, t) in left where clock - t >= s { left[n] = nil; drop(n) }
+    }
+    /// The phone is short of memory.
+    func lighten() { release(after: 0) }
+
+    /// Keep this room and its neighbours; let the rest go, at once if we were taken somewhere else, after a while if we walked.
+    private func tidy(walked: Bool) {
         world.near = Set([room] + pack.neighbours(room))
         let near = [room] + pack.neighbours(room) + (telling ? pack.opening!.map(\.room) : attract ? [] : pack.rooms[room]?.ahead ?? [])
-        for n in Array(world.places.keys) where !near.contains(n) { drop(n) }
+        for n in near { left[n] = nil }
+        for n in Array(world.places.keys) where !near.contains(n) && left[n] == nil { left[n] = clock }
+        if !walked { release(after: 0) }
         for n in near { load(n) }
         hud.loading = !ready(room)
         if ready(room) { hud.fault = nil }
@@ -305,6 +315,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         clock += dt
         if telling, going == nil { dolly = min(1.6, dolly + dt * 0.075) }
         let still = attract || hud.phone || hud.paper != nil || hud.calling || hud.finished
+        if !left.isEmpty { release(after: 12) }
         travel(dt)
         look(still ? .zero : thumbs.look, dt)
         let free = !still && going == nil && hands == nil && hud.lines == nil
@@ -344,7 +355,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             guard black > 0.98 || clock < 0.2 else { return }
             if room != g.room || !ready(g.room) {
                 room = g.room
-                tidy()
+                tidy(walked: false)
                 guard ready(g.room) else { return }
             }
             let place = world.places[g.room]!
@@ -369,7 +380,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     }
 
     private func entered(from old: String?) {
-        tidy()
+        tidy(walked: old != nil)
         sound?.enter(zone: pack.rooms[room]?.sound ?? room, fade: old == nil ? 0.6 : 2.2)
         nearby = []
         tell("enter \(room)")
@@ -865,7 +876,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
                 var open = j.door == nil
                 if let d = j.door { open = [j.a, j.b].contains { r in world.leaves.values.contains { $0.place == r && ($0.info.name == d || $0.use == d) && $0.amount > 0.015 } } }
                 if open, reach.contains(out[i]) { reach.append(other) }
-                if !out.contains(other), open || (j.glass == true && i == 0 && close(j)) { out.append(other) }
+                if !out.contains(other), open || (j.glass == true && (i == 0 || pack.rooms[out[i]]?.baked == "street") && close(j)) { out.append(other) }
             }
             i += 1
         }
