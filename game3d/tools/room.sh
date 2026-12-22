@@ -13,3 +13,6 @@ grep -E "^(joined|eyes|kept|unwrapped|walk|light|probes|mesh|hero|DONE)|rror" "b
 done_turn
 packing $B -b --factory-startup -P blender/pack.py -- marlow "$R" > "build/$R-pack.log" 2>&1
 grep -E "^(room|FAILED|materials|$R)|rror" "build/$R-pack.log"
+# The lobby is modelled on under the stairwell, where upstairs has its own floor and walls: drawn together they flicker.
+[ "$R" = lobby ] && /opt/miniconda3/bin/python3 tools/clear.py lobby 5.41,6.13,9,11.4 || true
+for i in 1 2 3; do /opt/miniconda3/bin/python3 tools/lift.py "$R"; done      # nothing in exactly the same place as something else
