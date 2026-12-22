@@ -22,7 +22,7 @@ cream = mat("Booth cream", None, 1, (0.62, 0.48, 0.28), 0.32, coat=0.5, dirt=0.4
 teal = mat("Booth curtain", "own_velvet", 0.4, (0.010, 0.060, 0.055), 0.92, normal=0.6, sheen=0.3, dirt=0.7)
 faded = mat("Unfaded paint", "walnut_veneer", 1.5, (0.26, 0.12, 0.055), (0.3, 0.6), normal=0.4, coat=0.4, dirt=0.1, stain=0.1)
 booth_white = glow("Booth panel", (1.0, 0.70, 0.42), 2.4, "booth")
-screen = glow("Sound desk screen", (0.45, 0.62, 1.0), 0.9, "night", dynamic="stream")
+screen = mat("Sound desk screen", image=ART / "lobby_laptop.png", rough=0.22, dirt=0, stain=0, emit=(0.8, "night"))      # art_lobby.py: locked, with a note of Sam's
 tv_screen = glow("Television", (0.5, 0.62, 0.8), 0.7, "night", dynamic="tv")
 led_g, led_r = glow("Green light", (0.1, 1.0, 0.25), 6, "night"), glow("Red light", (1.0, 0.04, 0.02), 8, "night")
 
@@ -354,13 +354,13 @@ def mixer(x, y, z, r):
     for p in ps:
         p.parent = e
 mixer(SX - 0.02, SY + 0.05, T, 0.0)
-# laptop, open, still on the stream page
+# laptop, open and locked
 lx, ly = SX + 0.06, SY - 0.55
 box(lx, ly, T, 0.235, 0.33, 0.014, steel, 0.005, "Laptop", 3)
 box(lx - 0.02, ly, T + 0.0142, 0.10, 0.28, 0.0012, rubber, 0.0, "Keys")
 lid = box(0, 0, 0, 0.008, 0.33, 0.225, steel, 0.003, "Laptop lid", 3)
 lid.location, lid.rotation_euler = (lx + 0.122, ly, T + 0.012), (0, 0.32, 0)
-scr = box(-0.0045, 0, 0.012, 0.001, 0.306, 0.196, screen, 0, "Laptop screen")
+scr = panel(-0.0050, 0, 0.012, 0.306, 0.196, screen, "-x", "Laptop screen")
 scr.parent = lid
 light("area", (lx + 0.12, ly, T + 0.13), (0.45, 0.62, 1.0), 1.4, "night", 0.3, aim=(lx - 1, ly, T + 0.5), size_y=0.2)
 # the two buttons every station has: black for upstairs, red for the backup
