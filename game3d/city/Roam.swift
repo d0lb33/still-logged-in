@@ -36,7 +36,9 @@ final class Roam {
     private(set) var cold = false
     /// Somebody made for the part. The head turns by itself; jaw is how far the mouth is open.
     struct Cast: Equatable { var thing: String, at = V3(), facing: Float = 0, yaw: Float = 0, pitch: Float = 0, jaw: Float = 0, round: Float = 0 }
-    var passenger: Cast? { didSet { if passenger == nil { city.beside = nil } else if city.beside == nil { city.beside = Self.sam } } }
+    var passenger: Cast? { didSet { if passenger == nil { city.beside = nil } else if city.beside == nil { seatSam(Self.sam) } } }
+    /// Once his body is in the city it brings its own collar.
+    private func seatSam(_ f: FaceModel?) { f?.shirt = !has("sam_seat"); city.beside = f }
     /// Sam's own face, opened ahead of time and away from the picture. It is kept: it takes a while and the story comes back to it.
     private static var sam: FaceModel?, opening = false
     func openSam(_ folder: URL) {
@@ -46,7 +48,7 @@ final class Roam {
         Task { [weak self] in
             let f = await Task.detached(priority: .utility) { try? FaceModel(folder: folder, device: r.device, queue: r.queue, library: r.library) }.value
             Self.sam = f; Self.opening = false
-            if let self, self.passenger != nil { self.city.beside = f }
+            if let self, self.passenger != nil { self.seatSam(f) }
         }
     }
     static func forgetSam() { sam = nil }
@@ -518,7 +520,7 @@ final class Roam {
                 pose.merge(c.pose(dt, s, car.matrix, room)) { $1 }
             }
             let glow: Float = (inCabin ? 0.022 : door > 0.05 ? 0.05 * door : 0.004) + lamp * 0.16
-            if let p = passenger, city.beside == nil, way == .driving, rig.view != .chase || blend < 1 || !own { bodies.append(person(p, car.matrix, glow)) }
+            if let p = passenger, has(p.thing), way == .driving, rig.view != .chase || blend < 1 || !own { bodies.append(person(p, car.matrix, glow)) }
             bodies.append(Body(thing: Self.me, m: car.matrix, pose: pose, lamps: on, brake: stop, inner: glow, rain: 1, wiper: WiperU(), casts: false))
             let h = car.spec.body / 2
             var m = car.matrix; m.columns.3.z = max(m.columns.3.z, ground.height(P2(m.columns.3.x, m.columns.3.y)))
