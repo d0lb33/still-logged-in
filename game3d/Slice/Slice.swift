@@ -535,6 +535,7 @@ struct Spoken: Decodable {
         guard let r = roam, let c = stage?.city else { return }
         if !s.gone { r.passenger = .init(thing: "sam_seat") }
         set { $0.rode = true }
+        try await until { r.black < 0.5 }                // nobody speaks before there is a street to see
         try await wait(0.7); black = false
         c.hud.guide.head(for: hill, from: c.position, heading: c.heading)
         if !s.said.contains("s.lookout") {
