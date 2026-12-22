@@ -2,7 +2,7 @@
 
 An open city to walk and drive round, beside the whole of story one. On the title: "Explore the city".
 
-- iPhone 12 or newer, iOS 17 or newer, about 1.5 GB free once installed. Unsigned: sign it with your own tool. It replaces the first test build of The Last Showing if you sign both the same way.
+- iPhone 12 or newer, iOS 17 or newer, about 1.7 GB once installed (free up 3 GB to install it). Unsigned: sign it with your own tool. It replaces the first test build of The Last Showing if you sign both the same way.
 - Driving: wheel on the left, pedals on the right, hand brake, horn and view buttons. Get out with the walking figure, get back in when you stand by the car.
 - The small map turns with you. Tap it for the whole city, and tap a place to be shown the way.
 - Walk up to the Marlow's doors and choose "Go inside" to start the story.
