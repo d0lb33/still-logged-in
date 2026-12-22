@@ -852,9 +852,10 @@ def gull(x, y, z, yaw=0.0, sleeps=False):
     """A herring gull standing about, facing +x before it is turned. sleeps: bill under its wing."""
     with Q.near(60), Q.turn(x, y, z, yaw):
         body = [(-0.20, 0.165, 0.012), (-0.13, 0.170, 0.042), (-0.04, 0.178, 0.070), (0.05, 0.195, 0.074), (0.11, 0.225, 0.060), (0.145, 0.265, 0.040)]
-        add("paint:white", rod([(a, 0, b) for a, b, _ in body], 1.0, 9, taper=[r for *_, r in body]))
+        T = np.linspace(0, len(body) - 1, 13); B_ = np.array(body); k = np.arange(len(body)); body = [tuple(np.interp(T, k, B_[:, a]) if a < 2 else np.interp(T, k, B_[:, a] ** 2) ** 0.5) for a in range(3)]; body = list(zip(*body))
+        add("Paint cream", rod([(a, 0, b) for a, b, _ in body], 1.0, 14, taper=[r for *_, r in body]))
         hx, hz = (0.10, 0.30) if sleeps else (0.165, 0.325)
-        add("paint:white", rod([(0.12, 0, 0.24), (0.15, 0, 0.275), (hx, 0, hz)], 1.0, 8, taper=(0.052, 0.040, 0.038)), turned([(0.0001, -0.042), (0.03, -0.03), (0.042, 0), (0.032, 0.028), (0.0001, 0.040)], (hx + 0.006, 0, hz), 9))
+        add("Paint cream", rod([(0.10, 0, 0.225), (0.125, 0, 0.25), (0.15, 0, 0.28), (hx, 0, hz)], 1.0, 12, taper=(0.062, 0.050, 0.040, 0.037)), turned([(max(0.0001, 0.042 * math.sin(q)), -0.042 * math.cos(q)) for q in np.linspace(0, math.pi, 8)], (hx + 0.006, 0, hz), 12))
         for s in (-1, 1):
             v = [(0.10, s * 0.052, 0.245), (0.0, s * 0.078, 0.235), (-0.13, s * 0.052, 0.200), (-0.30, s * 0.018, 0.165), (0.09, s * 0.070, 0.19), (0.0, s * 0.086, 0.165), (-0.13, s * 0.056, 0.155)]
             add("paint:grey", (v, [q if s < 0 else q[::-1] for q in ((4, 0, 1, 5), (5, 1, 2, 6), (6, 2, 3))])); add(DARK, ([v[3], v[2], v[6], (-0.31, s * 0.012, 0.158)], [(0, 1, 2), (0, 2, 3)]))

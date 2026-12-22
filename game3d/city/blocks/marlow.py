@@ -358,7 +358,7 @@ with by(harbour, -39.6 + 52.55, 4.3):
 for x, back, turn_, fn in ((-44.6, 4.3, 180, lambda: S.hydrant("red")), (-30.4, 4.35, 180, lambda: S.bin_cast("green")), (-22.4, 4.3, 180, lambda: S.newspaper_boxes(3, 7)), (-16.2, 4.35, 180, lambda: S.mailbox("blue")), (-26.0, 4.3, 180, lambda: S.parking_meter(True))):
     with by(harbour, x + 52.55, back, turn_):
         fn()
-for t_, back, turn_, fn in ((9.4, 3.3, 180, lambda: S.hydrant("yellow")), (16.6, 3.3, 180, lambda: S.parking_meter(True)), (34.4, 3.2, 180, lambda: S.bench(1.8, True, None, 5)), (46.0, 3.3, 180, lambda: S.bin_wire(0.9, 6)), (57.4, 3.2, 180, lambda: S.newspaper_boxes(2, 9)), (63.6, 3.3, 180, lambda: S.parking_meter(True))):
+for t_, back, turn_, fn in ((9.4, 3.3, 180, lambda: S.hydrant("yellow")), (16.6, 3.3, 180, lambda: S.parking_meter(True)), (34.4, 3.2, 180, lambda: S.bench(1.8, True, None, 5)), (46.0, 3.3, 180, lambda: S.bin_wire(0.9, 6)), (63.6, 3.3, 180, lambda: S.parking_meter(True))):
     with by(station, LS - t_, back, turn_):
         fn()
 with by(station, LS - 24.6, 0.4):

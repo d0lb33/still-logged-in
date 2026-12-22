@@ -63,18 +63,28 @@ def theatre():
             b.to_mesh(o.data); b.free()
 
 
-def floor(poly, m, z=G, name="Floor", step=4.0):
-    """A flat floor, outline anticlockwise, in the block's metres."""
-    from mathutils.geometry import tessellate_polygon
+def floor(poly, m, z=G, name="Floor", step=3.0):
+    """A flat floor, outline in the block's metres, cut into squares: one long triangle across a yard gets one bad patch of light."""
+    import bmesh
     if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poly, poly[1:] + poly[:1])) < 0:
         poly = poly[::-1]
-    t = tessellate_polygon([[Vector((x, y, 0)) for x, y in poly]])
-    v = [(x, y, z) for x, y in poly]
-    f = []
-    for a, b, c in t:
-        p, q, r = (Vector(v[i]) for i in (a, b, c))
-        f.append((a, b, c) if (q - p).cross(r - p).z > 0 else (a, c, b))
-    return city.lib.mesh(v, f, m, name)
+    b = bmesh.new()
+    b.faces.new([b.verts.new((x, y, z)) for x, y in poly])
+    b.normal_update()
+    bmesh.ops.triangulate(b, faces=b.faces[:])
+    for i in (0, 1):
+        lo, hi = min(p[i] for p in poly), max(p[i] for p in poly)
+        c = math.floor(lo / step) * step + step
+        while c < hi - 0.05:
+            if c > lo + 0.05:
+                n = Vector((1, 0, 0)) if i == 0 else Vector((0, 1, 0))
+                bmesh.ops.bisect_plane(b, geom=b.verts[:] + b.edges[:] + b.faces[:], plane_co=n * c, plane_no=n)
+            c += step
+    bmesh.ops.dissolve_limit(b, angle_limit=0.01, verts=[], edges=[k for k in b.edges if len(k.link_faces) == 2 and not any(abs(k.verts[0].co[i] - k.verts[1].co[i]) < 1e-4 and abs(k.verts[0].co[i] / step - round(k.verts[0].co[i] / step)) < 1e-4 for i in (0, 1))])
+    d = bpy.data.meshes.new(name)
+    b.to_mesh(d); b.free()
+    d.materials.append(m)
+    return city.K.put(d, name)
 
 
 lib = city.K.lib

@@ -38,7 +38,7 @@ for i, h in enumerate(row):
         with at(door, 0, 0):
             pass
         if i not in (EMPTY,):
-            number(str(3 + 2 * i), door + 0.78 if i % 2 else door - 0.78, 2.32, -0.03, 0.15, "gilt", "black" if h["style"] else None)
+            number(str(3 + 2 * i), door + 1.0 if i % 2 else door - 1.0, 2.32, -0.03, 0.15, "gilt", "black" if h["style"] else None)
         if i in (0, 3, 6, 8):
             with at(w * (0.82 if door < w * 0.6 else 0.18), -1.5, 0.02):
                 S.planter("square", "shrub", i)
@@ -50,10 +50,14 @@ with house(e):
     boards(e["windows"] + [dict(x=x, z=1.05 + 0.72 * 0.75, w=1.05, h=1.95) for x in [q for q in {round(q["x"], 2): q["x"] for q in e["windows"]}.values() if abs(q - e["doors"][0]) > 0.6]], 7,
            [(e["doors"][0], 1.05, 2.6, 0.72)])
     with at(e["doors"][0] + 2.2, -SET + 0.02, 0):
-        shops.for_lease(1.0, 1.15)
+        bg = shops.Bag(random.Random(13))                       # an agent's board wired to the railings; it has been there as long as the ply
+        bg.box(0, -0.03, 0.42, 0.74, 0.025, 0.52, "chip:cream"); bg.box(0, -0.045, 0.80, 0.74, 0.012, 0.14, "chip:navy")
+        shops.type_(bg, "HOUSE", "black", 0, -0.052, 0.67, 0.085); shops.type_(bg, "TO LET", "red", 0, -0.052, 0.53, 0.10); shops.type_(bg, "FIVE FLOORS", "small", 0, -0.052, 0.455, 0.04); shops.type_(bg, "SEA VIEW", "cream", 0, -0.056, 0.835, 0.065)
+        with near(60):
+            bg.done("To let board")
     with at(1.3, -1.3, 0):
         S.sacks(2, 5)
-    number("13", e["doors"][0] + 0.78, 2.32, -0.03, 0.15, "gilt", "black")
+    number("13", e["doors"][0] + 1.0, 2.32, -0.03, 0.15, "gilt", "black")
 
 # ---------------------------------------------------------------- the two ends and the corner on Park Road
 ta = 180 - ((sea.yaw(0, 0.1) - park.yaw) % 360)
@@ -133,6 +137,9 @@ ring = [(cx + 2.9 * math.cos(t), cy + 2.9 * math.sin(t)) for t in np.linspace(0,
 floor(ring, "Paving", 0.075)
 floor([(cx - 0.75, 160.3), (cx + 0.75, 160.3), (cx + 0.75, cy - 2.6), (cx - 0.75, cy - 2.6)], "Paving", 0.07)
 floor([(cx + 2.7, cy - 0.7), (194.0, 163.6), (194.4, 164.9), (cx + 2.7, cy + 0.7)], "Paving", 0.07)
+with near(35):                                                 # long grass where the mower cannot get, along the edge of the flags
+    S.grass_tufts([(x + (x - cx) * 0.03, y + (y - cy) * 0.03, G + 0.05) for x, y in ring[2:-3]], 0.32, 3)
+    S.grass_tufts([(cx + 2.8, cy + 0.85, G + 0.05), (194.3, 165.05, G + 0.05)], 0.5, 4); S.grass_tufts([(cx - 0.85, 162.2, G + 0.05), (cx - 0.85, cy - 2.7, G + 0.05)], 0.4, 5)
 with at(cx, cy, G + 0.07):
     s = F.Soup("sundial")
     s.lathe("Dressed stone", 0, 0, [(0.62, 0), (0.62, 0.12), (0.46, 0.14), (0.46, 0.26), (0.26, 0.32), (0.17, 0.46), (0.21, 0.70), (0.16, 0.96), (0.27, 1.06), (0.34, 1.10), (0.34, 1.17), (0.0, 1.18)], 12)
@@ -186,6 +193,8 @@ shot("mews", (205.5, 162.5, 1.76), (194, 178, 3), 22)
 shot("mews2", tuple(sea.point(84, 20)) + (1.76,), tuple(sea.point(60, 20.4)) + (2.4,), 22)
 shot("north", (143, 228, 1.5), (156, 212, 7), 22)
 shot("exchange", (140.5, 214, 1.5), (150, 186, 5), 22)
+shot("inside", (166.5, 164.0, 1.76), (182, 175, 2.6), 20)
+shot("door", sea.eye(57.6, 0.9, 1.7), tuple(sea.point(53.4, 2.7)) + (2.0,), 22)
 shot("above", (262, 214, 58), (196, 182, 2), 30)
 shot("hill", (150, 268, 42), (180, 190, 2), 28)
 shot("top", (191, 188, 110), (191, 188.5, 0), 40)

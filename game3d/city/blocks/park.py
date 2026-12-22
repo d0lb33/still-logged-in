@@ -49,12 +49,12 @@ PATHS = [(curve([(-28, 160.1), (-27.4, 169), (-24, 179), (-18.8, 187.0)]), 5.4, 
          (curve([(-12, 227.3), (-10.8, 215), (-11.6, 203)]), 3.0, False),
          (curve([(-103.8, 196), (-92, 199), (-78, 206), (-62, 207.5), (-44, 205), (-30, 199.5), (-20.6, 196)]), 2.8, False),
          (curve([(-95, 198.4), (-93.2, 186), (-85, 173.8), (-70, 168), (-54, 167.5), (-40, 171), (-30, 176.5), (-25, 178.5)]), 2.4, False),
-         ([V2((-62, 207)), V2((-62, 199)), V2((-62, 191.1))], 2.2, False),
-         ([V2((-62, 181.9)), V2((-62, 175)), V2((-62, 168))], 2.2, False),
+         (curve([V2((-62, 207)), V2((-62, 199)), V2((-62, 191.1))], 0.5), 2.2, False),
+         (curve([V2((-62, 181.9)), V2((-62, 175)), V2((-62, 168))], 0.5), 2.2, False),
          (curve([(-80, 227.3), (-79.5, 217), (-75, 207)]), 2.4, False),
-         ([V2((36, 160.1)), V2((36, 163.5)), V2((36, 167))], 3.0, False),
+         (curve([V2((36, 160.1)), V2((36, 163.5)), V2((36, 167))], 0.5), 3.0, False),
          (circle(SX, SY, 4.5, 28), 2.8, True),
-         ([V2((36, 176)), V2((35.8, 181)), V2((35.6, 185.6))], 3.0, False),
+         (curve([V2((36, 176)), V2((35.8, 181)), V2((35.6, 185.6))], 0.5), 3.0, False),
          (curve([(-5.5, 200.6), (4, 207.5), (18, 211), (36, 210.6), (54, 206), (66, 198.6), (71, 191)]), 2.8, False),
          (curve([(58.5, 203.4), (72, 203.6), (84, 203.6), (96.5, 203.6)]), 3.4, False)]
 
@@ -97,14 +97,15 @@ def clear(p, d=0.8):
 # ---------------------------------------------------------------- the ground
 lay(s, GRASS, LOT, 0.0, [POND])
 for i, (line, w, ring) in enumerate(PATHS):
-    z = 0.012 + 0.0016 * i
+    slabs = i not in (0, 1, 2, 10)
+    z = 0.010 + 0.0012 * i if slabs else 0.027 + 0.0015 * min(i, 3)     # the drive lies over the ends of the slab paths
     pts = line + line[:1] if ring else line
     n = len(pts); left, right = [], []
     for k in range(n):
         a, c = (pts[k - 1] if k else (pts[-2] if ring else pts[0])), (pts[k + 1] if k < n - 1 else (pts[1] if ring else pts[-1]))
         d = (c - a).normalized(); m = Vector((-d.y, d.x))
         left.append(pts[k] + m * w / 2); right.append(pts[k] - m * w / 2)
-    s.add("Paving" if i in (3, 4, 5, 6, 7, 8, 9, 11, 12, 13) else "Wet tar", [(*p, z) for p in right] + [(*p, z) for p in left], [(k, k + 1, n + k + 1, n + k) for k in range(n - 1)], off=(0, 0, 0))
+    s.add("Paving" if slabs else "Wet tar", [(*p, z) for p in right] + [(*p, z) for p in left], [(k, k + 1, n + k + 1, n + k) for k in range(n - 1)], off=(0, 0, 0))
     for side, g in ((left, 1), (right, -1)):                   # a line of setts down each edge, not across another path's mouth
         for k in range(n - 1):
             mid = (side[k] + side[k + 1]) / 2
@@ -327,7 +328,7 @@ with s.turn(BX, BY - 4.75 * ap, 0, 0):                         # five steps
     for g in (-1, 1):
         s.box(STONE, g * 1.42 - 0.17, g * 1.42 + 0.17, -1.55, 0.05, 0, 0.42, "kb")
         s.tube(GREEN, [(g * 1.42, -1.42, 0.42), (g * 1.42, -1.42, 1.18), (g * 1.42, -0.1, 1.86), (g * 1.42, 0.3, 1.86)], 0.022, 5)
-s.lathe(IRON, BX, BY, [(0.015, 3.55), (0.015, EZ + 0.6)], 4); s.lathe(IRON, BX, BY, [(0.26, 3.42), (0.10, 3.58), (0.0, 3.62)], 10); ball_(s, BULB, BX, BY, 3.42, 0.07, 5, 8)
+s.lathe(IRON, BX, BY, [(0.015, 3.55), (0.015, EZ + 0.6)], 4); s.lathe(IRON, BX, BY, [(0.255, 3.42), (0.26, 3.44), (0.20, 3.50), (0.10, 3.57), (0.05, 3.60), (0.05, 3.68), (0.0, 3.69)], 18); ball_(s, BULB, BX, BY, 3.42, 0.07, 5, 8)
 light("point", (BX, BY, G + 3.3), kelvin(2600), 1300, "night", 0.12, name="Bandstand lamp")
 for k in range(4):
     a = math.radians(45 * 2 * k + 45)
@@ -343,12 +344,14 @@ with s.near(60):                                               # chairs left sta
     s.tube(IRON, [(BX - 0.6, BY - 0.9, 0.95), (BX - 0.6, BY - 0.9, 2.0)], 0.012, 5)
     for a in (0.4, 2.5, 4.6):
         s.tube(IRON, [(BX - 0.6, BY - 0.9, 1.15), (BX - 0.6 + 0.25 * math.cos(a), BY - 0.9 + 0.25 * math.sin(a), 0.95)], 0.009, 4)
-    s.quad(IRON, (BX - 0.85, BY - 0.98, 1.95), (BX - 0.35, BY - 0.98, 1.95), (BX - 0.35, BY - 0.82, 2.28), (BX - 0.85, BY - 0.82, 2.28))
+    s.quad(IRON, (BX - 0.85, BY - 0.98, 1.95), (BX - 0.35, BY - 0.98, 1.95), (BX - 0.35, BY - 0.82, 2.28), (BX - 0.85, BY - 0.82, 2.28)); s.box(IRON, BX - 0.86, BX - 0.34, BY - 1.03, BY - 0.98, 1.94, 1.955, "")
+    for q, e in ((-0.82, 0.0), (-0.59, 0.012)):
+        s.quad(WHITE, (BX + q, BY - 0.986, 1.957), (BX + q + 0.21, BY - 0.986, 1.957 + e), (BX + q + 0.21, BY - 0.862, 2.21 + e), (BX + q, BY - 0.862, 2.21))
 s.flush("Bandstand")
 
 # ---------------------------------------------------------------- the lamps
 LAMPS = [(-31.6, 164.5), (-23.4, 170.0), (-28.2, 181.3), (-12.0, 180.9), (-25.4, 193.0), (20.6, 204.9), (-8.6, 212.0), (30.6, 188.3), (52.0, 185.4), (70.0, 187.0), (39.6, 193.0), (-96.0, 195.0), (-63.9, 204.6), (-46.0, 207.7), (-90.3, 176.0), (-64.0, 171.4),
-         (33.6, 164.2), (41.6, 176.4), (17.6, 213.7), (62.6, 205.9), (86.5, 201.2)]
+         (33.6, 164.2), (41.6, 176.4), (40.2, 207.5), (62.6, 205.9), (86.5, 201.2)]
 for i, (x, y) in enumerate(LAMPS):
     dead = i == 4
     with s.turn(x, y, 0, 0):                                   # what is seen from across the gardens

@@ -69,6 +69,13 @@ if not THING:                                            # the neighbours' walls
     if BLOCK["box"][0] < 75 and BLOCK["box"][2] > -75 and BLOCK["box"][1] < 85:
         import marlow
         marlow.stand()
+for i in bpy.data.images:                                # a borrowed car can bring a path that starts from its own file
+    p = Path(bpy.path.abspath(i.filepath)) if i.source == "FILE" and i.filepath and not i.packed_file else None
+    if p and not p.exists():
+        own = ROOT / "art" / p.name
+        if own.exists():
+            i.filepath = str(own); i.reload()
+        print("picture", p.name, "found in art" if own.exists() else "MISSING", flush=True)
 
 # ---------------------------------------------------------------- light layers
 emitters = []

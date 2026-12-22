@@ -601,6 +601,9 @@ with AT(0, 0):
 for x, y, z, yaw in ((11, 28.4, 3.4, 90), (11, 15.6, 3.4, 90)):   # wall lamps on the ward wing
     with s.turn(x, y, 0, yaw):
         F.porch(s, 0, z, 0, 0.35, 150)
+for x, y, yaw in ((46.6, 45, 90), (0, 45, 270), (0, 12.4, 270), (0, 25.2, 270), (33.28, 52, 180)):     # and on the old walls along the side roads
+    with s.turn(x, y, 0, yaw):
+        F.porch(s, 0, 3.7, 0, 0.35, 190)
 with s.turn(11, 38, 0, 0):
     F.porch(s, 2.6, 3.9, 0, 0.35, 130); F.porch(s, 7.0, 3.3, 0, 0.35, 130)
 
@@ -755,4 +758,5 @@ shot("hill", (-60, 345, 42), E_(23, 45, 12), 50)
 shot("above", E_(10, -42, 52), E_(23, 32, 4), 32)
 shot("above2", E_(66, 100, 50), E_(22, 45, 5), 32)
 shot("clock", E_(22, -30, 12), E_(22, 38, 20), 70, res=(4, 5))
+thin_trees(); fade(drain=60, plate=45, grate=45)
 done({"Body paint (0.56, 0.58, 0.56)": "Hospital white", "Hospital floor": "Hospital floor", "Street cold tube": "Hospital tube", "Lantern mantle": "Hospital dial", "Curtain lit": "Hospital dial", "Stucco red": "Brick soot", "Brick red": "Brick soot", "Paint colour": "Hospital green"})
