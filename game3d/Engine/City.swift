@@ -62,6 +62,9 @@ final class City {
     private(set) var tiles: [String: Room] = [:]
     private var asked: Set<String> = []
     /// Who sits beside the driver, near enough to talk to; nil when the seat is empty. seat: the middle between the eyes, in the car.
+    /// He stands in the street instead: which figure, and where its chest carries the head.
+    var standing: (thing: String, chest: float4x4)?
+    var stands: Bool { standing.map { s in cast.contains { $0.body.thing == s.thing } } ?? false }
     var beside: FaceModel?, seat = V3(-0.36, 0.19, 1.18)
     private let loader = DispatchQueue(label: "city.blocks", qos: .userInitiated)
     private var arrived: [(String, Room?)] = []
@@ -362,10 +365,16 @@ final class City {
                 walkers(r, e, less: 1)
             }
         }
-        if let beside, let q = cast.first(where: { $0.body.wiper != nil }) {
+        if standing == nil, let beside, let q = cast.first(where: { $0.body.wiper != nil }) {
             let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height))
             beside.ride(r, c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, car: q.room, at: q.body.m, seat: seat, posts: posts, air: (air, u.air), ground: ground,
                         probes: (q.a, Int(q.u.probe.x), q.b, Int(q.u.probe.y), q.u.probe.z), inner: q.u.probe.w, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) })
+        }
+        if let beside, let s = standing, let q = cast.first(where: { $0.body.thing == s.thing }) {
+            let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)), others = cast.filter { $0.body.thing != s.thing }.map { ($0.body.m, $0.body.lamps) }
+            beside.street(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, at: q.body.m, chest: s.chest, posts: posts, air: (air, u.air), ground: ground,
+                          probes: (q.a, Int(q.u.probe.x), q.b, Int(q.u.probe.y), q.u.probe.z), others: others)
+            r.guest?.street(posts: posts, air: (air, u.air), ground: ground, others: others)
         }
         let mine = cast.first { $0.body.wiper != nil }, dry = mine.map { sheltered($0.body.m.columns.3.xyz + V3(0, 0, 1.6)) } ?? false
         glass?.step(c, time: shot.time, view: f.viewProj, eye: eye, me: mine.map { ($0.room, $0.body.m, $0.body.pose) }, rain: dry ? 0 : shot.rain, lights: shown, shown: r.color)
@@ -426,7 +435,7 @@ final class City {
             e.setRenderPipelineState(states["glow" + tag]!)
             r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { $0.look == .glow }
         }
-        if !mirrored, let beside, cast.contains(where: { $0.body.wiper != nil }) { beside.solids(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
+        if !mirrored, let beside, standing != nil ? stands : cast.contains(where: { $0.body.wiper != nil }) { beside.solids(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
         let near = order.compactMap { n, _ in tiles[n] }
         if !crowd.isEmpty, var a = near.first?.uniforms {
             var flag: UInt32 = mirrored ? 1 : 0
@@ -523,7 +532,7 @@ final class City {
             e.setRenderPipelineState(states["pane"]!)
             r.geometry(q.room, e, f.viewProj, paint: true, level: Self.level(q.far, 1), base: q.body.m, pose: q.pose) { $0.look == .glass }
         }
-        if let beside, cast.contains(where: { $0.body.wiper != nil }) { beside.clear(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
+        if let beside, standing != nil ? stands : cast.contains(where: { $0.body.wiper != nil }) { beside.clear(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
         if !inCar { rain() }
     }
 }

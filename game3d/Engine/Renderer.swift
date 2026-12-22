@@ -228,6 +228,8 @@ final class Renderer {
     // MARK: a picture
 
     /// Draws into `target`. The caller has already waited on `slots`; it is signalled when the chip is done.
+    /// The hands of somebody else, seen from outside, or nil. (Jules's own are a different thing.)
+    var guest: HandModel? { didSet { guest?.shadeOf = self } }
     func draw(_ shot: Shot, effort: Effort, to target: MTLTexture, commands c: MTLCommandBuffer, last: ((MTLCommandBuffer) -> Void)? = nil) {
         resize(target.width, target.height, effort)
         turn = (turn + 1) % 3
@@ -317,6 +319,7 @@ final class Renderer {
         let outside = shot.street == nil ? nil : street
         outside?.prepare(c, uniforms)
         city?.prepare(self, c, uniforms, f, shot)
+        if let h = guest, city?.stands == true { h.prepare(c, viewProj: f.viewProj) }
         if shot.mirror != nil {
             let m = c.makeRenderCommandEncoder(descriptor: scenePass(mirrorMS, mirrorDepth, mirror))!
             m.label = "Mirror"
@@ -336,6 +339,7 @@ final class Renderer {
         opaque(e, uniforms, f, mirrored: false, outside: outside)
         tally("street")
         city?.solids(self, e, f, mirrored: false)
+        if let h = guest, city?.stands == true { h.solids(e, self, frame: uniforms); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }
         tally("city")
         e.setDepthStencilState(depthRead)
         e.setVertexBuffer(uniforms, offset: 0, index: 1)

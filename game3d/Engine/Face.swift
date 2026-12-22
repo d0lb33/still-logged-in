@@ -298,9 +298,9 @@ final class FaceModel {
         }
         // the head follows the eyes, a little later and a third of the way
         let e = 1 - exp(-dt / 0.09); met.x += (meet - met.x) * e; met.y += (met.x - met.y) * e
-        let p = toward.map { (place.inverse * V4($0, 1)).xyz }, side: Float = (p?.x ?? 0) < 0 ? -1 : 1, d = Float.pi / 180
-        turn = simd_quatf(angle: (h.x + 13 * side * met.y) * d, axis: V3(0, 0, 1)) * simd_quatf(angle: -h.y * d, axis: V3(1, 0, 0)) * simd_quatf(angle: h.z * d, axis: V3(0, 1, 0))
-        shift = V3(0, 0, 0.0012 * breath)
+        let p = toward.map { (place.inverse * V4($0, 1)).xyz }, side: Float = p.map { simd_clamp($0.x / max(0.01, simd_length(SIMD2($0.x, $0.y))) / 0.4, -1, 1) } ?? 1, d = Float.pi / 180
+        turn = neck.turn * simd_quatf(angle: (h.x + 13 * side * met.y) * d, axis: V3(0, 0, 1)) * simd_quatf(angle: -h.y * d, axis: V3(1, 0, 0)) * simd_quatf(angle: h.z * d, axis: V3(0, 1, 0))
+        shift = neck.shift + V3(0, 0, 0.0012 * breath)
         guard let p, meet > 0 else { return }
         let to = turn.inverse.act(p - file.pivot - shift) + file.pivot
         for (i, b) in file.balls.prefix(2).enumerated() {
@@ -705,6 +705,26 @@ final class FaceModel {
         cabinLight = V3(1, 0.75, 0.45) * (inner * 0.5) + V3(repeating: 0.004) + V3(1, 0.80, 0.55) * (0.12 * roof)
         for i in lamps.indices where !lamps[i].inside { lamps[i].color *= lift }
         airMap = (air.map, air.grid, ground, lift); probes = q
+        prepare(c, view: view, time: time)
+    }
+    /// How the neck is bent for as long as he stands like this; the talking and the nodding come on top. chest, skull: from this head's own space to where his chest and his skull carry it (build/people/NAME_body_contract.json).
+    private var neck = (turn: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), shift: V3())
+    func bow(_ chest: float4x4, _ skull: float4x4) {
+        let m = chest.inverse * skull
+        neck = (simd_quatf(float3x3(m.columns.0.xyz, m.columns.1.xyz, m.columns.2.xyz)), (m * V4(file.pivot, 1)).xyz - file.pivot); turn = neck.turn; shift = neck.shift
+    }
+    func straighten() { bow(matrix_identity_float4x4, matrix_identity_float4x4) }
+    /// The light for somebody who stands in the street. m: the figure in the world.
+    func street(_ c: MTLCommandBuffer, view: FaceView, time: Float, at m: float4x4, chest: float4x4, posts: [V4], air: (map: MTLTexture, grid: V4), ground: Float, probes q: (a: Room, i: Int, b: Room, j: Int, mix: Float), others: [(float4x4, Float)] = []) {
+        stand(); rides = nil; occluders = nil; shirt = false; place = m * chest
+        let here = place.columns.3.xyz
+        lamps.removeAll(keepingCapacity: true)
+        for p in posts where simd_distance_squared(p.xyz, here) < 45 * 45 { lamps.append(FaceLamp(at: p.xyz, color: (p.w > 0.5 ? V3(1, 0.5, 0.17) * 47 : V3(1, 0.36, 0.085) * 24) * (1 - simd_smoothstep(30, 45, simd_distance(p.xyz, here))), size: p.w > 0.5 ? 0.3 : 0.2)) }
+        for (o, on) in others where on > 0 {
+            let at = o.columns.3.xyz + o.columns.2.xyz * 0.68 - o.columns.1.xyz * 2.2, d = here - at, far = simd_length(d), k = simd_dot(d / max(far, 0.1), -o.columns.1.xyz)
+            if far < 60, k > 0.5 { lamps.append(FaceLamp(at: at, color: V3(1, 0.88, 0.70) * 60 * on * pow((k - 0.5) * 2, 6) * (1 - far / 60), size: 0.5)) }
+        }
+        cabinLight = V3(); airMap = (air.map, air.grid, ground, 1); probes = q
         prepare(c, view: view, time: time)
     }
     /// How bright the dashboard and the roof lamp are, for riding: 1 is as in the approved picture.

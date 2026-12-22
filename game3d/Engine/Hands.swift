@@ -335,6 +335,8 @@ final class HandModel {
     func drive(_ car: float4x4, steering: Float, _ dt: Float) {
         seat(car); body = place; moves = nil; touch = nil; wheel(steering, dt)
     }
+    /// Somebody else's hands, on a figure that stands at m (its origin on the ground between the feet, looking along -Y). Every picture, before the light. They lie inside sleeves, so they must not be drawn in front of everything as the player's own are.
+    func other(_ m: float4x4, _ dt: Float) { place = m * float4x4(diagonal: V4(-1, -1, 1, 1)); body = place; close = false; update(dt) }
     private func seat(_ car: float4x4) {
         place = car * float4x4(V4(-1, 0, 0, 0), V4(0, -1, 0, 0), V4(0, 0, 1, 0), V4(0.36, 0.18, 1.18, 1))
         thing = car * float4x4(V4(-1, 0, 0, 0), V4(0, -0.40674, 0.91355, 0), V4(0, 0.91355, 0.40674, 0), V4(0.36, -0.262, 0.878, 1))

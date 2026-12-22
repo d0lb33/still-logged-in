@@ -47,19 +47,43 @@ final class Roam {
         let r = renderer
         Task { [weak self] in
             let f = await Task.detached(priority: .utility) { try? FaceModel(folder: folder, device: r.device, queue: r.queue, library: r.library) }.value
-            Self.sam = f; Self.opening = false
+            let hands = folder.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("city/things/hands_sam")
+            let g = await Task.detached(priority: .utility) { try? HandModel(folder: hands, device: r.device, queue: r.queue, library: r.library) }.value
+            g?.wet = 0.4; Self.grip = g
+            Self.sam = f; Self.opening = false; if let self, self.bystander != nil { self.rise() }
             if let self, self.passenger != nil { self.seatSam(f) }
         }
     }
-    static func forgetSam() { sam = nil }
-    var bystander: Cast?
+    static func forgetSam() { sam = nil; grip = nil }
+    var bystander: Cast? { didSet { rise() } }
+    /// Where chest and skull of a standing figure carry his head, from build/people/sam_body_contract.json, and what his right hand does.
+    static let stance: [String: (chest: float4x4, skull: float4x4, hand: String)] = [
+        "sam_stand": (float4x4(V4(0.99848, -0.01743, -0.05234, 0.00000), V4(0.02370, 0.99228, 0.12170, 0.00000), V4(0.04981, -0.12276, 0.99119, 0.00000), V4(0.05218, -0.18152, 1.65746, 1.00000)),
+            float4x4(V4(0.98907, -0.10396, 0.10453, 0.00000), V4(0.07183, 0.95901, 0.27413, 0.00000), V4(-0.12874, -0.26362, 0.95600, 0.00000), V4(0.01673, -0.21719, 1.61827, 1.00000)), "ear_talk"),
+        "sam_look": (float4x4(V4(0.99848, -0.01743, -0.05234, 0.00000), V4(0.01836, 0.99968, 0.01743, 0.00000), V4(0.05202, -0.01836, 0.99848, 0.00000), V4(0.05439, -0.13009, 1.67762, 1.00000)),
+            float4x4(V4(0.99756, -0.06976, 0.00000, 0.00000), V4(0.06890, 0.98528, -0.15643, 0.00000), V4(0.01091, 0.15605, 0.98769, 0.00000), V4(0.03675, -0.12808, 1.69494, 1.00000)), "phone_read"),
+    ]
+    private static var grip: HandModel?
+    /// The figure in the street gets his own head and the hand with the phone, and gives them back.
+    private func rise() {
+        if let b = bystander, let q = Self.stance[b.thing.replacingOccurrences(of: "_light", with: "")] {
+            city.standing = (b.thing, q.chest); city.beside = Self.sam; Self.sam?.bow(q.chest, q.skull); renderer.guest = Self.grip
+            if let g = Self.grip, g.playing != q.hand { g.play(q.hand) }
+        } else if city.standing != nil {
+            city.standing = nil; renderer.guest = nil
+            Self.sam?.straighten()
+            if passenger == nil { city.beside = nil } else { seatSam(Self.sam) }
+        }
+    }
     /// 0...1: the lamp in the roof of the car; the driver's window wound down.
     var lamp: Float = 0, window: Float = 0, lampGoal: Float = 0, windowGoal: Float = 0
     var look2: P2 { rig.look }
     func height(at p: V3) -> Float { ground.height(P2(p.x, p.y)) }
     /// Beside the driver he is there in full, or a little lighter on a small phone.
     static let seat = Means.size == .small ? "sam_seat_light" : "sam_seat"
-    static let cast = [seat, "sam_stand", "sam_look"]
+    /// Somebody standing in the street: with every thread where there is room for it, else with smaller pictures of the same cloth.
+    static func figure(_ n: String) -> String { Means.size == .large ? n : n + "_light" }
+    static let cast = [seat, figure("sam_stand"), figure("sam_look")]
 
     // from one to the other
     private struct Lens { var eye = V3(), yaw: Float = 0, pitch: Float = 0, roll: Float = 0, fov: Float = 60 }
@@ -599,6 +623,7 @@ final class Roam {
             var m = float4x4(simd_quatf(angle: b.facing, axis: V3(0, 0, 1)))
             m.columns.3 = V4(b.at, 1)
             bodies.append(person(b, m, 0.004))
+            renderer.guest?.other(m, dt)
             marks.append(RoadMark(m: Self.move(m, V3(0, 0, 0.012)) * float4x4(diagonal: V4(0.42, 0.42, 1, 1)), color: V4(0.6, 0, 0, 0)))
         }
         // everybody else
