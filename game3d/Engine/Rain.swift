@@ -161,7 +161,7 @@ final class Rain {
         track(city, eye, now, dt, fresh)
 
         u.eye = V4(eye, now)
-        u.step = V4(gap > 0 && gap < 0.1 ? dt : 1, calm ? 1 : 0, inCar ? 1 : 0, amount)
+        u.step = V4(gap == 0 ? 0 : gap > 0 && gap < 0.1 ? dt : 1, calm ? 1 : 0, inCar ? 1 : 0, amount)
         u.ahead = V4(ahead.x, ahead.y, sin(shot.pitch), wanted >= 10000 ? 1 : wanted >= 8000 ? 0.75 : 0.5)
         u.go = V4(go, Float(Self.lidCells))
         u.gust = V4(carried.x, carried.y, wind.x, wind.y)

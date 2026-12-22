@@ -412,7 +412,7 @@ kernel void rainPond(uint2 i [[thread_position_in_grid]], constant RainU &q [[bu
     uint l = i.y * N + (i.x + N - 1) % N, r = i.y * N + (i.x + 1) % N, d = ((i.y + N - 1) % N) * N + i.x, u = ((i.y + 1) % N) * N + i.x;
     half4 L = a[l], R = a[r], D = a[d], U = a[u];
     float hl = L.w > 0 ? float(L.x) : h, hr = R.w > 0 ? float(R.x) : h, hd = D.w > 0 ? float(D.x) : h, hu = U.w > 0 ? float(U.x) : h;     // the shore throws a wave back
-    float dt = q.step.x, k = 1 / q.pond.z;
+    float dt = q.step.x > 0.1 ? 1.0 / 60 : min(q.step.x, 1.0 / 30), k = 1 / q.pond.z;      // a longer step than 1/19 s and the waves grow instead of dying away
     if (bed > 0 && q.was.z >= 0) {
         float speed = 9.81 * (bed + 0.004);
         v += dt * (speed * (hl + hr + hd + hu - 4 * h) * k * k - 1.1 * v - 0.6 * h);
