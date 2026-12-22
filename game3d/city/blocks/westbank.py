@@ -543,4 +543,5 @@ Q.thrift({"Neon dead": "Paint dark", "Neon white": "Lantern mantle", "Neon amber
           "Brick red": "Brick soot", "Street rubber": "Paint dark", "Tyre": "Paint dark", "Drain iron": "Ironwork", "Works light": "Curtain lit", "Street cold tube": "Lantern mantle", "Street bark": "Old timber", "Street bark dark": "Old timber", "Street earth": "Old timber"})
 Q.look()
 Q.tally()
+import _lamps; _lamps.night()
 finish()

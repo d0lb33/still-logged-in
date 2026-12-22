@@ -137,4 +137,5 @@ if "WHO" in __import__('os').environ:
     for o in bpy.context.scene.objects:
         if o.type == 'MESH': c[(o.data.name, o.get('reach', 0))] += B.tris([o]); q[(o.data.name, o.get('reach', 0))] += 1
     for k, v in c.most_common(70): print('WHO', k, q[k], v)
+import _lamps; _lamps.night()
 finish()

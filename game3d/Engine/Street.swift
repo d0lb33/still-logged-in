@@ -217,7 +217,9 @@ final class Street {
             let p = parts[i]
             if let shown, shown[i >> 5] & (1 << UInt32(i & 31)) == 0 { return }
             if inCity, Renderer.outside(p.lo, p.hi, view) { return }
-            let level = inCity && Self.chunks.contains(p.name) ? City.level(simd_length(simd_max(simd_max(p.lo - eye, eye - p.hi), .zero)), mirrored ? 0.36 : 1) : 0
+            let far = simd_length(simd_max(simd_max(p.lo - eye, eye - p.hi), .zero))
+            if inCity, mirrored, far > 120 || simd_length(p.hi - p.lo) < far * 0.05 { return }
+            let level = inCity && Self.chunks.contains(p.name) ? City.level(far, mirrored ? 0.36 : 1) : 0
             let (list, at, count) = level == 0 || light == nil ? (mesh!, p.indices, p.count) : (light!, p.lite[level - 1].at, p.lite[level - 1].count)
             guard count > 0 else { return }
             drawn += count / 3; calls += 1

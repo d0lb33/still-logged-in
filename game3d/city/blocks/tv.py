@@ -456,4 +456,5 @@ merge({"Brick buff": "Brick common", "Verdigris": "Paint colour", "Neon dead": "
 day()
 report("tv")
 exec(os.environ.get("EXTRA", ""))
+import _lamps; _lamps.night()
 finish()

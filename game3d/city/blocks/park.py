@@ -662,4 +662,5 @@ for o in drains:                                               # every other gul
     if spots.index((round(o.matrix_world.translation.x, 1), round(o.matrix_world.translation.y, 1))) % 2:
         bpy.data.objects.remove(o)
 thin_trees(); fade(drain=60, plate=45, grate=45, manhole=60)
+import _lamps; _lamps.night()
 done({"Paint colour": "Park green", "Stucco red": "Brick soot", "Park lantern": "Park lantern"})

@@ -642,4 +642,5 @@ Q.thin({"Street hydrant": 90, "Street skip": 170, "Street tree": 220, "Street sh
 Q.thrift()
 Q.look()
 Q.tally()
+import _lamps; _lamps.night()
 finish()

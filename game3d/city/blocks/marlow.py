@@ -392,5 +392,6 @@ shot("walk", (-41.0, -1.6, 1.76), (-20, -1.2, 3.2), 20)
 shot("above", (-62, -26, 46), (-20, 20, 3), 28)
 shot("aboven", (16, 78, 46), (-8, 26, 5), 28)
 shot("roofs", (-20, 26, 74), (-20, 26.5, 0), 24)
+import _lamps; _lamps.night()
 close({"Neon pink": "Neon red", "Neon blue": "Neon teal", "Neon green": "Neon teal", "Neon amber": "Neon white", "Concrete": "Limestone", "Corrugated": "Zinc", "Verdigris": "Shop paint green", "Slate": "Tar roof", "Body paint (0.085, 0.018, 0.014)": "Paint colour", "Shop art unlit": "Shop art", "Street bark": "Old timber", "Street earth": "Old timber", "Brick buff": "Brick common",
        "Street cold tube": "Shop cold tube", "Yard bulb": "Lantern mantle", "Drain iron": "Ironwork", "Lantern glass": "Window glass", "Shop brass": "Paint cream"})
