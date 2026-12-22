@@ -302,6 +302,7 @@ for f, g, about in (("setts", -11, "Wet stone setts"), ("concrete", -12, "Concre
 SHOTS["step_setts_wet"] = F(tread("setts", True), "Wet stone setts, shoe full of rain", 8, -11, group="step")
 for f in ("boards", "terrazzo", "carpet", "pavement", "metal"): SHOTS["scuff_" + f] = F(scuff(f, f in ("terrazzo", "pavement")), f"Turning or stopping on {f}", 4, -16, group="step")
 for f in ("asphalt", "pavement"): SHOTS["run_" + f] = F(tread(f, True, "run"), f"Running on wet {f}", 8, -7, group="step")
+SHOTS.update(__import__("touch").shots(F))      # the things in the rooms
 
 
 def shots_make(job):

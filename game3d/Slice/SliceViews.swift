@@ -248,6 +248,7 @@ private struct Lock: View {
                 .contentShape(Rectangle()).onTapGesture { withAnimation { asking = true } }.accessibilityAction(named: "Unlock") { asking = true }
             }
         }
+        .onAppear { if slice.tries > 0 { asking = true } }                              // back from looking for the number: straight to the numbers
     }
     private func notice(_ a: String, _ b: String, _ c: String) -> some View {
         HStack { VStack(alignment: .leading) { Text(a).font(.system(.body, weight: .semibold)); Text(b).font(.footnote) }; Spacer(); Text(c).font(.caption) }
@@ -258,7 +259,8 @@ private struct Lock: View {
             Text(slice.knowing || slice.tries == 0 ? "Enter passcode" : "Wrong passcode").font(.system(.title3, weight: .medium))
             HStack(spacing: 20) { ForEach(0..<4, id: \.self) { i in Circle().fill(i < slice.digits.count ? .white : .clear).overlay(Circle().stroke(.white, lineWidth: 1.5)).frame(width: 14, height: 14) } }
                 .accessibilityElement().accessibilityLabel("\(slice.digits.count) of 4 numbers")
-            if let q = slice.subtitle { Said(q: q).frame(maxWidth: 260) } else { Color.clear.frame(height: 34) }
+            Group { if let q = slice.subtitle { Said(q: q) } else { Text(slice.hint ?? "").font(.callout) } }.multilineTextAlignment(.center).frame(maxWidth: 280, minHeight: 60)
+            if slice.canGiveUp { Button("Enter my birthday") { slice.enterBirthday() }.font(.system(.body, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 20).frame(minHeight: 48).background(.white.opacity(0.2), in: Capsule()) }
         }
         let k: CGFloat = wide ? 58 : 74
         let keys = VStack(spacing: wide ? 8 : 14) {

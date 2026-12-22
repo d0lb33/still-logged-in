@@ -3,6 +3,7 @@
   "title": "The Last Showing",
   "version": "1.0",
   "engine": 1,
+  "labels": { "upstairs/booth.phone": "Maya’s phone", "upstairs/jamb": "Marks on the door frame" },
   "start": { "room": "kitchen", "spot": "wake" },
   "title3d": { "room": "street", "spot": "arrive" },
   "opening": [{ "room": "house", "spot": "enter" }, { "room": "alley", "spot": "back" }, { "room": "kitchen", "spot": "door" }],

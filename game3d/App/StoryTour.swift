@@ -12,6 +12,11 @@ extension Tour {
             try? FileManager.default.createDirectory(at: Slice.file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? JSONEncoder().encode(s).write(to: Slice.file)
         }
+        if from == "touch" {                                                       // every thing in the lobby and upstairs, touched with a finger, all night long
+            var s = Slice.Saved(); s.beat = .marlow; s.rang = true; s.declined = true; s.crossed = true
+            try? FileManager.default.createDirectory(at: Slice.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? JSONEncoder().encode(s).write(to: Slice.file)
+        }
         if from == "rooms" { runRooms(); return }
         if from == "walk" { await runWalk(); return }
         if from == "visit" {                                                       // from "Explore the city", through the doors and out again
@@ -75,6 +80,84 @@ extension Tour {
         }
         func spot(_ n: String) -> SIMD2<Float>? { g.world.places[g.room]?.meta.spots[n].map { SIMD2($0.at.x, $0.at.y) } }
 
+        /// Stands where a person could, looks at it, and taps the middle of it.
+        func reach(_ key: String, _ c: SIMD3<Float>, _ far: Float) async -> Bool {
+            var places: [(Float, SIMD3<Float>)] = []
+            for d in stride(from: Float(0.6), through: far + 0.2, by: 0.15) { for k in 0..<24 {
+                let a = Float(k) / 24 * 2 * .pi, x = c.x + sin(a) * d, y = c.y + cos(a) * d
+                for z in stride(from: c.z - 2.6, through: c.z, by: 0.4) { if let f = g.world.floor(SIMD3(x, y, z), step: 0.25), f.clear > 0.3, f.place.name == g.room { places.append((abs(d - 1.0) - min(f.clear, 0.5), SIMD3(x, y, f.z))) } }
+            } }
+            for (_, p) in places.sorted(by: { $0.0 < $1.0 }).prefix(160) {
+                g.at = p
+                let d = simd_normalize(c - (p + SIMD3(0, 0, Game.eyeHeight))); g.yaw = atan2(d.x, d.y); g.pitch = asin(d.z)
+                guard let q = g.screen(c) else { continue }
+                g.face(c, over: 0.05)                                           // or the last look would go on turning the head
+                switch g.pick(q) {
+                case .use(let r, let u)?: if "\(r)/\(u.id)" == key { return true }
+                case .leaf(let l)?: if "\(l.place)/\(l.use)" == key { return true }
+                default: break
+                }
+            }
+            return false
+        }
+        var answered = 0, missed: [String] = []
+        /// Times over, until it has nothing left to say, and once more.
+        func finger(_ key: String, _ round: String, picture: Bool) async {
+            let p = key.split(separator: "/").map(String.init)
+            var c = g.world.places[p[0]]?.meta.uses.first { $0.id == p[1] }?.center, far = g.world.places[p[0]]?.meta.uses.first { $0.id == p[1] }?.reach ?? 1.6
+            if c == nil, let l = g.world.leaves.values.filter({ $0.place == p[0] && $0.use.hasPrefix(p[1]) }).min(by: { $0.info.name < $1.info.name }) { let (a, b) = l.line; c = (a + b) / 2 + SIMD3(0, 0, 1.1); far = 1.4 }
+            guard let c, g.room == p[0] else { print("! not here:", key, g.room); missed.append(key); return }
+            let real = g.world.leaves.values.filter { $0.place == p[0] && $0.use.hasPrefix(p[1]) }.min { $0.info.name < $1.info.name }.map { "\($0.place)/\($0.use)" } ?? key
+            guard await reach(real, c, far) else { print("! cannot be touched:", round, key); missed.append(key); return }
+            for n in 1...3 {
+                await until("quiet for \(key)", 30) { s.quiet && g.hands == nil }
+                let before = s.s.said
+                let again = await reach(real, c, far); await pass(0.1)
+                guard let q = g.screen(c) else { print("! lost sight of it:", round, key, "reached again", again, "at", g.at, "yaw", g.yaw, "pitch", g.pitch, "thing", c); missed.append(key); return }
+                let hit = g.tap(q); await pass(0.4)
+                let caption = s.caption ?? ""
+                if picture, n == 1 { await until("something said", 3) { s.subtitle != nil || s.caption != nil }; await pass(0.7); await snap("touch \(round) \(p[1])") }
+                await until("said", 20) { s.quiet }; await pass(0.2)
+                let new = s.s.said.subtracting(before)
+                print("  touch \(round) \(key) #\(n) hit \(hit ?? "nothing") said \(new.sorted()) caption \(caption)")
+                if hit == nil { missed.append(key) }
+                if g.hands != nil { g.putDown(); await until("put down", 3) { g.hands == nil } }
+                if new.isEmpty { break }
+            }
+            answered += 1
+        }
+        if from == "touch" {
+            let want = UserDefaults.standard.string(forKey: "only")
+            let all = Thing.all.keys.sorted().filter { k in want == nil || want!.split(separator: ",").contains { k.contains($0) } }, lobby = all.filter { $0.hasPrefix("lobby/") }, up = all.filter { $0.hasPrefix("upstairs/") }
+            let climb = ["latch", "hoist", "well", "mopsink"].map { "upstairs/" + $0 }
+            func enter(_ room: String, _ spot: String) async { g.begin(at: room, spot: spot); await pass(0.3); await until(room, 30) { g.room == room && !g.hud.loading && !g.travelling && !s.black }; await pass(1.5) }
+            await until("the lobby", 30) { s.inRooms && !s.black && !g.hud.loading }; await pass(2); await snap("touch start")
+            for k in lobby { await finger(k, "1", picture: true) }
+            // A call, and a hand on something while she rings: the thing answers and nobody talks over the phone.
+            s.call(); await until("ringing", 9) { s.line == .calling }; await pass(3); _ = await reach("lobby/bell", SIMD3(-0.35, 7.1, 1.19), 1.6); let had = s.s.said.count; if let q = g.screen(SIMD3(-0.35, 7.1, 1.19)) { print("during a call:", g.tap(q) ?? "nothing", "still calling", s.line == .calling, "said nothing", s.s.said.count == had) }
+            s.hangUp(); await pass(1)
+            await enter("upstairs", "stairs")
+            for k in climb where all.contains(k) { await finger(k, "1", picture: true) }
+            print("dark yet:", s.s.dark)
+            if !s.s.dark { await enter("upstairs", "landing"); await until("the battery", 20) { s.s.dark }; await until("quiet", 30) { s.quiet && s.hint != nil } }
+            await snap("touch dark")
+            for k in up where !climb.contains(k) { await finger(k, "2 dark", picture: true) }
+            await enter("upstairs", "booth"); g.touch(thing: "upstairs/booth.phone"); await until("her phone", 10) { s.screen == .maya }; await pass(6); await snap("touch lock")
+            func type(_ d: String) async { for c in d { s.press(String(c)); await pass(0.2) }; await pass(0.5) }
+            for (n, d) in ["1234", "0000", "1111", "2512"].enumerated() { await type(d); await until("it is empty", 5) { s.digits.isEmpty }; await pass(1.5); await snap("touch wrong \(n + 1)"); print("wrong \(n + 1): open", s.s.unlocked, "button", s.canGiveUp, "tries", s.tries); await until("quiet lines", 20) { s.subtitle == nil } }
+            await pass(20); print("left alone for 20 s: open", s.s.unlocked, "digits", s.digits.count)
+            s.screen = .none; await pass(1); await snap("touch put down"); if all.contains("upstairs/jamb") { await finger("upstairs/jamb", "3 by her phone", picture: true) }
+            g.touch(thing: "upstairs/booth.phone"); await pass(1); s.enterBirthday(); await pass(1.3); await snap("touch the button"); await until("open", 9) { s.s.unlocked }; await until("the recording", 20) { s.s.said.contains("j.left") && s.subtitle == nil }; await pass(1); await snap("touch open")
+            for (n, t) in [("fall", 474.0), ("back", 540), ("speakers", 784)] { await until("free", 40) { s.subtitle == nil }; s.seek(t); if !s.playing { s.toggle() }; await until("heard \(n)", 60) { s.s.heard.contains(n) }; if n == "fall" { await until("slip", 20) { s.s.said.contains("j.slip") }; await pass(3) } }
+            await until("he rings", 60) { s.incoming }; s.answer(); await until("he hangs up", 40) { !s.incoming }; await until("the street next", 20) { s.s.beat == .street && s.quiet }; await pass(6); g.hud.torch = true
+            for k in up where !climb.contains(k) { await finger(k, "4 after", picture: Thing.all[k]?.late != nil) }
+            await enter("upstairs", "stairs"); for k in climb where all.contains(k) { await finger(k, "4 after", picture: false) }
+            await enter("lobby", "stairdoor"); g.hud.torch = true; await pass(1)
+            for k in lobby { await finger(k, "4 after", picture: Thing.all[k]?.late != nil) }
+            print("answered:", answered, "missed:", Set(missed).sorted())
+            print("never said:", Thing.all.values.flatMap { $0.lines + [$0.late?.line].compactMap { $0 } }.filter { !s.s.said.contains($0) }.sorted())
+            Slice.forget(); exit(0)
+        }
         if s.visiting {
             await until("the lobby", 20) { s.inRooms && !s.black && !g.hud.loading }; await pass(2); await snap("visit"); print("inside:", g.room, g.at)
             _ = await walk(to: SIMD2(0, 5)); g.yaw += 1.2; await pass(1); await snap("visit lobby"); _ = await walk(to: SIMD2(0, 1.4))
@@ -90,8 +173,8 @@ extension Tour {
             s.call(); await until("ringing", 9) { s.line == .calling }; await pass(6); await snap("first call")
             await until("heard inside", 30) { s.window }; await pass(1); await snap("heard inside"); s.wind()
             await until("declined", 30) { s.s.declined }; await snap("declined again")
-            await until("the key", 30) { s.s.said.contains("j.key") }; await pass(1)
-            stage.city!.roam.getOut(); await pass(3); await snap("out of the car")
+            await until("they say so", 30) { s.s.declined && s.hint?.hasPrefix("Get out") == true }; await pass(1); await snap("get out")
+            stage.city!.roam.getOut(); await pass(3); await snap("out of the car"); await until("the key", 30) { s.s.said.contains("j.key") }; await until("said", 20) { s.subtitle == nil }
             let r = stage.city!.roam
             print("on foot at", r.at)
             if !(await walk(to: SIMD2(5.6, -3.4), most: 12)) { r.stand(SIMD2(3, -3.4), facing: -1) }
@@ -113,15 +196,22 @@ extension Tour {
             print("through the stair door on foot:", g.room == "upstairs", g.at)
             if g.room != "upstairs" { g.begin(at: "upstairs", spot: "stairs") }
             await until("stairs", 4) { g.room == "upstairs" && !g.hud.loading }; await pass(3); await snap("stairs")
-            s.call(); await pass(6); await snap("stairs ringing"); await until("off the phone", 40) { s.line == .idle }
+            s.call(); await pass(6); await snap("stairs ringing"); await until("off the phone", 60) { s.line == .idle }
             g.begin(at: "upstairs", spot: "landing"); await until("the battery", 20) { s.s.dark }; await pass(0.6); await snap("phone dies"); await pass(6); await snap("only light")
         }
         if s.s.beat == .marlow || s.s.beat == .booth {
             await until("rooms", 5) { s.inRooms && !g.hud.loading && !s.black }
             g.begin(at: "upstairs", spot: "booth"); await pass(4); await snap("booth")
             g.touch(thing: "upstairs/booth.phone"); await until("her phone", 10) { s.screen == .maya }; await pass(4); await snap("her lock screen")
-            for d in ["1", "2", "3", "4"] { s.press(d); await pass(0.2) }
-            await pass(1.4); await snap("wrong"); await until("ready", 20) { !s.knowing && s.digits.isEmpty }
+            let first = UserDefaults.standard.bool(forKey: "first")                 // -first YES: right at the first try
+            if !first {
+                for d in ["1", "2", "3", "4"] { s.press(d); await pass(0.2) }
+                await pass(1.4); await snap("wrong"); await until("ready", 20) { s.subtitle == nil && s.digits.isEmpty }
+                for d in ["1", "2", "2", "5"] { s.press(d); await pass(0.2) }
+                await pass(2); await snap("wrong again"); await until("ready", 20) { s.subtitle == nil && s.digits.isEmpty }; await pass(1); await snap("the plain hint"); print("still locked:", !s.s.unlocked)
+                s.screen = .none; await pass(1); await snap("phone put down"); _ = await walk(to: SIMD2(-7.3, 8.75), most: 12); g.touch(thing: "upstairs/jamb"); await pass(2.5); await snap("the door frame"); await until("said", 20) { s.quiet }
+                g.touch(thing: "upstairs/booth.phone"); await pass(1.5)
+            }
             for d in ["0", "9", "2", "8"] { s.press(d); await pass(0.2) }
             await until("open", 5) { s.s.unlocked }; await pass(4); await snap("the recording")
             func hear(_ n: String, _ t: Double) async { await until("free", 40) { s.subtitle == nil }; s.seek(t); if !s.playing { s.toggle() }; await pass(5); await snap("tape \(n)"); await until("heard \(n)", 40) { s.s.heard.contains(n) } }
@@ -149,6 +239,23 @@ extension Tour {
                 r.rig.toward = SIMD2(1.25, -0.02); await pass(1.6); await snap("beside a"); await until("talking", 12) { s.subtitle?.who == "Sam" }; await pass(0.5); await snap("beside b"); await pass(0.4); await snap("beside c")
                 r.rig.toward = SIMD2(0.7, -0.1); await pass(1.2); await snap("beside d"); r.rig.toward = nil
             } else { print("! nobody beside") }
+            if UserDefaults.standard.bool(forKey: "sights") {                         // -sights YES: the horn, then past every place he has something to say about
+                await until("quiet", 60) { s.quiet }; r.horn = true; await pass(0.4); r.horn = false; await until("he says so", 6) { s.subtitle?.who == "Sam" }; print("horn:", s.subtitle?.text ?? "nothing"); await snap("horn")
+                let talked = clock + 420                                            // everything else he has to say first
+                while clock < talked, s.s.done.count < 3 || !s.quiet { if s.choices { s.choose(.go) }; if s.hint?.hasPrefix("There is something") == true, !s.s.heard.contains("seven") { s.playSeven(); await pass(14) }; await tick() }
+                print("talked out:", s.s.done.count, "quiet", s.quiet, "beat", s.s.beat)
+                for (id, p, far, name) in Slice.sights {
+                    var seen = false
+                    for (k, turn) in (0..<24).map({ ($0, Float($0) * .pi / 4) }) where !seen && !s.s.said.contains(id) {
+                        r.travel(to: p - SIMD2(sin(turn), cos(turn)) * far * [0.6, 0.85, 0.4][k / 8]); await until("the city there", 20) { r.black < 0.05 }
+                        await until("he has thought", 30) { s.quiet }; for _ in 0..<270 where !s.s.said.contains(id) { await tick() }
+                        let q = SIMD2(r.car.position.x, r.car.position.y), d = p - q; seen = s.s.said.contains(id)
+                        print("  \(id) try \(k): \(Int(simd_length(d))) m off, \(Int((atan2(d.x, d.y) - r.car.yaw) * 57.3)) degrees, said \(seen), caption \(s.caption ?? "")")
+                        if seen { await pass(0.6); await snap(name) }
+                    }
+                }
+                exit(0)
+            }
             let plan: [Slice.Way] = (UserDefaults.standard.string(forKey: "plan") ?? "") == "press" ? [.press, .go, .press, .press, .go, .press, .go] : [.go, .go, .play, .press]
             var k = 0
             let end = clock + 700
