@@ -71,13 +71,24 @@ def face(a, lean=0.0):
 
 
 def everything(who, only=()):
-    g = Grip(who); print({d: np.round(r, 1).tolist() for d, r in g.rad.items()}); path = OUT / f"grip_{who}.json"; o = json.load(open(path)) if path.exists() else {}; K = np.nan; long = 1.0 if who == "jules" else 1.06; x, y, z = np.eye(3); want = lambda n: (not only or n in only) and not print(n)
-    ph = dict(index=(30, 40, 22, 6), middle=(38, 52, 28, 0), ring=(42, 56, 30, -4), little=(44, 54, 30, -10), thumb=(4, 12, 6, 12, 14), cup=8); half = lambda q: dict(q)
-    if want("phone"):
+    """With hands/grips_WHO.json there, those are the holds the game uses: they are taken as they are, and only grips asked for by name are found afresh."""
+    path, agreed = OUT / f"grip_{who}.json", Path(__file__).with_name(f"grips_{who}.json")
+    if agreed.exists() and (not only or not path.exists()):
+        path.write_text(agreed.read_text())
+        if not only: print("taken from", agreed.name); return
+    g = Grip(who); print({d: np.round(r, 1).tolist() for d, r in g.rad.items()}); o = json.load(open(path)) if path.exists() else {}; K = np.nan; stands = PEOPLE[who]["set"] == "stands"; only = only or (("ear", "phone") if stands else ()); x, y, z = np.eye(3); want = lambda n: (not only or n in only) and not print(n)
+    ph = dict(index=(30, 40, 22, 6), middle=(38, 52, 28, 0), ring=(42, 56, 30, -4), little=(44, 54, 30, -10), thumb=(4, 12, 6, 12, 14), cup=8)
+    if want("phone") and not stands:
         q = dict(index=(26, 40, 22, 6), middle=(30, 50, 28, 0), ring=(34, 54, 30, -4), little=(40, 54, 30, -9), thumb=(-6, 22, 6, 10, 14), cup=10)
         o["phone"] = g.solve("phone", q, face(40, -24), (2, -42, 88), touch=[("middle.tip", -0.6, 1.5), ("ring.tip", -0.6, 1.5), ("little.tip", -0.6, 1.2), ("index.tip", -0.4, 0.8), ("palm:24,34", -0.8, 0.8)],
             near=[("index.tip", (-36, 34, K), 0.8), ("middle.tip", (-37, 12, 1), 0.9), ("ring.tip", (-37, -9, 1), 0.9), ("little.tip", (-37, -30, 1), 0.8), ("thumb.tip", (12, 4, 11), 1.4), ("palm:24,34", (30, -50, K), 0.6)], seeds=6, free=(0.9, 1.1))
-    if want("ear"): o["ear"] = g.solve("phone", ph, face(16, 0), (4, -34, 92), touch=[("index.tip", -0.6, 1.2), ("middle.tip", -0.8, 1.5), ("ring.tip", -0.8, 1.5), ("little.tip", -0.6, 1.0), ("thumb.tip", -0.8, 1.5)], near=[("thumb.tip", (36.5, 14, 0), 1.2), ("index.tip", (-35, 38, -2), 1.2), ("middle.tip", (-37, 14, 0), 1.2), ("ring.tip", (-37, -8, 0), 1.2), ("little.tip", (-37, -28, 0), 1.0)], seeds=3)
+    if stands and want("ear"):                                             # held at the ear by its edges: fingertips along the far one, the thumb along the near one
+        q = dict(index=(26, 40, 24, 2), middle=(32, 50, 30, 0), ring=(38, 54, 32, -3), little=(46, 50, 30, -8), thumb=(2, 26, 0, 12, 8), cup=8)
+        o["ear"] = g.solve("phone", q, face(22, 0), (2, -44, 100), touch=[("index.tip", -0.6, 1.6), ("middle.tip", -0.8, 1.6), ("ring.tip", -0.8, 1.6), ("little.tip", -0.6, 1.3), ("thumb.tip", -0.8, 1.6), ("palm:24,34", -0.6, 0.9)], near=[("thumb.tip", (37, 18, 0), 1.0), ("index.tip", (-37, 40, -2), 0.9), ("middle.tip", (-37, 16, 0), 0.9), ("ring.tip", (-37, -8, 0), 0.9), ("little.tip", (-37, -30, 0), 0.8)], seeds=8, free=(1.0, 1.2))
+    elif want("ear"): o["ear"] = g.solve("phone", ph, face(16, 0), (4, -34, 92), touch=[("index.tip", -0.6, 1.2), ("middle.tip", -0.8, 1.5), ("ring.tip", -0.8, 1.5), ("little.tip", -0.6, 1.0), ("thumb.tip", -0.8, 1.5)], near=[("thumb.tip", (36.5, 14, 0), 1.2), ("index.tip", (-35, 38, -2), 1.2), ("middle.tip", (-37, 14, 0), 1.2), ("ring.tip", (-37, -8, 0), 1.2), ("little.tip", (-37, -28, 0), 1.0)], seeds=3)
+    if stands and want("phone"):                                            # lowered to read: the same hold, the thumb over the glass
+        w = o["ear"]; q = dict(w["fingers"], cup=w["cup"]); q["thumb"] = (4, 30, -14, 24, 14)
+        o["phone"] = g.solve("phone", q, A(w["R"]), A(w["at"]), touch=[("index.tip", -0.6, 1.4), ("middle.tip", -0.8, 1.6), ("ring.tip", -0.8, 1.6), ("little.tip", -0.6, 1.3), ("palm:24,34", -0.6, 0.9), ("thumb.tip", 4.0, 1.2)], near=[("index.tip", (-37, 40, -2), 0.7), ("middle.tip", (-37, 16, 0), 0.8), ("ring.tip", (-37, -8, 0), 0.8), ("little.tip", (-37, -30, 0), 0.7), ("thumb.tip", (16, 16, 8), 1.4)], seeds=5, free=(0.5, 0.7), stiff=1.6)
     if want("key"): o["key"] = g.solve("key", dict(index=(48, 62, 34, 4), middle=(60, 74, 40, 0), ring=(66, 78, 42, -3), little=(68, 74, 42, -6), thumb=(6, 16, 10, 14, 18), cup=6), np.stack([y, z, x], 1), (28, -46, 96), touch=[("thumb.tip", -0.7, 2), ("index.mid.side", -0.4, 2)], near=[("thumb.tip", (0, -1, 2), 1.6), ("index.mid.side", (0, -2, -2), 1.6)], seeds=5, free=(1.8, 1.6))
     if want("wheel"): o["wheel"] = g.solve("wheel", dict(index=(56, 66, 36, 5), middle=(60, 68, 38, 0), ring=(62, 68, 38, -4), little=(60, 64, 36, -9), thumb=(6, -4, 0, 10, 14), cup=6), np.stack([x, -y, -z], 1), (0, -28 - 187, 80), touch=[("index.tip", -0.6, 1), ("middle.tip", -0.6, 1.2), ("ring.tip", -0.6, 1.2), ("little.tip", -0.6, 1), ("index.mid", -0.4, 0.8), ("middle.mid", -0.4, 0.8), ("ring.mid", -0.4, 0.8), ("little.mid", -0.4, 0.8), ("palm:12,78", -0.6, 1.2), ("palm:-16,76", -0.6, 1.2), ("thumb.tip", -0.5, 1.2)], seeds=3, free=(0.7, 0.8))
     if want("wall"): o["wall"] = g.solve("wall", dict(index=(-8, 8, 4, 9), middle=(-8, 8, 4, 0), ring=(-8, 8, 4, -6), little=(-8, 8, 4, -16), thumb=(-6, 16, 0, 2, 0), cup=0), np.stack([x, -z, y], 1), (0, -17, 60), touch=[(d + ".tip", -0.8, 1.2) for d in DIG] + [("palm:-14,24", -1.0, 1.2), ("palm:22,40", -1.0, 1.2), ("palm:-10,78", -0.6, 1.0), ("palm:14,80", -0.6, 1.0)], free=(0.5, 0.6))
@@ -88,7 +99,10 @@ def everything(who, only=()):
     if want("pick"):                                                              # off a desk by its right edge: thumb on the glass, two fingers under it
         zh = unit(A([-0.85, 0.5, 0.0])); yh = A([0.3, 0.5, -0.8]); yh = unit(yh - zh * (yh @ zh)); R = np.stack([np.cross(yh, zh), yh, zh]); q = dict(index=(30, 30, 14, 4), middle=(32, 34, 16, 0), ring=(38, 40, 20, -4), little=(46, 46, 24, -9), thumb=(16, 14, 8, 10, 12), cup=8); x0 = A([*[v for d in DIG[1:] for v in q[d]], *q["thumb"], 8], float); m = [g.mark(k) for k in ("index.tip", "middle.tip", "thumb.tip")]; tp = g.place(x0, A(m))[0]; print(np.round(tp)); at = (tp[0] + tp[1]) / 2 - R @ A([20, 6, -4.5])
         o["pick"] = g.solve("phone", q, R, at, touch=[("thumb.tip", -0.8, 2.0), ("index.tip", -0.7, 1.8), ("middle.tip", -0.7, 1.8), ("ring.tip", -0.4, 0.8)], near=[("thumb.tip", (23, 6, 4), 1.6), ("index.tip", (19, 15, -4), 1.6), ("middle.tip", (19, -4, -4), 1.6), ("ring.tip", (23, -22, -4), 0.8)], seeds=6, free=(1.0, 1.2))
+    if want("side"):                                                              # one of two hands on a phone held sideways: its foot in the web of the thumb, the thumb over the glass, the fingers fanned behind it. The other hand is the mirror picture. Starts from the best of 24 tries
+        q = dict(index=(66.505, 3.218, 2.884, 5.444), middle=(63.07, 0.003, -3.481, -0.059), ring=(59.621, -0.0, -5.854, -0.421), little=(63.037, 25.394, 14.718, -2.311), thumb=(10.053, 40.177, -21.697, 24.133, 78.0), cup=10.71)
+        o["side"] = g.solve("phone", q, A([[0.718, -0.694, 0.045], [-0.298, -0.366, -0.881], [0.628, 0.62, -0.47]]), (-10.825, -86.828, 108.557), touch=[("index.tip", -0.6, 1.5), ("middle.tip", -0.7, 1.5), ("ring.tip", -0.7, 1.5), ("little.tip", -0.6, 1.4), ("palm:28,60", -0.8, 1.6), ("thumb.tip", 3.5, 1.2)], near=[("thumb.tip", (-14, -63, 7.5), 4.0), ("palm:28,60", (K, -73.4, K), 1.2)], free=(0.1, 0.2), stiff=1.3)
     json.dump(o, open(path, "w"), indent=1)
 
 
-if __name__ == "__main__": everything((sys.argv[1:] or ["jules"])[0], sys.argv[2:])
+if __name__ == "__main__": everything(asked(), sys.argv[2:])

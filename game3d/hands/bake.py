@@ -1,4 +1,4 @@
-"""Works out what bending and gripping do to the skin, once, for the engine. hands/bake.py WHO -> build/hands/bake_WHO.npz
+"""Works out what bending and gripping do to the skin, once, for the engine. hands/bake.py WHO [grip,grip: only those again] -> build/hands/bake_WHO.npz
   joints: for each joint, how the skin differs from plain bone-following at a half bend and a full one
   grips:  what is left over in each grip, with the pads pressed flat, and how much light each point still sees (with the thing there)"""
 import ctypes, subprocess, sys, time
@@ -40,21 +40,24 @@ def share(f):
 
 
 if __name__ == "__main__":
-    who = sys.argv[1]; names = sys.argv[2].split(",") if len(sys.argv) > 2 else None; f = Flesh(who); bi, bw, f.W = four(f.W); S = share(f); n = len(f.V); t0 = time.time(); D = {}; rest = Bends(f.J, f.R, f.tip); import json
-    # one kind of joint at a time, every finger at once
-    for kind, j in (("knuckle", 0), ("middle", 1), ("end", 2)):
-        for half in (0, 1):
-            T = np.tile(np.eye(3), (19, 1, 1)); ang = np.zeros(19)
-            for q in DIG[1:]: b = FIRST[q] + j; a = KEYS[kind][half]; T[b] = turn(f.R[b], a - rest.rest[q][j]); ang[b] = a
-            if j: b = 4 + j; a = THUMB[kind][half]; T[b] = turn(f.R[b], a - rest.rest["thumb"][2 + j]); ang[b] = a
-            O = f.solve(T, ang=ang, its=32); d = f.bind(O, f.M, f.t)
-            for k, q in enumerate(DIG):
-                if q == "thumb" and not j: continue
-                D[(FIRST[q] + j, half)] = d * S[:, k:k + 1]
-            print(kind, half, round(time.time() - t0), "s", flush=True)
-    for i, (nm, ax, a) in enumerate(WRIST): T = np.tile(np.eye(3), (19, 1, 1)); T[1] = about(ax, rad(a)); O = f.solve(T, ang=np.zeros(19), its=32); d = f.bind(O, f.M, f.t); D[(19 + i, 0)] = d * 0.5; D[(19 + i, 1)] = d; print(nm, flush=True)
-    for i, (nm, c, a) in enumerate(ROOT): T = np.tile(np.eye(3), (19, 1, 1)); T[4] = about(f.R[4][:, c], rad(a)); O = f.solve(T, ang=np.zeros(19), its=32); d = f.bind(O, f.M, f.t); D[(21 + i, 0)] = d * 0.5; D[(21 + i, 1)] = d; print(nm, a, flush=True)
-    ids = sorted({k for k, _ in D}); mag = np.stack([np.maximum(np.linalg.norm(D[k, 0], axis=1), np.linalg.norm(D[k, 1], axis=1)) for k in ids], 1); pick = np.argsort(-mag, 1)[:, :8]; print("left out", np.sort(mag, 1)[:, :-8].max().round(3), "mm at most"); SA = np.stack([np.stack([D[k, h] for k in ids]) for h in (0, 1)], 1); slot = np.stack([A(ids)[pick[:, c]] for c in range(8)], 1); delta = np.stack([SA[pick[:, c], :, np.arange(n)] for c in range(8)], 1)      # [n, 8, 2, 3]
+    who = asked(); names = sys.argv[2].split(",") if len(sys.argv) > 2 else None; f = Flesh(who); bi, bw, f.W = four(f.W); S = share(f); n = len(f.V); t0 = time.time(); D = {}; rest = Bends(f.J, f.R, f.tip); import json
+    old = dict(np.load(OUT / f"bake_{who}.npz", allow_pickle=True)) if names else None                       # with names: only those grips again
+    if old: slot, delta = old["slot"], old["delta"]
+    else:
+        # one kind of joint at a time, every finger at once
+        for kind, j in (("knuckle", 0), ("middle", 1), ("end", 2)):
+            for half in (0, 1):
+                T = np.tile(np.eye(3), (19, 1, 1)); ang = np.zeros(19)
+                for q in DIG[1:]: b = FIRST[q] + j; a = KEYS[kind][half]; T[b] = turn(f.R[b], a - rest.rest[q][j]); ang[b] = a
+                if j: b = 4 + j; a = THUMB[kind][half]; T[b] = turn(f.R[b], a - rest.rest["thumb"][2 + j]); ang[b] = a
+                O = f.solve(T, ang=ang, its=32); d = f.bind(O, f.M, f.t)
+                for k, q in enumerate(DIG):
+                    if q == "thumb" and not j: continue
+                    D[(FIRST[q] + j, half)] = d * S[:, k:k + 1]
+                print(kind, half, round(time.time() - t0), "s", flush=True)
+        for i, (nm, ax, a) in enumerate(WRIST): T = np.tile(np.eye(3), (19, 1, 1)); T[1] = about(ax, rad(a)); O = f.solve(T, ang=np.zeros(19), its=32); d = f.bind(O, f.M, f.t); D[(19 + i, 0)] = d * 0.5; D[(19 + i, 1)] = d; print(nm, flush=True)
+        for i, (nm, c, a) in enumerate(ROOT): T = np.tile(np.eye(3), (19, 1, 1)); T[4] = about(f.R[4][:, c], rad(a)); O = f.solve(T, ang=np.zeros(19), its=32); d = f.bind(O, f.M, f.t); D[(21 + i, 0)] = d * 0.5; D[(21 + i, 1)] = d; print(nm, a, flush=True)
+        ids = sorted({k for k, _ in D}); mag = np.stack([np.maximum(np.linalg.norm(D[k, 0], axis=1), np.linalg.norm(D[k, 1], axis=1)) for k in ids], 1); pick = np.argsort(-mag, 1)[:, :8]; print("left out", np.sort(mag, 1)[:, :-8].max().round(3), "mm at most"); SA = np.stack([np.stack([D[k, h] for k in ids]) for h in (0, 1)], 1); slot = np.stack([A(ids)[pick[:, c]] for c in range(8)], 1); delta = np.stack([SA[pick[:, c], :, np.arange(n)] for c in range(8)], 1)      # [n, 8, 2, 3]
     full = np.zeros(27)
     for j in range(3):
         for q in DIG: full[FIRST[q] + j] = (KEYS if q != "thumb" else dict(knuckle=(1, 1), **THUMB))[("knuckle", "middle", "end")[j]][1]
@@ -70,6 +73,10 @@ if __name__ == "__main__":
         q = J[g]; O, T, ang = f.hold(g, q, its=40); a = every(ang, q); d = f.bind(O, f.M, f.t) - joints(a); left.append(d); N = tangent(O, f.G)[0]; bl = [(O, F2)]
         if g != "none": v, e = thing(g); bl.append((v @ A(q["R"]).T + A(q["at"]), e))
         sky.append(open_sky(O, N, bl)); print(g, "left over", np.linalg.norm(d, axis=1).max().round(2), "sky", sky[-1].mean().round(2), round(time.time() - t0), "s", flush=True)
-    if who == "jules":                                                            # the thumb's pad on the glass
+    if PEOPLE[who]["set"] == "player" and not old:                                             # the thumb's pad on the glass
         q = J["phone"]; th = dict(q["fingers"]); g = f.gr; import thumb; x = thumb.touch(g, q, (0.0, 0.0), 0.0); O, T, ang = f.hold("phone", dict(q, fingers=x), its=40); d = f.bind(O, f.M, f.t) - joints(every(ang, dict(fingers=x))); d *= (f.W[:, 6] + 0.3 * f.W[:, 5]).clip(0, 1)[:, None]; left.append(d); sky.append(sky[grips.index("phone")]); grips = grips + ["press"]; print("press", np.linalg.norm(d, axis=1).max().round(2))
+    if old:
+        keep = [str(n) for n in old["names"]]; L, K = [], []
+        for n in keep + [g for g in grips if g not in keep]: m = grips.index(n) if n in names else -1; L.append(left[m] if m >= 0 else old["left"][keep.index(n)]); K.append(sky[m] if m >= 0 else old["dim"][keep.index(n)])
+        grips, left, sky = keep + [g for g in grips if g not in keep and g in names], L, K
     o.update(names=grips, left=np.stack(left), dim=np.stack(sky)); np.savez(OUT / f"bake_{who}.npz", **o); print("baked", who, round(time.time() - t0), "s")

@@ -29,10 +29,10 @@ def to_arm(f, S, part):
 
 
 if __name__ == "__main__":
-    who, out, what = sys.argv[1], sys.argv[2], sys.argv[3].split(","); f = Flesh(who); o = dict(names=what, WHO=who, J=f.J, R0=f.R[0])
+    who, out, what = asked(), sys.argv[2], sys.argv[3].split(","); f = Flesh(who); o = dict(names=what, WHO=who, J=f.J, R0=f.R[0])
     for n in what:
         if n == "rest": T, ang = Bends(f.J, f.R, f.tip)(REST, 5); V = f.solve(T, ang=ang)
         else: q = json.load(open(OUT / f"grip_{who}.json"))[n]; w = reach(f.R[0], *EYE[n](A(q['R']), A(q['at']))) if n in EYE else (0, 0, 0); V, T, ang = f.hold(n, q, wrist=w); o['arm_' + n] = f.M[0]; o["R_" + n], o["at_" + n] = A(q["R"]), A(q["at"])
-        o["V_" + n], o["bend_" + n] = V, crease(f, ang)
-    for k, (v, F, uv) in sleeve.make(3, wide=0.93 if who == "jules" else 1.05).items(): o["sV_" + k], o["sF_" + k], o["sU_" + k] = to_arm(f, v, k), F, np.zeros((len(v), 2)) if uv is None else uv
+        o["WHO_" + n] = who; o["V_" + n], o["bend_" + n] = V, crease(f, ang)
+    for k, (v, F, uv) in sleeve.make(3, wide=PEOPLE[who]["sleeve"]).items(): o["sV_" + k], o["sF_" + k], o["sU_" + k] = to_arm(f, v, k), F, np.zeros((len(v), 2)) if uv is None else uv
     np.savez(OUT / f"{out}.npz", **o)

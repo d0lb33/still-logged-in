@@ -1,10 +1,11 @@
-"""Lit pictures of the hands. POSE=file.npz (in build/hands: names, V_n, WHO_n, optional left_n) LIGHT=soft,harsh,night VIEWS=... Blender -b --factory-startup -P hands/shot.py -> build/hands/shots/OUT_light_view.png
+"""Lit pictures of the hands. POSE=file.npz (from hands/still.py; TURN=180 shows the back, TURN=0 the palm) LIGHT=soft,harsh,night VIEWS=back,knuck,nails,side Blender -b --factory-startup -P hands/shot.py -> build/hands/shots/OUT_light_view.png
 Also the kit other pictures use: mesh, skin, cloth, lamp, camera, setup."""
-import math, os
+import math, os, sys
 from pathlib import Path
 import bpy, numpy as np
 from mathutils import Vector, Matrix
-ROOT = Path(__file__).resolve().parents[1]; P = ROOT / "build/hands"; MAPS = P / "maps"; env = os.environ.get
+sys.path.insert(0, str(Path(__file__).parent)); from persons import ROOT, OUT as P
+MAPS = P / "maps"; env = os.environ.get
 
 
 def fresh(): bpy.ops.wm.read_factory_settings(use_empty=True); return bpy.context.scene
@@ -89,8 +90,8 @@ def shoot(path): bpy.context.scene.render.filepath = str(path); bpy.ops.render.r
 VIEW = dict(back=((0.0, -0.62, 0.10), (0, 0, 0.09), 105), knuck=((0.10, -0.40, 0.20), (0.0, 0, 0.115), 150), nails=((0.0, -0.36, 0.22), (0.0, 0.0, 0.155), 190), side=((0.5, -0.35, 0.16), (0, 0, 0.09), 100))
 
 if __name__ == "__main__":
-    S = fresh(); r = int(env("RES", 1100)); setup(int(r * float(env("ASPECT", 1.0))), r, int(env("SAMPLES", 96))); d = np.load(P / env("POSE", "pose.npz"), allow_pickle=True)
-    for n in d["names"]: hand(str(d["WHO_" + n]), d["V_" + n], n, bool(d["left_" + n]) if "left_" + n in d else False, d["bend_" + n] if "bend_" + n in d else None, to=d["to_" + n])
+    S = fresh(); r = int(env("RES", 1100)); setup(int(r * float(env("ASPECT", 1.0))), r, int(env("SAMPLES", 96))); d = np.load(P / env("POSE", "pose.npz"), allow_pickle=True); k = math.radians(float(env("TURN", 180))); round_ = np.diag([0.001, 0.001, 0.001, 1.0]); round_[:2, :2] = np.array([[math.cos(k), -math.sin(k)], [math.sin(k), math.cos(k)]]) * 0.001
+    for n in d["names"]: hand(str(d["WHO_" + n]), d["V_" + n], n, bool(d["left_" + n]) if "left_" + n in d else False, d["bend_" + n] if "bend_" + n in d else None, to=d["to_" + n] if "to_" + n in d else round_)
     for l in env("LIGHT", "soft").split(","):
         light(l)
         for v in env("VIEWS", "back").split(","): camera(*VIEW[v]); shoot(P / f"shots/{env('OUT', 'a')}_{l}_{v}.png")

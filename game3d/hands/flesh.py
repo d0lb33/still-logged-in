@@ -100,7 +100,7 @@ class Flesh:
     def hold(s, kind, q, its=40, wrist=(0, 0, 0), more=None):
         """The skin in a grip from grip.py. more: changes to its fingers."""
         from grip import SDF, Grip
-        s.gr = getattr(s, "gr", None) or Grip(s.who); h = dict(q["fingers"]); h.update(more or {}); T, ang = s.gr.B(h, q["cup"]); W1 = wrist if np.ndim(wrist) == 2 else about((1, 0, 0), rad(wrist[0])) @ about((0, 1, 0), rad(wrist[1])) @ about((0, 0, 1), rad(wrist[2])); T[1] = W1; R, p = A(q["R"]), A(q["at"]); sdf = SDF[dict(ear="phone", pick="phone", handle="bar", gear="knob").get(kind, kind)]
+        s.gr = getattr(s, "gr", None) or Grip(s.who); h = dict(q["fingers"]); h.update(more or {}); T, ang = s.gr.B(h, q["cup"]); W1 = wrist if np.ndim(wrist) == 2 else about((1, 0, 0), rad(wrist[0])) @ about((0, 1, 0), rad(wrist[1])) @ about((0, 0, 1), rad(wrist[2])); T[1] = W1; R, p = A(q["R"]), A(q["at"]); sdf = SDF[dict(ear="phone", pick="phone", side="phone", handle="bar", gear="knob").get(kind, kind)]
         def f(y): L = (y - p) @ R; d = sdf(L); k = np.where(d < 0.05)[0]; g = np.zeros_like(y); [g.__setitem__((k, c), (sdf(L[k] + 0.05 * np.eye(3)[c]) - sdf(L[k] - 0.05 * np.eye(3)[c])) / 0.1) for c in range(3)]; g[k] /= np.linalg.norm(g[k], axis=1, keepdims=True) + 1e-9; return np.where(d < 0.05, 0.05 - d, 0), g @ R.T
         return s.solve(T, root=(W1.T, np.zeros(3)), ang=ang, things=[f], its=its), T, ang        # the hand stays, the arm turns
 
@@ -115,7 +115,7 @@ class Flesh:
 
 
 if __name__ == "__main__":
-    f = Flesh(sys.argv[1] if len(sys.argv) > 1 else "jules"); o = {}
+    f = Flesh(asked()); o = {}
     B = dict(pip=[(i, 95) for i in (8, 11, 14, 17)] + [(6, 70)], fist=[(b, a) for d in DIG[1:] for b, a in zip(range(FIRST[d], FIRST[d] + 3), (75, 88, 55))] + [(6, 40), (5, 30)])
     for k, L in B.items():
         t0 = time.time(); T = np.tile(np.eye(3), (19, 1, 1)); ang = np.zeros(19)
