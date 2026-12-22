@@ -58,7 +58,8 @@ final class Street {
         lamps = buffer(l.flatMap { $0 })
         makeBulb()
         makeGround()
-        makeGlass((live["panes"] as! [Any]).map { ($0 as! [Any]).map(floats) })
+        let glass = try other.map { try JSONSerialization.jsonObject(with: Data(contentsOf: $0.deletingLastPathComponent().appendingPathComponent("panes.json"))) } ?? live["panes"]!
+        makeGlass((glass as! [Any]).map { ($0 as! [Any]).map(floats) })
         makeEdge()
 
         func state(_ name: String, _ v: String, _ f: String, samples: Int, add: Bool = false) throws {

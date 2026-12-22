@@ -347,7 +347,7 @@ for y in (17.3, 23.4, 29.8, 35.9, 99.4, 105.2, 111.8, 117.8, 123.6):            
 with s.turn(E, Y0B, G, 90):
     L = Y1B - Y0B
     F.wall_strip(s, 29.5, 2.3, "Brick soot", gaps=[(17.0, 22.4)])
-    F.gate(s, 5.2, 2.5, 19.7, 0.15, "timber", None, 84, True)
+    Q.gate(s, 5.2, 2.5, 19.7, 0.15, "timber", None, 84, True)
     s.box("Old timber", 6.2, 11.0, -0.16, -0.12, 0.96, 1.74, ""); s.box("Old timber", 6.95, 10.25, -0.16, -0.12, 0.40, 0.86, "")
     for x in (6.5, 8.6, 10.7):
         s.box("Old timber", x - 0.05, x + 0.05, -0.12, 0.0, 0.42 if x == 8.6 else 1.0, 1.70, "")

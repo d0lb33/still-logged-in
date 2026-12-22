@@ -458,7 +458,7 @@ with s.turn(0, 0, G):
         s.box("Brick soot", W0 - 0.08, W0 + 0.72, y - 0.4, y + 0.4, 0, 3.5, "b"); s.box("Dressed stone", W0 - 0.16, W0 + 0.80, y - 0.48, y + 0.48, 3.5, 3.72, "")
         s.lathe("Dressed stone", W0 + 0.32, y, [(0.16, 3.72), (0.12, 3.80), (0.27, 3.98), (0.29, 4.10), (0.20, 4.30), (0.0, 4.38)], 10)
     with s.turn(W0 + 0.2, 72.55, 0, -90):
-        F.gate(s, 6.1, 2.8, 3.05, 0.12, "iron", None, 92, True)
+        Q.gate(s, 6.1, 2.8, 3.05, 0.12, "iron", None, 92, True)
         pass
     arch = [(W0 + 0.32, 66.24 + 6.52 * t, 4.35 + 0.95 * math.sin(math.pi * t)) for t in np.linspace(0, 1, 13)]
     for x, y, z in (arch[0], arch[-1]):                                      # its feet stand on the piers, inside the stone balls
@@ -474,7 +474,7 @@ with s.turn(0, 0, G):
         s.box("Brick red", x - 0.42, x + 0.42, -0.05, 0.79, 0, 3.6, "b"); s.box("Dressed stone", x - 0.5, x + 0.5, -0.13, 0.87, 3.6, 3.82, "")
         s.lathe("Dressed stone", x, 0.37, [(0.16, 3.82), (0.12, 3.90), (0.27, 4.08), (0.29, 4.20), (0.20, 4.40), (0.0, 4.48)], 10)
     with s.turn(-249.05, 0.35):
-        F.gate(s, 9.6, 2.8, 4.8, 0.12, "sheet", None, 91, True)
+        Q.gate(s, 9.6, 2.8, 4.8, 0.12, "sheet", None, 91, True)
 
     # ------------------------------------------------------------ the siding: seventy metres of it, going nowhere at both ends
     with s.near(120):
@@ -546,7 +546,7 @@ with s.turn(-222.0, 0, 0, 90):
         Q.tyre(s, y, 0.0, -0.55)
 with s.turn(E0, 84.0, G, 90):
     F.wall_strip(s, 20.0, 2.6, "Brick common", gaps=[(7.0, 11.6)])
-    F.gate(s, 4.5, 2.5, 9.3, 0.15, "iron", None, 80, True)
+    Q.gate(s, 4.5, 2.5, 9.3, 0.15, "iron", None, 80, True)
     word(s, "hoist", 5.6, 1.4, w=0.7, y=-0.015)
 with s.turn(-235.5, 97.5, G):                                                # a boiler, drawn like a tooth and left where it lay
     P = [[(x, 1.18 * r * math.cos(a), 1.35 + 1.18 * r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 21)] for x, r in ((-3.0, 0.0), (-2.96, 0.55), (-2.80, 0.9), (-2.55, 1.0), (-1.2, 1.0), (-1.2, 1.015), (-1.05, 1.015), (-1.05, 1.0), (0.6, 1.0), (0.6, 1.015), (0.75, 1.015), (0.75, 1.0), (2.3, 1.0), (2.55, 0.9), (2.72, 0.55), (2.76, 0.0))]

@@ -714,6 +714,18 @@ THRIFT = {"Tar roof": "Slate", "Stucco cream": "Dressed stone", "Paint colour": 
           "Crane paint": "Hull plate", "Street bark dark": "Street bark", "Street earth": "Street bark"}
 
 
+def gate(s, *a, **k):
+    """facade.gate standing open: without the chain and lock it hangs between the leaves, which would float in the gateway."""
+    kept = {n: getattr(s, n) for n in ("tube", "box")}
+    for n, f in kept.items():
+        setattr(s, n, lambda m, *b, f=f, **c: None if m == "Zinc" else f(m, *b, **c))
+    try:
+        return F.gate(s, *a, **k)
+    finally:
+        for n in kept:
+            delattr(s, n)
+
+
 def far(objs, m=FAR):
     """Kit pieces that come without a reach."""
     for o in objs or ():
