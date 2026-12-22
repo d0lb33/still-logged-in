@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(Marlow LANGUAGES C CXX)
 
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT EMSCRIPTEN)
     include(CTest)
     if(BUILD_TESTING)
         add_executable(walk_test tests/walk_test.cpp src/walk.cpp)
@@ -10,7 +10,21 @@ if(NOT ANDROID)
     endif()
 endif()
 
-if(WIN32)
+if(EMSCRIPTEN)
+    add_executable(marlow)
+    target_compile_definitions(marlow PRIVATE SOKOL_GLES3)
+    # Asset I/O goes straight from streamed ArrayBuffers into C++ storage.
+    # Keep browser callbacks alive after sokol_main registers its frame loop.
+    target_compile_options(marlow PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fwasm-exceptions>")
+    target_link_options(marlow PRIVATE
+        -fwasm-exceptions -sENVIRONMENT=web -sMODULARIZE=1 -sEXPORT_NAME=createMarlow
+        -sEXPORTED_RUNTIME_METHODS=callMain -sEXPORTED_FUNCTIONS=_main,_emscripten_stack_get_current,__emscripten_stack_restore -sINVOKE_RUN=0 -sEXIT_RUNTIME=0
+        -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sGL_ENABLE_GET_PROC_ADDRESS=0
+        -sALLOW_MEMORY_GROWTH=1 -sINITIAL_HEAP=201326592 -sSTACK_SIZE=4194304
+        -sFILESYSTEM=0)
+    set_target_properties(marlow PROPERTIES SUFFIX ".js"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/build/web")
+elseif(WIN32)
     add_executable(marlow WIN32)
     target_compile_definitions(marlow PRIVATE SOKOL_D3D11 NOMINMAX)
     target_link_libraries(marlow PRIVATE d3d11 dxgi kernel32 user32 shell32 gdi32 ole32)
@@ -40,6 +54,11 @@ target_sources(marlow PRIVATE
     src/main.cpp src/renderer.cpp src/assets.cpp src/ambience.cpp src/walk.cpp src/drive.cpp src/roads.cpp src/blocks.cpp src/vehicles.cpp src/atmosphere.cpp src/pond.cpp src/glass.cpp src/rays.cpp src/hud.cpp src/sokol.c)
 target_compile_features(marlow PRIVATE c_std_11 cxx_std_17)
 target_include_directories(marlow PRIVATE third_party/sokol "${cooked}/generated")
+
+if(EMSCRIPTEN)
+    # tools/web.sh owns the compressed browser pack and HTML player.
+    return()
+endif()
 
 # Refresh changed assets even when no code needs relinking.
 file(GLOB content CONFIGURE_DEPENDS LIST_DIRECTORIES false "${cooked}/content/*")

@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#if !defined(__EMSCRIPTEN__)
 #include <future>
+#endif
 #include <bitset>
 #include <stdexcept>
 #include <string>
@@ -27,8 +29,10 @@ struct Material {sg_image image{}; sg_view view{};};
 std::vector<Block> all;
 std::vector<const Tile*> view;
 std::vector<Material> materials;
+#if !defined(__EMSCRIPTEN__)
 std::future<Payload> loading;
 int pending=-1;
+#endif
 bool phone=false;
 
 void check(bool ok,const char* reason){
@@ -127,7 +131,7 @@ void load(bool mobile){
         auto& b=all[i];
         std::memcpy(&b.box,index.data()+4+i*sizeof(Area),sizeof(Area));
         check(!b.box.name[23] && std::strspn(b.box.name,"abcdefghijklmnopqrstuvwxyz_")==std::strlen(b.box.name),"Invalid tile name");
-        upload(b.far,fetch(std::string("f_")+b.box.name),false);
+        upload(b.far,fetch(std::string("f_")+b.box.name,shared),false);
     }
     std::printf("City: %u blocks ready for streaming\n",count);
 }
@@ -157,16 +161,32 @@ void stream(const Drive& d,bool wait){
     std::sort(order.begin(),order.end(),[&](int a,int b){return score(a)<score(b);});
     int capacity=phone ? 8:12;
     float radius=phone ? 72:90;
+#if defined(__EMSCRIPTEN__)
+    // The browser fetches and inflates asynchronously. Upload the ready
+    // starting blocks together, then budget one new detailed block per frame.
+    const bool initial=resident()==0;
+    bool uploaded=false;
+#else
     if(pending>=0 && (wait || loading.wait_for(std::chrono::milliseconds(0))==std::future_status::ready)){
         int i=pending;pending=-1;
         auto result=loading.get();
         if(all[i].dist<radius+26)upload(all[i].full,result,true);
     }
+#endif
     for(int rank=0;rank<int(order.size());rank++){
         int i=order[rank];
         auto& b=all[i];
         if(b.dist>radius+25 || rank>=capacity)discard(b.full);
-        if(rank>=capacity || b.full.verts.id || b.dist>radius || pending>=0)continue;
+        if(rank>=capacity || b.full.verts.id || b.dist>radius)continue;
+#if defined(__EMSCRIPTEN__)
+        if(uploaded && !initial && !wait)continue;
+        auto name=std::string("t_")+b.box.name;
+        if(prepareBlock(name.c_str())){
+            upload(b.full,fetch(name,shared),true);
+            uploaded=true;
+        }
+#else
+        if(pending>=0)continue;
         auto name=std::string("t_")+b.box.name;
         if(wait || (b.dist<18 && !resident()))upload(b.full,fetch(name,shared),true);
         else {
@@ -174,6 +194,7 @@ void stream(const Drive& d,bool wait){
             pending=i;
             loading=std::async(std::launch::async,fetch,std::move(name),shared);
         }
+#endif
     }
     float x=std::sin(p.yaw),y=std::cos(p.yaw);
     view.clear();
@@ -188,7 +209,9 @@ void stream(const Drive& d,bool wait){
 const std::vector<const Tile*>& visible(){return view;}
 sg_view material(unsigned id){return materials.at(id).view;}
 void release(){
+#if !defined(__EMSCRIPTEN__)
     if(pending>=0){loading.wait();loading={};pending=-1;}
+#endif
     for(auto& b:all){discard(b.full);discard(b.far);}
     for(auto& m:materials)if(m.view.id){sg_destroy_view(m.view);sg_destroy_image(m.image);}
     shared.reset();materials.clear();all.clear();view.clear();

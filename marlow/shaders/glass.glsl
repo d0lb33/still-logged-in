@@ -30,6 +30,7 @@ void main() {
         // A thin run on the path a drop just cleared.
         vec2 v=segment.zw-segment.xy;
         float l=max(.001,length(v));
+        meta.xy=vec2(-v.y,v.x)/l;
         st=vec2(q.x,side.y);
         p=segment.xy+v*side.y+vec2(-v.y,v.x)*(q.x*shape.x/l);
     } else if(details.w<2.5) {
@@ -62,18 +63,22 @@ void main() {
             q.y/=1.12+attrs.y;
             q.x/=1.-.42*min(1.,attrs.y)*smoothstep(0.,1.,-q.y);
         }
-        float big=smoothstep(1.2,3.5,attrs.x);
+        float big=smoothstep(.9,3.4,attrs.x);
+        q.x+=.095*big*min(1.,attrs.y)*sin(4.7*q.y+attrs.z*44.)*smoothstep(0.,.8,-q.y);
         float seed=attrs.z*40.;
         float a=atan(q.y,q.x+.00001);
         float rim=1.+big*(.10*sin(2.*a+seed)+.07*sin(3.*a+seed*2.3)+.04*sin(5.*a+seed*1.7));
         float l=length(q)/rim;
-        float cover=clamp((1.-l)*meta.z+.5,0.,1.)*attrs.w;
+        // Street focus softens submillimetre drops and the rim of large runs.
+        float cover=clamp((1.-l)*meta.z*.68+.5,0.,1.)*attrs.w;
         vec2 n=q/rim*(.55+.45*l)*mix(1.,l,.5*big);
         vec2 slope=(meta.xy*n.y+vec2(meta.y,-meta.x)*n.x)*.92;
         frag=vec4(clamp(slope*.5+.5,0.,1.)*cover,0.,cover);
     } else if(meta.w<1.5) {
         float t=1.-abs(st.x);
-        frag=vec4(0.,0.,t*attrs.y,0.);
+        float cover=.34*t*attrs.y;
+        vec2 slope=meta.xy*st.x*.36;
+        frag=vec4((slope*.5+.5)*cover,.28*t*attrs.y,cover);
     } else if(meta.w<2.5) {
         float p=st.x;
         float rise=mix(-.22,.30,smoothstep(0.,.7,p))+.72*pow(p,5.);
@@ -82,7 +87,7 @@ void main() {
         frag=vec4(clamp(slope*.5+.5,0.,1.)*cover,0.,cover);
     } else {
         float r=st.x*465.;
-        float groove=.63+.115*sin(r*.78)+.085*sin(r*2.1+1.5*sin(r*.1));
+        float groove=.56+.075*sin(r*.78)+.065*sin(r*2.1+1.5*sin(r*.1))+.083*sin(r*.26);
         float worn=min(abs(r-meta.y),abs(r-meta.z));
         float film=clamp(groove+.4*(1.-smoothstep(.6,2.,worn))-meta.x,0.,1.);
         frag=vec4(0.,0.,film,0.);

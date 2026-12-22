@@ -1,8 +1,12 @@
 #include "assets.hpp"
 #include <cstdint>
+#include <string>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#else
 #include <filesystem>
 #include <fstream>
-#include <string>
+#endif
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
 #elif defined(_WIN32)
@@ -17,7 +21,25 @@
 using Bytes = std::vector<unsigned char>;
 constexpr std::int64_t kLimit = 128 * 1024 * 1024;
 
-#if defined(__ANDROID__)
+#if defined(__EMSCRIPTEN__)
+// Query the size, allocate in C++, then get the current heap view in JS.
+// The vector allocation can grow Wasm memory and replace that view.
+EM_JS(int, browserAsset, (const char* name, unsigned char* out, int size), {
+    return globalThis["MarlowAssets"]["read"](UTF8ToString(name), HEAPU8, out, size);
+});
+EM_JS(int, browserBlockReady, (const char* name), {
+    return globalThis["MarlowAssets"]["blockReady"](UTF8ToString(name)) ? 1 : 0;
+});
+bool prepareBlock(const char* name) { return browserBlockReady(name) != 0; }
+
+Bytes readAsset(const char* name) {
+    const int n = browserAsset(name, nullptr, 0);
+    if (n <= 0 || n > kLimit) return {};
+    Bytes data(static_cast<size_t>(n));
+    if (browserAsset(name, data.data(), n) != n) return {};
+    return data;
+}
+#elif defined(__ANDROID__)
 Bytes readAsset(const char* name) {
     auto* manager = static_cast<AAssetManager*>(const_cast<void*>(sapp_android_get_asset_manager()));
     if (!manager) return {};

@@ -14,7 +14,9 @@
 #include <stdexcept>
 #include <unordered_map>
 
-#if defined(__APPLE__)
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#elif defined(__APPLE__)
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS
 #include "ios/ControlsBridge.h"
@@ -23,7 +25,10 @@ int MarlowOverMinimap(float x,float y){return hud::overMinimap(x,y);}
 #endif
 
 namespace {
-#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+#if defined(__EMSCRIPTEN__)
+bool mobile=false;
+bool firstFrame=true;
+#elif defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
 constexpr bool mobile=true;
 #else
 constexpr bool mobile=false;
@@ -83,6 +88,9 @@ void init(){
 #endif
     }catch(const std::exception& e){
         std::fprintf(stderr,"Marlow could not start: %s\n",e.what());
+#ifdef __EMSCRIPTEN__
+        EM_ASM({ window.marlowError(UTF8ToString($0)); }, e.what());
+#endif
         sapp_quit();
     }
 }
@@ -149,6 +157,12 @@ void frame(){
     MarlowDiagnosticsFrame();
 #endif
     sg_commit();
+#ifdef __EMSCRIPTEN__
+    if(firstFrame && pass.swapchain.width>0){
+        firstFrame=false;
+        EM_ASM({ window.marlowReady(); });
+    }
+#endif
     if(smoke && ++smokeFrames==165){
         double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-beginTest).count();
         std::printf("Marlow drive: %d frames, %.2f m east, %.2fs elapsed, %d traffic cars, route %.0fm\n",
@@ -172,6 +186,12 @@ void event(const sapp_event* e){
                 case SAPP_KEYCODE_Q:MarlowInput(MarlowRadio,1);break;
                 case SAPP_KEYCODE_R:MarlowInput(MarlowReset,1);break;
                 case SAPP_KEYCODE_M:MarlowInput(MarlowMap,1);break;
+#ifdef __EMSCRIPTEN__
+                case SAPP_KEYCODE_G:
+                    street::setUltra(!street::isUltra());
+                    hud::toast(street::isUltra()?"Graphics   /   Ultra":"Graphics   /   Balanced",clockTime);
+                    break;
+#endif
                 case SAPP_KEYCODE_F:if(!mobile)sapp_toggle_fullscreen();break;
                 default:break;
             }
@@ -304,6 +324,9 @@ void MarlowLook(float dx,float dy){
 }
 
 sapp_desc sokol_main(int argc,char** argv){
+#ifdef __EMSCRIPTEN__
+    mobile=EM_ASM_INT({return window.matchMedia("(pointer: coarse)").matches ? 1 : 0;})!=0;
+#endif
     smoke=!mobile && argc==2 && std::strcmp(argv[1],"--smoke")==0;
     sapp_desc d{};
     d.init_cb=init; d.frame_cb=frame; d.event_cb=event; d.cleanup_cb=cleanup;

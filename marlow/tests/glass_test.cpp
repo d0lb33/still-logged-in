@@ -22,6 +22,27 @@ static void drops() {
     assert(p.rain.front().go.y>0);
 }
 
+static void sideRunoff(bool mobile) {
+    Pane p;
+    p.init(2,mobile);
+    const float dt=1.f/60;
+    const auto pull=p.project({0,0,-9.81f});
+    // Shelter is dry. A side-window run starts near the seal, then gets
+    // carried toward the tail by vehicle motion as gravity pulls it down.
+    for(int i=0;i<60;++i)p.step(dt,pull,{},0);
+    assert(p.rain.empty() && p.trails.empty());
+    p.edgeWater=.99f;
+    p.step(dt,pull,{},.25f);
+    assert(!p.rain.empty() && p.rain[0].at.y>p.size.y-15);
+    const auto start=p.rain[0].at;
+    for(int i=0;i<8;++i)p.step(dt,pull,p.project({0,21,0}),0);
+    assert(!p.rain.empty() && !p.trails.empty());
+    assert(p.rain[0].at.x>start.x && p.rain[0].at.y<start.y);
+    p.rain.clear();
+    for(int i=0;i<60;++i)p.step(dt,pull,{},0);
+    assert(p.trails.empty());
+}
+
 static void clearing(int hz) {
     Pane pane;
     pane.init(0,false);
@@ -70,6 +91,7 @@ static void cycle(bool mobile) {
 
 int main(){
     drops();
+    sideRunoff(false);sideRunoff(true);
     for(int hz:{30,60,120})clearing(hz);
     cycle(true);cycle(false);
 }

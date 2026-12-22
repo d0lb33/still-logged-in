@@ -480,7 +480,12 @@ void start() {
     saudio_desc desc{};
     desc.sample_rate = 44100;
     desc.num_channels = 2;
+#ifdef __EMSCRIPTEN__
+    // WebAudio pulls on the main thread. Leave room for scene uploads.
+    desc.buffer_frames = 2048;
+#else
     desc.buffer_frames = 512;
+#endif
     desc.stream_cb = mix;
     outputRate = desc.sample_rate;
     saudio_setup(&desc);

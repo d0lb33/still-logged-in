@@ -260,8 +260,10 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
             if(d.driving){
                 button(width-63,height-78,"Gas",MarlowThrottle);
                 button(width-133,height-78,"Brake",MarlowBrake);
-                button(width-63,miniY,"View",MarlowCamera);
-                button(width-125,miniY,"Radio",MarlowRadio);
+                // Leave the rearview mirror unobstructed in landscape.
+                float toolbarY=(state.view==1 && width>height)?miniY+60:miniY;
+                button(width-63,toolbarY,"View",MarlowCamera);
+                button(width-125,toolbarY,"Radio",MarlowRadio);
             }
         }
     }

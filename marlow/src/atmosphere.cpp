@@ -41,10 +41,16 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
     float dt=now-previous;
     bool warp=previous<0 || dt<0 || dt>.5f || sq(oldX-p.x)+sq(oldY-p.y)>16*16;
     if(warp){particles={};dt=1.f/60;}
+    if(!warp && dt>0 && !d.driving && sq(oldX-p.x)+sq(oldY-p.y)<sq(6*dt)){
+        float response=1-std::exp(-dt*18);
+        velocity[0]+=((p.x-oldX)/dt-velocity[0])*response;
+        velocity[1]+=((p.y-oldY)/dt-velocity[1])*response;
+    }else velocity[0]=velocity[1]=0;
     previous=now;oldX=p.x;oldY=p.y;
     float g=.5f+.28f*std::sin(now*.37f)+.22f*std::sin(now*.83f+1.7f)+.12f*std::sin(now*1.9f+.4f);
     float blow=.35f+1.5f*std::max(0.f,g);
-    gust[2]=-.93f*blow;gust[3]=-.30f*blow;
+    float bearing=.32f+.21f*std::sin(.49f*now)+.085f*std::sin(1.1f*now);
+    gust[2]=-std::cos(bearing)*blow;gust[3]=-std::sin(bearing)*blow;
     gust[0]+=gust[2]*dt;gust[1]+=gust[3]*dt;
     instances.clear();
     auto add=[&](Instance e){if(instances.size()<capacity)instances.push_back(e);};

@@ -536,29 +536,52 @@ void main(){
         // Fine beads reappear as the film breaks. Larger drops and the
         // water gathering in front of each blade come from the simulation.
         if(seated && cover<.98 && px<3.3){
-            vec2 g=mm*.102;
+            // Skew the fine spray off-axis and leave patches between beads.
+            // Large refracting beads are placed by the simulation above.
+            vec2 g=mat2(.097,.041,-.041,.097)*mm;
             vec3 r=hash3(floor(g));
-            vec2 q=fract(g)-.5+(r.xy-.5)*.56;
-            float radius=.045+.115*r.z*r.z;
-            float aa=.052*px;
+            vec2 q=fract(g)-.5+(r.xy-.5)*.69;
+            float radius=.018+.067*r.z*r.z;
+            float aa=max(.016,.072*px);
             float amt=(1.-smoothstep(max(.0,radius-aa),radius+aa,length(q)))*
                       sat(radius/max(.01,aa))*(1.-smoothstep(1.2,3.3,px));
-            amt*=.66*(1.-smoothstep(.09,.48,film+r.z*.11));
-            slope=mix(slope,clamp(q/radius,-1.,1.)*.69,amt/max(.01,cover+amt));
+            amt*=.32*(1.-smoothstep(.02,.30,film))*
+                 smoothstep(.28,.76,fract(r.x*7.1+r.z*2.61));
+            vec2 micro=mat2(.92,-.39,.39,.92)*q;
+            slope=mix(slope,clamp(micro/radius,-1.,1.)*.36,amt/max(.01,cover+amt));
             cover+=amt*(1.-cover);
         }
     }
     vec3 bend=x*slope.x+y*slope.y;
     if(cover>.012){
-        vec3 ray=normalize(-v-bend*.85);
-        vec3 through=refractStreet(ray);
+        // Focus stays on the street. Integrate a small cone of rays around
+        // the lens bend, reducing tiny hot pixels from the previous frame.
         float edge=sat(dot(slope,slope));
-        // A reflected street fragment and the inverted lens at its centre.
-        color*=1.-cover*.65;
-        color+=through*(cover*(.84-.33*edge));
-        color+=vec3(.026,.034,.043)*cover*(.32+1.55*smoothstep(.33,.84,-slope.y));
-        alpha=mix(alpha,1.,cover*.90);
-        if(!seated){
+        float resolved=smoothstep(.16,.84,cover);
+        vec3 ray=normalize(-v-bend*mix(.14,.48,resolved));
+        vec3 through=refractStreet(ray);
+        if(seated && probes.w!=0.){
+            vec2 middle=projectGlass(ray),radius=vec2(.0035,.0055)*(1.+edge);
+            vec2 a=radius*vec2(.98,.2),b=radius*vec2(-.2,.98);
+            vec2 safe=smoothstep(vec2(.01),vec2(.07),min(middle,1.-middle));
+            vec3 neighborhood=.25*(roadAt(middle+a)+roadAt(middle-a)+roadAt(middle+b)+roadAt(middle-b));
+            through=mix(through,neighborhood,.60*safe.x*safe.y);
+        }
+        float peak=max(max(through.x,through.y),through.z);
+        through/=1.+peak*mix(3.8,1.45,resolved);
+        // A contact rim and a clear body. Highlights inherit the lights
+        // behind the glass, so an unlit surface stays dark.
+        float opacity=cover*mix(.46,.75,resolved);
+        color*=1.-opacity;
+        color+=through*opacity*(.93-.47*edge);
+        alpha=mix(alpha,1.,opacity);
+        if(seated){
+            // The upper part of each run catches diffuse incident light
+            // from its own opening, including red signage and passing cars.
+            vec3 light=bounce[k==0?0:k==1?3:k-1].rgb;
+            float ridge=smoothstep(.04,.47,-slope.y)*smoothstep(.02,.27,edge);
+            color+=light/(1.+4.*light)*(.115*opacity*ridge);
+        }else{
             vec3 h=normalize(n+bend*1.1);
             float shine=.03+.97*pow(1.-sat(dot(h,v)),5.);
             color+=sceneAt(world,reflect(-v,h),1.3)*(shine*cover*1.2);
@@ -567,11 +590,11 @@ void main(){
             vec3 l=bulbs[i].xyz-world;
             float len=max(.1,length(l));
             float a=1.-sat(dot(ray,l/len));
-            if(a<.024)color+=lampColor(bulbs[i].w)*(.045*cover*exp(-a*270.)/(1.+.018*len*len));
+            if(a<.024)color+=lampColor(bulbs[i].w)*(.006*opacity*exp(-a*340.)/(1.+.018*len*len));
             if(headlamp[i].w>0.) {
                 vec3 h=headlamp[i].xyz-world;
                 float d=1.-sat(dot(ray,normalize(h)));
-                if(d<.02)color+=vec3(1.,.84,.58)*(headlamp[i].w*.065*cover*exp(-d*350.)/(1.+dot(h,h)*.008));
+                if(d<.02)color+=vec3(1.,.84,.58)*(headlamp[i].w*.0045*opacity*exp(-d*375.)/(1.+dot(h,h)*.008));
             }
         }
     }
@@ -585,11 +608,11 @@ void main(){
         if(film>.02 && k==0 && probes.w!=0.) {
             float a=bladeGap(mm,0),b=bladeGap(mm,1);
             vec2 along=normalize(mm-(a<b?blade[0].xy:blade[1].xy)+vec2(.001));
-            vec3 way=x*along.x+y*along.y;
-            vec2 uv0=projectGlass(-v),delta=projectGlass(-v+way*.031)-uv0;
+            vec3 way=-x*along.y+y*along.x;
+            vec2 uv0=projectGlass(-v),delta=projectGlass(-v+way*.019)-uv0;
             vec3 smear=.40*roadAt(uv0)+.30*(roadAt(uv0+delta)+roadAt(uv0-delta));
             // A little unblurred room around the rubber prevents doubling it.
-            float strength=film*.51*smoothstep(12.,39.,min(a,b));
+            float strength=film*.32*smoothstep(9.,26.,min(a,b));
             color=mix(color,smear,strength);
             alpha=mix(alpha,1.,strength);
         }

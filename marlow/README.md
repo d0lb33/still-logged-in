@@ -43,6 +43,12 @@ In the car, slide your left thumb sideways to steer. Gas is the tall pedal on th
 - **Settings → Share Metal log** exports a CSV snapshot of the current session. The game keeps recording locally while you play. The five latest sessions are available under **Files → On My iPhone → Free Roam → Metal Logs**.
 - The first six columns match the Swift heat test. Filter on `event=sample` for one row per second. Separate rows mark interruptions, thermal changes, exports and memory warnings. Late frames are counted cumulatively using the original 60 fps threshold. The file also records battery, charging, brightness, device model, OS, process footprint, camera mode, speed and in-game street. Heat values are iOS thermal categories. No temperature in degrees is inferred.
 
+## Browser build
+
+Run `tools/web.sh --verify` after preparing the city. Serve `build/web` over HTTP or HTTPS and choose **Enter city**. The browser runs the shared C++ game with WebAssembly, WebGL 2 and Web Audio. Desktop controls follow the table above. Press **G** to switch between Ultra and Balanced. On a touchscreen, use the left side to walk or steer, the right side to look and the on-screen controls to drive. Tap the minimap to plan a route.
+
+The first transfer includes the full collision map, distant city, audio, weather and four nearby detailed blocks. High-detail streets stream as you approach them. The current city needs about 334 MiB to start on desktop and 212 MiB on a phone. See [browser setup and tests](platforms/PORTS.md#web) for build tools, caching and hosting.
+
 ## Apple builds
 
 Use an Apple silicon Mac, Xcode with the iOS and macOS SDKs, XcodeGen and a Python 3 environment with NumPy, Pillow and Matplotlib. Run from this directory. The first cook fetches a checksum-verified, pinned sokol-shdc executable or accepts an existing path via SHDC.

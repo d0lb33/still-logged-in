@@ -13,6 +13,7 @@ public:
     };
     static constexpr int capacity=4800;
     std::vector<Instance> instances;
+    float velocity[2]={}; // camera velocity on foot
     float gust[4]={}; // accumulated displacement and velocity
     void load();
     float rainAt(float x,float y) const;

@@ -32,7 +32,7 @@ void drawPane(const Pane& pane,float clock){
     auto& m=g.marks;
     auto o=pane.origin;
     for(const auto& t:pane.trails)
-        m.push_back({o+t.from,o+t.to,{t.width,t.life*1.5f,0,0},{0,0,0,1}});
+        m.push_back({o+t.from,o+t.to,{t.width,smooth(0,.48f,t.life),0,0},{0,0,0,1}});
     for(const auto& w:pane.wipes){
         auto a=o+w.now.heel,b=o+w.now.tip;
         m.push_back({o+w.then.heel,o+w.then.tip,{a.x,a.y,b.x,b.y},{w.age,w.worn1,w.worn2,3}});
@@ -43,7 +43,7 @@ void drawPane(const Pane& pane,float clock){
         float v=d.go.length();
         P way=v>1?d.go*(1.f/v):P{1.1f*(d.seed-.5f),-1};
         if(v<=1)way=way*(1.f/way.length());
-        m.push_back({o+d.at,way,{r,d.tail,d.seed,smooth(.4f,1.6f,r)},{0,0,0,0}});
+        m.push_back({o+d.at,way,{r,d.tail,d.seed,smooth(.38f,1.9f,r)},{0,0,0,0}});
     }
     if(!pane.front)return;
     for(const auto& b:pane.blades){
@@ -61,7 +61,7 @@ void drawPane(const Pane& pane,float clock){
     }
 }
 
-void simulate(const Drive& drive,const vehicles::Car& c,float dt,float rain) {
+void simulate(const Drive& drive,const vehicles::Car& c,float dt,float rain,V wind) {
     const auto& car=drive.car;
     const V v{car.vx,car.vy,car.vz};
     if(dt>0 && g.near){
@@ -76,7 +76,10 @@ void simulate(const Drive& drive,const vehicles::Car& c,float dt,float rain) {
         float x=-cs*a.x+sn*a.y,y=-sn*a.x-cs*a.y;
         return {x+c.roll*a.z,y-c.pitch*a.z,a.z-c.roll*x+c.pitch*y};
     };
-    V pull=local(V{0,0,-9.81f}-g.push),air=local(v)*-1,fall=local({-.7f,-.15f,-7})+air;
+    // Match the varying street gust. Wind and inertia project differently
+    // onto the raked windshield and the near-vertical side windows.
+    V pull=local(V{0,0,-9.81f}-g.push),air=local(wind-v);
+    V fall=local({0,0,-7})+air;
     for(auto& p:g.panes){
         float hits=std::max(.04f,-fall.dot(p.n)/5.2f)*rain;
         float lee=air.dot(p.n)>.2f*std::abs(c.speed)?.12f:(p.front?1.3f:.75f);
@@ -133,12 +136,12 @@ void load(bool mobile){
        sg_query_view_state(g.atlas)!=SG_RESOURCESTATE_VALID)
         throw std::runtime_error("Could not create wet glass pass");
 }
-void update(const Drive& drive,const vehicles::Car& car,float time,float rain) {
+void update(const Drive& drive,const vehicles::Car& car,float time,float rain,float windX,float windY) {
     const float dt=g.previous<0?1.f/60:std::clamp(time-g.previous,0.f,.1f);
     g.previous=time;
     const float distance=std::hypot(drive.camera.x-car.x,drive.camera.y-car.y);
     bool near=distance<22;
-    if(near && dt>0)simulate(drive,car,dt,std::clamp(rain,0.f,1.f));
+    if(near && dt>0)simulate(drive,car,dt,std::clamp(rain,0.f,1.f),{windX,windY,0});
     bool skip=!near || (car.view!=1 && distance>3 && time-g.painted<(g.mobile?.065f:.033f));
     if(g.painted>=0 && time>=g.painted && g.near==near && skip)return;
     g.near=near;

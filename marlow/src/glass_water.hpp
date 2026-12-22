@@ -76,7 +76,7 @@ struct Blade {
     float side=1,rate=0,worn1=0,worn2=0;
     bool moving=false;
     static float width(float volume,float step){
-        return std::min(40.f,4.4f*std::sqrt(std::max(0.f,volume/step)));
+        return std::min(40.f,3.8f*std::sqrt(std::max(0.f,volume/step)));
     }
 };
 
@@ -93,7 +93,7 @@ struct Pane {
     std::vector<Sweep> wipes;
     std::array<Blade,2> blades{};
     std::array<float,4096> grip{};
-    float debt=0,owed=0;
+    float debt=0,owed=0,edgeWater=0;
     bool front=false;
     float unit(){return dice.unit();}
     bool on(P p) const {
@@ -160,11 +160,20 @@ struct Pane {
     void step(float dt,P pull,P wind,float hits) {
         std::fill(head.begin(),head.end(),-1);
         for(int i=0;i<int(rain.size());++i)link(i);
-        debt+=270.f*size.x*size.y*1e-6f*hits*dt;
+        // A broad distribution of pinned beads with occasional larger hits.
+        // Water collected on the roof seal spills over in intermittent runs.
+        debt+=226.f*size.x*size.y*1e-6f*hits*dt;
+        edgeWater+=hits*dt*size.x*(front?.0013f:.0035f);
+        while(edgeWater>=1){
+            edgeWater-=.48f+1.12f*unit();
+            float x=(.03f+.94f*unit())*size.x;
+            land({x,size.y-3-7*unit()},3.6f+1.8f*unit());
+        }
         while(debt>=1){
             debt-=1;
             P p{unit()*size.x,unit()*size.y};
-            land(p,std::min(5.2f,1.45f-1.1f*std::log(std::max(.0001f,unit()))));
+            float r=.82f-1.04f*std::log(std::max(.0001f,unit()));
+            land(p,std::min(4.7f,r));
         }
         for(auto& t:trails)t.life-=dt;
         trails.erase(std::remove_if(trails.begin(),trails.end(),[](auto t){return t.life<=0;}),trails.end());
@@ -177,14 +186,15 @@ struct Pane {
             d.r=std::min(9.f,d.r+.03f*hits*dt*std::min(1.f,2.4f/d.r));
             P a=pull+(blow+P{part*(d.at.x/size.x-.5f),0})*(1.f/d.r);
             int c=(int(d.at.x*.07f)*31+int(d.at.y*.07f)*197)&4095;
-            float hold=78*grip[c]/(d.r*d.r),force=a.length();
+            float hold=65*grip[c]/(d.r*d.r),force=a.length();
             if(force<hold*(d.moving?.5f:1.f)){
                 d.moving=false;d.go={};d.tail*=fade;
                 continue;
             }
             d.moving=true;
             float speed=std::min(1100.f,(force-hold*.5f)*5.2f*d.r);
-            float wiggle=.55f*std::sin(d.at.y*.061f+d.seed*40)+.40f*std::sin(d.at.y*.17f+d.at.x*.11f+d.seed*90);
+            float wiggle=.46f*std::sin(d.at.y*.057f+d.at.x*.023f+d.seed*40)
+                        +.32f*std::sin(d.at.y*.17f+d.at.x*.11f+d.seed*90);
             P way=a*(1.f/std::max(force,.0001f)),side=way.across();
             P want=way+side*(wiggle*.8f*(1-.6f*smooth(150,700,speed)));
             d.go=d.go+(want*(speed/want.length())-d.go)*std::min(1.f,9*dt);
@@ -193,7 +203,11 @@ struct Pane {
             if(!on(d.at)){d.dead=true;continue;}
             float pace=d.go.length();
             d.tail+=(std::min(2.4f,.5f+pace*.006f)-d.tail)*std::min(1.f,8*dt);
-            if(trails.size()<900 && pace>5)trails.push_back({from,d.at,d.r*.92f,.23f});
+            if(trails.size()<900 && pace>5){
+                // The contact line lays down a narrow, tapering ribbon.
+                float w=d.r*(.54f+.12f*wiggle);
+                trails.push_back({from,d.at,w,.36f+.22f*d.seed});
+            }
             d.spill+=pace*dt;
             float mass=cube(d.r);
             while(d.spill>0){
@@ -231,10 +245,13 @@ struct Pane {
         float held=0;
         for(int j=0;j<Blade::count;++j){
             held+=b.water[j];b.water[j]=0;
+            // Water clings to the rubber until local volume overcomes
+            // adhesion, collecting at irregular points along the blade.
+            if(j+1<Blade::count && held<36+65*unit())continue;
             while(held>14 && rain.size()<limit){
-                float radius=std::min(2.2f+4.6f*unit()*unit()+1.2f*unit(),std::cbrt(held/solid));
+                float radius=std::min(1.3f+4.2f*unit()*unit()+1.4f*unit(),std::cbrt(held/solid));
                 held-=solid*cube(radius);
-                P p=b.line.heel+line*((float(j)+unit())/Blade::count)+frontEdge*(radius*.6f+2+7*unit());
+                P p=b.line.heel+line*((float(j)+unit())/Blade::count)+frontEdge*(radius*.55f+1+14*unit()*unit());
                 if(on(p))rain.push_back({p,frontEdge*(90+160*unit()),radius,unit(),.05f,0,0,true});
             }
         }
@@ -262,7 +279,7 @@ struct Pane {
             blade.line=now;
             if(std::abs(turn)>1e-5f){
                 int a=std::clamp(int(std::atan2(along.y,along.x)/pi*16+16),0,31);
-                float film=.006f+.0085f*hits*std::min(blade.elapsed[a],5.f);
+                float film=.0027f+.0048f*hits*std::min(blade.elapsed[a],5.f);
                 blade.elapsed[a]=0;
                 for(int j=0;j<Blade::count;++j)
                     blade.water[j]+=std::abs(turn)*(j+.5f)*each*each*film;

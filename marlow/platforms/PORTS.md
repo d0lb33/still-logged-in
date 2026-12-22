@@ -1,6 +1,31 @@
-# Windows and Android
+# Web, Windows and Android
 
 Run these commands from `marlow/` with CMake 3.22 or newer. First cook the assets on the Mac. If building on another machine, copy `build/content/` and the entire `build/generated/` folder into the same paths there. The generated headers contain both HLSL 5 and GLSL ES 3 shaders.
+
+## Web
+
+Install Ninja and activate Emscripten. The build script also detects a local installation in `build/emsdk`. The following commands reproduce the tested compiler version in this checkout. The poster generator uses sips, ImageMagick or FFmpeg. Run the initial asset cook on a Mac as described in the [build instructions](../README.md#apple-builds).
+
+```sh
+git clone --depth 1 https://github.com/emscripten-core/emsdk.git build/emsdk
+build/emsdk/emsdk install 7.0.5
+build/emsdk/emsdk activate 7.0.5
+tools/web.sh --verify
+python3 -m http.server 8058 --bind 127.0.0.1 --directory build/web
+```
+
+Open [the local player](http://127.0.0.1:8058/). Use a browser with WebGL 2, floating-point color attachments, WebAssembly exception handling and gzip DecompressionStream. On desktop, click in the city for mouse look or use the arrow keys. The Controls dialog covers keyboard and touch input. Selecting **Enter city** starts Sokol on the canvas.
+
+To host the game, deploy only the files inside `build/web/`. Keep both manifests under `assets/`. Serve `.wasm` as `application/wasm`. The player decodes the gzip payload of each `.pak` itself, so serve those bytes as ordinary binary files without a gzip Content-Encoding header. Pack filenames are content hashes and can be cached long term. Revalidate the player scripts, Wasm and manifests after updates. The client uses no virtual filesystem or shared memory.
+
+A coarse pointer selects the mobile pack. Its textures omit the levels the mobile renderer skips. The player fetches the base pack and four starting blocks before enabling the start button. As you drive, the renderer requests up to two additional blocks at once, keeps distant meshes visible and uploads new detail on the render thread. A failed transfer retries once. A failed block stays at distant detail and can retry after 15 seconds.
+
+With Node 22+ and Chrome installed, test both pack profiles, interrupted transfers, block revisits and the generated WebGL shaders. Set `CHROME` to override the browser path.
+
+```sh
+node tests/web-assets.mjs
+node tests/webgl.mjs
+```
 
 ## Windows
 

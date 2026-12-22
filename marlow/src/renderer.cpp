@@ -416,6 +416,8 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     if(d.driving) {
         cam.motion[1]=d.car.vx;cam.motion[2]=d.car.vy;
         cam.motion[3]=float(d.view);
+    }else{
+        cam.motion[1]=s.air.velocity[0];cam.motion[2]=s.air.velocity[1];
     }
     blocks::Surface hero{};
     hero.lo[0]=-58;hero.lo[1]=-6;hero.lo[2]=0;
@@ -521,7 +523,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         sg_apply_bindings(rain);
         uniforms(UB_storm,s.storm);
         uniforms(UB_vertex_frame,cam);
-        sg_draw(0,4,int(s.storm.impacts[0])+(s.ultra ? (s.mobile?20500:32000):(s.mobile?10500:16250)));
+        sg_draw(0,4,368+int(s.storm.impacts[0])+(s.ultra ? (s.mobile?39500:68000):(s.mobile?15500:26000)));
         if(!s.air.instances.empty()){
             sg_apply_pipeline(s.spray);
             rain.views[VIEW_sheets]={};rain.views[VIEW_reflectedLight]={};
@@ -625,7 +627,7 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
         sg_write_buffer_transient(write);
     }
     float rain=s.air.rainAt(car.x+sx*.85f,car.y+sy*.85f);
-    glass::update(d,s.driver,time,rain);
+    glass::update(d,s.driver,time,rain,s.air.gust[2],s.air.gust[3]);
     pond::update(d,roads,time,s.ground[1].view,s.weather.view,s.lastX,s.lastY,s.lastStep);
     s.waves.begin();
     sg_apply_pipeline(s.ripple);
