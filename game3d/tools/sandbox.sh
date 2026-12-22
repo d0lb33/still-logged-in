@@ -10,9 +10,9 @@ v=build/visage; if [ -d $v/Engine ]; then cp $v/Engine/* $S/Engine/; cp $v/peopl
 app=$w/People.app; rm -rf $app; mkdir -p $app/Contents/MacOS $app/Contents/Resources/{voice,people,cast}; R=$app/Contents/Resources
 shaders() { local air=() f s; for f in "$1"/*.metal Sandbox/*.metal; do s=$(basename "$f" .metal); if xcrun metal -std=metal3.1 -c "$f" -o "$w/$s.air" 2>"$w/$s.log"; then air+=("$w/$s.air"); else echo "left out: $f"; fi; done; xcrun metallib "${air[@]}" -o $R/sandbox.metallib; }
 build() { swiftc -O -wmo -suppress-warnings -swift-version 5 -parse-as-library "$@" Slice/Lips.swift Sandbox/*.swift -module-name People -o $app/Contents/MacOS/People; }
-# others are at work in Engine: leave out what a head does not need, and if it still does not fit, use the last that did
-if build $(ls $S/Engine/*.swift | grep -v "Hands") >$w/swift.log 2>&1; then shaders $S/Engine; new=1
-elif [ -d $o/engine ] && build $(ls $o/engine/*.swift | grep -v "Hands") >$w/swift2.log 2>&1; then echo "with the engine as it last worked"; shaders $o/engine
+# others are at work in Engine: if all of it does not fit together, try without the hands, and then with the last that did
+if build $S/Engine/*.swift >$w/swift.log 2>&1 || build $(ls $S/Engine/*.swift | grep -v "Hands") >$w/swift1.log 2>&1; then shaders $S/Engine; new=1
+elif [ -d $o/engine ] && { build $o/engine/*.swift || build $(ls $o/engine/*.swift | grep -v "Hands"); } >$w/swift2.log 2>&1; then echo "with the engine as it last worked"; shaders $o/engine
 else grep error: $w/swift.log | sort -u | head -20; exit 1; fi
 for f in packs/people/*/face.json build/visage/*/face.json build/faces/*/face.json build/faces/try/*/face.json; do
     d=$(dirname "$f"); n=$(basename "$d"); [ -f "$d/face.bin" ] || continue

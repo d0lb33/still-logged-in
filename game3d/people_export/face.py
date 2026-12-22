@@ -1,4 +1,5 @@
 """A FaceKit head for the phone. /opt/miniconda3/bin/python3 people_export/face.py NAME [IN] [OUT] [skip=maps] [shirt=off]
+Who the person is stands in people/cast/NAME.json (see people/guide/face.md). A beard, stubble, glasses, folds and rain are used when the person has them.
 Reads NAME_kit, _hair, _cast and the skin pictures from IN (default build/people and art/people), writes OUT (default build/faces/NAME): face.bin, face.json and the skin as KTX with every size in it.
 
 The game bends the small mesh of 24,000 points and makes the fine one from it with fixed weights, so the fine normals are right for any mixture of shapes."""
@@ -12,7 +13,9 @@ Image.MAX_IMAGE_PIXELS = None
 ROOT = Path(__file__).resolve().parents[1]; HERE = Path(__file__).parent; f32 = np.float32
 sys.path.insert(0, str(ROOT / "people"))
 K = np.array([1, -1, 1])                                               # their space has y forward; ours has the face looking along -y
-opt = [a for a in sys.argv[1:] if "=" not in a]; NAME = (opt or ["sam"])[0]; IN = Path(opt[1]) if len(opt) > 1 else None; OUT = Path(opt[2]) if len(opt) > 2 else ROOT / "build/faces" / NAME
+from describe import person
+opt = [a for a in sys.argv[1:] if "=" not in a]; NAME = opt[0] if opt else sys.exit("whose? face.py NAME"); IN = Path(opt[1]) if len(opt) > 1 else None; OUT = Path(opt[2]) if len(opt) > 2 else ROOT / "build/faces" / NAME
+me = person(NAME)
 skip = [a.split("=")[1] for a in sys.argv if a.startswith("skip=")]
 src = lambda n: (IN or (ROOT / "build/people")) / n
 art = lambda n: IN / n if IN and (IN / n).exists() else ROOT / "art/people" / n
@@ -78,8 +81,10 @@ def part(F, V, UV=None, FT=None, level=1, twice=True):
 
 
 def main():
+    need = [src(f"{NAME}_{k}.npz") for k in ("kit", "cast")] + [art(f"{NAME}{t}_{k}.png") for t in ("", "_neck") for k in ("thick",) + (() if "maps" in skip else ("color", "rough"))] + [art(f"eye_{me('eyes.colour', 'dark')}.png")]; gone = [str(p.name) for p in need if not p.exists()]
+    if gone: raise SystemExit(f"{NAME} is not ready to be packed. Missing: {', '.join(gone)}. people/face.sh {NAME} makes them.")
     kit = np.load(src(f"{NAME}_kit.npz")); V, F, E, FT, UVs, names = kit["V"].astype(float), kit["F"], kit["E"], kit["FT"], kit["T"].astype(float), [str(n) for n in kit["names"]]; X6 = kit["X"]
-    cast = np.load(src(f"{NAME}_cast.npz")); hair = np.load(src(f"{NAME}_hair.npz")); blob, table, meta = [], {}, dict(name=NAME)
+    cast = np.load(src(f"{NAME}_cast.npz")); blob, table, meta = [], {}, dict(name=NAME)
     def put(name, a):
         a = np.ascontiguousarray(a); at = sum(len(b) for b in blob); table[name] = dict(at=at, count=int(a.shape[0]), stride=int(a.nbytes // max(1, a.shape[0]))); b = a.tobytes(); blob.append(b + b"\0" * (-len(b) % 256)); say(f"  {name:10s} {a.shape} {a.dtype} {a.nbytes / 1e6:.2f} MB")
     # ---- the parts
@@ -100,11 +105,12 @@ def main():
         T3 = tris(p["quads"])
         if n == "skin":
             q = p["quads"]; a, b = tris(q[~neck]), tris(q[neck])
-            # skin under the shirt is left out: what lies more than 11 mm below the collar's edge, all the way round
+            # skin under the shirt is left out: what lies more than 11 mm below the collar's edge, all the way round. Real clothes sit lower than the bust's own shirt, so for somebody who wears them nearly all of the neck stays
+            hem = 60 if me("wear.collar", "bust") == "body" else 11
             TV, TF = cast["tee_V"].astype(float), cast["tee_F"]; ed, times = np.unique(np.sort(np.concatenate([TF[:, [i, (i + 1) % TF.shape[1]]] for i in range(TF.shape[1])]), 1), axis=0, return_counts=True); ed = ed[times == 1]
             from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
             _, lab = connected_components(coo_matrix((np.ones(len(ed)), (ed[:, 0], ed[:, 1])), (len(TV),) * 2)); loops = [np.unique(ed[lab[ed[:, 0]] == k]) for k in np.unique(lab[ed[:, 0]])]; rim = TV[max(loops, key=lambda u: TV[u, 2].mean())]; mid = (rim.min(0) + rim.max(0)) / 2
-            turn_ = lambda v: np.arctan2(v[:, 0] - mid[0], v[:, 1] - mid[1]); o_ = np.argsort(turn_(rim)); rt, rz = turn_(rim)[o_], rim[o_, 2]; under = p["P"][:, 2] < np.interp(turn_(p["P"]), rt, rz, period=2 * np.pi) - 11; say("under the shirt", len(loops), "edges,", int(under[b].all(1).sum()), "of", len(b), "triangles left out"); b = b[~under[b].all(1)]
+            turn_ = lambda v: np.arctan2(v[:, 0] - mid[0], v[:, 1] - mid[1]); o_ = np.argsort(turn_(rim)); rt, rz = turn_(rim)[o_], rim[o_, 2]; edge_ = np.interp(turn_(p["P"]), rt, rz, period=2 * np.pi); far_ = np.hypot(*(p["P"] - mid)[:, :2].T) - np.interp(turn_(p["P"]), rt, np.hypot(*(rim - mid)[:, :2].T)[o_], period=2 * np.pi); low = (p["P"][:, 2] < edge_ - 4.5) | (far_ > 1) & (p["P"][:, 2] < edge_); under = p["P"][:, 2] < edge_ - hem; say("under the shirt", len(loops), "edges,", int(under[b].all(1).sum()), "of", len(b), "triangles left out"); b = b[~under[b].all(1)]; hid_ = low[b].all(1); b = np.concatenate([b[~hid_], b[hid_]]); meta["bust"] = int(3 * (~hid_).sum())          # bust: as much of the neck as the bust's own shirt leaves in sight; the rest comes after it
         if n == "skin": draws["skin"] = [3 * sum(len(t) for t in tri), 3 * len(a)]; tri.append(a + at); draws["neck"] = [3 * sum(len(t) for t in tri), 3 * len(b)]; tri.append(b + at)
         else: draws[n] = [3 * sum(len(t) for t in tri), 3 * len(T3)]; tri.append(T3 + at)
         for k in ("P", "N", "T", "hand", "uv"): rest[k].append(p[k])
@@ -119,14 +125,16 @@ def main():
     L = clib("vis"); nd = 256; i = np.arange(nd) + 0.5; ph = np.arccos(1 - 2 * i / nd); th = np.pi * (1 + 5**0.5) * i; dirs = np.ascontiguousarray(np.stack([np.cos(th) * np.sin(ph), np.sin(th) * np.sin(ph), np.cos(ph)], 1), f32)       # their space, y forward
     hide_t, hide_v, o_ = [], [], 0
     fi = tris(cast["face_F"]); ne = tris(cast["neck_F"]); hide_v = [cast["face_V"]]; hide_t = [fi, ne]
-    if "shirt=off" not in sys.argv and NAME != "sam": hide_v.append(cast["tee_V"]); hide_t.append(tris(cast["tee_F"]) + len(cast["face_V"]))      # shirt=off: somebody whose body brings a collar of its own; the bust's would leave a black band on the neck
+    if "shirt=off" not in sys.argv and me("wear.collar", "bust") == "bust": hide_v.append(cast["tee_V"]); hide_t.append(tris(cast["tee_F"]) + len(cast["face_V"]))      # collar = "body": somebody whose body brings a collar of its own; the bust's would leave a black band on the neck
     from eye import shapes; import eye as EY
     balls = []
     for q in "LR": x, y, z_, r = cast["eye" + q]; EY.R = r - 0.15; (vi, fi_), (vo, fo) = EY.shapes(48); balls.append((vo, fo, np.array([x, y, z_]), r)); hide_t.append(tris(fo) + sum(len(v) for v in hide_v)); hide_v.append(vo + [x, y, z_])
     hv, ht = np.ascontiguousarray(np.concatenate(hide_v), f32), np.ascontiguousarray(np.concatenate(hide_t), np.int32)
     def see(P, N, lift=0.5): P, N = np.ascontiguousarray(P, f32), np.ascontiguousarray(N, f32); o = np.zeros((len(P), nd), np.uint8); L.seen(P_(hv), len(hv), P_(ht), len(ht), P_(P), P_(N), len(P), P_(dirs), nd, ctypes.c_float(lift), P_(o)); return o.astype(f32)
-    mm = lambda s: s * 1000 * K; strands = {k: mm(cast["s_" + k]) for k in ("hair", "beard", "stub", "brow", "lash")}; cell = 1.5; allp = np.concatenate([strands["hair"].reshape(-1, 3), strands["beard"].reshape(-1, 3), strands["brow"].reshape(-1, 3)]); lo = allp.min(0) - 3; size = np.ceil((allp.max(0) + 3 - lo) / cell).astype(np.int32); grid = np.zeros(tuple(size), f32)
-    for k, dia in (("hair", 0.077), ("beard", 0.082), ("brow", 0.058)): s = strands[k]; ln = np.linalg.norm(np.diff(s, axis=1), axis=2); m = (s[:, 1:] + s[:, :-1]) / 2; g = np.floor((m - lo) / cell).astype(int).reshape(-1, 3); np.add.at(grid, (g[:, 0], g[:, 1], g[:, 2]), (ln * dia).ravel() / cell**3 * 0.75)
+    mm = lambda s: s * 1000 * K; strands = {k: mm(cast["s_" + k]) for k in ("hair", "beard", "stub", "brow", "lash", "loose") if "s_" + k in cast.files}; say("hair kinds", *strands); cell = 1.5; allp = np.concatenate([strands[k].reshape(-1, 3) for k in ("hair", "beard", "brow") if k in strands]); lo = allp.min(0) - 3; size = np.ceil((allp.max(0) + 3 - lo) / cell).astype(np.int32); grid = np.zeros(tuple(size), f32)
+    for k, dia in (("hair", 0.077), ("beard", 0.082), ("brow", 0.058)):
+        if k not in strands: continue
+        s = strands[k]; ln = np.linalg.norm(np.diff(s, axis=1), axis=2); m = (s[:, 1:] + s[:, :-1]) / 2; g = np.floor((m - lo) / cell).astype(int).reshape(-1, 3); np.add.at(grid, (g[:, 0], g[:, 1], g[:, 2]), (ln * dia).ravel() / cell**3 * 0.75)
     def thick(P, first): P = np.ascontiguousarray(P, f32); o = np.zeros((len(P), nd), f32); L.through(P_(np.ascontiguousarray(grid)), P_(size), P_(np.ascontiguousarray(lo, f32)), ctypes.c_float(cell), P_(P), len(P), P_(dirs), nd, ctypes.c_float(first), P_(o)); return o
     d3 = dirs * K; Y = np.stack([0.282095 * np.ones(nd), 0.488603 * d3[:, 1], 0.488603 * d3[:, 2], 0.488603 * d3[:, 0], 1.092548 * d3[:, 0] * d3[:, 1], 1.092548 * d3[:, 1] * d3[:, 2], 0.315392 * (3 * d3[:, 2] ** 2 - 1), 1.092548 * d3[:, 0] * d3[:, 2], 0.546274 * (d3[:, 0] ** 2 - d3[:, 1] ** 2)], 1)
     ns = meta["ranges"]["skin"][1]; o_ = np.arange(at); Vis = np.ones((at, nd), f32); Vis[:ns] = see(R["P"][:ns], R["N"][:ns]) * np.exp(-thick(R["P"][:ns] + R["N"][:ns] * 0.3, 0.9)); cosl = np.maximum(R["N"] @ dirs.T, 0); tr = 4 * np.pi / nd * (Vis * cosl / np.pi) @ Y; ao = 4 * np.pi / nd * (Vis * cosl).sum(1) / np.pi; say("shade", ao[:ns].min().round(2), ao[:ns].max().round(2))
@@ -158,11 +166,14 @@ def main():
     sk = cKDTree(R["P"][:ns]); ring = [int(sk.query(V[LM[i]])[1]) for i in range(60, 68)]; put("lips", np.array(ring, np.uint32)); say("lip ring", R["P"][ring].round(1).tolist())
     # ---- hair: fewer strands, thicker, in patches so that the far side can be left out; each lies in the frame of the skin under its root
     rng = np.random.default_rng(3); face = R["P"][:ns]; bone = np.stack([R["T"][:ns], np.cross(R["N"][:ns], R["T"][:ns]), R["N"][:ns]], 1); q5 = 0.03 / 32767; groups, points, roots = [], [], []
-    KINDS = dict(hair=(80000, 12, 0.045, 0.032), beard=(26300, 10, 0.052, 0.030), stub=(4500, 3, 0.038, 0.024), brow=(1800, 7, 0.048, 0.010), lash=(380, 8, 0.050, 0.006))
+    KINDS = dict(hair=(80000, 12, 0.045, 0.032), beard=(26300, 10, 0.052, 0.030), stub=(4500, 3, 0.038, 0.024), brow=(9999, 7, 0.048, 0.010), lash=(9999, 8, 0.050, 0.006), loose=(9999, 30, 0.036, 0.012))
+    if me("hair.style") == "locks": KINDS["hair"] = (999999, 30, 0.045, 0.032)          # long hair needs them all, and more points
+    KINDS = {k: (me(f"hair.strands.{k}", v[0]), me(f"hair.points.{k}", v[1]), me(f"hair.root.{k}", v[2]), me(f"hair.tip.{k}", v[3])) for k, v in KINDS.items()}      # how many, points each, half as thick at the root and at the tip in mm
     from scipy.cluster.vq import kmeans2
-    for kind, (n, (take, k, r0, r1)) in enumerate(KINDS.items()):
+    for kind, (n, (take, k, r0, r1)) in enumerate(KINDS.items()):       # `kind` is a place in the engine's own list, so somebody without a beard leaves a gap and nothing moves up
+        if n not in strands: continue
         s = strands[n]; full = len(s); s = s[rng.permutation(full)[:take]]; g = s.shape[1]; w = np.linspace(0, g - 1, k); i = np.minimum(w.astype(int), g - 2); u = (w - i)[None, :, None]; s = s[:, i] * (1 - u) + s[:, i + 1] * u; root = sk.query(s[:, 0])[1]
-        near = np.einsum("nij,nkj->nki", bone[root], s - face[root][:, None]); assert np.abs(near).max() < 30, np.abs(near).max()
+        near = np.einsum("nij,nkj->nki", bone[root], s - face[root][:, None]); reach = max(30.0, float(np.ceil(np.abs(near).max() / 10) * 10)); q5 = reach * 0.001 / 32767
         N_ = R["N"][root]; v = see(s.reshape(-1, 3), np.repeat(N_, k, 0), 0.7) if n != "stub" else np.ones((len(s) * k, nd), f32); tau = thick(s.reshape(-1, 3), 1.0 if n in ("hair", "beard") else 1.6); v = v * np.exp(-tau * 0.8); sh4 = 4 * np.pi / nd * v @ Y[:, :4] / np.array([3.545, 2.047, 2.047, 2.047]); sh4 = sh4.reshape(len(s), k, 4)          # 1 and up to 1 for an open sky
         ncl = {"hair": 72, "beard": 28}.get(n, 2); lab = kmeans2(s[:, 0] + N_ * 12, ncl, seed=1, minit="++")[1]; o = np.argsort(lab, kind="stable"); s, near, root, sh4, lab, N_ = s[o], near[o], root[o], sh4[o], lab[o], N_[o]
         for c_ in range(ncl):
@@ -170,15 +181,23 @@ def main():
             if len(m) == 0: continue
             ax = unit(N_[m].mean(0)); mid = s[m].reshape(-1, 3).mean(0); groups.append(dict(kind=kind, first=int(sum(len(x) for x in roots) + m[0]), count=len(m), points=int(sum(len(x) for x in points) + m[0] * k), axis=(ax * K).tolist(), spread=float((N_[m] @ ax).min()), at=(mid * K * 0.001).tolist(), r=float(np.linalg.norm(s[m].reshape(-1, 3) - mid, axis=1).max() * 0.001)))
         pp = np.zeros(len(s) * k, np.dtype([("p", "<i2", 3), ("t", "<u2"), ("sh", "i1", 4)])); pp["p"] = np.round(near.reshape(-1, 3) * 0.001 / q5); pp["t"] = np.tile(np.linspace(0, 65535, k), len(s)); pp["sh"] = np.clip(np.round(sh4.reshape(-1, 4) * 127), -127, 127); rr = np.zeros(len(s), np.dtype([("v", "<u4"), ("rnd", "<u4")])); rr["v"] = root; rr["rnd"] = rng.integers(0, 2**32, len(s), dtype=np.uint64)
-        points.append(pp); roots.append(rr); meta.setdefault("hair", {})[n] = dict(points=k, strands=len(s), full=full, r=[r0 * 0.001, r1 * 0.001]); say("  hair", n, len(s), "x", k)
+        points.append(pp); roots.append(rr); meta.setdefault("hair", {})[n] = dict(points=k, strands=len(s), full=full, r=[r0 * 0.001, r1 * 0.001], **({} if reach == 30 else dict(reach=reach * 0.001))); say("  hair", n, len(s), "x", k)
     # points of different kinds have their own run lengths: `points` counts from the start of the whole list
     put("strand", np.concatenate(points)); put("root", np.concatenate(roots)); meta["groups"] = groups
     # ---- things that are stiff: glasses on the head, the shirt on the body
     sv, si, m_ = [], [], 0; meta["stiff"] = {}
     for k, n in enumerate(("wire", "tip", "pad", "lens", "tee")):
+        if n != "tee" and f"g_{n}_V" not in cast.files: continue
         g = "tee" if n == "tee" else "g_" + n; v, f = cast[g + "_V"].astype(float), cast[g + "_F"].copy()
         if n == "lens": q = v[f].mean(1)[:, 0] < 0; f[q] = f[q][:, ::-1]
         no = normals(v, f)
+        if n == "tee" and "hair" in strands and strands["hair"][..., 2].min() < v[:, 2].max():          # hair falls over it: the cloth, which is only a stand-in, gives way
+            if (no * (v - v.mean(0)) * [1, 1, 0]).sum(1).mean() < 0: no = -no
+            hp = strands["hair"][:, 2:].reshape(-1, 3); hp = hp[hp[:, 2] < v[:, 2].max() + 5]; sink = np.zeros(len(v))
+            for i, near_ in enumerate(cKDTree(hp).query_ball_point(v, 12.0)):
+                if near_: q_ = hp[near_] - v[i]; h_ = q_ @ no[i]; h_ = h_[np.linalg.norm(q_ - h_[:, None] * no[i], axis=1) < 5]; sink[i] = np.clip(2.0 - h_.min(), 0, 12) if len(h_) else 0
+            from scipy.ndimage import gaussian_filter as gf, maximum_filter as mf; ring_ = sink.reshape(-1, 192); ring_ = gf(mf(ring_, (1, 5), mode=("nearest", "wrap")), (0.8, 3), mode=("nearest", "wrap")); ring_ *= ease((np.arange(len(ring_)) - 5.0) / 4.0)[:, None]; sink = ring_.ravel(); d_, j_ = sk.query(v); sink = np.minimum(sink, np.maximum(((v - face[j_]) * R["N"][j_]).sum(1) - 0.6, 0))          # the collar itself stays where it is
+            v = v - no * sink[:, None]; no = normals(v, f)
         if n == "lens" and no[:, 1].mean() < 0: no = -no
         if n == "tee" and (no * (v - v.mean(0)) * [1, 1, 0]).sum(1).mean() < 0: no = -no
         if n in ("wire", "tip", "pad"):                                 # outwards: away from the middle of the tube round each point
@@ -202,6 +221,9 @@ def main():
         V_, F_ = wz["run_V"].astype(float), wz["run_F"]; v = sk.query(wz["run_at"])[1]; no = normals(V_, F_); no *= np.sign((no * R["N"][v]).sum(1).mean()); run = np.zeros(len(V_), run.dtype); run["v"] = v; run["p"] = fr(v, V_ - face[v]) * 0.001; run["n"] = fr(v, no); ri = tris(F_).astype(np.uint32)
         say("wet", meta["wet"], np.percentile(dr["r"].max(1) * 1000, [5, 50, 95]).round(2), "mm; tracks", len(V_))
     put("drop", dr); put("run", run); put("runindex", ri)
+    calm = {a + s: v for a, v in me("rest", {}).items() if a.startswith(("eyeBlink", "eyeSquint", "brow", "cheek")) for s in (("",) if a in names else ("_L", "_R"))}
+    if calm: meta["rest"] = calm          # how somebody's face hangs when nothing moves it; the gaze and the mouth are left to the voice
+    if me("hair.colour"): meta["dye"] = [*me("hair.colour"), me("hair.gloss", 0.38)]          # what the engine colours the hair with; without it, black
     meta.update(points=at, cage=len(cage), draws=draws, arrays=table); (OUT / "face.bin").write_bytes(b"".join(blob)); say("face.bin", round((OUT / "face.bin").stat().st_size / 1e6, 1), "MB")
     # ---- the skin's pictures
     pics = {}
@@ -245,7 +267,9 @@ def main():
                             if len(m) <= 4: break
                             m = half(m)
                         ladder(f"crease{k}", L4, "--channel_weighting=Linear", "--alpha_mode=Preserve")
-        im = lin(np.asarray(Image.open(art("eye_dark.png")).convert("RGB"), f32) / 255); L_e = []
+        im = lin(np.asarray(Image.open(art(f"eye_{me('eyes.colour', 'dark')}.png")).convert("RGB"), f32) / 255); L_e = []
+        if me("eyes.lower"):                                            # the clear skin gathers the light from above on the lower half of the iris: without it pale eyes look dark from two metres
+            n_ = len(im); yy, xx = (np.mgrid[0:n_, 0:n_] + 0.5) / n_ * 2 * EY.SPAN - EY.SPAN; r_ = np.hypot(xx, yy); iris_ = ease((r_ - EY.PUPIL + 0.05) / 0.4) * ease((EY.IRIS + 0.1 - r_) / 0.7); im = im * (1 + me("eyes.lower") * (0.25 + 0.75 * ease((yy + 1.5) / 5.0)) * iris_)[..., None].astype(f32)
         while True:
             L_e.append(srgb(im))
             if len(im) <= 4: break

@@ -2,10 +2,7 @@
 import sys
 from pathlib import Path
 import numpy as np
-sys.path.insert(0, str(Path(__file__).parent)); from head import A, ease, subdivide; from hair import OUT; import glasses
-
-
-WEARS = ("sam",)          # glasses
+sys.path.insert(0, str(Path(__file__).parent)); from head import A, ease, subdivide; from describe import OUT, person; import glasses
 
 
 def smooth(V, F, n=2):
@@ -38,7 +35,7 @@ def make(name, w, keep=True):
             v, f = smooth(np.hstack([v, c]), f, 1); v, c = v[:, :3], v[:, 3:]; o["teeth_C"] = c
         else: v, f = smooth(v, f, 1)
         o[n + "_V"], o[n + "_F"] = v, f
-    for n, (v, f) in (glasses.fit(V) if name in WEARS else {}).items(): o["g_" + n + "_V"], o["g_" + n + "_F"] = v, f
+    for n, (v, f) in (glasses.fit(V) if person(name)("wear.glasses") else {}).items(): o["g_" + n + "_V"], o["g_" + n + "_F"] = v, f
     # T-shirt neck: a ring lying on the skin where the neck meets the chest, tipped forward
     body = V[:11248]; t = np.linspace(0, 2 * np.pi, 193)[:-1]; ax = A([0.0, -88.0]); high = lambda t: -128 - 40 * (0.5 + 0.5 * np.cos(t)) ** 1.4           # t 0 in front
     B = np.vstack([body[(body[:, 2] < -70)]]); az = np.arctan2(B[:, 0] - ax[0], B[:, 1] - ax[1]); rad = np.hypot(B[:, 0] - ax[0], B[:, 1] - ax[1]); from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator; z3 = B[:, 2] / 40; pts = np.vstack([np.c_[az + s, z3] for s in (-2 * np.pi, 0, 2 * np.pi)]); rr = np.tile(rad, 3); li, ne = LinearNDInterpolator(pts, rr), NearestNDInterpolator(pts, rr)
@@ -64,4 +61,11 @@ def make(name, w, keep=True):
     np.savez(OUT / (f"{name}_pose.npz" if w else f"{name}_cast.npz"), **o)          # the cast is the face at rest, for everyone; a bent one is only for my pictures
 
 
-if __name__ == "__main__": make(sys.argv[1], {a.split("=")[0]: float(a.split("=")[1]) for a in sys.argv[2:]})
+def rest(name):
+    """The face at ease, for whoever is seen without being spoken to: head.rest in the description -> NAME_rest.npz"""
+    w = {}
+    for a, v in person(name)("rest", {}).items(): w.update({a: v} if a[-2:] in ("_L", "_R") else {a + s: v for s in ("_L", "_R")})
+    np.savez(OUT / f"{name}_rest.npz", **make(name, w, keep=False))
+
+
+if __name__ == "__main__": rest(sys.argv[1]) if sys.argv[2:] == ["rest"] else make(sys.argv[1], {a.split("=")[0]: float(a.split("=")[1]) for a in sys.argv[2:]})

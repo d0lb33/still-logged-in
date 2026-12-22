@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
-ROOT = Path(__file__).resolve().parents[1]; SRC = ROOT / "scans/people/facekit/files/ICT-FaceKit-master/FaceXModel"; OUT = ROOT / "build/people"
+ROOT = Path(__file__).resolve().parents[1]; SRC = ROOT / "scans/people/facekit/files/ICT-FaceKit-master/FaceXModel"; from describe import OUT, SHARED, person as described
 
 
 def obj(p):
@@ -22,12 +22,12 @@ def pack():
     from concurrent.futures import ProcessPoolExecutor
     V, T, F, FT = obj(SRC / "generic_neutral_mesh.obj"); ids = [SRC / f"identity{i:03d}.obj" for i in range(100)]; ex = sorted(p for p in SRC.glob("*.obj") if not p.name.startswith(("identity", "generic")))
     with ProcessPoolExecutor(24) as e: R = list(e.map(only, ids + ex))
-    R = np.array(R); np.savez(OUT / "facekit.npz", V=V, T=T, F=F, FT=FT, I=R[:100] - V, E=R[100:] - V, names=[p.stem for p in ex]); print(V.shape, F.shape, len(ex), V.min(0), V.max(0))
+    R = np.array(R); np.savez(SHARED / "facekit.npz", V=V, T=T, F=F, FT=FT, I=R[:100] - V, E=R[100:] - V, names=[p.stem for p in ex]); print(V.shape, F.shape, len(ex), V.min(0), V.max(0))
 def only(p): return obj(p)[0]
 
 
 def mm(V): return np.stack([V[..., 0] * 10, (V[..., 2] - 9.64) * 10, (V[..., 1] - 3.617) * 10], -1)
-def kit(): d = np.load(OUT / "facekit.npz"); return d
+def kit(): d = np.load(SHARED / "facekit.npz"); return d
 LM = [1225, 1888, 1052, 367, 1719, 1722, 2199, 1447, 966, 3661, 4390, 3927, 3924, 2608, 3272, 4088, 3443, 268, 493, 1914, 2044, 1401, 3615, 4240, 4114, 2734, 2509, 978, 4527, 4942, 4857, 1140, 2075, 1147, 4269, 3360, 1507, 1542, 1537, 1528, 1518, 1511, 3742, 3751, 3756, 3721, 3725, 3732, 5708, 5695, 2081, 0, 4275, 6200, 6213, 6346, 6461, 5518, 5957, 5841, 5702, 5711, 5533, 6216, 6207, 6470, 5517, 5966]
 # what can be asked for, in mm: (landmark a, landmark b, axis) -> b - a
 ASK = dict(nose_wide=(31, 35, 0), nose_long=(27, 33, 2), nose_out=(33, 30, 1), bridge=(39, 27, 1), mouth_wide=(48, 54, 0), upper_lip=(62, 51, 2), lower_lip=(57, 66, 2), lip_out=(8, 57, 1), jaw_wide=(4, 12, 0), cheek_wide=(1, 15, 0), chin_wide=(7, 9, 0), chin_long=(8, 57, 2), brow_up=(38, 20, 2), eye_wide=(36, 39, 0), eye_open=(41, 37, 2), brow_out=(27, 21, 1), philtrum=(51, 33, 2))
@@ -50,7 +50,7 @@ SAME = {17: (-53, 10), 18: (-46, 15.6), 19: (-37, 18.2), 20: (-26, 17.8), 21: (-
 def canon(V0):
     """Where each point of the average FaceKit face lies on head.py's face."""
     from scipy.interpolate import RBFInterpolator
-    h = np.load(OUT / "head.npz"); H = (h["V"] * 1000 * [1, -1, 1])[np.unique(h["F"])]; A_, B = [], []
+    h = np.load(SHARED / "head.npz"); H = (h["V"] * 1000 * [1, -1, 1])[np.unique(h["F"])]; A_, B = [], []
     for i, (x, z) in SAME.items():
         k = np.hypot(H[:, 0] - x, H[:, 2] - z) < 1.6; f = H[k][:, 1].max() if k.any() else -10
         for q in ((1, -1) if x else (1,)): A_.append(V0[LM[i]] * [q, 1, 1]); B.append([x * q, f, z])
@@ -114,7 +114,6 @@ def save(name, c, tweak=None, levels=2):
     np.savez(OUT / f"{name}_kit.npz", V=V, F=F, FT=FT, T=T, E=E, names=names, C=C, X=X, coeff=c); print(name, "saved", len(Q), "points")
 
 
-SAM = dict(nose_wide=7.5, nose_long=-1.0, nose_out=-1.5, bridge=-2.0, mouth_wide=3.0, upper_lip=3.2, lower_lip=3.0, jaw_wide=3, cheek_wide=2, chin_wide=1, brow_up=1.0, philtrum=-0.5)
 def asym(V, seed, size=1.0):
     """No face is the same on both sides: slow bends of a millimetre or so."""
     rng = np.random.default_rng(seed); o = np.zeros_like(V)
@@ -122,14 +121,22 @@ def asym(V, seed, size=1.0):
     return V + o
 
 
-JULES = dict(nose_wide=-1.0, nose_long=0.5, nose_out=-0.5, bridge=0.5, mouth_wide=0.5, upper_lip=0.8, lower_lip=1.2, jaw_wide=-3, cheek_wide=0.0, chin_wide=-1.0, brow_up=-0.5, eye_wide=0.8, eye_open=0.4)          # 23, neither one thing nor the other
-CAST = dict(sam=(SAM, 4, 31), jules=(JULES, 1, 33))          # asked measures, which blend, which unevenness
+def asked(name): me = described(name); return me("shape.measures", {}), me("shape.blend", 1), me("shape.uneven", 31)          # asked measures, which blend, which unevenness
 if __name__ == "__main__":
-    if not (OUT / "facekit.npz").exists(): pack()
+    if not (SHARED / "facekit.npz").exists(): pack()
     a = sys.argv[1:]
-    if a and a[0] == "try":                                                    # try NAME seed seed seed: in clay, side by side
+    if a and a[0] == "look":                                                   # look NAME blend blend ...: the asked measures on other blends, in clay, front and side: build/faces/look/NAME.png
+        from PIL import Image, ImageDraw; from head import subdivide; ask, own, un = asked(a[1]); F = np.vstack([kit()["F"][:11144], kit()["F"][21496:22296], kit()["F"][23094:23894]]); W, H, s = 420, 560, 2.1; seeds = [int(q) for q in a[2:]] or [own + k for k in range(6)]; sheet = Image.new("RGB", (W * len(seeds), 2 * H), (26, 28, 32)); d = ImageDraw.Draw(sheet)
+        for k, sd in enumerate(seeds):
+            V, Fk = subdivide(asym(shape(person(ask, sd)).astype(float), un), F)
+            for row, (sx, deep) in enumerate(((V[:, 0], V[:, 1]), (V[:, 1] + 75, -V[:, 0]))):
+                n = -np.cross(V[Fk[:, 2]] - V[Fk[:, 0]], V[Fk[:, 3]] - V[Fk[:, 1]]); n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9; see = n[:, 1] if row == 0 else -n[:, 0]; keep = np.where((see > 0) & (V[Fk, 2].min(1) > -165))[0]; keep = keep[np.argsort(deep[Fk[keep]].mean(1))]; light = np.clip(n @ (np.array([-0.45, 0.70, 0.55]) if row == 0 else np.array([-0.60, 0.55, 0.58])), 0, 1)
+                for f in keep: g = int(40 + 185 * light[f] ** 0.8); d.polygon([(W * k + W / 2 + s * sx[i], H * row + H * 0.42 - s * V[i, 2]) for i in Fk[f]], fill=(g, int(g * 0.93), int(g * 0.87)))
+            d.text((W * k + 10, 10), f"blend {sd}" + (" (now)" if sd == own else ""), fill="white")
+        o = Path(__file__).resolve().parents[1] / "build/faces/look"; o.mkdir(parents=True, exist_ok=True); sheet.save(o / f"{a[1]}.png"); print(o / f"{a[1]}.png")
+    elif a and a[0] == "try":                                                    # try NAME seed seed seed: in clay, side by side
         d = kit(); F = d["F"]; o = {}
-        for k, s in enumerate(int(q) for q in a[2:]): V = shape(person(CAST[a[1]][0], s)); Q = V * [0.001, -0.001, 0.001] + [0.22 * k, 0, 0]; o[f"V_{k}"] = Q; o[f"F_{k}"] = np.vstack([F[:11144], F[21496:22296], F[23094:23894]])
+        for k, s in enumerate(int(q) for q in a[2:]): V = shape(person(asked(a[1])[0], s)); Q = V * [0.001, -0.001, 0.001] + [0.22 * k, 0, 0]; o[f"V_{k}"] = Q; o[f"F_{k}"] = np.vstack([F[:11144], F[21496:22296], F[23094:23894]])
         np.savez(OUT / "kit_clay.npz", **o)
     else:
-        for n in a or ["sam"]: ask, s, u = CAST[n]; save(n, person(ask, s), lambda V, M: asym(V, u))
+        for n in a: ask, s, u = asked(n); save(n, person(ask, s), lambda V, M: asym(V, u))

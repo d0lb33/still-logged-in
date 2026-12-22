@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
-sys.path.insert(0, str(Path(__file__).parent)); from head import A, ease, unit; from hair import OUT; from coils import Head, SHORT, beard_place; from hair import scalp
+sys.path.insert(0, str(Path(__file__).parent)); from head import A, ease, unit; from hair import OUT; from coils import Head, beard_place; from hair import scalp; from describe import person
 
 
 def bead(c, z, down, r, long, tall, seed):
@@ -16,10 +16,10 @@ def ball(c, r, rng):
     u, v = np.meshgrid(np.linspace(0, 2 * np.pi, 15)[:-1], np.linspace(0.02, np.pi - 0.02, 11)); D = np.stack([np.sin(v) * np.cos(u), np.sin(v) * np.sin(u), np.cos(v)], -1).reshape(-1, 3); D[:, 2] *= np.where(D[:, 2] > 0, rng.uniform(1.15, 1.5), 1.0); D[:, :2] *= np.where(D[:, 2] > 0, 1 - 0.32 * D[:, 2] ** 2, 1)[:, None]; I = np.arange(154).reshape(11, 14); T = np.stack([I[:-1], np.roll(I, -1, 1)[:-1], np.roll(I, -1, 1)[1:], I[1:]], -1).reshape(-1, 4); return c + D * r, T
 
 
-def make(name="sam", seed=5):
-    h = Head(name); rng = np.random.default_rng(seed); hs = np.load(OUT / f"{name}_hair.npz"); curls = name == "sam"; G = A([0, 0, -1.0]); o = {k: ([], [], []) for k in ("run", "drop", "hang")}
+def make(name, seed=5):
+    h = Head(name); rng = np.random.default_rng(seed); hs = np.load(OUT / f"{name}_hair.npz"); me = person(name); line = me("hair.line"); bearded = bool(me("beard.full")); G = A([0, 0, -1.0]); o = {k: ([], [], []) for k in ("run", "drop", "hang")}
     def put(k, V, F, at): n = sum(len(v) for v in o[k][0]); o[k][0].append(V); o[k][1].append(F + n); o[k][2].append(np.broadcast_to(at, V.shape))
-    bald = lambda C: (1 - scalp(C, SHORT, 6.0)) * (1 - beard_place(C)) if curls else (1 - scalp(C, soft=6.0))
+    bald = lambda C: (1 - scalp(C, line, 6.0)) * (1 - beard_place(C) if bearded else 1)
     # runs: from under the hairline, one down each side of the nose, a few on the neck; they wander, thin out and end in a fat drop
     starts = [(-41, 0, 57, 46), (33, 4, 62, 30), (50, -10, 45, 70), (-55, -28, 22, 60), (17, 4, -16, 26), (-18, 4, -20, 20), (66, -70, -92, 70), (-60, -60, -96, 60), (30, -40, -120, 50)]
     for x, f, z, long in starts:
@@ -45,4 +45,4 @@ def make(name="sam", seed=5):
     np.savez(OUT / f"{name}_wet.npz", **{f"{k}_{t}": np.concatenate(v[j]).astype(np.float32 if j != 1 else np.int32) for k, v in o.items() for j, t in enumerate(("V", "F", "at"))}); print({k: len(np.concatenate(v[1])) for k, v in o.items()})
 
 
-if __name__ == "__main__": make((sys.argv[1:] or ["sam"])[0])
+if __name__ == "__main__": make(sys.argv[1])

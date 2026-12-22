@@ -3,12 +3,11 @@ import sys
 from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
-sys.path.insert(0, str(Path(__file__).parent)); from head import A, C0, ease, normals, smooth_line, spline, unit
-OUT = Path(__file__).resolve().parents[1] / "build/people"
+sys.path.insert(0, str(Path(__file__).parent)); from head import A, C0, ease, normals, smooth_line, spline, unit; from describe import OUT, SHARED
 
 
 class Skin:
-    def __init__(s, path=OUT / "head.npz"):
+    def __init__(s, path=SHARED / "head.npz"):
         d = np.load(path); s.V = d["V"] * 1000 * A([1, -1, 1]); s.F = d["F"]; s.N = -normals(s.V, s.F); s.C = s.V[s.F].mean(1); s.A = np.linalg.norm(np.cross(s.V[s.F[:, 1]] - s.V[s.F[:, 0]], s.V[s.F[:, 3]] - s.V[s.F[:, 0]]), axis=1)
         s.used = np.unique(s.F); s.tree = cKDTree(s.V[s.used]); s.T = d["T"]
     def near(s, P): i = s.used[s.tree.query(P)[1]]; return s.V[i], s.N[i]
