@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "Still Logged In",
+    "slug": "still-logged-in",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#18121C",
+    "ios": {
+      "supportsTablet": true,
+      "requireFullScreen": false,
+      "bundleIdentifier": "com.stillloggedin.marlow",
+      "buildNumber": "8"
+    },
+    "android": {
+      "package": "com.stillloggedin.marlow",
+      "versionCode": 8
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "assetBundlePatterns": [
+      "assets/*",
+      "assets/audio/*",
+      "assets/worlds/*"
+    ],
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/launch.png",
+          "imageWidth": 168,
+          "backgroundColor": "#0D0A10",
+          "resizeMode": "contain"
+        }
+      ],
+      "react-native-webgpu"
+    ],
+    "icon": "./assets/app-icon.png"
+  }
+}

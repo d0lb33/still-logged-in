@@ -1,0 +1,1728 @@
+{
+ "sampleRate": 44100,
+ "sounds": {
+  "bed_kitchen": {
+   "file": "bed_kitchen.m4a",
+   "files": [
+    "bed_kitchen.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain on the sink window, an old fridge, a clock",
+   "caption": "[Rain on the window. A clock.]",
+   "seconds": 40.0,
+   "start": 22050,
+   "frames": 1764000
+  },
+  "bed_street": {
+   "file": "bed_street.m4a",
+   "files": [
+    "bed_street.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Open rain, gutters, the harbour far off",
+   "caption": "[Heavy rain.]",
+   "seconds": 48.0,
+   "start": 22050,
+   "frames": 2116800
+  },
+  "bed_alley": {
+   "file": "bed_alley.m4a",
+   "files": [
+    "bed_alley.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain on torn canvas and tarp, a drip in a metal bin, wind in the gap",
+   "caption": "[Rain on torn canvas. A drip in a metal bin.]",
+   "seconds": 48.0,
+   "start": 22050,
+   "frames": 2116800
+  },
+  "bed_lobby": {
+   "file": "bed_lobby.m4a",
+   "files": [
+    "bed_lobby.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain behind doors, the neon's transformer, a building settling",
+   "caption": "[Neon hums. The rain is a long way back.]",
+   "seconds": 48.0,
+   "start": 22050,
+   "frames": 2116800
+  },
+  "bed_offices": {
+   "file": "bed_offices.m4a",
+   "files": [
+    "bed_offices.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Close and dry, a wall clock, a radiator",
+   "caption": "[A wall clock.]",
+   "seconds": 36.0,
+   "start": 22050,
+   "frames": 1587600
+  },
+  "bed_passage": {
+   "file": "bed_passage.m4a",
+   "files": [
+    "bed_passage.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Low air, and a chain that stirs once",
+   "caption": "[Almost nothing.]",
+   "seconds": 44.0,
+   "start": 22050,
+   "frames": 1940400
+  },
+  "bed_house": {
+   "file": "bed_house.m4a",
+   "files": [
+    "bed_house.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "A huge dead room, the projector leaking through its ports, the curtain",
+   "caption": "[A huge, dead room. A projector, somewhere behind you.]",
+   "seconds": 48.0,
+   "start": 22050,
+   "frames": 2116800
+  },
+  "bed_stairs": {
+   "file": "bed_stairs.m4a",
+   "files": [
+    "bed_stairs.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "A narrow shaft, water in the pipes",
+   "caption": "[Water in the pipes.]",
+   "seconds": 40.0,
+   "start": 22050,
+   "frames": 1764000
+  },
+  "bed_booth": {
+   "file": "bed_booth.m4a",
+   "files": [
+    "bed_booth.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Projector running: gate, fan, lamp",
+   "caption": "[A projector runs.]",
+   "seconds": 40.0,
+   "start": 22050,
+   "frames": 1764000
+  },
+  "bed_balcony": {
+   "file": "bed_balcony.m4a",
+   "files": [
+    "bed_balcony.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain and height, wind, canvas moving below",
+   "caption": "[Wind and rain. Canvas flaps, a long way down.]",
+   "seconds": 48.0,
+   "start": 22050,
+   "frames": 2116800
+  },
+  "dread_pressure": {
+   "file": "dread_pressure.m4a",
+   "files": [
+    "dread_pressure.m4a"
+   ],
+   "kind": "layer",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Dread 1: low bands leaning on each other",
+   "seconds": 48.0,
+   "start": 22050,
+   "frames": 2116800
+  },
+  "dread_bowed": {
+   "file": "dread_bowed.m4a",
+   "files": [
+    "dread_bowed.m4a"
+   ],
+   "kind": "layer",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Dread 2: bowed steel that never finds a note",
+   "seconds": 44.0,
+   "start": 22050,
+   "frames": 1940400
+  },
+  "dread_nerve": {
+   "file": "dread_nerve.m4a",
+   "files": [
+    "dread_nerve.m4a"
+   ],
+   "kind": "layer",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Dread 3: a thin trembling wire",
+   "seconds": 46.0,
+   "start": 22050,
+   "frames": 2028600
+  },
+  "loop_projector": {
+   "file": "loop_projector.caf",
+   "files": [
+    "loop_projector.caf"
+   ],
+   "kind": "emitter",
+   "gain": -12,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "Projector running, one source, for standing beside it",
+   "caption": "[A projector runs.]",
+   "seconds": 8.0
+  },
+  "loop_neon": {
+   "file": "loop_neon.caf",
+   "files": [
+    "loop_neon.caf"
+   ],
+   "kind": "emitter",
+   "gain": -24,
+   "loop": true,
+   "stream": false,
+   "near": 1.2,
+   "about": "Neon transformer, close",
+   "caption": "[Neon hums.]",
+   "seconds": 8.0
+  },
+  "loop_fridge": {
+   "file": "loop_fridge.caf",
+   "files": [
+    "loop_fridge.caf"
+   ],
+   "kind": "emitter",
+   "gain": -24,
+   "loop": true,
+   "stream": false,
+   "near": 1.0,
+   "about": "The fridge, if you put your ear to it",
+   "seconds": 10.0
+  },
+  "loop_clock": {
+   "file": "loop_clock.caf",
+   "files": [
+    "loop_clock.caf"
+   ],
+   "kind": "emitter",
+   "gain": -26,
+   "loop": true,
+   "stream": false,
+   "near": 1.0,
+   "about": "Wall clock",
+   "seconds": 8.0
+  },
+  "loop_rain_glass": {
+   "file": "loop_rain_glass.caf",
+   "files": [
+    "loop_rain_glass.caf"
+   ],
+   "kind": "emitter",
+   "gain": -20,
+   "loop": true,
+   "stream": false,
+   "near": 1.5,
+   "about": "Rain on one window",
+   "seconds": 12.0
+  },
+  "loop_rain_door": {
+   "file": "loop_rain_door.caf",
+   "files": [
+    "loop_rain_door.caf"
+   ],
+   "kind": "emitter",
+   "gain": -16,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "Rain through an open door",
+   "caption": "[Rain, through the open door.]",
+   "seconds": 12.0
+  },
+  "loop_drip": {
+   "file": "loop_drip.caf",
+   "files": [
+    "loop_drip.caf"
+   ],
+   "kind": "emitter",
+   "gain": -16,
+   "loop": true,
+   "stream": false,
+   "near": 1.5,
+   "about": "Drip into a metal bin",
+   "caption": "[A drip in a metal bin.]",
+   "seconds": 15.0
+  },
+  "loop_canvas": {
+   "file": "loop_canvas.caf",
+   "files": [
+    "loop_canvas.caf"
+   ],
+   "kind": "emitter",
+   "gain": -16,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "The torn awning flapping",
+   "seconds": 12.0
+  },
+  "loop_tv": {
+   "file": "loop_tv.caf",
+   "files": [
+    "loop_tv.caf"
+   ],
+   "kind": "emitter",
+   "gain": -26,
+   "loop": true,
+   "stream": false,
+   "near": 1.2,
+   "about": "Lobby television after the programme",
+   "seconds": 8.0
+  },
+  "loop_phone_buzz": {
+   "file": "loop_phone_buzz.caf",
+   "files": [
+    "loop_phone_buzz.caf"
+   ],
+   "kind": "emitter",
+   "gain": -10,
+   "loop": true,
+   "stream": false,
+   "near": 1.5,
+   "about": "Phone rattling against a tin until it is answered",
+   "caption": "[A phone rattles against a tin.]",
+   "seconds": 3.4
+  },
+  "loop_horn": {
+   "file": "loop_horn.caf",
+   "files": [
+    "loop_horn.caf"
+   ],
+   "kind": "emitter",
+   "gain": -7,
+   "loop": true,
+   "stream": false,
+   "near": 3.0,
+   "about": "The van's five notes, again and again",
+   "caption": "[A van horn plays five notes of Happy Birthday.]",
+   "seconds": 6.4
+  },
+  "loop_purr": {
+   "file": "loop_purr.caf",
+   "files": [
+    "loop_purr.caf"
+   ],
+   "kind": "emitter",
+   "gain": -21,
+   "loop": true,
+   "stream": false,
+   "near": 0.8,
+   "about": "Olive purring",
+   "caption": "[Olive purrs.]",
+   "seconds": 7.0
+  },
+  "step_asphalt": {
+   "file": "step_asphalt_1.caf",
+   "files": [
+    "step_asphalt_1.caf",
+    "step_asphalt_2.caf",
+    "step_asphalt_3.caf",
+    "step_asphalt_4.caf",
+    "step_asphalt_5.caf",
+    "step_asphalt_6.caf"
+   ],
+   "kind": "step",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Wet asphalt",
+   "seconds": 0.286
+  },
+  "step_asphalt_wet": {
+   "file": "step_asphalt_wet_1.caf",
+   "files": [
+    "step_asphalt_wet_1.caf",
+    "step_asphalt_wet_2.caf",
+    "step_asphalt_wet_3.caf",
+    "step_asphalt_wet_4.caf",
+    "step_asphalt_wet_5.caf",
+    "step_asphalt_wet_6.caf"
+   ],
+   "kind": "step",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Wet asphalt, shoe full of rain",
+   "seconds": 0.44
+  },
+  "step_pavement": {
+   "file": "step_pavement_1.caf",
+   "files": [
+    "step_pavement_1.caf",
+    "step_pavement_2.caf",
+    "step_pavement_3.caf",
+    "step_pavement_4.caf",
+    "step_pavement_5.caf",
+    "step_pavement_6.caf"
+   ],
+   "kind": "step",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Wet pavement",
+   "seconds": 0.295
+  },
+  "step_pavement_wet": {
+   "file": "step_pavement_wet_1.caf",
+   "files": [
+    "step_pavement_wet_1.caf",
+    "step_pavement_wet_2.caf",
+    "step_pavement_wet_3.caf",
+    "step_pavement_wet_4.caf",
+    "step_pavement_wet_5.caf",
+    "step_pavement_wet_6.caf"
+   ],
+   "kind": "step",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Wet pavement, shoe full of rain",
+   "seconds": 0.441
+  },
+  "step_terrazzo": {
+   "file": "step_terrazzo_1.caf",
+   "files": [
+    "step_terrazzo_1.caf",
+    "step_terrazzo_2.caf",
+    "step_terrazzo_3.caf",
+    "step_terrazzo_4.caf",
+    "step_terrazzo_5.caf",
+    "step_terrazzo_6.caf"
+   ],
+   "kind": "step",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Lobby terrazzo",
+   "seconds": 0.251
+  },
+  "step_terrazzo_wet": {
+   "file": "step_terrazzo_wet_1.caf",
+   "files": [
+    "step_terrazzo_wet_1.caf",
+    "step_terrazzo_wet_2.caf",
+    "step_terrazzo_wet_3.caf",
+    "step_terrazzo_wet_4.caf",
+    "step_terrazzo_wet_5.caf",
+    "step_terrazzo_wet_6.caf"
+   ],
+   "kind": "step",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Lobby terrazzo, shoe full of rain",
+   "seconds": 0.444
+  },
+  "step_carpet": {
+   "file": "step_carpet_1.caf",
+   "files": [
+    "step_carpet_1.caf",
+    "step_carpet_2.caf",
+    "step_carpet_3.caf",
+    "step_carpet_4.caf",
+    "step_carpet_5.caf",
+    "step_carpet_6.caf"
+   ],
+   "kind": "step",
+   "gain": -21,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Carpet",
+   "seconds": 0.31
+  },
+  "step_carpet_wet": {
+   "file": "step_carpet_wet_1.caf",
+   "files": [
+    "step_carpet_wet_1.caf",
+    "step_carpet_wet_2.caf",
+    "step_carpet_wet_3.caf",
+    "step_carpet_wet_4.caf",
+    "step_carpet_wet_5.caf",
+    "step_carpet_wet_6.caf"
+   ],
+   "kind": "step",
+   "gain": -21,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Carpet, shoe full of rain",
+   "seconds": 0.464
+  },
+  "step_boards": {
+   "file": "step_boards_1.caf",
+   "files": [
+    "step_boards_1.caf",
+    "step_boards_2.caf",
+    "step_boards_3.caf",
+    "step_boards_4.caf",
+    "step_boards_5.caf",
+    "step_boards_6.caf"
+   ],
+   "kind": "step",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Wooden boards",
+   "seconds": 0.405
+  },
+  "step_boards_wet": {
+   "file": "step_boards_wet_1.caf",
+   "files": [
+    "step_boards_wet_1.caf",
+    "step_boards_wet_2.caf",
+    "step_boards_wet_3.caf",
+    "step_boards_wet_4.caf",
+    "step_boards_wet_5.caf",
+    "step_boards_wet_6.caf"
+   ],
+   "kind": "step",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Wooden boards, shoe full of rain",
+   "seconds": 0.457
+  },
+  "step_metal": {
+   "file": "step_metal_1.caf",
+   "files": [
+    "step_metal_1.caf",
+    "step_metal_2.caf",
+    "step_metal_3.caf",
+    "step_metal_4.caf",
+    "step_metal_5.caf",
+    "step_metal_6.caf"
+   ],
+   "kind": "step",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Metal stair",
+   "seconds": 0.535
+  },
+  "step_metal_wet": {
+   "file": "step_metal_wet_1.caf",
+   "files": [
+    "step_metal_wet_1.caf",
+    "step_metal_wet_2.caf",
+    "step_metal_wet_3.caf",
+    "step_metal_wet_4.caf",
+    "step_metal_wet_5.caf",
+    "step_metal_wet_6.caf"
+   ],
+   "kind": "step",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Metal stair, shoe full of rain",
+   "seconds": 0.535
+  },
+  "step_tile": {
+   "file": "step_tile_1.caf",
+   "files": [
+    "step_tile_1.caf",
+    "step_tile_2.caf",
+    "step_tile_3.caf",
+    "step_tile_4.caf",
+    "step_tile_5.caf",
+    "step_tile_6.caf"
+   ],
+   "kind": "step",
+   "gain": -17,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Kitchen tile",
+   "seconds": 0.244
+  },
+  "step_tile_wet": {
+   "file": "step_tile_wet_1.caf",
+   "files": [
+    "step_tile_wet_1.caf",
+    "step_tile_wet_2.caf",
+    "step_tile_wet_3.caf",
+    "step_tile_wet_4.caf",
+    "step_tile_wet_5.caf",
+    "step_tile_wet_6.caf"
+   ],
+   "kind": "step",
+   "gain": -17,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Kitchen tile, shoe full of rain",
+   "seconds": 0.445
+  },
+  "door_front_stuck": {
+   "file": "door_front_stuck_1.caf",
+   "files": [
+    "door_front_stuck_1.caf",
+    "door_front_stuck_2.caf"
+   ],
+   "kind": "door",
+   "gain": -7,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Front door refuses: a shove, glass rattling, no give",
+   "caption": "[The door jumps in its frame. It does not open.]",
+   "seconds": 0.567
+  },
+  "door_front_open": {
+   "file": "door_front_open_1.caf",
+   "files": [
+    "door_front_open_1.caf",
+    "door_front_open_2.caf"
+   ],
+   "kind": "door",
+   "gain": -6,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Front door sticks, is lifted, gives and swings",
+   "caption": "[The front door sticks, then gives.]",
+   "seconds": 2.479
+  },
+  "door_front_close": {
+   "file": "door_front_close.caf",
+   "files": [
+    "door_front_close.caf"
+   ],
+   "kind": "door",
+   "gain": -5,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Front door falls shut, latch, loose panes",
+   "caption": "[The front door shuts behind you.]",
+   "seconds": 1.38
+  },
+  "door_bar_push": {
+   "file": "door_bar_push_1.caf",
+   "files": [
+    "door_bar_push_1.caf",
+    "door_bar_push_2.caf"
+   ],
+   "kind": "door",
+   "gain": -9,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Brass push bar pressed in, bolts withdraw",
+   "seconds": 0.4
+  },
+  "door_bar_release": {
+   "file": "door_bar_release.caf",
+   "files": [
+    "door_bar_release.caf"
+   ],
+   "kind": "door",
+   "gain": -11,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Push bar springs back out",
+   "seconds": 0.343
+  },
+  "door_swing": {
+   "file": "door_swing_1.caf",
+   "files": [
+    "door_swing_1.caf",
+    "door_swing_2.caf"
+   ],
+   "kind": "door",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Double swing door with felt edges, settling over five seconds",
+   "seconds": 4.643
+  },
+  "door_card_dead": {
+   "file": "door_card_dead.caf",
+   "files": [
+    "door_card_dead.caf"
+   ],
+   "kind": "door",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Card on the reader, nothing",
+   "caption": "[The reader ticks. Nothing opens.]",
+   "seconds": 0.554
+  },
+  "door_card_accept": {
+   "file": "door_card_accept.caf",
+   "files": [
+    "door_card_accept.caf"
+   ],
+   "kind": "door",
+   "gain": -11,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Card accepted, two small tones, strike plate buzzes open",
+   "caption": "[Two tones. The lock lets go.]",
+   "seconds": 0.943
+  },
+  "door_office_open": {
+   "file": "door_office_open_1.caf",
+   "files": [
+    "door_office_open_1.caf",
+    "door_office_open_2.caf"
+   ],
+   "kind": "door",
+   "gain": -11,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Office door, knob and dry hinge",
+   "seconds": 1.236
+  },
+  "door_office_close": {
+   "file": "door_office_close_1.caf",
+   "files": [
+    "door_office_close_1.caf",
+    "door_office_close_2.caf"
+   ],
+   "kind": "door",
+   "gain": -10,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Office door closes, pane trembles",
+   "seconds": 0.649
+  },
+  "door_balcony_stick": {
+   "file": "door_balcony_stick_1.caf",
+   "files": [
+    "door_balcony_stick_1.caf",
+    "door_balcony_stick_2.caf"
+   ],
+   "kind": "door",
+   "gain": -7,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Shoulder against the swollen balcony door, no give",
+   "caption": "[The balcony door is stuck.]",
+   "seconds": 0.4
+  },
+  "door_balcony_open": {
+   "file": "door_balcony_open.caf",
+   "files": [
+    "door_balcony_open.caf"
+   ],
+   "kind": "door",
+   "gain": -5,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Shoulder again, it gives, the rain comes in",
+   "caption": "[The door sticks, then gives way. Rain gets loud.]",
+   "seconds": 3.069
+  },
+  "door_balcony_close": {
+   "file": "door_balcony_close.caf",
+   "files": [
+    "door_balcony_close.caf"
+   ],
+   "kind": "door",
+   "gain": -7,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Balcony door pulled to, rain cut off",
+   "seconds": 1.007
+  },
+  "door_chain_rattle": {
+   "file": "door_chain_rattle_1.caf",
+   "files": [
+    "door_chain_rattle_1.caf",
+    "door_chain_rattle_2.caf",
+    "door_chain_rattle_3.caf"
+   ],
+   "kind": "door",
+   "gain": -7,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Push bars shaken against a chain",
+   "caption": "[Push bars rattle against a chain.]",
+   "seconds": 2.141
+  },
+  "door_fire_open": {
+   "file": "door_fire_open.caf",
+   "files": [
+    "door_fire_open.caf"
+   ],
+   "kind": "door",
+   "gain": -9,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Steel stair or side-exit door opens",
+   "seconds": 1.679
+  },
+  "door_fire_close": {
+   "file": "door_fire_close.caf",
+   "files": [
+    "door_fire_close.caf"
+   ],
+   "kind": "door",
+   "gain": -6,
+   "loop": false,
+   "stream": false,
+   "near": 3.0,
+   "about": "Steel door closes, long and low",
+   "caption": "[A steel door closes.]",
+   "seconds": 1.336
+  },
+  "lock_key": {
+   "file": "lock_key.caf",
+   "files": [
+    "lock_key.caf"
+   ],
+   "kind": "door",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Brass key in the front lock, half a turn, over",
+   "caption": "[The key turns.]",
+   "seconds": 1.324
+  },
+  "drawer_open": {
+   "file": "drawer_open_1.caf",
+   "files": [
+    "drawer_open_1.caf",
+    "drawer_open_2.caf"
+   ],
+   "kind": "door",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Wooden drawer with things in it",
+   "seconds": 0.734
+  },
+  "drawer_close": {
+   "file": "drawer_close_1.caf",
+   "files": [
+    "drawer_close_1.caf",
+    "drawer_close_2.caf"
+   ],
+   "kind": "door",
+   "gain": -12,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "The same drawer pushed in",
+   "seconds": 0.713
+  },
+  "cupboard_open": {
+   "file": "cupboard_open_1.caf",
+   "files": [
+    "cupboard_open_1.caf",
+    "cupboard_open_2.caf"
+   ],
+   "kind": "door",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Kitchen cupboard, magnet catch, small hinge",
+   "seconds": 0.578
+  },
+  "cupboard_close": {
+   "file": "cupboard_close_1.caf",
+   "files": [
+    "cupboard_close_1.caf",
+    "cupboard_close_2.caf"
+   ],
+   "kind": "door",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Kitchen cupboard closes",
+   "seconds": 0.446
+  },
+  "fridge_open": {
+   "file": "fridge_open.caf",
+   "files": [
+    "fridge_open.caf"
+   ],
+   "kind": "door",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Fridge seal lets go, bottles in the door",
+   "seconds": 0.741
+  },
+  "fridge_close": {
+   "file": "fridge_close.caf",
+   "files": [
+    "fridge_close.caf"
+   ],
+   "kind": "door",
+   "gain": -12,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Fridge shuts, bottles settle",
+   "seconds": 0.526
+  },
+  "phone_buzz": {
+   "file": "phone_buzz.caf",
+   "files": [
+    "phone_buzz.caf"
+   ],
+   "kind": "prop",
+   "gain": -10,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Phone rattling against a tin, two pulses",
+   "caption": "[A phone rattles against a tin.]",
+   "seconds": 1.497
+  },
+  "phone_up": {
+   "file": "phone_up_1.caf",
+   "files": [
+    "phone_up_1.caf",
+    "phone_up_2.caf"
+   ],
+   "kind": "prop",
+   "gain": -20,
+   "loop": false,
+   "stream": false,
+   "near": 1,
+   "about": "Phone picked up off the counter",
+   "seconds": 0.459
+  },
+  "phone_down": {
+   "file": "phone_down_1.caf",
+   "files": [
+    "phone_down_1.caf",
+    "phone_down_2.caf"
+   ],
+   "kind": "prop",
+   "gain": -17,
+   "loop": false,
+   "stream": false,
+   "near": 1,
+   "about": "Phone put down on wood",
+   "seconds": 0.178
+  },
+  "spoon_skitter": {
+   "file": "spoon_skitter_1.caf",
+   "files": [
+    "spoon_skitter_1.caf",
+    "spoon_skitter_2.caf",
+    "spoon_skitter_3.caf"
+   ],
+   "kind": "prop",
+   "gain": -8,
+   "loop": false,
+   "stream": false,
+   "near": 1.8,
+   "about": "A spoon goes off the counter and skitters on tile",
+   "caption": "[A spoon skitters across the tile.]",
+   "seconds": 1.641
+  },
+  "cutlery": {
+   "file": "cutlery_1.caf",
+   "files": [
+    "cutlery_1.caf",
+    "cutlery_2.caf"
+   ],
+   "kind": "prop",
+   "gain": -18,
+   "loop": false,
+   "stream": false,
+   "near": 1,
+   "about": "Something metal nudged in a bowl or drawer",
+   "seconds": 0.553
+  },
+  "seat_b14": {
+   "file": "seat_b14.caf",
+   "files": [
+    "seat_b14.caf"
+   ],
+   "kind": "prop",
+   "gain": -7,
+   "loop": false,
+   "stream": false,
+   "near": 3.0,
+   "about": "Seat B14 springs up",
+   "caption": "[A seat springs up.]",
+   "seconds": 0.558
+  },
+  "seat_down": {
+   "file": "seat_down.caf",
+   "files": [
+    "seat_down.caf"
+   ],
+   "kind": "prop",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "A seat pushed down and sat in",
+   "seconds": 0.862
+  },
+  "seat_creak": {
+   "file": "seat_creak_1.caf",
+   "files": [
+    "seat_creak_1.caf",
+    "seat_creak_2.caf",
+    "seat_creak_3.caf",
+    "seat_creak_4.caf"
+   ],
+   "kind": "prop",
+   "gain": -17,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Old seats creaking",
+   "seconds": 0.771
+  },
+  "switch_light": {
+   "file": "switch_light_1.caf",
+   "files": [
+    "switch_light_1.caf",
+    "switch_light_2.caf"
+   ],
+   "kind": "prop",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Bakelite light switch",
+   "seconds": 0.06
+  },
+  "breaker": {
+   "file": "breaker.caf",
+   "files": [
+    "breaker.caf"
+   ],
+   "kind": "prop",
+   "gain": -6,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Breaker lever thrown in a steel box",
+   "caption": "[A breaker drops.]",
+   "seconds": 0.666
+  },
+  "lights_die": {
+   "file": "lights_die.caf",
+   "files": [
+    "lights_die.caf"
+   ],
+   "kind": "prop",
+   "gain": -5,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "Breaker, then six banks of lights going out, each further off",
+   "caption": "[The breaker drops. The lights go out, one bank after another.]",
+   "seconds": 5.439
+  },
+  "torch_on": {
+   "file": "torch_on.caf",
+   "files": [
+    "torch_on.caf"
+   ],
+   "kind": "prop",
+   "gain": -19,
+   "loop": false,
+   "stream": false,
+   "near": 1,
+   "about": "Torch clicked on",
+   "seconds": 0.08
+  },
+  "torch_off": {
+   "file": "torch_off.caf",
+   "files": [
+    "torch_off.caf"
+   ],
+   "kind": "prop",
+   "gain": -20,
+   "loop": false,
+   "stream": false,
+   "near": 1,
+   "about": "Torch clicked off",
+   "seconds": 0.069
+  },
+  "projector_start": {
+   "file": "projector_start.caf",
+   "files": [
+    "projector_start.caf"
+   ],
+   "kind": "prop",
+   "gain": -10,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Projector motor winds up, film catches, lamp strikes",
+   "caption": "[A projector starts.]",
+   "seconds": 4.587
+  },
+  "projector_stop": {
+   "file": "projector_stop.caf",
+   "files": [
+    "projector_stop.caf"
+   ],
+   "kind": "prop",
+   "gain": -10,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Projector runs down, tail of film flapping",
+   "caption": "[The projector runs down.]",
+   "seconds": 4.012
+  },
+  "booth_flash": {
+   "file": "booth_flash_1.caf",
+   "files": [
+    "booth_flash_1.caf",
+    "booth_flash_2.caf"
+   ],
+   "kind": "prop",
+   "gain": -10,
+   "loop": false,
+   "stream": false,
+   "near": 2,
+   "about": "Photo booth flash and recharge whine",
+   "caption": "[A flash goes off.]",
+   "seconds": 1.799
+  },
+  "booth_mechanism": {
+   "file": "booth_mechanism.caf",
+   "files": [
+    "booth_mechanism.caf"
+   ],
+   "kind": "prop",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 2,
+   "about": "Photo booth arm working behind the panel, 7 s",
+   "caption": "[The photo booth is working.]",
+   "seconds": 6.678
+  },
+  "print_drop": {
+   "file": "print_drop.caf",
+   "files": [
+    "print_drop.caf"
+   ],
+   "kind": "prop",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "A photo strip drops into the slot",
+   "caption": "[Something drops into the slot.]",
+   "seconds": 0.508
+  },
+  "keys": {
+   "file": "keys_1.caf",
+   "files": [
+    "keys_1.caf",
+    "keys_2.caf",
+    "keys_3.caf"
+   ],
+   "kind": "prop",
+   "gain": -16,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Bunch of keys",
+   "seconds": 0.871
+  },
+  "paper": {
+   "file": "paper_1.caf",
+   "files": [
+    "paper_1.caf",
+    "paper_2.caf",
+    "paper_3.caf",
+    "paper_4.caf"
+   ],
+   "kind": "prop",
+   "gain": -21,
+   "loop": false,
+   "stream": false,
+   "near": 1,
+   "about": "Loose sheet handled",
+   "seconds": 0.702
+  },
+  "page_turn": {
+   "file": "page_turn_1.caf",
+   "files": [
+    "page_turn_1.caf",
+    "page_turn_2.caf",
+    "page_turn_3.caf",
+    "page_turn_4.caf"
+   ],
+   "kind": "prop",
+   "gain": -19,
+   "loop": false,
+   "stream": false,
+   "near": 1,
+   "about": "Payroll book page turned",
+   "seconds": 1.006
+  },
+  "ring_down": {
+   "file": "ring_down_1.caf",
+   "files": [
+    "ring_down_1.caf",
+    "ring_down_2.caf",
+    "ring_down_3.caf",
+    "ring_down_4.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "One ring slid off a finger and put on wood",
+   "caption": "[A ring, set down on wood.]",
+   "seconds": 1.24
+  },
+  "rings": {
+   "file": "rings.caf",
+   "files": [
+    "rings.caf"
+   ],
+   "kind": "prop",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Four rings, one at a time, 17 s",
+   "caption": "[Rings, taken off one at a time.]",
+   "seconds": 14.67
+  },
+  "steps_approach": {
+   "file": "steps_approach.caf",
+   "files": [
+    "steps_approach.caf"
+   ],
+   "kind": "prop",
+   "gain": -10,
+   "loop": false,
+   "stream": false,
+   "near": 3.0,
+   "about": "Rain-soaked footsteps come closer, and stop",
+   "caption": "[Wet footsteps come closer. They stop.]",
+   "seconds": 8.435
+  },
+  "cat_mews": {
+   "file": "cat_mews.caf",
+   "files": [
+    "cat_mews.caf"
+   ],
+   "kind": "prop",
+   "gain": -12,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Olive: two high mews",
+   "caption": "[Two high little mews.]",
+   "seconds": 1.37
+  },
+  "cat_mew": {
+   "file": "cat_mew_1.caf",
+   "files": [
+    "cat_mew_1.caf",
+    "cat_mew_2.caf",
+    "cat_mew_3.caf"
+   ],
+   "kind": "prop",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Olive: one mew",
+   "caption": "[Olive mews.]",
+   "seconds": 0.594
+  },
+  "cat_land": {
+   "file": "cat_land_1.caf",
+   "files": [
+    "cat_land_1.caf",
+    "cat_land_2.caf"
+   ],
+   "kind": "prop",
+   "gain": -20,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Olive lands on the floor",
+   "seconds": 0.306
+  },
+  "horn_birthday": {
+   "file": "horn_birthday_1.caf",
+   "files": [
+    "horn_birthday_1.caf",
+    "horn_birthday_2.caf"
+   ],
+   "kind": "prop",
+   "gain": -7,
+   "loop": false,
+   "stream": false,
+   "near": 3.0,
+   "about": "Van horn, first five notes of Happy Birthday, wet and tired",
+   "caption": "[A van horn plays five notes of Happy Birthday.]",
+   "seconds": 5.36
+  },
+  "horn_die": {
+   "file": "horn_die.caf",
+   "files": [
+    "horn_die.caf"
+   ],
+   "kind": "prop",
+   "gain": -11,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "The horn tries once more and fails",
+   "caption": "[The horn tries again. It can’t.]",
+   "seconds": 1.238
+  },
+  "glass_crunch": {
+   "file": "glass_crunch_1.caf",
+   "files": [
+    "glass_crunch_1.caf",
+    "glass_crunch_2.caf",
+    "glass_crunch_3.caf"
+   ],
+   "kind": "prop",
+   "gain": -17,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Broken van glass under a shoe",
+   "seconds": 0.412
+  },
+  "tape_flap": {
+   "file": "tape_flap_1.caf",
+   "files": [
+    "tape_flap_1.caf",
+    "tape_flap_2.caf",
+    "tape_flap_3.caf"
+   ],
+   "kind": "prop",
+   "gain": -21,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Police tape snapping in the wind",
+   "seconds": 0.704
+  },
+  "dread_pipe": {
+   "file": "dread_pipe_1.caf",
+   "files": [
+    "dread_pipe_1.caf",
+    "dread_pipe_2.caf",
+    "dread_pipe_3.caf"
+   ],
+   "kind": "dread",
+   "gain": -17,
+   "loop": false,
+   "stream": false,
+   "near": 4,
+   "about": "Pipe knock travelling down the stairwell",
+   "caption": "[A pipe knocks in the wall.]",
+   "seconds": 2.634
+  },
+  "dread_seat": {
+   "file": "dread_seat_1.caf",
+   "files": [
+    "dread_seat_1.caf",
+    "dread_seat_2.caf"
+   ],
+   "kind": "dread",
+   "gain": -19,
+   "loop": false,
+   "stream": false,
+   "near": 5,
+   "about": "A seat springing up far away in the house",
+   "caption": "[A seat springs up, somewhere below.]",
+   "seconds": 3.878
+  },
+  "dread_door": {
+   "file": "dread_door.caf",
+   "files": [
+    "dread_door.caf"
+   ],
+   "kind": "dread",
+   "gain": -18,
+   "loop": false,
+   "stream": false,
+   "near": 4,
+   "about": "A door settling into its frame",
+   "caption": "[A door settles somewhere in the building.]",
+   "seconds": 2.787
+  },
+  "dread_skylight": {
+   "file": "dread_skylight.caf",
+   "files": [
+    "dread_skylight.caf"
+   ],
+   "kind": "dread",
+   "gain": -22,
+   "loop": false,
+   "stream": false,
+   "near": 4,
+   "about": "Rain crossing a skylight like footsteps",
+   "caption": "[Rain crosses the skylight.]",
+   "seconds": 5.64
+  },
+  "dread_reel": {
+   "file": "dread_reel.caf",
+   "files": [
+    "dread_reel.caf"
+   ],
+   "kind": "dread",
+   "gain": -19,
+   "loop": false,
+   "stream": false,
+   "near": 3,
+   "about": "A reel ticking to a stop",
+   "caption": "[A reel ticks to a stop.]",
+   "seconds": 5.724
+  },
+  "dread_settle": {
+   "file": "dread_settle_1.caf",
+   "files": [
+    "dread_settle_1.caf",
+    "dread_settle_2.caf",
+    "dread_settle_3.caf"
+   ],
+   "kind": "dread",
+   "gain": -23,
+   "loop": false,
+   "stream": false,
+   "near": 4,
+   "about": "Timber ticking as the building cools",
+   "seconds": 1.611
+  },
+  "dread_curtain": {
+   "file": "dread_curtain.caf",
+   "files": [
+    "dread_curtain.caf"
+   ],
+   "kind": "dread",
+   "gain": -24,
+   "loop": false,
+   "stream": false,
+   "near": 5,
+   "about": "The house curtain moving its weight",
+   "caption": "[The curtain moves.]",
+   "seconds": 4.227
+  },
+  "dread_chain": {
+   "file": "dread_chain.caf",
+   "files": [
+    "dread_chain.caf"
+   ],
+   "kind": "dread",
+   "gain": -21,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "The passage chain stirring once",
+   "caption": "[A chain shifts.]",
+   "seconds": 2.142
+  }
+ },
+ "zones": {
+  "kitchen": {
+   "bed": "bed_kitchen",
+   "reverb": "smallRoom",
+   "wet": -16,
+   "blend": 0.1,
+   "causes": []
+  },
+  "street": {
+   "bed": "bed_street",
+   "reverb": "plate",
+   "wet": -26,
+   "blend": 0.04,
+   "causes": []
+  },
+  "alley": {
+   "bed": "bed_alley",
+   "reverb": "mediumRoom",
+   "wet": -15,
+   "blend": 0.12,
+   "causes": [
+    {
+     "sound": "tape_flap",
+     "at": [
+      -9.4,
+      9.0,
+      1.1
+     ]
+    }
+   ]
+  },
+  "lobby": {
+   "bed": "bed_lobby",
+   "reverb": "largeRoom",
+   "wet": -11,
+   "blend": 0.16,
+   "causes": [
+    {
+     "sound": "dread_settle",
+     "at": [
+      2.0,
+      9.5,
+      4.2
+     ]
+    },
+    {
+     "sound": "dread_door",
+     "at": [
+      2.6,
+      11.1,
+      1.2
+     ]
+    },
+    {
+     "sound": "dread_pipe",
+     "at": [
+      6.6,
+      8.5,
+      3.6
+     ]
+    }
+   ]
+  },
+  "offices": {
+   "bed": "bed_offices",
+   "reverb": "smallRoom",
+   "wet": -15,
+   "blend": 0.08,
+   "causes": [
+    {
+     "sound": "dread_settle",
+     "at": [
+      -6.2,
+      6.4,
+      2.8
+     ]
+    },
+    {
+     "sound": "dread_door",
+     "at": [
+      -4.5,
+      4.0,
+      1.2
+     ]
+    }
+   ]
+  },
+  "passage": {
+   "bed": "bed_passage",
+   "reverb": "mediumRoom",
+   "wet": -11,
+   "blend": 0.16,
+   "causes": [
+    {
+     "sound": "dread_chain",
+     "at": [
+      -8.4,
+      11.9,
+      1.2
+     ]
+    },
+    {
+     "sound": "dread_settle",
+     "at": [
+      4.0,
+      12.6,
+      2.8
+     ]
+    }
+   ]
+  },
+  "house": {
+   "bed": "bed_house",
+   "reverb": "largeHall",
+   "wet": -7,
+   "blend": 0.24,
+   "causes": [
+    {
+     "sound": "dread_curtain",
+     "at": [
+      0.0,
+      36.0,
+      3.0
+     ]
+    },
+    {
+     "sound": "dread_seat",
+     "at": [
+      -6.5,
+      29.0,
+      -0.3
+     ]
+    },
+    {
+     "sound": "dread_settle",
+     "at": [
+      7.5,
+      22.0,
+      6.5
+     ]
+    }
+   ]
+  },
+  "stairs": {
+   "bed": "bed_stairs",
+   "reverb": "mediumChamber",
+   "wet": -9,
+   "blend": 0.22,
+   "causes": [
+    {
+     "sound": "dread_pipe",
+     "at": [
+      7.6,
+      10.8,
+      3.0
+     ]
+    },
+    {
+     "sound": "dread_skylight",
+     "at": [
+      6.6,
+      8.5,
+      10.2
+     ]
+    },
+    {
+     "sound": "dread_door",
+     "at": [
+      6.6,
+      6.0,
+      1.2
+     ]
+    }
+   ]
+  },
+  "booth": {
+   "bed": "bed_booth",
+   "reverb": "smallRoom",
+   "wet": -13,
+   "blend": 0.1,
+   "causes": [
+    {
+     "sound": "dread_reel",
+     "at": [
+      -5.6,
+      7.0,
+      8.7
+     ]
+    },
+    {
+     "sound": "dread_seat",
+     "at": [
+      1.2,
+      21.0,
+      0.3
+     ]
+    }
+   ]
+  },
+  "balcony": {
+   "bed": "bed_balcony",
+   "reverb": "plate",
+   "wet": -28,
+   "blend": 0.03,
+   "causes": []
+  }
+ },
+ "surfaces": [
+  "asphalt",
+  "boards",
+  "carpet",
+  "metal",
+  "pavement",
+  "terrazzo",
+  "tile"
+ ]
+}

@@ -1,0 +1,57 @@
+# The Last Showing, in first person
+
+iPhone only. Swift, SwiftUI and our own Metal engine, grown from `benchmark/`. No React Native, no third-party packages. iOS 17+, iPhone 12 and newer. This folder never edits `src/`, `films/` or `benchmark/`; it copies what it needs.
+
+**The promise.** You are Jules. You read your dead sister's messages, then you have to walk to the places in them, in the dark, with a phone torch. L.A. Noire's patience, a horror game's nerves, no monsters. The fear is that somebody you love did this and that the building remembers it.
+
+## Tone rules
+- Quiet dread. Never gore, never a body, never a jump scare that lies. Every sound has a cause you can find.
+- No one speaks for Jules. Thoughts are one short line at the bottom of the picture, first person, dry, in the voice of `src/story`.
+- Do not show Maya dead, Ruth's face, or any killer in motion. People appear as photographs, voices, text, or a back in a dark seat.
+- Jules is they/them. Existing story text (`src/story/*.ts`) is canon and is quoted verbatim. New text may be added, never contradicting it.
+- Nothing solves itself. Finding a thing opens its record. The player pins two records and connects them.
+
+## The night
+11:08 PM, Friday October 2. Rain. The fire service latched the booth stair door open at 9:26. The police have gone; they think Maya slipped. The Marlow's lights were left on because nobody knew who should turn them off.
+
+| # | Chapter | Where | What happens | Deduction (canon) |
+|---|---|---|---|---|
+| 1 | Last call | Kitchen | The old phone rattles on the counter. Read it. A spoon by the bowl skitters off the counter if nudged: the same clatter as the stream. Olive mews twice. | `ovation` + `take` |
+| 2 | Impact | Street, alley | Take the Marlow's front key from the hook (tag in Maya's writing: "Front. Sticks. Lift and push."). Walk up in the rain. The alley: torn awning, police tape, the cake van with its window out, still playing five notes when touched. Look up at the balcony. | `rain` + `van` |
+| 3 | Upstairs | Front doors, lobby, offices | The building Jules could not enter. The fire photographs are in the lobby. Key tray under Kit's light board, the nail for pass 24 in the cash office, a wet ring under the pass, the card reader on the stair door. | `door` + `handover` |
+| 4 | The Marlow | Stairs, booth, balcony, auditorium | Three flights in the dark. Maya's booth as she left it: green shirt, chair, phone on the desk, chalk height marks on the jamb. The projector still throws white onto the empty screen. The balcony rail. Seat B14 springs up by itself. | `broadcast` + `five` |
+| 5 | Six minutes | Passage, manager's office | The side exit, the chain's scars on the push bars, the convex mirror that shows it from the box office. Payroll book p. 92. | `incident` + `rota` or `ruthTape` |
+| 6 | After hours | Lobby photo booth | Green button twice. The machine kept the pictures. | `print` + `jam` |
+| 7 | The empty seat | Auditorium | Set the photo booth clock right, name a suspect. When it is Ruth, you go back in and seat B14 is down. Somebody is sitting in it, back to you, against the white screen. You hear rings. The confession (`solution`), line by line, at walking distance. | accusation |
+| 8 | Right beside you | Kitchen | Home. Dad's call. The masking tape on the tin. Two endings, then the optional night shift film on the kitchen wall. | ending |
+
+Wrong accusations use `rebuttals`. The night shift optional case (`stars`, `nightshift`, `tincan`) stays: the biscuit tin is behind the towels in the kitchen's linen cupboard.
+
+## Records and rooms
+Every record stays readable on the phone at its canon unlock. Rooms add a second, physical way in: touching the thing opens the record, marks it read and offers "Pin". Physical-first records: `diet` (bowl), `mom` (phone buzz), `take` (spoon), `rain` (Maya's recording phone on the booth desk), `van` (van), `door` (card reader), `handover` (key tray), `plan` (balcony door), `bird` (seat B14, tin above the stove), `broadcast` (lobby television), `incident` (side exit), `rota` (payroll book), `print` and `jam` (photo booth), `speech` (lectern), `tincan` (linen cupboard), `regulars` (concession counter), `film` and `room` (booth). A place never opens a record before its `unlock`; touching it early gives a thought instead.
+
+## The world
+Metres, Z up, one shared coordinate system for the theatre. The front faces -Y. Zones load two or three at a time and meet at doors.
+
+| Zone | Bounds (inside faces) | Floor z |
+|---|---|---|
+| `street` | the approved exterior, already built | road 0, pavement 0.16 |
+| `alley` | x -13 to -8.5, y -3 to 34 | 0.10, falls to a drain |
+| `lobby` | x -4.4 to 7.8, y 0.9 to 11.0; stairwell bites out x 5.4 to 7.8, y 6 to 11. Photo booth alcove x 5.0 to 7.6, y 1.6 to 4.6 | 0.16 |
+| `offices` | cash office x -7.8 to -4.6, y 6.5 to 10.8; manager's office x -7.8 to -4.6, y 1.6 to 6.3; doors onto the lobby at x -4.5, y 8.2 and y 4.0 | 0.16 |
+| `passage` | x -8.5 to 7.8, y 11.2 to 12.6: the dark strip between lobby and house. Side exit at x -8.5, y 11.9 opens to the alley | 0.16 |
+| `house` | auditorium x -9 to 9, y 12.8 to 38; ceiling to 9; screen at y 37; stage y 34 to 38, z -0.2 | 0.16 at the back to -1.3 at the front |
+| `upstairs` | stairwell x 5.4 to 7.8, y 6 to 11, z 0.16 to 7.6; landing passage x 2 to 5.4, y 6 to 7.4; booth x -8.2 to 2, y 5.6 to 12.4; balcony x -10.3 to -8.4, y 7.6 to 10.2. Ports in the booth's front wall look down into the house | 7.6 |
+| `kitchen` | its own world: x 0 to 5.2, y 0 to 4.4, ceiling 2.7, sink window on the +Y wall | 0 |
+
+Doors: front entrance (three pairs, y 0.75, x -2.12, 0, 2.12), office doors, stair door (x 6.6, y 6.0), lobby to passage (y 11.1, x -2.6 and 2.6, pairs), passage to house (y 12.7, x -2.6 and 2.6, pairs, porthole windows), side exit, booth door (x 2.0, y 6.7), balcony door (x -8.3, y 8.9, sticks).
+
+The balcony stands directly above the alley awning, about four metres from the side exit. Maya fell almost where Inez could not get out. Let the player notice.
+
+## Light
+Each zone bakes two or three layers the engine can fade: `night` (moon, street, exit signs), `lit` (house lights, practicals) and at most one special (`screen` in the house, `tv`, `neon`). At chapter 4 the building's power drops to `night` and the torch matters. Exit signs stay on. The torch is one real spotlight with shadows.
+
+Exposure is set per zone so night reads as night but the eye always has something to follow: one warm source, one cold source, deep shadow between.
+
+## Controls
+Left thumb walks, right thumb looks, both anywhere on their half. Tap a thing to use it. A small dot marks something in reach. Pinch is a focus zoom. Doors follow the finger: drag to swing them. Objects lift into the hand and turn with a finger. The phone comes up from the bottom edge or its button; the room keeps breathing behind it. VoiceOver, Reduce Motion, captions for every sound that matters, a "Where next?" hint that uses the canon hints.

@@ -1,0 +1,29 @@
+node_modules/
+.expo/
+.expo-shared/
+dist/
+android/
+ios/
+.DS_Store
+test-results/
+playwright-report/
+*.log
+
+dist-platforms/
+The Last Showing.html
+
+# 3D work: anything a script can make again
+build/
+*.blend1
+*.exr
+__pycache__/
+*.xcodeproj/
+/films/.frames/
+/films/look/scans/
+/game3d/scans/*
+!/game3d/scans/own_*/
+/game3d/assets/
+
+# Installable builds are too big for GitHub. Their notes and checksums are kept.
+/releases/*.ipa
+/Maya study.zip
