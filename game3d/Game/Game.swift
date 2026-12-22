@@ -106,6 +106,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
 
     /// Show a place behind the title. The spot is written in the pack.
     func showTitle() {
+        folded = false
         attract = true
         telling = false
         let t = pack.title3d ?? pack.start
@@ -115,16 +116,18 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     /// Behind line n of the introduction: a slow walk forward somewhere in the story.
     func showOpening(_ n: Int) {
         guard let o = pack.opening, o.indices.contains(n) else { return }
+        folded = false
         attract = true
         telling = true
         going = (o[n].room, o[n].spot)
         blackSpeed = 1.4
     }
     /// Fetch those places while the first line is being read.
-    func readyOpening() { for o in pack.opening ?? [] { load(o.room) } }
+    func readyOpening() { folded = false; for o in pack.opening ?? [] { load(o.room) } }
     private var telling = false, dolly: Float = 0
     /// Into the story: a new one, or wherever it was left.
     func begin(at place: String? = nil, spot: String = "") {
+        folded = false
         attract = false
         telling = false
         dolly = 0
@@ -136,6 +139,21 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         blackGoal = 1
         blackSpeed = 1.2
     }
+
+    /// Everything put down: the city is about to take the phone's memory. `showTitle` or `begin` picks it up again.
+    func fold() {
+        keep()
+        folded = true
+        for n in Array(world.places.keys) { drop(n) }
+        for t in loading.values { t.cancel() }
+        left = [:]
+        renderer.street = nil; streetReady = false
+        renderer.rooms = []
+        room = ""
+        going = nil
+        sound?.music(nil, fade: 1); sound?.dread(0); sound?.hush(0)
+    }
+    private var folded = false
 
     // MARK: conditions
 
@@ -225,11 +243,13 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
                     let folder = r.shelf.folder.appendingPathComponent("rooms/street")
                     let (s, p) = try await Task.detached(priority: .userInitiated) { (try r.openStreet(), try Place(name: n, folder: folder)) }.value
                     guard let self else { return }
+                    guard !self.folded else { self.loading[n] = nil; return }
                     self.renderer.street = s
                     self.streetReady = true
                     self.arrive(n, p, nil)
                 } else {
                     let q = try await Task.detached(priority: .userInitiated) { try r.open(n) }.value
+                    guard self?.folded != true else { self?.loading[n] = nil; return }
                     self?.arrive(n, Place(room: q), q)
                 }
             } catch {

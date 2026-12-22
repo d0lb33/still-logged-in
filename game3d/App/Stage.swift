@@ -6,11 +6,12 @@ import simd
 
 /// Owns the game and its frames: one tick per frame, one review per second.
 @MainActor final class Stage: NSObject, ObservableObject {
-    enum Act { case loading, title, intro, playing }
+    enum Act { case loading, title, intro, playing, city }
     @Published var act = Act.loading
     @Published var failure: String?
     @Published var stats = ""
     @Published private(set) var game: Game?
+    @Published private(set) var city: CityPlay?
     @AppStorage("stats") var showStats = false
     @AppStorage("quality") var quality = Governor.Mode.auto { didSet { governor.mode = quality } }
 
@@ -63,7 +64,11 @@ import simd
                     await Tour(stage: self, game: t, device: device, folder: folder).run()
                 }
                 game = g
-                if let debug {
+                if let folder = UserDefaults.standard.string(forKey: "cityTour") {
+                    link?.invalidate()
+                    await Tour(stage: self, game: g, device: device, folder: folder).runCity()
+                }
+                if UserDefaults.standard.bool(forKey: "city") { enterCity() } else if let debug {
                     store.send(.start)
                     for q in story.story.questions.prefix(UserDefaults.standard.integer(forKey: "solved")) {
                         for id in q.solutions[0] { store.find(record: id); store.send(.pin(id)); store.send(.select(id)) }
@@ -93,12 +98,62 @@ import simd
         g.showTitle()
         withAnimation(.easeInOut(duration: 1)) { act = .title }
     }
+    // MARK: the open city
+
+    weak var lens: LensView?
+    /// The story puts its rooms away, and the city takes their place.
+    func enterCity() {
+        guard act != .city, let g = game else { return }
+        g.lowerPhone()
+        withAnimation(.easeInOut(duration: 0.6)) { act = .city }
+        let r = g.renderer, sound = g.sound, folder = self.folder.deletingLastPathComponent().appendingPathComponent("city")
+        Task {
+            try? await Task.sleep(for: .milliseconds(650))
+            g.fold()
+            do {
+                let (roam, city, street) = try await Task.detached(priority: .userInitiated) {
+                    let (c, s) = try r.openCity(folder)
+                    return (try Roam(renderer: r, city: c, folder: folder, sound: sound), c, s)
+                }.value
+                guard act == .city else { return }
+                (r.city, r.street, r.rooms) = (city, street, [])
+                let p = CityPlay(roam: roam, renderer: r) { [weak self, weak g] k in
+                    guard g?.settings.haptics == true else { return }
+                    (k > 0.35 ? self?.hard : self?.soft)?.impactOccurred(intensity: CGFloat(min(1, k)))
+                }
+                p.hud.walker = lens
+                governor.forget()
+                withAnimation(.easeInOut(duration: 0.8)) { self.city = p }
+            } catch {
+                print("the city would not open:", error)
+                leaveCity()
+            }
+        }
+    }
+    private func closeCity() {
+        guard let g = game else { return }
+        if let c = city { c.keep(); c.roam.hush(); c.roam.close(); c.hud.mode = .hidden }
+        (g.renderer.city, g.renderer.street, g.renderer.rooms) = (nil, nil, [])
+        city = nil
+        thumbs = Thumbs()
+    }
+    func leaveCity() {
+        closeCity()
+        game?.showTitle()
+        withAnimation(.easeInOut(duration: 1)) { act = .title }
+    }
+    /// Through the glass doors: the story, from its beginning or from where it was left.
+    func enterMarlow() {
+        closeCity()
+        start()
+    }
+
     private var shortOfMemory: NSObjectProtocol?
     func startOver() { game?.store.send(.reset); game?.showTitle(); act = .title }
 
     func run(_ on: Bool) {
         if shortOfMemory == nil {
-            shortOfMemory = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.game?.lighten() } }
+            shortOfMemory = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.game?.lighten(); self?.city?.roam.city.lighten() } }
         }
         if on, link == nil {
             last = 0
@@ -112,6 +167,7 @@ import simd
             link = nil
             game?.sound?.on = false
             game?.keep()
+            city?.keep()
         }
     }
 
@@ -122,22 +178,29 @@ import simd
         let now = l.timestamp, dt = last == 0 ? 0 : Float(min(0.1, now - last))
         last = now
         game.aspect = Float(layer.drawableSize.width / layer.drawableSize.height)
-        UIApplication.shared.isIdleTimerDisabled = act == .playing
-        game.update(dt, thumbs)
-        thumbs.look = .zero
-        pictures?.refresh(game, now)
+        UIApplication.shared.isIdleTimerDisabled = act == .playing || act == .city
+        if act == .city {
+            guard let city else { return }
+            city.roam.aspect = game.aspect
+            city.update(dt, thumbs, game.settings)
+            thumbs.look = .zero
+        } else {
+            game.update(dt, thumbs)
+            thumbs.look = .zero
+            pictures?.refresh(game, now)
+        }
         if now - reviewed >= 1 {
             reviewed = now
             governor.review()
-            if showStats { stats = String(format: "%.0f fps   %.1f ms   %d%%   %@   %d MB   %@", governor.rate, governor.gpu, Int(governor.effort.scale * 100), governor.heat.word, layer.device!.currentAllocatedSize / 1_000_000, game.room) }
+            if showStats { stats = String(format: "%.0f fps   %.1f ms   %d%%   %@   %d MB   %@", governor.rate, governor.gpu, Int(governor.effort.scale * 100), governor.heat.word, layer.device!.currentAllocatedSize / 1_000_000, city?.roam.here ?? game.room) }
         }
         let r = game.renderer
         guard r.slots.wait(timeout: .now()) == .success else { return }
         guard let drawable = layer.nextDrawable(), let c = r.queue.makeCommandBuffer() else { r.slots.signal(); return }
         // Behind the phone the room only needs to breathe.
         var e = governor.effort
-        if game.hud.phone { e.scale = min(e.scale, 0.6) }
-        r.draw(game.shot(), effort: e, to: drawable.texture, commands: c) { [governor] b in governor.finished((b.gpuEndTime - b.gpuStartTime) * 1000) }
+        if city == nil ? game.hud.phone : city!.paused { e.scale = min(e.scale, 0.6) }
+        r.draw(city?.roam.shot() ?? game.shot(), effort: e, to: drawable.texture, commands: c) { [governor] b in governor.finished((b.gpuEndTime - b.gpuStartTime) * 1000) }
         c.present(drawable)
         c.commit()
         governor.tick(now)
@@ -157,6 +220,7 @@ final class LensView: UIView {
     init(_ s: Stage) {
         stage = s
         super.init(frame: .zero)
+        s.lens = self
         backgroundColor = .black
         layer.addSublayer(s.layer)
         for (l, r, a) in [(ring, 46.0, 0.10), (knob, 20.0, 0.22)] {
@@ -187,11 +251,12 @@ final class LensView: UIView {
     private func at(_ p: CGPoint) -> SIMD2<Float> { SIMD2(Float(p.x / max(1, bounds.width)), Float(p.y / max(1, bounds.height))) }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard stage.act == .playing, let g = stage.game else { return }
+        guard stage.act == .playing || stage.act == .city, let g = stage.game else { return }
         for t in touches {
             let p = t.location(in: self)
             var job = Job.look
-            if g.hands != nil { job = .spin }
+            if stage.act == .city { if p.x < bounds.width * 0.45, !fingers.values.contains(where: { $0.job == .walk }) { job = .walk } }
+            else if g.hands != nil { job = .spin }
             else if g.grab(at(p)) { job = .door }
             else if p.x < bounds.width * 0.45, !fingers.values.contains(where: { $0.job == .walk }) { job = .walk }
             fingers[ObjectIdentifier(t)] = Finger(start: p, last: p, began: t.timestamp, job: job)
@@ -216,7 +281,7 @@ final class LensView: UIView {
                 stage.thumbs.walk = f.moved > 9 ? SIMD2(v.x, -v.y) / 52 : .zero
                 stick(fingers[k]!.start, p, f.moved > 9)
             case .look:
-                if looking > 1 { pinch(g); break }
+                if looking > 1, stage.act == .playing { pinch(g); break }
                 let s = g.settings.look * 0.0056
                 stage.thumbs.look += SIMD2(Float(d.x) * s, Float(d.y) * s * (g.settings.invert ? 1 : -1))
             case .door: g.pull(SIMD2(Float(d.x / bounds.width), Float(d.y / bounds.height)), 1 / 60)
@@ -240,7 +305,7 @@ final class LensView: UIView {
             if f.job == .walk { stage.thumbs.walk = .zero; stick(.zero, .zero, false) }
             if f.job == .door { g.letGo() }
             gap = 0
-            if tap, f.moved < 12, t.timestamp - f.began < 0.45 { g.tap(at(t.location(in: self))) }
+            if tap, stage.act == .playing, f.moved < 12, t.timestamp - f.began < 0.45 { g.tap(at(t.location(in: self))) }
         }
         if fingers.values.filter({ $0.job == .look }).isEmpty, g.zoomGoal < 1.15 { g.zoomGoal = 1 }
     }
@@ -255,6 +320,7 @@ final class LensView: UIView {
 
     // A keyboard works too.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if let c = stage.city, presses.reduce(false, { c.hud.key($1.key?.keyCode, down: true) || $0 }) { return }
         for p in presses { if let k = p.key?.keyCode { held.insert(k) } }
         keys()
         guard let g = stage.game, stage.act == .playing, let k = presses.first?.key?.keyCode else { return }
@@ -266,6 +332,7 @@ final class LensView: UIView {
         }
     }
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if let c = stage.city { for p in presses { c.hud.key(p.key?.keyCode, down: false) } }
         for p in presses { if let k = p.key?.keyCode { held.remove(k) } }
         keys()
     }

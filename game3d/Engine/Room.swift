@@ -80,7 +80,7 @@ struct RoomFile: Decodable {
         var doors: [Door], uses: [Use], spots: [String: Spot], sounds: [Emitter], probes: [Probe], mirrors: [Float], nodes: [String: NodeInfo]
         var slides: [Door]?
     }
-    struct Part: Decodable { var node: String, mat: String, first: Int, count: Int, lo: V3, hi: V3 }
+    struct Part: Decodable { var node: String, mat: String, first: Int, count: Int, lo: V3, hi: V3, reach: Float? }
     struct Walk: Decodable { var name: String, surface: String, wet: Bool, x: Float, y: Float, cell: Float, w: Int, h: Int, plane: V3, at: Int, reach: Float }
     enum Word: Decodable {
         case number(Float), text(String)
@@ -92,9 +92,9 @@ struct RoomFile: Decodable {
     struct Material: Decodable {
         var kind: String, c: String?, s: String?
         var color: [Float]?, rough: [Float]?, metal: Float?, normal: Float?, coat: Float?, sheen: Float?, mirror: Float?, metalmap: Bool?
-        var emit: [Word]?, layer: String?, dynamic: String?, dirt: Float?, rain: Bool?
+        var emit: [Word]?, layer: String?, dynamic: String?, dirt: Float?, rain: Bool?, style: String?
     }
-    var meta: Meta, mats: [String: Material], parts: [Part], nav: [Walk]
+    var meta: Meta, mats: [String: Material], parts: [Part], nav: [Walk]?
 }
 
 /// Mirrors `Mat`, `RoomU` and `Node` in Room.metal.
@@ -109,9 +109,9 @@ struct NodeU { var m = matrix_identity_float4x4, held = V4() }
 
 /// One room, ready to draw: geometry, baked light, reflections, moving parts, and the floor you may walk on.
 final class Room {
-    enum Look { case solid, cut, glow, glass, film }
+    enum Look { case solid, cut, glow, glass, film, road, rooms }
     struct Paint { var look: Look, u: MatU, color: MTLTexture, shape: MTLTexture, dynamic: String? }
-    struct Piece { var node: Int, paint: Int, first: Int, count: Int, lo: V3, hi: V3 }
+    struct Piece { var node: Int, paint: Int, first: Int, count: Int, lo: V3, hi: V3, reach: Float = 0 }
 
     let file: RoomFile
     let name: String
@@ -119,7 +119,7 @@ final class Room {
     let mesh: MTLBuffer
     let pieces: [Piece]
     let paints: [Paint]
-    let light: [MTLTexture], way: [MTLTexture], vary: MTLTexture, probes: MTLTexture, film: MTLTexture
+    let light: [MTLTexture], way: [MTLTexture], vary: MTLTexture, probes: MTLTexture?, film: MTLTexture?
     let nav: Data
     let nodeNames: [String]
     let nodeIndex: [String: Int]
@@ -131,10 +131,17 @@ final class Room {
     private(set) var constants = RoomU()
 
     static let probeSize = 256, probeMips = 6
+    static let styles = ["tar", "white", "yellow", "setts", "slab"]
 
-    init(_ name: String, shelf: Shelf, maker: ProbeMaker) throws {
+    /// A room of a story; a block of the city; or a thing that moves about in it, which has shade baked in but no light of its own.
+    enum Sort { case room, tile, thing }
+    let sort: Sort
+
+    init(_ name: String, sort: Sort = .room, shelf: Shelf, maker: ProbeMaker) throws {
         self.name = name
-        let folder = shelf.folder.appendingPathComponent("rooms/\(name)")
+        self.sort = sort
+        let place = (sort == .room ? "rooms/" : sort == .tile ? "tiles/" : "things/") + name
+        let folder = shelf.folder.appendingPathComponent(place)
         file = try JSONDecoder().decode(RoomFile.self, from: Data(contentsOf: folder.appendingPathComponent("room.json")))
         let data = try Data(contentsOf: folder.appendingPathComponent("room.mesh"), options: .mappedIfSafe)
         guard data.count > 8 else { throw PackFault.damaged(name) }
@@ -142,11 +149,11 @@ final class Room {
         guard data.count == 8 + nv * 28 + ni * 4 else { throw PackFault.damaged(name) }
         vertices = nv
         mesh = data.withUnsafeBytes { shelf.device.makeBuffer(bytes: $0.baseAddress! + 8, length: data.count - 8, options: .storageModeShared)! }
-        nav = try Data(contentsOf: folder.appendingPathComponent("nav.bin"))
+        nav = sort == .room ? try Data(contentsOf: folder.appendingPathComponent("nav.bin")) : Data()
         let floor = nav.count
-        guard file.nav.allSatisfy({ $0.at + $0.w * $0.h <= floor }) else { throw PackFault.damaged(name) }
+        guard (file.nav ?? []).allSatisfy({ $0.at + $0.w * $0.h <= floor }) else { throw PackFault.damaged(name) }
         let m = file.meta
-        guard (1...3).contains(m.layers.count), (1...6).contains(m.probes.count) else { throw PackFault.damaged(name) }
+        guard sort == .thing || (1...3).contains(m.layers.count), (1...6).contains(m.probes.count) else { throw PackFault.damaged(name) }
 
         var names = [""]
         for k in m.nodes.keys.sorted() where !names.contains(k) { names.append(k) }
@@ -155,7 +162,7 @@ final class Room {
         let index = Dictionary(uniqueKeysWithValues: names.enumerated().map { ($1, $0) })
         nodeIndex = index
         nodes = Array(repeating: NodeU(), count: names.count)
-        levels = m.layers.map { _ in 1 }
+        levels = sort == .thing ? [1] : m.layers.map { _ in 1 }
 
         func layer(_ n: String?) -> Float { Float(n.flatMap { m.layers.firstIndex(of: $0) } ?? 0) }
         func rgb(_ a: [Float]?) -> V3 { a.map { V3($0[0], $0[1], $0[2]) } ?? V3(repeating: 1) }
@@ -171,6 +178,10 @@ final class Room {
                 look = q.kind == "film" ? .film : .glow
                 u.more = V4(1, 0, 0, q.dynamic == nil ? 0 : 1)
                 u.emit.w = layer(q.layer)
+            case "road":
+                look = .road
+                u.more = V4(Float(Self.styles.firstIndex(of: q.style ?? "tar") ?? 0), 0, 0, 0)
+            case "rooms": look = .rooms
             case "glass":
                 look = .glass
                 u.more = V4(q.dirt ?? 0, q.rain == true ? 1 : 0, 0, 0)
@@ -182,23 +193,31 @@ final class Room {
                     if e.count > 1, case .text(let l) = e[1] { u.emit.w = layer(l) }
                 }
             }
+            if n == "Body paint" { u.emit.w = -2 }
             at[n] = made.count
             made.append(Paint(look: look, u: u, color: try q.c.map(shelf.texture) ?? shelf.white, shape: try q.s.map(shelf.texture) ?? shelf.even, dynamic: q.dynamic))
         }
         paints = made
-        pieces = file.parts.compactMap { p in at[p.mat].map { Piece(node: index[p.node]!, paint: $0, first: p.first, count: p.count, lo: p.lo, hi: p.hi) } }
+        pieces = file.parts.compactMap { p in at[p.mat].map { Piece(node: index[p.node]!, paint: $0, first: p.first, count: p.count, lo: p.lo, hi: p.hi, reach: p.reach ?? 0) } }
             .sorted { (made[$0.paint].look == .cut ? 1 : 0, $0.paint, $0.node) < (made[$1.paint].look == .cut ? 1 : 0, $1.paint, $1.node) }
 
-        light = try m.layers.map { try shelf.texture("rooms/\(name)/light-\($0).ktx") }
-        way = try m.layers.map { try shelf.texture("rooms/\(name)/way-\($0).ktx") }
-        vary = try shelf.texture("rooms/\(name)/vary.ktx")
-        film = try shelf.film(folder.appendingPathComponent("film.lut"))
-        var pans: [MTLTexture] = []
-        for i in m.probes.indices { for l in m.layers { pans.append(try shelf.texture("rooms/\(name)/probe-\(i)-\(l).ktx")) } }
-        probes = maker.make(pans, size: Self.probeSize, mips: Self.probeMips)
+        if sort == .room {
+            light = try m.layers.map { try shelf.texture("\(place)/light-\($0).ktx") }
+            way = try m.layers.map { try shelf.texture("\(place)/way-\($0).ktx") }
+            film = try shelf.film(folder.appendingPathComponent("film.lut"))
+            var pans: [MTLTexture] = []
+            for i in m.probes.indices { for l in m.layers { pans.append(try shelf.texture("\(place)/probe-\(i)-\(l).ktx")) } }
+            probes = maker.make(pans, size: Self.probeSize, mips: Self.probeMips)
+        } else {
+            light = [try shelf.texture("\(place)/light.ktx")]
+            way = [try shelf.texture("\(place)/way.ktx")]
+            film = nil
+            probes = sort == .tile ? maker.make(try m.probes.indices.map { try shelf.texture("\(place)/probe-\($0).ktx") }, size: 128, mips: Self.probeMips) : nil
+        }
+        vary = try shelf.texture("\(place)/vary.ktx")
 
         constants.air = V4(m.air, m.haze)
-        constants.info = V4(Float(m.probes.count), Float(Self.probeMips - 1), Float(m.layers.count), 0)
+        constants.info = V4(Float(m.probes.count), Float(Self.probeMips - 1), Float(light.count), 0)
         func fill(_ t: inout (V4, V4, V4, V4, V4, V4), _ f: (RoomFile.Probe) -> V3) {
             withUnsafeMutableBytes(of: &t) { let b = $0.bindMemory(to: V4.self); for (i, p) in m.probes.enumerated() { b[i] = V4(f(p), 0) } }
         }

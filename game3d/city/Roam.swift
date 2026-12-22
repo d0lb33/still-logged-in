@@ -1,0 +1,573 @@
+import Foundation
+import simd
+
+/// The open city: Jules on foot or at the wheel, everybody else going about their night. No screen in here, so it can be driven by a test.
+final class Roam {
+    typealias P2 = SIMD2<Float>
+    enum Way: String, Codable { case walking, driving }
+    /// What the hands do: at the wheel, or on foot.
+    struct Hands { var steer: Float = 0, throttle: Float = 0, brake: Float = 0, handbrake: Float = 0, walk = P2(), look = P2() }
+    struct Options { var steady = false, look: Float = 1, bright: Float = 1 }
+    private struct Saved: Codable { var car: [Float], yaw: Float, at: [Float], turn: Float, way: Way, view: Int, visited: [String] }
+
+    let plan: CityPlan, ground: CityGround, city: City, renderer: Renderer
+    let car: Car, rig = Rig(), traffic: Traffic
+    private(set) var way = Way.driving
+    var hands = Hands(), options = Options()
+    var visited: Set<String> = []
+    private(set) var clock: Float = 40
+    var aspect: Float = 2
+    var black: Float = 1
+    private var blackGoal: Float = 0
+
+    // on foot
+    private(set) var at = P2(), yaw: Float = 0
+    private var pitch: Float = 0, pace = P2(), high: Float = 0, stride: Float = 0, foot = false, bob: Float = 0
+    static let eyeHeight: Float = 1.60
+
+    // from one to the other
+    private struct Lens { var eye = V3(), yaw: Float = 0, pitch: Float = 0, roll: Float = 0, fov: Float = 60 }
+    private var from = Lens(), blend: Float = 1, door: Float = 0, key: Float = 9
+
+    // what happened, for sound and thumbs
+    var onBump: ((Float) -> Void)?
+    var sound: SoundStage?
+    private var voice: CarVoice?, others: PassingCars?, bed = "", spoken: [String: V3] = [:], hornHeld = false
+    var horn: Bool { get { hornHeld } set { hornHeld = newValue && way == .driving; voice?.horn = hornHeld } }
+
+    private var blade: Float = 0, bladeAt: Float = -9, wiping = false
+    private var touches: [V4] = [], drip: Float = 0, sprayDebt = [Float](repeating: 0, count: 4)
+    private let loose: Loose
+    private var solids: [Solid] = [], movers: [Car.Mover] = []
+    private var pivots: [String: [String: V3]] = [:], axes: [String: [String: V3]] = [:]
+    private var last = V3(), moved = V3()
+    private var hall: Room?, asked = false
+    private let hallShelf = DispatchQueue(label: "city.hall", qos: .userInitiated)
+    static let kinds = Traffic.Kind.allCases.map(\.rawValue)
+    static let me = "halden"
+
+    init(renderer: Renderer, city: City, folder: URL, sound: SoundStage? = nil) throws {
+        self.renderer = renderer
+        self.city = city
+        self.sound = sound
+        plan = try JSONDecoder().decode(CityPlan.self, from: Data(contentsOf: folder.appendingPathComponent("city.json")))
+        ground = try CityGround(folder: folder, plan: plan)
+        car = Car(.halden)
+        traffic = Traffic(plan, on: ground)
+        loose = Loose(city.file.loose)
+        let there = [Self.me] + (Self.kinds + Loose.makes.keys.sorted()).filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent("things/\($0)/room.json").path) }
+        try city.bring(there)
+        for n in there {
+            for (k, i) in city.things[n]!.file.meta.nodes { pivots[n, default: [:]][k] = i.pivot; axes[n, default: [:]][k] = i.axis ?? V3(1, 0, 0) }
+        }
+        city.signal = { [traffic] s, t in traffic.light(node: s.node, road: s.road, time: t) }
+        if let sound {                                              // the engine and the tyres are built once, whatever number of times the city is visited
+            if Self.voices?.of !== sound { Self.voices = (sound, CarVoice(stage: sound), PassingCars(stage: sound)) }
+            voice = Self.voices!.car; others = Self.voices!.traffic
+            unhush()
+        }
+        car.onImpact = { [weak self] k, _ in self?.hit(k) }
+        car.onKerb = { [weak self] k, _ in self?.voice?.hit("car_kerb", volume: min(1, k * 0.5)); self?.onBump?(min(0.6, k * 0.25)) }
+        car.onLanding = { [weak self] k in self?.rig.kick(k); self?.voice?.hit("car_thump", volume: min(1, k * 0.35)); self?.onBump?(min(0.8, k * 0.3)) }
+        loose.onKnock = { [weak self] m, p, k in
+            guard let self, !m.sound.isEmpty else { return }
+            self.sound?.play(m.sound, at: p, volume: min(1, 0.2 + k * 0.8), rate: m.rate * .random(in: 0.92...1.08))
+        }
+        car.onShift = { [weak self] _ in self?.voice?.hit("car_gear", volume: 0.5) }
+    }
+
+    private static var voices: (of: SoundStage, car: CarVoice, traffic: PassingCars)?
+    /// Behind the car, from the bonnet, from the seat.
+    func look() { rig.view = Rig.View(rawValue: rig.view.rawValue + 1) ?? .chase; rig.reset() }
+    /// The city is being put away.
+    func close() { closed = true; hall = nil; sound = nil }
+    private var closed = false
+
+    private func hit(_ k: Float) {
+        guard k > 0.25 else { return }
+        rig.kick(k)
+        voice?.hit(k > 5 ? "car_crash_heavy" : k > 1.6 ? "car_crash_light" : "car_thump", volume: min(1, 0.25 + k * 0.12))
+        if k > 8 { voice?.hit("car_glass", volume: 0.6) }
+        onBump?(min(1, 0.2 + k * 0.12))
+    }
+
+    // MARK: arriving, leaving, saving
+
+    /// The first evening starts at the lookout, with the whole city below.
+    func begin(_ saved: Data? = nil) {
+        if let saved, let s = try? JSONDecoder().decode(Saved.self, from: saved), s.car.count == 3, s.at.count == 2 {
+            visited = Set(s.visited)
+            rig.view = Rig.View(rawValue: s.view) ?? .chase
+            car.put(V3(s.car[0], s.car[1], s.car[2]), yaw: s.yaw, on: ground)
+            at = P2(s.at[0], s.at[1]); yaw = s.turn; way = s.way
+        } else {
+            park(near: P2(-95.9, 389.3))
+            way = .driving
+        }
+        arrive()
+    }
+    func keep() -> Data? {
+        let p = car.position
+        return try? JSONEncoder().encode(Saved(car: [p.x, p.y, p.z], yaw: car.yaw, at: [at.x, at.y], turn: yaw, way: way, view: rig.view.rawValue, visited: visited.sorted()))
+    }
+    private func arrive() {
+        car.occupied = way == .driving
+        if way == .driving { voice?.running = true; rig.reset() } else { high = ground.height(at) }
+        blend = 1; door = 0; black = 1; blackGoal = 0; last = V3(repeating: .nan)
+        aim(0.001)
+        city.stream(lens.eye)
+        traffic.settle(time: clock, eye: lens.eye, look: ahead(lens), car: mine, foot: way == .walking ? at : nil)
+        bed = ""
+    }
+    /// The car at the kerb beside a place, pointing the way the traffic goes.
+    func park(near p: P2) {
+        var best = (d: Float.infinity, at: P2(), way: P2(), wide: Float(5))
+        for e in plan.edges where e.lanes > 0 {
+            for i in 1..<e.points.count {
+                let a = P2(e.points[i - 1].x, e.points[i - 1].y), b = P2(e.points[i].x, e.points[i].y), l = simd_distance(a, b)
+                guard l > 0.1 else { continue }
+                let u = (b - a) / l, s = simd_clamp(simd_dot(p - a, u), 0, l), q = a + u * s, d = simd_distance(p, q)
+                if d < best.d { best = (d, q, u, e.width) }
+            }
+        }
+        var u = best.way, r = P2(u.y, -u.x)
+        if simd_dot(p - best.at, r) < 0 { u = -u; r = -r }
+        // A parked car may already stand there.
+        for k in [Float(0), 6, -6, 12, -12, 18, -18] {
+            let q = best.at + r * (best.wide / 2 - 1.35) + u * k
+            if ground.clear(q).distance > 1.0 || k == -18 {
+                let y = atan2(u.x, u.y)
+                car.put(V3(q.x, q.y, ground.height(q)), yaw: y, on: ground)
+                return
+            }
+        }
+    }
+    /// Straight there, in the car. The screen goes dark while the city catches up.
+    func travel(to p: P2) {
+        black = 1
+        if way == .walking { way = .driving }
+        park(near: p)
+        arrive()
+    }
+    func fade(_ dark: Bool) { blackGoal = dark ? 1 : 0 }
+
+    // MARK: getting in and out
+
+    private var seatDoor: P2 { let q = car.matrix * V4(1.5, 0.1, 0, 1); return P2(q.x, q.y) }
+    var nearCar: Bool { way == .walking && blend >= 1 && (simd_distance(at, seatDoor) < 1.9 || beside(at, 1.2)) }
+    /// Standing at the Marlow's doors.
+    var atTheMarlow: Bool { way == .walking && abs(at.x) < 3.4 && at.y > -3.4 && at.y < 2 }
+    var canLeave: Bool { way == .driving && abs(car.speed) < 2.2 }
+    private func beside(_ p: P2, _ r: Float) -> Bool { let q = local(p); return abs(q.x) < car.spec.body.x / 2 + r && abs(q.y) < car.spec.body.y / 2 + r }
+    private func local(_ p: P2) -> P2 { let q = car.matrix.inverse * V4(p.x, p.y, car.position.z, 1); return P2(q.x, q.y) }
+
+    func getIn() {
+        guard nearCar else { return }
+        from = lens; blend = 0; way = .driving
+        pace = .zero; hands = Hands()
+        car.occupied = true
+        rig.reset()
+        key = 0
+        voice?.hit("car_door_open", volume: 0.8)
+    }
+    func getOut() {
+        guard canLeave, blend >= 1 else { return }
+        from = lens; blend = 0
+        car.controls = .init(steer: 0, throttle: 0, brake: 1, handbrake: 1)
+        var out: P2?
+        for x in [Float(1.42), -1.42] { for y in [Float(0.2), 0.9, -0.6] where out == nil { let q = car.matrix * V4(x, y, 0, 1), p = P2(q.x, q.y); if ground.clear(p).distance > 0.34 { out = p } } }
+        at = out ?? seatDoor
+        high = ground.height(at)
+        yaw = car.yaw; pitch = -0.02; pace = .zero
+        way = .walking
+        car.occupied = false
+        horn = false
+        voice?.stop()
+        voice?.hit("car_door_open", volume: 0.8)
+    }
+
+    // MARK: each frame
+
+    private var lens = Lens()
+    private func ahead(_ l: Lens) -> V3 { V3(sin(l.yaw) * cos(l.pitch), cos(l.yaw) * cos(l.pitch), sin(l.pitch)) }
+    private var mine: Solid { Solid(id: -1, at: car.position, yaw: car.yaw, half: car.spec.body / 2, velocity: car.velocity, spin: car.yawRate, mass: car.spec.mass) }
+
+    func update(_ dt: Float) {
+        let dt = min(dt, 0.1)
+        guard dt > 0 else { return }
+        clock += dt
+        key += dt
+        let before = blend
+        blend = min(1, blend + dt / 0.95)
+        // the door swings while the eye moves between seat and street
+        let swing = blend < 1 ? sin(min(1, blend * 1.15) * .pi) : 0
+        door += (max(0, swing) - door) * min(1, dt * 14)
+        if before < 0.8, blend >= 0.8 { voice?.hit("car_door_close", volume: 0.9); onBump?(0.25); if way == .driving { voice?.start() } }
+
+        drive(dt)
+        if way == .walking { walk(dt) }
+        aim(dt)
+        if hands.look != .zero { hands.look = .zero }
+
+        let e = lens.eye
+        traffic.step(dt, time: clock, eye: e, look: ahead(lens), car: mine, foot: way == .walking ? at : nil)
+        moved = last.x.isNaN || rig.cut || blend < 1 ? .zero : (e - last) / dt
+        if simd_length(moved) > 90 { moved = .zero }
+        last = e
+        city.stream(e, going: way == .driving ? car.velocity : V3(pace, 0))
+        theatre(e)
+        let dark = blackGoal > 0 || !city.ready
+        black += ((dark ? 1 : 0) - black) * min(1, dt * (dark ? 9 : 2.4))
+        dress(dt)
+        hear(dt)
+    }
+
+    /// The Marlow's front room is really there behind its glass doors, when somebody is close enough to look in.
+    private func theatre(_ e: V3) {
+        let d = simd_length(P2(e.x, e.y + 3))
+        if d < 95, hall == nil, !asked {
+            asked = true
+            hallShelf.async { [weak self, renderer] in
+                let r = try? renderer.open("lobby")
+                DispatchQueue.main.async { guard let self, !self.closed else { return }; self.hall = r }
+            }
+        } else if d > 130, hall != nil { hall = nil; asked = false; renderer.rooms = [] }
+        if hall != nil { renderer.rooms = e.y < 3 && d < 95 ? [hall!] : [] }
+    }
+
+    private func drive(_ dt: Float) {
+        if way == .driving, blend >= 0.85 {
+            let ready = key > 1.0
+            car.controls = .init(steer: hands.steer, throttle: ready ? hands.throttle : 0, brake: hands.brake, handbrake: hands.handbrake)
+        } else if way == .driving { car.controls = .init(handbrake: 1) }
+        let p = P2(car.position.x, car.position.y)
+        traffic.solids(near: p, within: 9 + abs(car.speed) * 0.4, into: &solids)
+        movers.removeAll(keepingCapacity: true)
+        for s in solids { movers.append(.init(at: s.at, yaw: s.yaw, half: s.half, velocity: s.velocity, spin: s.spin, mass: s.mass)) }
+        let small = loose.near(p, within: 6 + abs(car.speed) * 0.2)
+        for i in small { let s = loose.things[i].solid; movers.append(.init(at: s.at, yaw: s.yaw, half: s.half, velocity: s.velocity, spin: s.spin, mass: s.mass)) }
+        car.step(dt, on: ground, movers: &movers)
+        for (k, i) in small.enumerated() where movers[solids.count + k].struck > 0 { loose.struck(i, now: movers[solids.count + k].velocity, blow: movers[solids.count + k].struck) }
+        for a in traffic.autos where a.speed > 0.5 && simd_distance_squared(a.at, p) < 6400 {      // other people drive over things too
+            for i in loose.near(a.at, within: 4) where !loose.things[i].moving {
+                if Solid.touch(traffic.solid(a), loose.things[i].solid) != nil { loose.struck(i, now: V3(a.ahead.x, a.ahead.y, 0) * a.speed * 1.1, blow: 1) }
+            }
+        }
+        loose.step(dt, on: ground, eye: p)
+        for (s, m) in zip(solids, movers) where m.struck > 0 {
+            var q = s
+            (q.at, q.yaw, q.velocity, q.spin) = (m.at, m.yaw, m.velocity, m.spin)
+            traffic.pushed(q, blow: m.struck)
+        }
+        // water off the wheels
+        for i in 0..<4 {
+            let w = car.wheels[i]
+            guard w.touching, w.spray > 0.04 else { continue }
+            sprayDebt[i] += w.spray * dt * 46
+            while sprayDebt[i] > 1 {
+                sprayDebt[i] -= 1
+                let wide = Float.random(in: 0.2...1.1) * (i % 2 == 0 ? -1 : 1), high = Float.random(in: 0.7...1.6) * (0.6 + w.spray)
+                let go: V3 = car.right * wide - car.forward * (0.6 + abs(car.speed) * 0.10) + V3(0, 0, high)
+                city.spray(w.ground + V3(0, 0, 0.05) - car.forward * 0.2, go, w.spray, now: clock)
+            }
+        }
+        rings(dt)
+    }
+
+    private func rings(_ dt: Float) {
+        // puddles answer slow wheels; at speed there is only spray
+        drip += abs(car.speed) * dt
+        if drip > 0.8, abs(car.speed) < 7 {
+            drip = 0
+            let w = car.wheels[Int.random(in: 0..<4)].ground
+            ring(P2(w.x, w.y), 0.7)
+        }
+    }
+    private func ring(_ p: P2, _ k: Float) { touches.append(V4(p.x, p.y, clock, k)); if touches.count > 8 { touches.removeFirst() } }
+
+    private func walk(_ dt: Float) {
+        let s = options.look
+        yaw += hands.look.x * s; pitch = simd_clamp(pitch + hands.look.y * s, -1.35, 1.35)
+        let stick = simd_length(hands.walk) > 1 ? simd_normalize(hands.walk) : hands.walk, l = simd_length(stick)
+        // Half way is a walk. All the way is a run.
+        let speed: Float = l < 0.05 ? 0 : 1.75 * min(1, l / 0.7) + 2.3 * simd_smoothstep(0.86, 1.0, l)
+        let f = P2(sin(yaw), cos(yaw)), r = P2(cos(yaw), -sin(yaw))
+        let want = l < 0.05 ? P2() : (f * stick.y + r * stick.x) / l * speed * (stick.y < -0.2 ? 0.7 : 1)
+        pace += (want - pace) * min(1, dt * (l < 0.05 ? 11 : 7))
+        guard blend > 0.6 else { return }
+        var p = at
+        var left = pace * dt
+        let r0: Float = 0.30
+        for _ in 0..<4 {
+            let part = simd_length(left) > 0.12 ? left * (0.12 / simd_length(left)) : left
+            left -= part
+            p += part
+            for _ in 0..<2 {
+                let c = ground.clear(p)
+                if c.distance < r0 { p += c.away * (r0 - c.distance) }
+                p = off(p, mine, r0)
+                for i in loose.near(p, within: 1.2) {
+                    let q = off(p, loose.things[i].solid, r0)
+                    if q != p { loose.kicked(i, pace); p = q }
+                }
+                for a in traffic.autos where simd_distance_squared(a.at, p) < 60 { p = off(p, traffic.solid(a), r0) }
+            }
+            if simd_length_squared(left) < 1e-8 { break }
+        }
+        let gone = simd_distance(p, at)
+        if gone < 1.0 { at = p }
+        let h = ground.height(at)
+        high += (h - high) * min(1, dt * 12)
+        if abs(h - high) > 0.6 { high = h }
+        stride += gone
+        let v = gone / dt, long: Float = 0.62 + 0.13 * max(0, v - 1.4)
+        bob += ((v > 0.3 ? 1 : 0) - bob) * min(1, dt * 6)
+        if stride > long {
+            stride -= long
+            foot.toggle()
+            let k = ground.surface(at), name = [.setts, .slab].contains(k) ? "pavement" : k == .boards ? "boards" : k == .metal ? "metal" : k == .grass ? "carpet" : "asphalt"
+            sound?.step(surface: name, wet: k != .grass, volume: v > 2.6 ? 1 : 0.75)
+            let side: Float = foot ? 0.12 : -0.12
+            ring(at + r * side + f * 0.25, 0.8)
+        }
+        swing = stride / long
+    }
+    private var swing: Float = 0
+    /// Out of a box, for somebody this thick.
+    private func off(_ p: P2, _ s: Solid, _ r: Float) -> P2 {
+        let u = P2(sin(s.yaw), cos(s.yaw)), v = P2(u.y, -u.x), d = p - P2(s.at.x, s.at.y), x = simd_dot(d, v), y = simd_dot(d, u), a = s.half.x + r - abs(x), b = s.half.y + r - abs(y)
+        guard a > 0, b > 0 else { return p }
+        return a < b ? p + v * (x < 0 ? -a : a) : p + u * (y < 0 ? -b : b)
+    }
+
+    private func aim(_ dt: Float) {
+        let tall = aspect < 1
+        var l = Lens()
+        if way == .driving {
+            rig.tall = tall; rig.steady = options.steady
+            if hands.look != .zero { rig.drag(hands.look * options.look) }
+            rig.step(dt, car, on: ground)
+            l = Lens(eye: rig.eye, yaw: rig.yaw, pitch: rig.pitch, roll: rig.roll, fov: rig.fov)
+        } else {
+            let t = (swing + (foot ? 1 : 0)) * .pi, k = options.steady ? 0 : bob
+            l.eye = V3(at.x + cos(yaw) * sin(t) * 0.018 * k, at.y - sin(yaw) * sin(t) * 0.018 * k, high + Self.eyeHeight - abs(cos(t)) * 0.03 * k)
+            l.yaw = yaw; l.pitch = pitch; l.fov = tall ? 60 : 58
+            l.roll = sin(t) * 0.0035 * k
+        }
+        if blend < 1 {
+            let k = blend * blend * (3 - 2 * blend)
+            func turn(_ a: Float, _ b: Float) -> Float { a + (b - a - 2 * .pi * ((b - a) / (2 * .pi)).rounded()) * k }
+            var e = from.eye + (l.eye - from.eye) * k
+            if rig.view == .chase { e.z += sin(k * .pi) * 0.25 }
+            l = Lens(eye: e, yaw: turn(from.yaw, l.yaw), pitch: from.pitch + (l.pitch - from.pitch) * k, roll: from.roll + (l.roll - from.roll) * k, fov: from.fov + (l.fov - from.fov) * k)
+        }
+        lens = l
+    }
+
+    // MARK: what is drawn
+
+    private static func turn(_ p: V3, _ a: V3, _ by: Float) -> float4x4 {
+        var o = matrix_identity_float4x4, back = o
+        o.columns.3 = V4(p, 1); back.columns.3 = V4(-p, 1)
+        return o * float4x4(simd_quatf(angle: by.truncatingRemainder(dividingBy: 2 * .pi), axis: simd_normalize(a))) * back
+    }
+    private static func move(_ m: float4x4, _ v: V3) -> float4x4 { var t = matrix_identity_float4x4; t.columns.3 = V4(v, 1); return m * t }
+    /// Where the lamps are on each model, on the car's left; the right side mirrors them.
+    private struct Lights { let head, front, tail, brake, rear: V3 }
+    private static let lights: [String: Lights] = {
+        let sedan = Lights(head: V3(0.505, -2.11, 0.605), front: V3(0.686, -2.08, 0.605), tail: V3(0.655, 2.12, 0.705), brake: V3(0.426, 2.15, 0.705), rear: V3(0.531, 2.14, 0.747))
+        return ["halden": Lights(head: V3(0.479, -2.166, 0.678), front: V3(0.738, -2.126, 0.678), tail: V3(0.62, 2.16, 0.748), brake: V3(0.738, 2.136, 0.748), rear: V3(0.738, 2.128, 0.829)), "sedan": sedan, "police": sedan,
+            "hatch": Lights(head: V3(0.479, -1.72, 0.582), front: V3(0.635, -1.69, 0.588), tail: V3(0.590, 1.71, 0.658), brake: V3(0.590, 1.69, 0.801), rear: V3(0.590, 1.70, 0.737)),
+            "estate": Lights(head: V3(0.485, -2.19, 0.623), front: V3(0.680, -2.16, 0.623), tail: V3(0.645, 2.22, 0.620), brake: V3(0.645, 2.22, 0.722), rear: V3(0.645, 2.22, 0.799)),
+            "taxi": Lights(head: V3(0.56, -2.31, 0.682), front: V3(0.650, -2.31, 0.530), tail: V3(0.693, 2.30, 0.733), brake: V3(0.541, 2.32, 0.733), rear: V3(0.421, 2.32, 0.768)),
+            "coupe": Lights(head: V3(0.40, -2.09, 0.569), front: V3(0.525, -2.05, 0.365), tail: V3(0.545, 2.10, 0.675), brake: V3(0.415, 2.12, 0.675), rear: V3(0.290, 2.13, 0.675)),
+            "pickup": Lights(head: V3(0.586, -2.37, 0.695), front: V3(0.600, -2.38, 0.527), tail: V3(0.838, 2.40, 0.705), brake: V3(0.838, 2.40, 0.814), rear: V3(0.836, 2.40, 0.901)),
+            "van": Lights(head: V3(0.585, -2.38, 0.700), front: V3(0.757, -2.34, 0.705), tail: V3(0.851, 2.46, 0.770), brake: V3(0.850, 2.46, 0.896), rear: V3(0.848, 2.46, 0.996)),
+            "bus": Lights(head: V3(0.85, -5.36, 0.689), front: V3(0.780, -5.38, 0.882), tail: V3(1.026, 5.37, 0.775), brake: V3(1.026, 5.37, 0.955), rear: V3(1.026, 5.37, 1.120)),
+            "lorry": Lights(head: V3(0.660, -3.46, 0.570), front: V3(0.829, -3.46, 0.570), tail: V3(0.942, 3.38, 0.515), brake: V3(0.808, 3.38, 0.515), rear: V3(0.665, 3.38, 0.515))]
+    }()
+    private static let warm = V3(1.0, 0.86, 0.62), red = V3(1.0, 0.05, 0.02), amber = V3(1.0, 0.42, 0.03)
+    private var inCabin: Bool { way == .driving && rig.view == .cabin && blend > 0.55 }
+    /// Lamps burn while somebody is in it, and until Jules has walked away.
+    private var lampsOn: Bool { way == .driving || simd_distance(at, P2(car.position.x, car.position.y)) < 32 }
+
+    private func dress(_ dt: Float) {
+        var bodies: [Body] = [], marks: [RoadMark] = [], flares: [Flare] = []
+        let eye = lens.eye
+        func lamps(_ m: float4x4, _ l: Lights, head: Float, stop: Float, left: Bool = false, right: Bool = false) {
+            let f = -m.columns.1.xyz, to = simd_normalize(eye - m.columns.3.xyz), c = simd_dot(f, to)
+            func add(_ p: V3, _ size: Float, _ color: V3, _ halo: Float) { flares.append(Flare(at: V4((m * V4(p, 1)).xyz, size), color: V4(color, halo))) }
+            for s in [Float(-1), 1] {
+                let k = V3(s, 1, 1)
+                if head > 0, c > 0 { add(l.head * k + V3(0, -0.05, 0), 0.055, Self.warm * head * pow(c, 3) * 1.6, 0.35 + 1.0 * pow(c, 8)) }
+                if head > 0, c < 0 { add(l.tail * k + V3(0, 0.05, 0), 0.045, Self.red * 0.085 * -c, 0.40) }
+                if stop > 0, c < 0 { add(l.brake * k + V3(0, 0.05, 0), 0.055, Self.red * 0.55 * -c, 0.5) }
+                if s > 0 ? left : right { add((c > 0 ? l.front : l.rear) * k + V3(0, c > 0 ? -0.05 : 0.05, 0), 0.04, Self.amber * 0.3, 0.35) }
+            }
+        }
+        func under(_ m: float4x4, _ half: V3, head: Float, stop: Float) {
+            marks.append(RoadMark(m: Self.move(m, V3(0, 0, 0.012)) * float4x4(diagonal: V4(half.x * 1.5, half.y * 1.2, 1, 1)), color: V4(0.8, 0, 0, 0)))
+            if head > 0 { marks.append(RoadMark(m: Self.move(m, V3(0, -half.y - 8, 0.015)) * float4x4(diagonal: V4(4.2, -8, 1, 1)), color: V4(Self.warm * 0.22 * head, 1))) }
+            marks.append(RoadMark(m: Self.move(m, V3(0, half.y + 0.9, 0.014)) * float4x4(diagonal: V4(1.5, 1.5, 1, 1)), color: V4(Self.red * (0.012 + 0.10 * stop), 2)))
+        }
+
+        // the player's car
+        do {
+            var pose: [String: float4x4] = [:]
+            let inverse = car.matrix.inverse
+            for (i, n) in ["wheel.fl", "wheel.fr", "wheel.rl", "wheel.rr"].enumerated() where pivots[Self.me]?[n] != nil { pose[n] = Self.move(inverse * car.wheels[i].matrix, -pivots[Self.me]![n]!) }
+            func bend(_ n: String, _ a: Float) { if let p = pivots[Self.me]?[n] { pose[n] = Self.turn(p, axes[Self.me]![n]!, a) } }
+            bend("door.fl", -door * 1.08)
+            bend("steering", -car.steering)
+            wipe(dt)
+            bend("wiper.l", blade * Self.sweep); bend("wiper.r", blade * Self.sweep)
+            bend("needle.speed", min(1, abs(car.speed) * 2.237 / 120) * Self.dial); bend("needle.rev", min(1, (car.occupied ? car.rpm : 0) / 7000) * Self.dial)
+            var w: WiperU?
+            if let a = pivots[Self.me]?["wiper.l"], let b = pivots[Self.me]?["wiper.r"] { w = WiperU(a: V4(a.x, a.z, 0.485, -1), b: V4(b.x, b.z, 0.485, -1), swept: V4(1.50, 0.0, bladeAt, 0.55)) }
+            let on: Float = lampsOn ? 1 : 0, stop: Float = car.braking ? 1 : 0
+            bodies.append(Body(thing: Self.me, m: car.matrix, pose: pose, lamps: on, brake: stop, inner: inCabin ? 0.022 : door > 0.05 ? 0.05 * door : 0.004, rain: 1, wiper: w, casts: false))
+            let h = car.spec.body / 2
+            var m = car.matrix; m.columns.3.z = max(m.columns.3.z, ground.height(P2(m.columns.3.x, m.columns.3.y)))
+            under(m, h, head: 0, stop: stop * on)
+            if !inCabin { lamps(car.matrix, Self.lights[Self.me]!, head: on, stop: stop) }
+        }
+        // everybody else
+        for a in traffic.autos {
+            let n = city.things[a.kind.rawValue] == nil ? "sedan" : a.kind.rawValue
+            guard let p = pivots[n] else { continue }
+            var pose: [String: float4x4] = [:]
+            let inverse = a.body.inverse * a.matrix
+            for k in ["wheel.fl", "wheel.fr", "wheel.rl", "wheel.rr"] {
+                guard let c = p[k] else { continue }
+                var m = Self.turn(c, V3(1, 0, 0), a.wheel)
+                if k.hasPrefix("wheel.f") { m = Self.turn(c, V3(0, 0, 1), a.steer) * m }
+                pose[k] = inverse * m
+            }
+            let on: Float = a.lamps.contains(.head) ? 1 : 0, stop: Float = a.lamps.contains(.brake) ? 1 : 0
+            let blink: Float = (a.lamps.contains(.left) ? 1 : 0) + (a.lamps.contains(.right) ? 2 : 0)
+            bodies.append(Body(thing: n, m: a.body, pose: pose, paint: a.paint, lamps: on, brake: stop, blink: blink, inner: a.kind == .bus ? 0.09 : 0.002, rain: simd_distance(V3(a.at.x, a.at.y, a.z), eye) < 9 ? 1 : 0))
+            let h = V3(a.make.width, a.make.length, a.make.height) / 2
+            under(a.matrix, h, head: on, stop: stop)
+            lamps(a.body, Self.lights[n] ?? Self.lights["sedan"]!, head: on, stop: stop, left: a.lamps.contains(.left), right: a.lamps.contains(.right))
+        }
+        for b in plan.beacons ?? [] {
+            let to = eye - b.at, far = simd_length(to), t = (clock / b.every + b.phase).truncatingRemainder(dividingBy: 1)
+            if b.kind == "turn" {
+                // Two beams, back to back. It is only blinding when one of them comes round to you.
+                let a = t * 2 * .pi, d = V3(sin(a), cos(a), -0.012), hit = abs(simd_dot(d, to / far))
+                flares.append(Flare(at: V4(b.at, b.size), color: V4(b.color * (0.5 + 26 * pow(hit, 90)), 3 + 22 * pow(hit, 90))))
+                for s in [Float(1), -1] {
+                    let long: Float = 170, d = V3(d.x * s, d.y * s, d.z), side = simd_cross(d, to), l = simd_length(side)
+                    guard l > 1 else { continue }
+                    // Seen end on it would be a wall of light, so it thins out as it turns to you.
+                    let thin = simd_smoothstep(0.02, 0.30, l / far)
+                    marks.append(RoadMark(m: float4x4(V4(side / l * 11, 0), V4(d * long / 2, 0), V4(simd_cross(side / l, d), 0), V4(b.at + d * long / 2, 1)), color: V4(b.color * 0.028 * thin, 3)))
+                }
+            } else {
+                let on = simd_smoothstep(0.0, 0.12, t) * (1 - simd_smoothstep(0.42, 0.62, t))
+                if on > 0.01 { flares.append(Flare(at: V4(b.at, b.size), color: V4(b.color * on, 1.6))) }
+            }
+        }
+        // what can be knocked over
+        for i in loose.near(P2(eye.x, eye.y), within: 75) {
+            let t = loose.things[i]
+            guard city.things[t.kind] != nil else { continue }
+            bodies.append(Body(thing: t.kind, m: t.matrix, pose: [:], rain: 0))
+            if !t.moving || t.velocity.z < 0.4 {
+                let s = t.solid
+                marks.append(RoadMark(m: Self.move(matrix_identity_float4x4, V3(t.middle.x, t.middle.y, ground.height(P2(t.middle.x, t.middle.y)) + 0.012)) * float4x4(simd_quatf(angle: -s.yaw, axis: V3(0, 0, 1))) * float4x4(diagonal: V4(s.half.x * 1.7, s.half.y * 1.7, 1, 1)), color: V4(0.55, 0, 0, 0)))
+            }
+        }
+        // spray behind the traffic
+        for a in traffic.autos where a.speed > 4 && simd_distance(V3(a.at.x, a.at.y, a.z), eye) < 45 && Float.random(in: 0...1) < dt * 14 {
+            let m = a.matrix, s: Float = Bool.random() ? 1 : -1, p = m * V4(s * (a.make.width / 2 - 0.2), a.make.length / 2 - 0.7, 0.08, 1)
+            city.spray(p.xyz, V3(-a.ahead.x, -a.ahead.y, 0) * (0.5 + a.speed * 0.08) + V3(0, 0, .random(in: 0.7...1.3)), min(0.7, a.speed / 16), now: clock)
+        }
+        city.bodies = bodies
+        city.marks = marks
+        city.flares = flares
+        city.inCar = inCabin
+        city.ground = ground.height(P2(eye.x, eye.y))
+        city.wind = V4(moved, 1)
+for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed > 0.15 ? 0 : 1)) + (w.speed > 0.15 ? -dt : dt) * 3.5)) }
+        if still.count > 200 { still = still.filter { k, _ in traffic.walkers.contains { $0.id == k } } }
+        city.folk = traffic.walkers.map { w in Folk(figure: w.figure, at: w.at, yaw: w.yaw, walked: w.walked, still: still[w.id] ?? 0, time: clock + Float(w.id % 97) * 1.7) }
+    }
+    private var still: [Int: Float] = [:]
+    static let sweep: Float = -.pi / 2, dial: Float = -.pi * 1.5
+    private func wipe(_ dt: Float) {
+        let on = way == .driving && key > 1.6
+        let t = clock - bladeAt
+        if on, t > (abs(car.speed) > 12 ? 1.25 : 2.1) { bladeAt = clock; wiping = true; if inCabin { voice?.hit("car_wiper_out", volume: 0.35) } }
+        blade = t < 0.55 ? 0.5 - 0.5 * cos(t / 0.55 * .pi) : t < 1.1 ? 0.5 + 0.5 * cos((t - 0.55) / 0.55 * .pi) : 0
+    }
+
+    func shot() -> Shot {
+        var s = Shot()
+        (s.eye, s.yaw, s.pitch, s.roll, s.fov) = (lens.eye, lens.yaw, lens.pitch, lens.roll, lens.fov)
+        s.time = clock
+        s.street = simd_length(P2(lens.eye.x, lens.eye.y)) < 420 ? V4(1, 1, 1, 1) : V4(1, 0, 0, 0)
+        s.mirror = lens.eye.z < 5.5 && lens.eye.y < 252 ? 0 : nil           // the hill has no level water worth drawing the city twice for
+        s.dust = false
+        s.film = city.film
+        s.gain = options.bright
+        s.black = black
+        s.touches = touches
+        if lampsOn {
+            let m = car.matrix, a = m * V4(0, -2.20, 0.678, 1), d = m * V4(0, -1, -0.030, 0)
+            s.torch = (a.xyz, simd_normalize(d.xyz), 620)
+            s.drive = car.right
+        }
+        return s
+    }
+
+    // MARK: what is heard
+
+    private static let beds: [String: String] = ["quay": "harbour_front", "ferry": "harbour_front", "market": "harbour_front", "cannery_quay": "harbour_front", "mole": "harbour_front", "marlow": "oldtown", "terrace": "oldtown", "flatiron": "oldtown", "gusset": "oldtown", "tv": "oldtown", "coastrow": "oldtown", "seaview": "oldtown",
+        "bellrow": "market", "arcade": "market", "cannery": "industrial", "depot": "industrial", "gasworks": "industrial", "print": "industrial", "millrow": "industrial", "station": "industrial", "westbank": "industrial", "park": "gardens", "hospital": "gardens", "hotel": "gardens", "crescent": "gardens", "hill": "hill", "beyond": "hill", "cliffs": "hill"]
+    private var listened: Float = 0
+    var here: String { block(at: way == .driving ? P2(car.position.x, car.position.y) : at) }
+    private func block(at p: P2) -> String {
+        plan.blocks.min { a, b in gap(a.box, p) < gap(b.box, p) }?.name ?? "marlow"
+    }
+    private func gap(_ b: [Float], _ p: P2) -> Float { simd_length(simd_max(simd_max(P2(b[0], b[1]) - p, p - P2(b[2], b[3])), .zero)) + ((b[2] - b[0]) * (b[3] - b[1])).squareRoot() * 0.001 }
+
+    private func hear(_ dt: Float) {
+        guard let sound else { return }
+        let e = lens.eye
+        sound.listener(position: e, yaw: lens.yaw)
+        let slip = car.wheels.map(\.slip).max() ?? 0
+        voice?.scrape = car.scrape
+        voice?.brake = car.controls.brake
+        voice?.away = way == .driving ? (rig.view == .chase ? 4 : 0.5, 0) : (simd_distance(e, car.position), atan2(car.position.x - e.x, car.position.y - e.y) - lens.yaw)
+        voice?.update(dt: dt, rpm: car.rpm, throttle: car.controls.throttle, load: car.load, speed: car.speed, slip: slip, surface: car.wheels[0].surface, inside: inCabin, wet: 1)
+        others?.update(dt: dt, ear: e, yaw: lens.yaw, cars: traffic.autos.map { .init(id: $0.id, position: V3($0.at.x, $0.at.y, $0.z + 0.5), speed: $0.speed, kind: $0.kind == .bus || $0.kind == .lorry ? .bus : .car) }, inside: inCabin)
+        for a in traffic.autos where a.horn && spoken["horn \(a.id)"] == nil {
+            spoken["horn \(a.id)"] = V3(clock, 0, 0)
+            sound.play(a.make.length > 6 ? "horn_truck" : "horn_small", at: V3(a.at.x, a.at.y, a.z + 0.8), volume: 0.8)
+        }
+        spoken = spoken.filter { !$0.key.hasPrefix("horn") || clock - $0.value.x < 3 }
+        listened -= dt
+        guard listened < 0 else { return }
+        listened = 0.5
+        let b = Self.beds[here] ?? "oldtown"
+        if b != bed { bed = b; sound.enter(zone: b, fade: 3) }
+        sound.muffle(id: "bed", amount: inCabin ? 0.55 : 0)
+        // Things that hum, drip and mutter, as the blocks say.
+        for t in city.tiles.values { for q in t.file.meta.sounds {
+            let id = "\(t.name)/\(q.id)", d = simd_distance(q.at, e)
+            if d < 45, spoken[id] == nil { spoken[id] = q.at; sound.emit(id: id, sound: q.sound, at: q.at, volume: q.volume) }
+            else if d > 60, spoken[id] != nil { spoken[id] = nil; sound.stop(id: id, fade: 1) }
+        } }
+    }
+    /// Out of the city: everything it was playing goes quiet.
+    func hush() {
+        for k in spoken.keys where !k.hasPrefix("horn") { sound?.stop(id: k) }
+        spoken = [:]
+        voice?.running = false
+        voice?.level = 0; others?.level = 0
+        horn = false
+        sound?.muffle(id: "bed", amount: 0)
+    }
+    func unhush() { voice?.level = 1; others?.level = 1 }
+}

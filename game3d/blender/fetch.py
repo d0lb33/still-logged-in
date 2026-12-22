@@ -12,7 +12,11 @@ quatrefoil_jacquard_fabric painted_plaster_wall ceiling_interior plastered_wall_
 wood_floor_worn painted_concrete concrete_floor_worn_001 brick_wall_10 painted_brick square_tiled_wall long_white_tiles
 floor_tiles_06 kitchen_wood wood_table_worn leather_red_02 brown_leather metal_plate rusty_painted_metal green_metal_rust
 corrugated_iron concrete_wall_004 terry_cloth hessian_230 knitted_fleece old_linoleum_flooring_01 worn_brick_wall
-poly_wool_herringbone peeling_painted_wall wood_cabinet_worn_long""".split()
+poly_wool_herringbone peeling_painted_wall wood_cabinet_worn_long
+large_red_bricks mixed_brick_wall brick_wall_006 church_bricks_03 castle_brick_07 white_sandstone_bricks sandstone_blocks_05 large_sandstone_blocks_01 painted_worn_brick
+granite_tile concrete_panels concrete_slab_wall_02 concrete_block_wall_02 rectangular_facade_tiles_02 concrete_tile_facade blue_plaster_weathered red_plaster_weathered yellow_plaster
+grey_roof_tiles_02 roof_slates_03 clay_roof_tiles_02 box_profile_metal_sheet painted_metal_shutter metal_grate_rusty rusty_metal_sheet
+leafy_grass withered_grass forest_leaves_03 brown_mud_leaves_01 gravel_floor_02 rock_wall_08 bark_brown_02 bark_platanus weathered_planks concrete_moss cobblestone_floor_04 tarred_gravel""".split()
 MODELS = """CashRegister_01 Television_01 television_02 filmstrip_projector_8mm fire_alarm korean_fire_extinguisher_01
 mantel_clock_01 wall_clock vintage_telephone_wall_clock WoodenChair_01 painted_wooden_chair_01 dining_chair_02
 round_wooden_table_01 GreenChair_01 ArmChair_01 Ottoman_01 metal_office_desk drawer_cabinet desk_lamp_arm_01 vintage_stapler
@@ -25,7 +29,9 @@ vintage_video_camera cassette_player vintage_flashlight vintage_electric_kettle 
 wooden_cutting_board pot_enamel_01 jug_01 ceramic_vase_02 wicker_basket_01 long_life_food brass_pan_01 painted_wooden_cabinet
 old_tyre modular_fire_escape exterior_aircon_unit lightbulb_01 WetFloorSign_01 wine_bottles_01 vintage_suitcase
 throw_pillows_01 alarm_clock_01 modular_airduct_rectangular_01 rubber_boots Sofa_01 vintage_cabinet_01 stationery_supplies
-metal_tool_chest pull_chain_light_socket multi_cleaner_bottle ornate_mirror_01""".split()
+metal_tool_chest pull_chain_light_socket multi_cleaner_bottle ornate_mirror_01
+concrete_road_barrier concrete_road_barrier_02 lifebuoy barrel_03 Barrel_01 modular_electricity_poles modular_chainlink_fence shrub_01 shrub_03 rollershutter_door flood_lights
+security_light rock_moss_set_01 coast_rocks_01 coast_rocks_03 tree_small_02 fir_tree_01 industrial_pipe_lamp garden_hose_wall_mounted_01 propane_tank""".split()
 SKIES = []
 MAPS = {"Diffuse": "color", "nor_gl": "normal", "Rough": "rough", "Displacement": "height", "AO": "ao", "Metal": "metal"}
 

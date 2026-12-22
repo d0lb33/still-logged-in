@@ -27,6 +27,7 @@ struct Front: View {
                 case .loading: EmptyView()
                 case .title: Title(stage: stage, game: g, store: g.store).transition(.opacity)
                 case .intro: Intro(game: g, lines: g.store.story.intro) { stage.introDone() }.transition(.opacity)
+                case .city: if let c = stage.city { CityScreen(stage: stage, game: g, city: c).transition(.opacity) } else { CityWait().transition(.opacity) }
                 case .playing: Play(stage: stage, game: g, hud: g.hud, store: g.store).transition(.opacity)
                 }
             }
@@ -59,6 +60,11 @@ struct Title: View {
                     .frame(maxWidth: .infinity, minHeight: 56).foregroundStyle(Ink.black).background(Ink.cream, in: RoundedRectangle(cornerRadius: 14))
             }
             .padding(.top, 26)
+            Button { stage.enterCity() } label: {
+                Text("Explore the city").font(.system(.title3, weight: .medium))
+                    .frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(Ink.cream).background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Ink.cream.opacity(0.45)))
+            }
+            .padding(.top, 10)
             HStack {
                 Button("Settings") { settings = true }.frame(minHeight: 44)
                 Spacer()
@@ -321,6 +327,7 @@ struct Pause: View {
                 } footer: { if let q = store.question { Text(q.prompt) } }
                 Section {
                     Button("Settings") { settings = true }
+                    Button("Out into the city") { dismiss(); stage.enterCity() }
                     Button("Back to the title") { dismiss(); stage.leave() }
                 } footer: { Text("Your place is saved as you go.") }
             }
@@ -350,6 +357,7 @@ struct SettingsForm: View {
                 Toggle("Steady camera", isOn: $game.settings.steady)
                 Toggle("Open doors with a tap only", isOn: $game.settings.tapDoors)
             }
+            CitySettings()
             Section("Sound and touch") {
                 Toggle("Sound", isOn: $game.settings.sound)
                 Toggle("Captions for sounds", isOn: $game.settings.captions)

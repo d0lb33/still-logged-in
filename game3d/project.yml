@@ -22,6 +22,12 @@ targets:
       - path: Engine
         includes: ["*.swift", "sounds.json"]
       - path: Game
+      - path: City
+        includes: ["*.swift"]
+      - path: art/city_map.png
+        buildPhase: resources
+      - path: art/city_map_clean.png
+        buildPhase: resources
       - path: Story
         includes: ["*.swift"]
       - path: Phone

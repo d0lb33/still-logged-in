@@ -1,0 +1,464 @@
+{
+"bed_gardens": {
+"0": {
+"frames": 3175200,
+"seconds": 72.0,
+"start": 22050
+}
+},
+"bed_harbour_front": {
+"0": {
+"frames": 3351600,
+"seconds": 76.0,
+"start": 22050
+}
+},
+"bed_hill": {
+"0": {
+"frames": 3704400,
+"seconds": 84.0,
+"start": 22050
+}
+},
+"bed_industrial": {
+"0": {
+"frames": 3528000,
+"seconds": 80.0,
+"start": 22050
+}
+},
+"bed_market": {
+"0": {
+"frames": 2910600,
+"seconds": 66.0,
+"start": 22050
+}
+},
+"bed_oldtown": {
+"0": {
+"frames": 2998800,
+"seconds": 68.0,
+"start": 22050
+}
+},
+"car_1500_off": {
+"0": {
+"frames": 176400,
+"seconds": 4.0
+}
+},
+"car_1500_on": {
+"0": {
+"frames": 176400,
+"seconds": 4.0
+}
+},
+"car_2500_off": {
+"0": {
+"frames": 177811,
+"seconds": 4.032
+}
+},
+"car_2500_on": {
+"0": {
+"frames": 177811,
+"seconds": 4.032
+}
+},
+"car_3500_off": {
+"0": {
+"frames": 175392,
+"seconds": 3.977
+}
+},
+"car_3500_on": {
+"0": {
+"frames": 175392,
+"seconds": 3.977
+}
+},
+"car_4800_off": {
+"0": {
+"frames": 176400,
+"seconds": 4.0
+}
+},
+"car_4800_on": {
+"0": {
+"frames": 176400,
+"seconds": 4.0
+}
+},
+"car_crash_heavy": {
+"0": {
+"frames": 102772,
+"seconds": 2.33
+},
+"1": {
+"frames": 103638,
+"seconds": 2.35
+},
+"2": {
+"frames": 101943,
+"seconds": 2.312
+}
+},
+"car_crash_light": {
+"0": {
+"frames": 46545,
+"seconds": 1.055
+},
+"1": {
+"frames": 46749,
+"seconds": 1.06
+},
+"2": {
+"frames": 48285,
+"seconds": 1.095
+}
+},
+"car_door_close": {
+"0": {
+"frames": 18765,
+"seconds": 0.426
+}
+},
+"car_door_open": {
+"0": {
+"frames": 47064,
+"seconds": 1.067
+}
+},
+"car_gear": {
+"0": {
+"frames": 13211,
+"seconds": 0.3
+},
+"1": {
+"frames": 13016,
+"seconds": 0.295
+},
+"2": {
+"frames": 13373,
+"seconds": 0.303
+}
+},
+"car_glass": {
+"0": {
+"frames": 71045,
+"seconds": 1.611
+}
+},
+"car_handbrake": {
+"0": {
+"frames": 27536,
+"seconds": 0.624
+}
+},
+"car_heater": {
+"0": {
+"frames": 264600,
+"seconds": 6.0
+}
+},
+"car_horn": {
+"0": {
+"frames": 70580,
+"seconds": 1.6
+}
+},
+"car_horn_hold": {
+"0": {
+"frames": 88200,
+"seconds": 2.0
+}
+},
+"car_idle_off": {
+"0": {
+"frames": 180702,
+"seconds": 4.098
+}
+},
+"car_idle_on": {
+"0": {
+"frames": 180702,
+"seconds": 4.098
+}
+},
+"car_indicator_tick": {
+"0": {
+"frames": 1781,
+"seconds": 0.04
+}
+},
+"car_indicator_tock": {
+"0": {
+"frames": 1809,
+"seconds": 0.041
+}
+},
+"car_kerb": {
+"0": {
+"frames": 27915,
+"seconds": 0.633
+},
+"1": {
+"frames": 27922,
+"seconds": 0.633
+},
+"2": {
+"frames": 27903,
+"seconds": 0.633
+}
+},
+"car_pop": {
+"0": {
+"frames": 4375,
+"seconds": 0.099
+},
+"1": {
+"frames": 5545,
+"seconds": 0.126
+},
+"2": {
+"frames": 7131,
+"seconds": 0.162
+},
+"3": {
+"frames": 6389,
+"seconds": 0.145
+}
+},
+"car_radio": {
+"0": {
+"frames": 617400,
+"seconds": 14.0
+}
+},
+"car_roof_rain": {
+"0": {
+"frames": 441000,
+"seconds": 10.0
+}
+},
+"car_scrape": {
+"0": {
+"frames": 220500,
+"seconds": 5.0
+}
+},
+"car_setts": {
+"0": {
+"frames": 352800,
+"seconds": 8.0
+}
+},
+"car_skid": {
+"0": {
+"frames": 264600,
+"seconds": 6.0
+}
+},
+"car_splash": {
+"0": {
+"frames": 49251,
+"seconds": 1.117
+},
+"1": {
+"frames": 51254,
+"seconds": 1.162
+},
+"2": {
+"frames": 52751,
+"seconds": 1.196
+},
+"3": {
+"frames": 55100,
+"seconds": 1.249
+}
+},
+"car_squeal": {
+"0": {
+"frames": 220500,
+"seconds": 5.0
+}
+},
+"car_start": {
+"0": {
+"frames": 145108,
+"seconds": 3.29
+}
+},
+"car_stop": {
+"0": {
+"frames": 79586,
+"seconds": 1.805
+}
+},
+"car_thump": {
+"0": {
+"frames": 24720,
+"seconds": 0.561
+},
+"1": {
+"frames": 24741,
+"seconds": 0.561
+},
+"2": {
+"frames": 24817,
+"seconds": 0.563
+}
+},
+"car_tyre_fast": {
+"0": {
+"frames": 352800,
+"seconds": 8.0
+}
+},
+"car_tyre_slow": {
+"0": {
+"frames": 396900,
+"seconds": 9.0
+}
+},
+"car_wiper_back": {
+"0": {
+"frames": 31938,
+"seconds": 0.724
+}
+},
+"car_wiper_out": {
+"0": {
+"frames": 32047,
+"seconds": 0.727
+}
+},
+"horn_small": {
+"0": {
+"frames": 60358,
+"seconds": 1.369
+}
+},
+"horn_truck": {
+"0": {
+"frames": 82146,
+"seconds": 1.863
+}
+},
+"knock_bag": {
+"0": {
+"frames": 37647,
+"seconds": 0.854
+},
+"1": {
+"frames": 42354,
+"seconds": 0.96
+}
+},
+"knock_bin": {
+"0": {
+"frames": 98717,
+"seconds": 2.238
+},
+"1": {
+"frames": 98332,
+"seconds": 2.23
+}
+},
+"knock_cone": {
+"0": {
+"frames": 44420,
+"seconds": 1.007
+},
+"1": {
+"frames": 51496,
+"seconds": 1.168
+}
+},
+"knock_crate": {
+"0": {
+"frames": 40640,
+"seconds": 0.922
+},
+"1": {
+"frames": 44331,
+"seconds": 1.005
+}
+},
+"knock_sign": {
+"0": {
+"frames": 35545,
+"seconds": 0.806
+},
+"1": {
+"frames": 36943,
+"seconds": 0.838
+}
+},
+"loop_bar_door": {
+"0": {
+"frames": 705600,
+"seconds": 16.0
+}
+},
+"loop_diner": {
+"0": {
+"frames": 705600,
+"seconds": 16.0
+}
+},
+"loop_downpipe": {
+"0": {
+"frames": 396900,
+"seconds": 9.0
+}
+},
+"loop_ferry": {
+"0": {
+"frames": 473495,
+"seconds": 10.737
+}
+},
+"loop_generator": {
+"0": {
+"frames": 308700,
+"seconds": 7.0
+}
+},
+"loop_gutter": {
+"0": {
+"frames": 396900,
+"seconds": 9.0
+}
+},
+"loop_lighthouse": {
+"0": {
+"frames": 441000,
+"seconds": 10.0
+}
+},
+"loop_transmitter": {
+"0": {
+"frames": 485100,
+"seconds": 11.0
+}
+},
+"siren_far": {
+"0": {
+"frames": 846720,
+"seconds": 19.2
+}
+},
+"traffic_bus": {
+"0": {
+"frames": 302400,
+"seconds": 6.857
+}
+},
+"traffic_pass": {
+"0": {
+"frames": 306665,
+"seconds": 6.954
+}
+}
+}

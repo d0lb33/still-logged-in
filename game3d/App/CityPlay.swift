@@ -1,0 +1,157 @@
+import SwiftUI
+import UIKit
+import simd
+
+/// The open city on the screen: `Roam` with thumbs, a map and a way back.
+@MainActor final class CityPlay: ObservableObject {
+    let roam: Roam, hud: CityHud, streets: CityStreets, renderer: Renderer
+    @Published var map = false
+    @Published var menu = false
+    @Published private(set) var door = false                 // at the Marlow, and it opens
+    @Published private(set) var found: CityPlace?            // just reached for the first time
+    @Published private(set) var visited: Set<String>
+    private var foundLeft: Float = 0, saveIn: Float = 5, quiet = false
+    private let bump: (Float) -> Void
+    var paused: Bool { map || menu }
+
+    init(roam: Roam, renderer: Renderer, onBump: @escaping (Float) -> Void) {
+        self.roam = roam
+        self.renderer = renderer
+        bump = onBump
+        streets = CityStreets(roam.plan)
+        hud = CityHud(streets: streets)
+        roam.begin(Self.saved)
+        visited = roam.visited
+        roam.onBump = onBump
+        hud.onMap = { [weak self] in self?.map = true }
+        hud.onGetIn = { [weak self] in self?.roam.getIn() }
+        hud.drive.onGetOut = { [weak self] in self?.roam.getOut() }
+        hud.drive.onCamera = { [weak self] in self?.roam.look() }
+        hud.drive.onHorn = { [weak self] on in self?.roam.horn = on }
+        hud.guide.onArrive = { [weak self] p in self?.reach(p) }
+    }
+
+    private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("city.json")
+    private static var saved: Data? { UserDefaults.standard.bool(forKey: "newCity") ? nil : try? Data(contentsOf: file) }
+    func keep() {
+        try? FileManager.default.createDirectory(at: Self.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? roam.keep()?.write(to: Self.file, options: .atomic)
+    }
+
+    var position: SIMD2<Float> { roam.way == .driving ? SIMD2(roam.car.position.x, roam.car.position.y) : roam.at }
+    var heading: Float { roam.way == .driving ? roam.car.yaw : roam.yaw }
+
+    func update(_ dt: Float, _ thumbs: Thumbs, _ settings: Settings) {
+        if paused != quiet { quiet = paused; roam.sound?.hush(quiet ? 0.75 : 0); if quiet { roam.horn = false; keep() } }
+        guard !paused else { return }
+        roam.options = .init(steady: settings.steady, look: settings.look, bright: settings.bright)
+        hud.drive.lookSpeed = settings.look
+        hud.drive.invert = settings.invert
+        hud.mode = roam.way == .driving ? .driving : .walking
+        hud.nearCar = roam.nearCar
+        let w = hud.tick(dt, position: position, heading: heading, speed: roam.car.speed)
+        roam.hands = .init(steer: w.steer, throttle: w.throttle, brake: w.brake, handbrake: w.handbrake, walk: thumbs.walk, look: roam.way == .driving ? w.look : thumbs.look)
+        roam.update(dt)
+        if door != roam.atTheMarlow { door = roam.atTheMarlow }
+        if foundLeft > 0 { foundLeft -= dt; if foundLeft <= 0 { found = nil } }
+        saveIn -= dt
+        guard saveIn < 0 else { return }
+        saveIn = 1
+        for p in CityPlace.all where !visited.contains(p.id) && simd_distance(p.at, position) < 13 { reach(p); break }
+        if Int(roam.clock) % 10 == 0 { keep() }
+    }
+    private func reach(_ p: CityPlace) {
+        guard visited.insert(p.id).inserted else { return }
+        roam.visited = visited
+        found = p
+        foundLeft = 5
+        keep()
+    }
+    func go(to p: CityPlace) {
+        map = false
+        roam.travel(to: p.at)
+    }
+    /// The car stuck somewhere no car should be.
+    func recover() { menu = false; roam.travel(to: SIMD2(roam.car.position.x, roam.car.position.y)) }
+}
+
+struct CityScreen: View {
+    let stage: Stage, game: Game
+    @ObservedObject var city: CityPlay
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        ZStack {
+            CityHudView(hud: city.hud).ignoresSafeArea()
+            VStack {
+                HStack {
+                    Spacer()
+                    Button { city.menu = true } label: {
+                        Image(systemName: "pause").font(.system(size: 18, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).frame(width: 50, height: 50).background(.black.opacity(0.38), in: Circle())
+                    }
+                    .accessibilityLabel("Pause")
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 18).padding(.vertical, 10)
+            if let p = city.found { GeometryReader { box in
+                VStack(spacing: 4) {
+                    Text(p.name).font(.serif(38, .largeTitle)).foregroundStyle(Ink.cream)
+                    Text(p.line).font(.callout).foregroundStyle(Ink.cream.opacity(0.85))
+                }
+                .multilineTextAlignment(.center).shadow(color: .black, radius: 4).shadow(color: .black.opacity(0.8), radius: 14)
+                .frame(maxWidth: 420).padding(.horizontal, 24).padding(.top, box.size.width > box.size.height ? 18 : 150)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).allowsHitTesting(false)
+            }.allowsHitTesting(false).transition(.opacity) }
+            if city.door {
+                Button { stage.enterMarlow() } label: {
+                    Text("Go inside").font(.system(.title3, weight: .semibold)).foregroundStyle(Ink.black).padding(.horizontal, 30).frame(minHeight: 54).background(Ink.cream, in: Capsule())
+                }
+                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 24).transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: still ? 0 : 0.5), value: city.found)
+        .animation(.easeInOut(duration: 0.25), value: city.door)
+        .fullScreenCover(isPresented: $city.map) {
+            CityMap(streets: city.streets, position: city.position, heading: city.heading, visited: city.visited, destination: city.hud.guide.destination,
+                    choose: { city.hud.guide.head(for: $0, from: city.position, heading: city.heading); city.map = false }, travel: { city.go(to: $0) }, close: { city.map = false })
+                .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $city.menu) { CityPause(stage: stage, game: game, city: city) }
+    }
+}
+
+struct CityPause: View {
+    let stage: Stage, game: Game
+    @ObservedObject var city: CityPlay
+    @Environment(\.dismiss) private var dismiss
+    @State private var settings = false
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button("Map") { city.menu = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { city.map = true } }
+                    if city.roam.way == .driving { Button("Put the car back on the road") { city.recover() } }
+                } footer: { Text("\(city.visited.count) of \(CityPlace.all.count) places found. You can go straight back to any of them from the map.") }
+                Section {
+                    Button("Settings") { settings = true }
+                    Button("Back to the title") { dismiss(); stage.leaveCity() }
+                } footer: { Text("Your place in the city is saved as you go.") }
+            }
+            .navigationTitle(city.hud.guide.road.isEmpty ? "Paused" : city.hud.guide.road).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationDestination(isPresented: $settings) { SettingsForm(stage: stage, game: game) }
+        }
+        .tint(Ink.amber).presentationDetents([.medium, .large])
+    }
+}
+
+/// While the city is being fetched.
+struct CityWait: View {
+    var body: some View {
+        VStack(spacing: 18) {
+            Text("Out into the rain").font(.serif(40, .largeTitle)).foregroundStyle(Ink.cream)
+            ProgressView().tint(Ink.cream)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.ignoresSafeArea())
+    }
+}

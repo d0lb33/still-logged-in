@@ -248,7 +248,23 @@ final class SoundStage: @unchecked Sendable {
         engine.mainMixerNode.outputVolume = 0
         master = 0
         ears()
+        // Guests: see adopt(_:)
+        door = meet
+        for g in guests { g(engine, meet) }
     }
+
+    // MARK: Guests
+
+    /// Lets something else, the car or the traffic, play through this engine. `build` attaches its own nodes and connects them
+    /// to the node it is given, which leads to the limiter, the fades and the master switch. It runs on the sound queue: once now,
+    /// and again whenever the engine has to be made anew, so it must make new nodes each time. Call it early, not in the middle of a scene.
+    func adopt(_ build: @escaping (AVAudioEngine, AVAudioNode) -> Void) {
+        queue.async {
+            self.guests.append(build)
+            if let door = self.door { build(self.engine, door) }
+        }
+    }
+    private var guests: [(AVAudioEngine, AVAudioNode) -> Void] = [], door: AVAudioNode?
 
     /// Chooses how to place sounds for whatever is plugged in.
     private func ears() {

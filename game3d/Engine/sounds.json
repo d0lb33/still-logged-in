@@ -1649,6 +1649,874 @@
    "about": "The passage chain stirring once",
    "caption": "[A chain shifts.]",
    "seconds": 2.142
+  },
+  "car_idle_on": {
+   "file": "car_idle_on.caf",
+   "files": [
+    "car_idle_on.caf"
+   ],
+   "kind": "car",
+   "gain": -3.5,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "Our engine, 820 rpm, clutch biting. 28 whole cycles",
+   "seconds": 4.098
+  },
+  "car_idle_off": {
+   "file": "car_idle_off.caf",
+   "files": [
+    "car_idle_off.caf"
+   ],
+   "kind": "car",
+   "gain": -6,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "Our engine, 820 rpm, ticking over. 28 whole cycles",
+   "caption": "[An old engine idles, not quite evenly.]",
+   "seconds": 4.098
+  },
+  "car_1500_on": {
+   "file": "car_1500_on.caf",
+   "files": [
+    "car_1500_on.caf"
+   ],
+   "kind": "car",
+   "gain": -3,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "1500 rpm, pulling. 50 whole cycles",
+   "seconds": 4.0
+  },
+  "car_1500_off": {
+   "file": "car_1500_off.caf",
+   "files": [
+    "car_1500_off.caf"
+   ],
+   "kind": "car",
+   "gain": -4.5,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "1500 rpm, throttle shut. 50 whole cycles",
+   "seconds": 4.0
+  },
+  "car_2500_on": {
+   "file": "car_2500_on.caf",
+   "files": [
+    "car_2500_on.caf"
+   ],
+   "kind": "car",
+   "gain": -1.5,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "2500 rpm, pulling. 84 whole cycles",
+   "seconds": 4.032
+  },
+  "car_2500_off": {
+   "file": "car_2500_off.caf",
+   "files": [
+    "car_2500_off.caf"
+   ],
+   "kind": "car",
+   "gain": -3.5,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "2500 rpm, throttle shut, burbling. 84 whole cycles",
+   "seconds": 4.032
+  },
+  "car_3500_on": {
+   "file": "car_3500_on.caf",
+   "files": [
+    "car_3500_on.caf"
+   ],
+   "kind": "car",
+   "gain": -0.5,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "3500 rpm, pulling. 116 whole cycles",
+   "seconds": 3.977
+  },
+  "car_3500_off": {
+   "file": "car_3500_off.caf",
+   "files": [
+    "car_3500_off.caf"
+   ],
+   "kind": "car",
+   "gain": -5,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "3500 rpm, throttle shut, burbling. 116 whole cycles",
+   "seconds": 3.977
+  },
+  "car_4800_on": {
+   "file": "car_4800_on.caf",
+   "files": [
+    "car_4800_on.caf"
+   ],
+   "kind": "car",
+   "gain": 0.5,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "4800 rpm, pulling. 160 whole cycles",
+   "seconds": 4.0
+  },
+  "car_4800_off": {
+   "file": "car_4800_off.caf",
+   "files": [
+    "car_4800_off.caf"
+   ],
+   "kind": "car",
+   "gain": -4,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "4800 rpm, throttle shut. 160 whole cycles",
+   "seconds": 4.0
+  },
+  "car_start": {
+   "file": "car_start.caf",
+   "files": [
+    "car_start.caf"
+   ],
+   "kind": "car",
+   "gain": -4,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Starter, four compressions, it catches at 1.12 s and settles",
+   "caption": "[The engine turns over, then catches.]",
+   "seconds": 3.29
+  },
+  "car_stop": {
+   "file": "car_stop.caf",
+   "files": [
+    "car_stop.caf"
+   ],
+   "kind": "car",
+   "gain": -6,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Key off, a shudder, the exhaust ticking",
+   "caption": "[The engine shudders and stops.]",
+   "seconds": 1.805
+  },
+  "car_gear": {
+   "file": "car_gear_1.caf",
+   "files": [
+    "car_gear_1.caf",
+    "car_gear_2.caf",
+    "car_gear_3.caf"
+   ],
+   "kind": "car",
+   "gain": -10,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Gear lever and the slack in the driveline",
+   "seconds": 0.303
+  },
+  "car_pop": {
+   "file": "car_pop_1.caf",
+   "files": [
+    "car_pop_1.caf",
+    "car_pop_2.caf",
+    "car_pop_3.caf",
+    "car_pop_4.caf"
+   ],
+   "kind": "car",
+   "gain": -6,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Overrun pops in the exhaust",
+   "seconds": 0.162
+  },
+  "car_tyre_slow": {
+   "file": "car_tyre_slow.caf",
+   "files": [
+    "car_tyre_slow.caf"
+   ],
+   "kind": "car",
+   "gain": -10,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "Tyres on wet asphalt, about 25 km/h",
+   "seconds": 9.0
+  },
+  "car_tyre_fast": {
+   "file": "car_tyre_fast.caf",
+   "files": [
+    "car_tyre_fast.caf"
+   ],
+   "kind": "car",
+   "gain": -7,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "Tyres on wet asphalt, about 70 km/h",
+   "seconds": 8.0
+  },
+  "car_setts": {
+   "file": "car_setts.caf",
+   "files": [
+    "car_setts.caf"
+   ],
+   "kind": "car",
+   "gain": -4,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "Wheels over wet stone setts, about 30 km/h",
+   "seconds": 8.0
+  },
+  "car_skid": {
+   "file": "car_skid.caf",
+   "files": [
+    "car_skid.caf"
+   ],
+   "kind": "car",
+   "gain": -3,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "Locked wheels on a wet road",
+   "caption": "[Tyres slide on the wet road.]",
+   "seconds": 6.0
+  },
+  "car_squeal": {
+   "file": "car_squeal.caf",
+   "files": [
+    "car_squeal.caf"
+   ],
+   "kind": "car",
+   "gain": -20,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "Glazed brake pads, lightly on",
+   "seconds": 5.0
+  },
+  "car_kerb": {
+   "file": "car_kerb_1.caf",
+   "files": [
+    "car_kerb_1.caf",
+    "car_kerb_2.caf",
+    "car_kerb_3.caf"
+   ],
+   "kind": "car",
+   "gain": -2,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "A wheel up a kerb",
+   "seconds": 0.633
+  },
+  "car_thump": {
+   "file": "car_thump_1.caf",
+   "files": [
+    "car_thump_1.caf",
+    "car_thump_2.caf",
+    "car_thump_3.caf"
+   ],
+   "kind": "car",
+   "gain": -4,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Suspension at the end of its travel",
+   "seconds": 0.563
+  },
+  "car_crash_light": {
+   "file": "car_crash_light_1.caf",
+   "files": [
+    "car_crash_light_1.caf",
+    "car_crash_light_2.caf",
+    "car_crash_light_3.caf"
+   ],
+   "kind": "car",
+   "gain": 0,
+   "loop": false,
+   "stream": false,
+   "near": 3.0,
+   "about": "Bumper and a panel",
+   "caption": "[Metal crunches.]",
+   "seconds": 1.095
+  },
+  "car_crash_heavy": {
+   "file": "car_crash_heavy_1.caf",
+   "files": [
+    "car_crash_heavy_1.caf",
+    "car_crash_heavy_2.caf",
+    "car_crash_heavy_3.caf"
+   ],
+   "kind": "car",
+   "gain": 2,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "The front of the car",
+   "caption": "[A heavy crash. Glass falls.]",
+   "seconds": 2.35
+  },
+  "car_scrape": {
+   "file": "car_scrape.caf",
+   "files": [
+    "car_scrape.caf"
+   ],
+   "kind": "car",
+   "gain": -5,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "Door along a wall",
+   "caption": "[Metal scrapes.]",
+   "seconds": 5.0
+  },
+  "car_glass": {
+   "file": "car_glass.caf",
+   "files": [
+    "car_glass.caf"
+   ],
+   "kind": "car",
+   "gain": -2,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "A side window goes",
+   "caption": "[A window breaks.]",
+   "seconds": 1.611
+  },
+  "car_splash": {
+   "file": "car_splash_1.caf",
+   "files": [
+    "car_splash_1.caf",
+    "car_splash_2.caf",
+    "car_splash_3.caf",
+    "car_splash_4.caf"
+   ],
+   "kind": "car",
+   "gain": -4,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "A wheel through a puddle",
+   "seconds": 1.249
+  },
+  "car_door_open": {
+   "file": "car_door_open.caf",
+   "files": [
+    "car_door_open.caf"
+   ],
+   "kind": "car",
+   "gain": -8,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Our car door opens",
+   "seconds": 1.067
+  },
+  "car_door_close": {
+   "file": "car_door_close.caf",
+   "files": [
+    "car_door_close.caf"
+   ],
+   "kind": "car",
+   "gain": -4,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Our car door shuts",
+   "caption": "[A car door shuts.]",
+   "seconds": 0.426
+  },
+  "car_handbrake": {
+   "file": "car_handbrake.caf",
+   "files": [
+    "car_handbrake.caf"
+   ],
+   "kind": "car",
+   "gain": -7,
+   "loop": false,
+   "stream": false,
+   "near": 1.2,
+   "about": "Handbrake ratchet",
+   "seconds": 0.624
+  },
+  "car_indicator_tick": {
+   "file": "car_indicator_tick.caf",
+   "files": [
+    "car_indicator_tick.caf"
+   ],
+   "kind": "car",
+   "gain": -9,
+   "loop": false,
+   "stream": false,
+   "near": 1.0,
+   "about": "Indicator relay in",
+   "seconds": 0.04
+  },
+  "car_indicator_tock": {
+   "file": "car_indicator_tock.caf",
+   "files": [
+    "car_indicator_tock.caf"
+   ],
+   "kind": "car",
+   "gain": -10,
+   "loop": false,
+   "stream": false,
+   "near": 1.0,
+   "about": "Indicator relay out",
+   "seconds": 0.041
+  },
+  "car_wiper_out": {
+   "file": "car_wiper_out.caf",
+   "files": [
+    "car_wiper_out.caf"
+   ],
+   "kind": "car",
+   "gain": -15,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Wipers, one sweep out",
+   "seconds": 0.727
+  },
+  "car_wiper_back": {
+   "file": "car_wiper_back.caf",
+   "files": [
+    "car_wiper_back.caf"
+   ],
+   "kind": "car",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Wipers, one sweep back, with the knock",
+   "seconds": 0.724
+  },
+  "car_horn": {
+   "file": "car_horn.caf",
+   "files": [
+    "car_horn.caf"
+   ],
+   "kind": "car",
+   "gain": 0,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "Our horn, one tone sour",
+   "caption": "[Our horn.]",
+   "seconds": 1.6
+  },
+  "car_horn_hold": {
+   "file": "car_horn_hold.caf",
+   "files": [
+    "car_horn_hold.caf"
+   ],
+   "kind": "car",
+   "gain": -1,
+   "loop": true,
+   "stream": false,
+   "near": 4.0,
+   "about": "Our horn, leaned on",
+   "seconds": 2.0
+  },
+  "car_roof_rain": {
+   "file": "car_roof_rain.caf",
+   "files": [
+    "car_roof_rain.caf"
+   ],
+   "kind": "car",
+   "gain": -8,
+   "loop": true,
+   "stream": false,
+   "near": 1.5,
+   "about": "Rain on the car roof, from inside",
+   "caption": "[Rain drums on the roof.]",
+   "seconds": 10.0
+  },
+  "car_heater": {
+   "file": "car_heater.caf",
+   "files": [
+    "car_heater.caf"
+   ],
+   "kind": "car",
+   "gain": -20,
+   "loop": true,
+   "stream": false,
+   "near": 1.0,
+   "about": "Heater fan",
+   "seconds": 6.0
+  },
+  "car_radio": {
+   "file": "car_radio.caf",
+   "files": [
+    "car_radio.caf"
+   ],
+   "kind": "car",
+   "gain": -16,
+   "loop": true,
+   "stream": false,
+   "near": 1.0,
+   "about": "Radio between stations: hiss, a whistle, nobody you can understand",
+   "caption": "[The radio, between stations.]",
+   "seconds": 14.0
+  },
+  "horn_small": {
+   "file": "horn_small.caf",
+   "files": [
+    "horn_small.caf"
+   ],
+   "kind": "traffic",
+   "gain": -1,
+   "loop": false,
+   "stream": false,
+   "near": 5.0,
+   "about": "Someone else's horn, twice",
+   "caption": "[A car horn, twice.]",
+   "seconds": 1.369
+  },
+  "horn_truck": {
+   "file": "horn_truck.caf",
+   "files": [
+    "horn_truck.caf"
+   ],
+   "kind": "traffic",
+   "gain": 3,
+   "loop": false,
+   "stream": false,
+   "near": 8.0,
+   "about": "A lorry's air horns",
+   "caption": "[A lorry sounds its horn.]",
+   "seconds": 1.863
+  },
+  "traffic_pass": {
+   "file": "traffic_pass.caf",
+   "files": [
+    "traffic_pass.caf"
+   ],
+   "kind": "traffic",
+   "gain": 2.5,
+   "loop": true,
+   "stream": false,
+   "near": 3.0,
+   "about": "Another car on a wet road, steady, for PassingCars",
+   "seconds": 6.954
+  },
+  "traffic_bus": {
+   "file": "traffic_bus.caf",
+   "files": [
+    "traffic_bus.caf"
+   ],
+   "kind": "traffic",
+   "gain": 0,
+   "loop": true,
+   "stream": false,
+   "near": 3.5,
+   "about": "A diesel bus standing at a stop",
+   "caption": "[A bus idles.]",
+   "seconds": 6.857
+  },
+  "siren_far": {
+   "file": "siren_far.caf",
+   "files": [
+    "siren_far.caf"
+   ],
+   "kind": "traffic",
+   "gain": -4,
+   "loop": true,
+   "stream": false,
+   "near": 20.0,
+   "about": "A siren several streets away",
+   "caption": "[A siren, far off.]",
+   "seconds": 19.2
+  },
+  "bed_harbour_front": {
+   "file": "bed_harbour_front.m4a",
+   "files": [
+    "bed_harbour_front.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain on open water, halyards, slaps under the quay, a buoy bell",
+   "caption": "[Rain on the harbour. A bell, far out.]",
+   "seconds": 76.0,
+   "start": 22050,
+   "frames": 3351600
+  },
+  "bed_oldtown": {
+   "file": "bed_oldtown.m4a",
+   "files": [
+    "bed_oldtown.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain between brick walls, iron downpipes, one neon sign, cars a street away",
+   "caption": "[Rain. Water runs in the pipes.]",
+   "seconds": 68.0,
+   "start": 22050,
+   "frames": 2998800
+  },
+  "bed_market": {
+   "file": "bed_market.m4a",
+   "files": [
+    "bed_market.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain on awnings and tarps, extractor fans, neon, a freezer",
+   "caption": "[Rain on awnings. A kitchen fan.]",
+   "seconds": 66.0,
+   "start": 22050,
+   "frames": 2910600
+  },
+  "bed_industrial": {
+   "file": "bed_industrial.m4a",
+   "files": [
+    "bed_industrial.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain on corrugated iron, a substation, wind, a goods train far away",
+   "caption": "[Rain on tin. A transformer hums.]",
+   "seconds": 80.0,
+   "start": 22050,
+   "frames": 3528000
+  },
+  "bed_gardens": {
+   "file": "bed_gardens.m4a",
+   "files": [
+    "bed_gardens.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain in leaves, a dripping bandstand, wind in the crowns, the city far off",
+   "caption": "[Rain in the trees.]",
+   "seconds": 72.0,
+   "start": 22050,
+   "frames": 3175200
+  },
+  "bed_hill": {
+   "file": "bed_hill.m4a",
+   "files": [
+    "bed_hill.m4a"
+   ],
+   "kind": "bed",
+   "gain": 0,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Wind in wires and long grass, thin rain, the whole city below",
+   "caption": "[Wind sings in the wires.]",
+   "seconds": 84.0,
+   "start": 22050,
+   "frames": 3704400
+  },
+  "loop_downpipe": {
+   "file": "loop_downpipe.caf",
+   "files": [
+    "loop_downpipe.caf"
+   ],
+   "kind": "emitter",
+   "gain": -1,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "A cast-iron downpipe letting go",
+   "caption": "[Water pours from a pipe.]",
+   "seconds": 9.0
+  },
+  "loop_gutter": {
+   "file": "loop_gutter.caf",
+   "files": [
+    "loop_gutter.caf"
+   ],
+   "kind": "emitter",
+   "gain": -3,
+   "loop": true,
+   "stream": false,
+   "near": 2.0,
+   "about": "A gutter running into a full drain",
+   "seconds": 9.0
+  },
+  "loop_generator": {
+   "file": "loop_generator.caf",
+   "files": [
+    "loop_generator.caf"
+   ],
+   "kind": "emitter",
+   "gain": 1,
+   "loop": true,
+   "stream": false,
+   "near": 3.0,
+   "about": "A trolley generator",
+   "caption": "[A generator runs.]",
+   "seconds": 7.0
+  },
+  "loop_transmitter": {
+   "file": "loop_transmitter.caf",
+   "files": [
+    "loop_transmitter.caf"
+   ],
+   "kind": "emitter",
+   "gain": -2,
+   "loop": true,
+   "stream": false,
+   "near": 3.0,
+   "about": "The transmitter hut",
+   "caption": "[The transmitter hums.]",
+   "seconds": 11.0
+  },
+  "loop_lighthouse": {
+   "file": "loop_lighthouse.caf",
+   "files": [
+    "loop_lighthouse.caf"
+   ],
+   "kind": "emitter",
+   "gain": -1,
+   "loop": true,
+   "stream": false,
+   "near": 3.0,
+   "about": "The lighthouse lamp turning on its rollers. One turn is 10 s",
+   "caption": "[A motor turns the great lamp.]",
+   "seconds": 10.0
+  },
+  "loop_diner": {
+   "file": "loop_diner.caf",
+   "files": [
+    "loop_diner.caf"
+   ],
+   "kind": "emitter",
+   "gain": 0,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "A diner through its window: murmur and plates, no words",
+   "caption": "[Talk and plates behind glass.]",
+   "seconds": 16.0
+  },
+  "loop_bar_door": {
+   "file": "loop_bar_door.caf",
+   "files": [
+    "loop_bar_door.caf"
+   ],
+   "kind": "emitter",
+   "gain": 0,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "Bass and a crowd behind a shut door",
+   "caption": "[Music thuds behind a door.]",
+   "seconds": 16.0
+  },
+  "loop_ferry": {
+   "file": "loop_ferry.caf",
+   "files": [
+    "loop_ferry.caf"
+   ],
+   "kind": "emitter",
+   "gain": -1,
+   "loop": true,
+   "stream": false,
+   "near": 8.0,
+   "about": "The ferry's engine at the pier",
+   "caption": "[The ferry’s engine turns over.]",
+   "seconds": 10.737
+  },
+  "knock_cone": {
+   "file": "knock_cone_1.caf",
+   "files": [
+    "knock_cone_1.caf",
+    "knock_cone_2.caf"
+   ],
+   "kind": "knock",
+   "gain": 0,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "A traffic cone goes over",
+   "seconds": 1.168
+  },
+  "knock_bin": {
+   "file": "knock_bin_1.caf",
+   "files": [
+    "knock_bin_1.caf",
+    "knock_bin_2.caf"
+   ],
+   "kind": "knock",
+   "gain": 0,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "A steel bin goes over, lid and all",
+   "seconds": 2.238
+  },
+  "knock_crate": {
+   "file": "knock_crate_1.caf",
+   "files": [
+    "knock_crate_1.caf",
+    "knock_crate_2.caf"
+   ],
+   "kind": "knock",
+   "gain": -1,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "A fish box breaks",
+   "seconds": 1.005
+  },
+  "knock_sign": {
+   "file": "knock_sign_1.caf",
+   "files": [
+    "knock_sign_1.caf",
+    "knock_sign_2.caf"
+   ],
+   "kind": "knock",
+   "gain": 0,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "An A-board falls flat",
+   "seconds": 0.838
+  },
+  "knock_bag": {
+   "file": "knock_bag_1.caf",
+   "files": [
+    "knock_bag_1.caf",
+    "knock_bag_2.caf"
+   ],
+   "kind": "knock",
+   "gain": -2,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "A rubbish bag, with bottles in it",
+   "seconds": 0.96
   }
  },
  "zones": {
@@ -1855,6 +2723,48 @@
    "reverb": "mediumRoom",
    "wet": -20,
    "blend": 0.03,
+   "causes": []
+  },
+  "harbour_front": {
+   "bed": "bed_harbour_front",
+   "reverb": "mediumRoom",
+   "wet": -20,
+   "blend": 0.03,
+   "causes": []
+  },
+  "oldtown": {
+   "bed": "bed_oldtown",
+   "reverb": "mediumRoom",
+   "wet": -8,
+   "blend": 0.1,
+   "causes": []
+  },
+  "market": {
+   "bed": "bed_market",
+   "reverb": "mediumRoom",
+   "wet": -10,
+   "blend": 0.09,
+   "causes": []
+  },
+  "industrial": {
+   "bed": "bed_industrial",
+   "reverb": "mediumHall",
+   "wet": -14,
+   "blend": 0.08,
+   "causes": []
+  },
+  "gardens": {
+   "bed": "bed_gardens",
+   "reverb": "mediumRoom",
+   "wet": -26,
+   "blend": 0.02,
+   "causes": []
+  },
+  "hill": {
+   "bed": "bed_hill",
+   "reverb": "mediumRoom",
+   "wet": -30,
+   "blend": 0.01,
    "causes": []
   }
  },

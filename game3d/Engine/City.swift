@@ -1,0 +1,473 @@
+import Foundation
+import Metal
+import simd
+
+/// What packs/city/city.json tells the renderer. The game reads the rest of it as CityPlan.
+struct CityFile: Decodable {
+    struct Block: Decodable { var name: String, box: [Float] }
+    struct Post: Decodable { var at: V3, yaw: Float, kind: String }
+    struct Signal: Decodable { var at: V3, face: SIMD2<Float>, road: String, node: Int, step: Float, r: Float }
+    struct Loose: Decodable { var kind: String, at: V3, yaw: Float }
+    var blocks: [Block], tiles: [String], posts: [Post], signals: [Signal], loose: [Loose], bounds: [Float]
+}
+
+/// Mirrors the structs in City.metal.
+struct CityU {
+    var air = V4(), wind = V4(0, 0, 0, 1), info = V4(), map = V4()
+    var lamp: (V4, V4, V4, V4, V4, V4, V4, V4, V4, V4, V4, V4, V4, V4, V4, V4) = (.zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero)
+}
+struct ThingU { var paint = V4(), level = V4(), probe = V4(), lamp = SIMD4<UInt32>() }
+struct WiperU { var a = V4(), b = V4(), swept = V4(0, 0, -100, 0) }
+struct RoadMark { var m: float4x4, color: V4 }
+struct Flare { var at: V4, color: V4 }
+struct Puff { var at = V4(), go = V4() }
+
+/// Something that moves about the city this frame.
+struct Body {
+    var thing: String
+    var m: float4x4
+    var pose: [String: float4x4] = [:]      // how its parts are turned, in its own space
+    var paint: V3? = nil
+    var lamps: Float = 0, brake: Float = 0, blink: Float = 0
+    var inner: Float = 0                     // light of its own inside
+    var rain: Float = 0                      // drops standing on it: only worth it for the player's car
+    var wiper: WiperU? = nil
+    var casts = true                         // stands in the headlamps' way
+}
+
+/// Somebody on the pavement.
+struct Folk { var figure: Int, at: V3, yaw: Float, walked: Float, still: Float, time: Float }
+private struct FolkU { var at: V4, frame: V4, lamp: SIMD4<UInt32> }
+private struct Person { let buffer: MTLBuffer, points: Int, triangles: Int, stride: Float, look: Int, mesh: Int }
+
+/// The open city: blocks that come and go as you near them, the far ones, the sea, the lamps and the weather, and whatever moves.
+final class City {
+    let file: CityFile
+    let film: MTLTexture
+    var bodies: [Body] = [], folk: [Folk] = []
+    var marks: [RoadMark] = [], flares: [Flare] = []
+    var wind = V4(0, 0, 0, 1)                // how the lens moves; w = how much of the rain reaches it
+    var inCar = false
+    var ground: Float = 0                    // height of the road under the lens
+    /// 0 red, 1 amber, 2 green for one signal.
+    var signal: ((CityFile.Signal, Float) -> Int)?
+    /// Distance at which a block is drawn in full, and at which it is let go.
+    var reach: Float = 75, keep: Float = 105
+
+    private let shelf: Shelf, maker: ProbeMaker, device: MTLDevice
+    private(set) var tiles: [String: Room] = [:]
+    private var asked: Set<String> = []
+    private let loader = DispatchQueue(label: "city.blocks", qos: .userInitiated)
+    private var arrived: [(String, Room?)] = []
+    private let lock = NSLock()
+    private struct Far { let mesh: MTLBuffer, vertices: Int, indices: Int, picture: MTLTexture, lo: V3, hi: V3 }
+    private var far: [String: Far] = [:]
+    private(set) var things: [String: Room] = [:]
+    private var states: [String: MTLRenderPipelineState] = [:]
+    private let ripplePipe: MTLRenderPipelineState, ripple: MTLTexture
+    private var air: MTLTexture!, hill: MTLTexture!, edge: MTLTexture!
+    private var wet: [String: MTLTexture] = [:]
+    private var u = CityU()
+    private var puffs = [Puff](repeating: Puff(), count: 420), nextPuff = 0
+    private var memory: [MTLBuffer] = [], turn = 0, used = 0
+    private var order: [(String, Float)] = []
+    private var posts: [V4] = []
+    private var people: [Person] = [], crowd: [(Person, Int, Int)] = []      // who, how many, where their places start
+
+    init(shelf: Shelf, maker: ProbeMaker, library: MTLLibrary, hdr: MTLPixelFormat, samples: Int, street: URL) throws {
+        (self.shelf, self.maker, device) = (shelf, maker, shelf.device)
+        let folder = shelf.folder
+        file = try JSONDecoder().decode(CityFile.self, from: Data(contentsOf: folder.appendingPathComponent("city.json")))
+        film = try shelf.film(folder.appendingPathComponent("film.lut"))
+        let q = MTLRenderPipelineDescriptor()
+        q.vertexFunction = library.makeFunction(name: "fullVertex")
+        q.fragmentFunction = library.makeFunction(name: "rippleFragment")
+        q.colorAttachments[0].pixelFormat = .rg16Float
+        ripplePipe = try device.makeRenderPipelineState(descriptor: q)
+        let r = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: 512, height: 512, mipmapped: true)
+        r.usage = [.renderTarget, .shaderRead]
+        r.storageMode = .private
+        ripple = device.makeTexture(descriptor: r)!
+        for _ in 0..<3 { memory.append(device.makeBuffer(length: 1 << 20, options: .storageModeShared)!) }
+        // the wet street of the approved picture lends its stone, its puddles and its sky
+        let old = Shelf(device: device, queue: shelf.queue, folder: street)
+        for k in ["water", "tar-color", "tar-shape", "slab-color", "slab-shape", "sky"] { wet[k] = try old.texture("\(k).ktx") }
+
+        func state(_ name: String, _ v: String, _ f: String, samples: Int, blend: String? = nil, cut: Bool = false) throws {
+            let d = MTLRenderPipelineDescriptor()
+            d.label = name
+            d.vertexFunction = library.makeFunction(name: v)
+            d.fragmentFunction = library.makeFunction(name: f)
+            d.rasterSampleCount = samples
+            d.depthAttachmentPixelFormat = .depth32Float
+            let c = d.colorAttachments[0]!
+            c.pixelFormat = hdr
+            if let blend {
+                c.isBlendingEnabled = true
+                (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor) = (.one, blend == "add" ? .one : .oneMinusSourceAlpha)
+            }
+            states[name] = try device.makeRenderPipelineState(descriptor: d)
+        }
+        for (tag, n) in [("", samples), ("-mirror", 2)] {
+            try state("rooms" + tag, "roomVertex", "roomsFragment", samples: n)
+            try state("far" + tag, "farVertex", "farFragment", samples: n)
+            try state("thing" + tag, "roomVertex", "thingFragment", samples: n)
+            try state("glow" + tag, "roomVertex", "thingGlowFragment", samples: n)
+            try state("sky" + tag, "citySkyVertex", "citySkyFragment", samples: n)
+            try state("flare" + tag, "flareVertex", "flareFragment", samples: n, blend: "add")
+        }
+        for (tag, n) in [("", samples), ("-mirror", 2)] { try state("folk" + tag, "folkVertex", "folkFragment", samples: n) }
+        do {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = library.makeFunction(name: "folkShadowVertex")
+            d.depthAttachmentPixelFormat = .depth32Float
+            states["folk-shadow"] = try device.makeRenderPipelineState(descriptor: d)
+        }
+        try readFolk(folder.appendingPathComponent("folk.bin"))
+        try state("road", "roomVertex", "roadFragment", samples: samples)
+        try state("pane", "roomVertex", "thingGlassFragment", samples: samples, blend: "over")
+        try state("shade", "markVertex", "shadeFragment", samples: samples, blend: "over")
+        try state("pool", "markVertex", "poolFragment", samples: samples, blend: "add")
+        try state("sea", "seaVertex", "seaFragment", samples: samples)
+        try state("drop", "dropVertex", "dropFragment", samples: samples, blend: "add")
+        try state("crown", "crownVertex", "dropFragment", samples: samples, blend: "add")
+        try state("puff", "puffVertex", "puffFragment", samples: samples, blend: "add")
+
+        try readAir(Data(contentsOf: folder.appendingPathComponent("air.bin")))
+        try readMaps(hill: Data(contentsOf: folder.appendingPathComponent("hill.bin")), ground: Data(contentsOf: folder.appendingPathComponent("ground.bin"), options: .mappedIfSafe))
+        for n in file.tiles {
+            let d = try Data(contentsOf: folder.appendingPathComponent("tiles/\(n)/far.mesh"))
+            let (v, i) = d.withUnsafeBytes { (Int($0.loadUnaligned(as: UInt32.self)), Int($0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))) }
+            guard d.count == 8 + v * 16 + i * 4, v > 0 else { throw PackFault.damaged("far \(n)") }
+            var lo = V3(repeating: 1e9), hi = V3(repeating: -1e9)
+            d.withUnsafeBytes { b in for k in 0..<v { let p = V3((0..<3).map { b.loadUnaligned(fromByteOffset: 8 + k * 16 + $0 * 4, as: Float.self) }); lo = simd_min(lo, p); hi = simd_max(hi, p) } }
+            let m = d.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress! + 8, length: d.count - 8, options: .storageModeShared)! }
+            far[n] = Far(mesh: m, vertices: v, indices: i, picture: try shelf.texture("tiles/\(n)/far.ktx"), lo: lo, hi: hi)
+        }
+        posts = file.posts.map { p in
+            let a = p.yaw * .pi / 180
+            return p.kind == "old" ? V4(p.at.x, p.at.y, p.at.z + 3.45, 0) : V4(p.at.x + sin(a) * 1.7, p.at.y - cos(a) * 1.7, p.at.z + 7.35, 1)
+        }
+        // the theatre's own lanterns
+        posts += [V4(6.1, -4.45, 3.61, 0), V4(14.7, 7.6, 3.61, 0), V4(14.7, 20, 3.61, 0), V4(8.8, 14.5, 3.61, 0)]
+    }
+
+    private func readFolk(_ url: URL) throws {
+        guard let d = try? Data(contentsOf: url, options: .mappedIfSafe), d.count > 4 else { return }
+        try d.withUnsafeBytes { b in
+            let n = Int(b.loadUnaligned(as: UInt32.self)), up = { (x: Int) in (x + 255) & ~255 }
+            var at = up(4 + n * 16)
+            for i in 0..<n {
+                let points = Int(b.loadUnaligned(fromByteOffset: 4 + i * 16, as: UInt32.self)), triangles = Int(b.loadUnaligned(fromByteOffset: 8 + i * 16, as: UInt32.self))
+                let look = up(points * 8 * 48), mesh = look + up(points * 8), all = mesh + up(triangles * 6)
+                guard at + all <= d.count, let m = device.makeBuffer(bytes: b.baseAddress! + at, length: all, options: .storageModeShared) else { throw PackFault.damaged("folk.bin") }
+                people.append(Person(buffer: m, points: points, triangles: triangles, stride: b.loadUnaligned(fromByteOffset: 12 + i * 16, as: Float.self), look: look, mesh: mesh))
+                at += all
+            }
+        }
+    }
+
+    private func readAir(_ d: Data) throws {
+        let (nx, ny, ix, iy) = d.withUnsafeBytes { b in (Int(b.loadUnaligned(as: Int32.self)), Int(b.loadUnaligned(fromByteOffset: 4, as: Int32.self)), b.loadUnaligned(fromByteOffset: 8, as: Int32.self), b.loadUnaligned(fromByteOffset: 12, as: Int32.self)) }
+        guard d.count == 16 + nx * ny * 12 * 6 else { throw PackFault.damaged("air.bin") }
+        let t = MTLTextureDescriptor()
+        t.textureType = .type2DArray
+        t.pixelFormat = .rgba16Float
+        (t.width, t.height, t.arrayLength) = (nx, ny, 12)
+        air = device.makeTexture(descriptor: t)!
+        d.withUnsafeBytes { b in
+            var row = [UInt16](repeating: 0x3C00, count: nx * ny * 4)
+            for s in 0..<12 {
+                for k in 0..<nx * ny { for c in 0..<3 { row[k * 4 + c] = b.loadUnaligned(fromByteOffset: 16 + (k * 36 + s * 3 + c) * 2, as: UInt16.self) } }
+                air.replace(region: MTLRegionMake2D(0, 0, nx, ny), mipmapLevel: 0, slice: s, withBytes: row, bytesPerRow: nx * 8, bytesPerImage: 0)
+            }
+        }
+        let step: Float = 6
+        u.air = V4((Float(ix) - 0.5) * step, (Float(iy) - 0.5) * step, 1 / (Float(nx) * step), 1 / (Float(ny) * step))
+    }
+
+    private func readMaps(hill h: Data, ground g: Data) throws {
+        func size(_ d: Data) -> (Int, Int) { d.withUnsafeBytes { (Int($0.loadUnaligned(as: UInt32.self)), Int($0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))) } }
+        let (w, hh) = size(h), (gw, gh) = size(g)
+        guard h.count == 8 + w * hh * 2, g.count == 8 + gw * gh * 3 else { throw PackFault.damaged("the city's ground") }
+        hill = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .r16Float, width: w, height: hh, mipmapped: false))!
+        h.withUnsafeBytes { hill.replace(region: MTLRegionMake2D(0, 0, w, hh), mipmapLevel: 0, withBytes: $0.baseAddress! + 8, bytesPerRow: w * 2) }
+        edge = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .r8Unorm, width: gw / 2, height: gh / 2, mipmapped: false))!
+        var e = [UInt8](repeating: 0, count: gw / 2 * (gh / 2))
+        g.withUnsafeBytes { b in for y in 0..<gh / 2 { for x in 0..<gw / 2 { e[y * (gw / 2) + x] = b[8 + (y * 2 * gw + x * 2) * 3 + 1] } } }
+        edge.replace(region: MTLRegionMake2D(0, 0, gw / 2, gh / 2), mipmapLevel: 0, withBytes: e, bytesPerRow: gw / 2)
+        u.map = V4(file.bounds[0], file.bounds[1], 1 / (file.bounds[2] - file.bounds[0]), 1 / (file.bounds[3] - file.bounds[1]))
+    }
+
+    // MARK: blocks that come and go
+
+    private func away(_ n: String, _ p: V3) -> Float {
+        guard let b = file.blocks.first(where: { $0.name == n })?.box else { return 1e9 }
+        return simd_length(simd_max(simd_max(SIMD2(b[0], b[1]) - SIMD2(p.x, p.y), SIMD2(p.x, p.y) - SIMD2(b[2], b[3])), .zero))
+    }
+    /// Call every frame with where the player is and which way they are moving. wait: load what is needed before returning.
+    func stream(_ p: V3, going v: V3 = .zero, wait: Bool = false) {
+        lock.lock()
+        let new = arrived; arrived = []
+        lock.unlock()
+        for (n, r) in new { asked.remove(n); if let r { tiles[n] = r } }
+        order = file.tiles.map { ($0, min(away($0, p), away($0, p + v * 1.6) + 8)) }.sorted { $0.1 < $1.1 }
+        for (n, d) in order where d > keep { tiles[n] = nil }
+        for (n, d) in order where d < reach && tiles[n] == nil && !asked.contains(n) {
+            asked.insert(n)
+            let job = { [weak self, shelf, maker] in
+                var r: Room?
+                do { r = try Room(n, sort: .tile, shelf: shelf, maker: maker) } catch { print("block", n, error) }
+                guard let self else { return }
+                self.lock.lock(); self.arrived.append((n, r)); self.lock.unlock()
+            }
+            if wait { job() } else { loader.async(execute: job) }
+        }
+        if wait, !asked.isEmpty { stream(p, going: v) }
+    }
+    /// The phone is short of memory: only what is close stays.
+    func lighten() { for (n, d) in order where d > reach * 0.6 { tiles[n] = nil }; reach = 60; keep = 80 }
+    /// How much of what is close is there. 1 when nothing is missing.
+    var ready: Bool { order.allSatisfy { $0.1 > 45 || tiles[$0.0] != nil } }
+    /// Slow the first time.
+    func bring(_ names: [String]) throws { for n in names where things[n] == nil { things[n] = try Room(n, sort: .thing, shelf: shelf, maker: maker) } }
+
+    func spray(_ p: V3, _ v: V3, _ strength: Float, now: Float) {
+        puffs[nextPuff] = Puff(at: V4(p, now), go: V4(v, strength))
+        nextPuff = (nextPuff + 1) % puffs.count
+    }
+
+    // MARK: drawing
+
+    private func put<T>(_ a: [T]) -> (MTLBuffer, Int)? {
+        let n = MemoryLayout<T>.stride * a.count, b = memory[turn]
+        guard n > 0, used + n <= b.length else { return nil }
+        let at = used
+        a.withUnsafeBytes { (b.contents() + at).copyMemory(from: $0.baseAddress!, byteCount: n) }
+        used = (used + n + 255) & ~255
+        return (b, at)
+    }
+    private struct Ready { var room: Room, body: Body, pose: [float4x4], u: ThingU, a: Room, b: Room }
+    private var cast: [Ready] = [], lit: (MTLBuffer, Int)?, lights = 0
+
+    func prepare(_ r: Renderer, _ c: MTLCommandBuffer, _ frame: MTLBuffer, _ f: Frame, _ shot: Shot) {
+        turn = (turn + 1) % 3
+        used = 0
+        let d = MTLRenderPassDescriptor()
+        d.colorAttachments[0].texture = ripple
+        d.colorAttachments[0].loadAction = .dontCare
+        d.colorAttachments[0].storeAction = .store
+        let e = c.makeRenderCommandEncoder(descriptor: d)!
+        e.label = "Rings"
+        e.setRenderPipelineState(ripplePipe)
+        e.setFragmentBuffer(frame, offset: 0, index: 1)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        e.endEncoding()
+        let b = c.makeBlitCommandEncoder()!
+        b.generateMipmaps(for: ripple)
+        b.endEncoding()
+
+        let eye = shot.eye, mid = eye + V3(sin(shot.yaw), cos(shot.yaw), 0) * 9
+        let close = posts.map { ($0, simd_distance_squared($0.xyz, mid)) }.filter { $0.1 < 90 * 90 }.sorted { $0.1 < $1.1 }.prefix(16).map(\.0)
+        withUnsafeMutableBytes(of: &u.lamp) { let l = $0.bindMemory(to: V4.self); for i in 0..<16 { l[i] = i < close.count ? close[i] : V4(0, 0, -900, 0) } }
+        u.wind = wind
+        u.info = V4(Float(min(close.count, 8)), shot.time, inCar ? 1 : 0, ground)
+
+        // what each thing reflects: the two nearest places where a reflection was taken
+        let spots = tiles.values.flatMap { t in t.file.meta.probes.enumerated().map { (t, $0.offset, $0.element.at) } }
+        cast = []
+        for body in bodies {
+            guard let room = things[body.thing] else { continue }
+            let p = body.m.columns.3.xyz
+            var best: [(Room, Int, Float)] = []
+            for s in spots {
+                let k = simd_distance(s.2, p)
+                if best.count < 3 || k < best[2].2 { best.append((s.0, s.1, k)); best.sort { $0.2 < $1.2 }; if best.count > 3 { best.removeLast() } }
+            }
+            guard let one = best.first else { continue }
+            var q = ThingU(paint: body.paint.map { V4($0, 1) } ?? .zero, level: V4(body.lamps, body.brake, body.blink, body.rain), probe: V4(Float(one.1), 0, 0, body.inner))
+            var two = one
+            if best.count > 1 {
+                two = best[1]
+                let edge = best.count > 2 ? best[2].2 : two.2 + 10, x = max(0.001, edge - one.2), y = max(0, edge - two.2)
+                q.probe.y = Float(two.1); q.probe.z = y / (x + y)
+            }
+            let l = close.enumerated().map { ($0.offset, simd_distance_squared($0.element.xyz, p)) }.sorted { $0.1 < $1.1 }
+            for i in 0..<4 { q.lamp[i] = UInt32(i < l.count ? l[i].0 : 15) }
+            var pose = [float4x4](repeating: matrix_identity_float4x4, count: room.nodeNames.count)
+            for (n, m) in body.pose { if let i = room.nodeIndex[n] { pose[i] = m } }
+            cast.append(Ready(room: room, body: body, pose: pose, u: q, a: one.0, b: two.0))
+        }
+
+        // people, the same ones together
+        crowd = []
+        for (k, who) in people.enumerated() {
+            let list: [FolkU] = folk.filter { $0.figure % people.count == k && simd_distance_squared($0.at, eye) < 85 * 85 }.map { w in
+                let l = close.enumerated().map { ($0.offset, simd_distance_squared($0.element.xyz, w.at)) }.sorted { $0.1 < $1.1 }
+                var near = SIMD4<UInt32>(repeating: 15)
+                for i in 0..<min(4, l.count) { near[i] = UInt32(l[i].0) }
+                let turn = (w.walked / who.stride).truncatingRemainder(dividingBy: 1)
+                return FolkU(at: V4(w.at, w.yaw), frame: V4(turn * 24, (w.time * 6).truncatingRemainder(dividingBy: 24), w.still, Float(who.points)), lamp: near)
+            }
+            if let (_, at) = put(list) { crowd.append((who, list.count, at)) }
+        }
+
+        // lamps
+        var shown = flares
+        for l in posts where simd_distance_squared(l.xyz, eye) < 420 * 420 { shown.append(Flare(at: V4(l.xyz, 0.05), color: V4(l.w > 0.5 ? V3(1.0, 0.50, 0.17) * 1.3 : V3(1.0, 0.36, 0.085), l.w > 0.5 ? 1.7 : 1.15))) }
+        let red = V3(1.0, 0.05, 0.02), amber = V3(1.0, 0.38, 0.03), green = V3(0.05, 0.9, 0.45)
+        for s in file.signals where simd_distance_squared(s.at, eye) < 170 * 170 {
+            let k = signal?(s, shot.time) ?? 0
+            let to = simd_normalize(SIMD2(eye.x - s.at.x, eye.y - s.at.y)), facing = simd_dot(to, simd_normalize(s.face))
+            guard facing > 0.05 else { continue }
+            shown.append(Flare(at: V4(s.at + V3(s.face.x, s.face.y, 0) * 0.05 + V3(0, 0, s.step * Float(k)), s.r * 0.8), color: V4([red, amber, green][k] * 0.55 * min(1, facing * 2.5), 0.75)))
+        }
+        lights = shown.count
+        lit = put(shown)
+    }
+
+    func shadows(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ f: Frame) {
+        for t in tiles.values { r.geometry(t, e, f.torchProj, eye: f.torchAt.xyz, thin: 0.7) { [.solid, .cut].contains($0.look) } }
+        for q in cast where q.body.casts { r.geometry(q.room, e, f.torchProj, base: q.body.m, pose: q.pose) { $0.look == .solid } }
+        e.setRenderPipelineState(states["folk-shadow"]!)
+        walkers(r, e)
+    }
+    private func walkers(_ r: Renderer, _ e: MTLRenderCommandEncoder) {
+        for (who, n, at) in crowd {
+            e.setVertexBuffer(who.buffer, offset: 0, index: 0)
+            e.setVertexBuffer(who.buffer, offset: who.look, index: 3)
+            e.setVertexBuffer(memory[turn], offset: at, index: 4)
+            e.setFragmentBuffer(memory[turn], offset: at, index: 5)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: who.triangles * 3, indexType: .uint16, indexBuffer: who.buffer, indexBufferOffset: who.mesh, instanceCount: n)
+            r.count(who.triangles * n)
+        }
+    }
+
+    private func common(_ e: MTLRenderCommandEncoder) {
+        e.setFragmentBytes(&u, length: MemoryLayout<CityU>.stride, index: 6)
+        e.setVertexBytes(&u, length: MemoryLayout<CityU>.stride, index: 6)
+        e.setFragmentTexture(wet["water"], index: 12)
+        e.setFragmentTexture(ripple, index: 13)
+        e.setFragmentTexture(air, index: 14)
+    }
+    private func dress(_ q: Ready, _ r: Renderer, _ e: MTLRenderCommandEncoder) {
+        r.bind(q.room, e)
+        var a = q.a.uniforms, b = q.b.uniforms, u = q.u, w = q.body.wiper ?? WiperU()
+        e.setFragmentBytes(&a, length: MemoryLayout<RoomU>.stride, index: 2)
+        e.setFragmentBytes(&u, length: MemoryLayout<ThingU>.stride, index: 5)
+        e.setFragmentBytes(&b, length: MemoryLayout<RoomU>.stride, index: 7)
+        e.setFragmentBytes(&w, length: MemoryLayout<WiperU>.stride, index: 8)
+        e.setFragmentTexture(q.a.probes, index: 9)
+        e.setFragmentTexture(q.b.probes, index: 15)
+    }
+
+    func solids(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ f: Frame, mirrored: Bool) {
+        let tag = mirrored ? "-mirror" : "", m = mirrored ? f.mirrorProj : f.viewProj, eye = f.eye.xyz
+        common(e)
+        e.setDepthStencilState(r.depthWrite)
+        for q in cast {
+            dress(q, r, e)
+            e.setRenderPipelineState(states["thing" + tag]!)
+            r.geometry(q.room, e, m, paint: true, base: q.body.m, pose: q.pose) { $0.look == .solid || $0.look == .cut }
+            e.setRenderPipelineState(states["glow" + tag]!)
+            r.geometry(q.room, e, m, paint: true, base: q.body.m, pose: q.pose) { $0.look == .glow }
+        }
+        let near = order.compactMap { n, _ in tiles[n] }
+        if !crowd.isEmpty, var a = near.first?.uniforms {
+            var flag: UInt32 = mirrored ? 1 : 0
+            e.setVertexBytes(&flag, length: 4, index: 2)
+            e.setFragmentBytes(&a, length: MemoryLayout<RoomU>.stride, index: 2)
+            e.setRenderPipelineState(states["folk" + tag]!)
+            walkers(r, e)
+        }
+        for t in near {
+            r.bind(t, e)
+            for (look, name) in [(Room.Look.solid, "solid"), (.cut, "cut"), (.glow, "glow"), (.rooms, "rooms")] {
+                e.setRenderPipelineState(look == .rooms ? states["rooms" + tag]! : r.states[name + tag]!)
+                r.geometry(t, e, m, paint: true, eye: eye, thin: mirrored ? 0.4 : 1) { $0.look == look }
+            }
+            if mirrored { continue }
+            e.setRenderPipelineState(states["road"]!)
+            for (i, s) in Room.styles.enumerated() {
+                let k = s == "slab" ? "slab" : "tar"
+                r.geometry(t, e, m, paint: true, eye: eye, dressed: { p in
+                    e.setFragmentTexture(s == "setts" ? p.color : self.wet["\(k)-color"], index: 7)
+                    e.setFragmentTexture(s == "setts" ? p.shape : self.wet["\(k)-shape"], index: 8)
+                }) { $0.look == .road && Int($0.u.more.x) == i }
+            }
+        }
+        // far blocks
+        if var u = near.first?.uniforms {
+            e.setRenderPipelineState(states["far" + tag]!)
+            e.setFragmentBytes(&u, length: MemoryLayout<RoomU>.stride, index: 2)
+            for (n, _) in order where tiles[n] == nil {
+                guard let q = far[n], !Renderer.outside(q.lo, q.hi, m) else { continue }
+                e.setVertexBuffer(q.mesh, offset: 0, index: 0)
+                e.setFragmentTexture(q.picture, index: 0)
+                e.drawIndexedPrimitives(type: .triangle, indexCount: q.indices, indexType: .uint32, indexBuffer: q.mesh, indexBufferOffset: q.vertices * 16)
+                r.count(q.indices / 3)
+            }
+            if !mirrored {
+                let z: Float = -1.7, w: Float = 1500
+                var s = [V4(-w, -w, z, 1), V4(w, -w, z, 1), V4(-w, 460, z, 1), V4(w, 460, z, 1)]
+                e.setRenderPipelineState(states["sea"]!)
+                e.setVertexBytes(&s, length: 64, index: 4)
+                e.setFragmentTexture(wet["sky"], index: 0)
+                e.setFragmentTexture(r.mirror, index: 10)
+                e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
+        }
+        e.setDepthStencilState(r.depthRead)
+        e.setRenderPipelineState(states["sky" + tag]!)
+        e.setFragmentTexture(wet["sky"], index: 0)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        if mirrored { halos(e, tag) }
+    }
+
+    private func halos(_ e: MTLRenderCommandEncoder, _ tag: String) {
+        guard let (b, at) = lit, lights > 0 else { return }
+        e.setRenderPipelineState(states["flare" + tag]!)
+        e.setVertexBuffer(b, offset: at, index: 4)
+        e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: lights)
+    }
+
+    func air(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ f: Frame, _ shot: Shot, _ effort: Effort) {
+        common(e)
+        let shade = marks.filter { $0.color.w < 0.5 }, pools = marks.filter { $0.color.w > 0.5 }
+        for (name, list) in [("shade", shade), ("pool", pools)] {
+            guard let (b, at) = put(list) else { continue }
+            e.setRenderPipelineState(states[name]!)
+            e.setVertexBuffer(b, offset: at, index: 4)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: list.count)
+        }
+        halos(e, "")
+        var flag: UInt32 = 0
+        e.setVertexBytes(&flag, length: 4, index: 2)
+        e.setRenderPipelineState(r.states["glass"]!)
+        for t in order.reversed().compactMap({ tiles[$0.0] }) {
+            r.bind(t, e)
+            r.geometry(t, e, f.viewProj, paint: true, eye: f.eye.xyz) { $0.look == .glass }
+        }
+        if let (b, at) = put(puffs) {
+            e.setRenderPipelineState(states["puff"]!)
+            e.setVertexBuffer(b, offset: at, index: 4)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: puffs.count)
+        }
+        let rain = { [self] in
+            guard shot.rain > 0, wind.w > 0 else { return }
+            e.setRenderPipelineState(states["drop"]!)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: Int(Float(effort.drops) * shot.rain))
+            e.setRenderPipelineState(states["crown"]!)
+            e.setVertexTexture(hill, index: 0)
+            e.setVertexTexture(edge, index: 1)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 1500)
+        }
+        if inCar { rain() }                                    // seen through the glass
+        for q in cast.sorted(by: { simd_distance_squared($0.body.m.columns.3.xyz, shot.eye) > simd_distance_squared($1.body.m.columns.3.xyz, shot.eye) }) {
+            dress(q, r, e)
+            e.setRenderPipelineState(states["pane"]!)
+            r.geometry(q.room, e, f.viewProj, paint: true, base: q.body.m, pose: q.pose) { $0.look == .glass }
+        }
+        if !inCar { rain() }
+    }
+}

@@ -11,6 +11,7 @@ struct Frame {
     var light = V4(1, 1, 1, 1)
     var torchAt = V4(), torchDir = V4(), bounce = V4(), mood = V4()
     var touches: (V4, V4, V4, V4, V4, V4, V4, V4) = (.zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero)
+    var drive = V4()
 }
 
 struct Beam { var at = V4(), a = V4(), b = V4(), c = V4(), d = V4(), color = V4(0, 0, 0, -1) }
@@ -27,6 +28,7 @@ struct Shot {
     var rain: Float = 1
     var torch: (at: V3, dir: V3, power: Float)? = nil
     var bounce: V4 = .zero
+    var drive: V3? = nil           // the torch is a car's headlamps, and this way is right for it
     var beam: Beam? = nil
     var dread: Float = 0, black: Float = 0, drained: Float = 0
     var gain: Float = 1            // how wide the eye is open
@@ -47,27 +49,29 @@ struct Effort: Equatable {
 final class Renderer {
     let device: MTLDevice, queue: MTLCommandQueue, output: MTLPixelFormat
     let shelf: Shelf, maker: ProbeMaker
-    private let library: MTLLibrary
-    private let hdr = MTLPixelFormat.rg11b10Float, samples = 4
-    private var states: [String: MTLRenderPipelineState] = [:]
-    private var depthWrite: MTLDepthStencilState!, depthRead: MTLDepthStencilState!, depthNear: MTLDepthStencilState!
+    let library: MTLLibrary
+    let hdr = MTLPixelFormat.rg11b10Float, samples = 4
+    private(set) var states: [String: MTLRenderPipelineState] = [:]
+    private(set) var depthWrite: MTLDepthStencilState!, depthRead: MTLDepthStencilState!, depthNear: MTLDepthStencilState!
     private var frames: [MTLBuffer] = [], turn = 0
     let slots = DispatchSemaphore(value: 3)
 
     /// Drawn in order; the first is where the player stands.
     var rooms: [Room] = []
     var street: Street?
+    /// The open city, when that is where we are.
+    var city: City?
     /// Pictures on screens: "tv", "phone", "screen"...
     var pictures: [String: MTLTexture] = [:]
     var glare: [String: Float] = [:]
 
     private var sized = (w: 0, h: 0, ow: 0, oh: 0, mirror: Float(0))
     private var color: MTLTexture!, colorMS: MTLTexture!, depthMS: MTLTexture!
-    private var mirror: MTLTexture!, mirrorMS: MTLTexture!, mirrorDepth: MTLTexture!
+    private(set) var mirror: MTLTexture!, mirrorMS: MTLTexture!, mirrorDepth: MTLTexture!
     private var bloom: [MTLTexture] = [], graded: MTLTexture!, upscaled: MTLTexture!
-    private let shadow: MTLTexture
+    let shadow: MTLTexture
     private var scaler: MTLFXSpatialScaler?
-    private(set) var drawn = 0
+    fileprivate(set) var drawn = 0, calls = 0
 
     init(device: MTLDevice, library: MTLLibrary, pack: URL, output: MTLPixelFormat) throws {
         self.device = device
@@ -87,6 +91,14 @@ final class Renderer {
     /// Slow; call from a background thread.
     func open(_ name: String) throws -> Room { try Room(name, shelf: shelf, maker: maker) }
     func openStreet() throws -> Street { try Street(shelf: shelf, library: library, hdr: hdr, samples: samples) }
+    /// The open city, from its own pack. It borrows the theatre's street from this one.
+    /// Nothing changes until its two parts are set as `city` and `street`, so it can be fetched while something else is on the screen.
+    func openCity(_ pack: URL) throws -> (City, Street?) {
+        let c = try City(shelf: Shelf(device: device, queue: queue, folder: pack), maker: maker, library: library, hdr: hdr, samples: samples, street: shelf.folder.appendingPathComponent("rooms/street"))
+        let cut = pack.appendingPathComponent("street.mesh")
+        if FileManager.default.fileExists(atPath: cut.path) { return (c, try Street(shelf: shelf, library: library, hdr: hdr, samples: samples, mesh: cut)) }
+        return (c, nil)
+    }
 
     // MARK: pipelines
 
@@ -188,14 +200,14 @@ final class Renderer {
         return Lens(viewProj: m, right: r, up: u, fwd: f, ahead: V3(sy, cy, 0), scale: k)
     }
 
-    static func torchMatrix(_ at: V3, _ dir: V3) -> float4x4 {
+    static func torchMatrix(_ at: V3, _ dir: V3, far: Bool = false) -> float4x4 {
         let f = simd_normalize(dir), r = simd_normalize(simd_cross(f, abs(f.z) > 0.95 ? V3(0, 1, 0) : V3(0, 0, 1))), u = simd_cross(r, f)
-        let k: Float = 1 / tan(36 * .pi / 180), n: Float = 0.12, z: Float = 30, a = z / (z - n)
+        let k: Float = 1 / tan((far ? 44 : 36) * .pi / 180), n: Float = far ? 0.3 : 0.12, z: Float = far ? 90 : 30, a = z / (z - n)
         return float4x4(rows: [V4(r * k, -k * simd_dot(r, at)), V4(u * k, -k * simd_dot(u, at)), V4(f * a, -a * simd_dot(f, at) - a * n), V4(f, -simd_dot(f, at))])
     }
 
     /// True when a box cannot be in the picture.
-    private static func outside(_ lo: V3, _ hi: V3, _ m: float4x4) -> Bool {
+    static func outside(_ lo: V3, _ hi: V3, _ m: float4x4) -> Bool {
         var l = 0, r = 0, b = 0, t = 0, n = 0
         for i in 0..<8 {
             let q = m * V4(i & 1 == 0 ? lo.x : hi.x, i & 2 == 0 ? lo.y : hi.y, i & 4 == 0 ? lo.z : hi.z, 1)
@@ -214,7 +226,7 @@ final class Renderer {
     func draw(_ shot: Shot, effort: Effort, to target: MTLTexture, commands c: MTLCommandBuffer, last: ((MTLCommandBuffer) -> Void)? = nil) {
         resize(target.width, target.height, effort)
         turn = (turn + 1) % 3
-        drawn = 0
+        (drawn, calls) = (0, 0)
         let lens = Self.lens(shot, aspect: Float(target.width) / Float(target.height))
         var f = Frame()
         f.viewProj = lens.viewProj
@@ -231,7 +243,8 @@ final class Renderer {
         f.look.w = shot.mix
         f.mood = V4(shot.dread, shot.black, shot.drained, shot.gain)
         if let t = shot.torch, t.power > 0 {
-            f.torchProj = Self.torchMatrix(t.at, t.dir)
+            f.torchProj = Self.torchMatrix(t.at, t.dir, far: shot.drive != nil)
+            if let r = shot.drive { f.drive = V4(1, r.x, r.y, r.z) }
             f.torchAt = V4(t.at, t.power)
             f.torchDir = V4(simd_normalize(t.dir), cos(33 * .pi / 180))
             f.bounce = shot.bounce
@@ -286,15 +299,18 @@ final class Renderer {
             q.setDepthBias(1.5, slopeScale: 2, clamp: 0.01)
             q.setVertexBuffer(uniforms, offset: 0, index: 1)
             for r in rooms { geometry(r, q, f.torchProj, skipHeld: true) { [.solid, .cut].contains($0.look) } }
+            city?.shadows(self, q, f)
         }
         q.endEncoding()
 
         let outside = shot.street == nil ? nil : street
         outside?.prepare(c, uniforms)
+        city?.prepare(self, c, uniforms, f, shot)
         if shot.mirror != nil {
             let m = c.makeRenderCommandEncoder(descriptor: scenePass(mirrorMS, mirrorDepth, mirror))!
             m.label = "Mirror"
             opaque(m, uniforms, f, mirrored: true, outside: outside)
+            city?.solids(self, m, f, mirrored: true)
             m.endEncoding()
             let blit = c.makeBlitCommandEncoder()!
             blit.generateMipmaps(for: mirror)
@@ -304,12 +320,14 @@ final class Renderer {
         let e = c.makeRenderCommandEncoder(descriptor: scenePass(colorMS, depthMS, color))!
         e.label = "Room"
         opaque(e, uniforms, f, mirrored: false, outside: outside)
+        city?.solids(self, e, f, mirrored: false)
         e.setDepthStencilState(depthRead)
         e.setVertexBuffer(uniforms, offset: 0, index: 1)
         e.setFragmentBuffer(uniforms, offset: 0, index: 1)
-        outside?.air(e, rain: shot.rain, drops: effort.drops)
+        outside?.air(e, rain: city == nil ? shot.rain : 0, drops: effort.drops)
         var flag: UInt32 = 0
         e.setVertexBytes(&flag, length: 4, index: 2)
+        city?.air(self, e, f, shot, effort)
         e.setRenderPipelineState(states["glass"]!)
         for r in rooms.reversed() {
             bind(r, e)
@@ -391,7 +409,7 @@ final class Renderer {
         outside?.solids(e, mirrored: mirrored, mirror: mirror, shadow: shadow, write: depthWrite, read: depthRead)
     }
 
-    private func bind(_ r: Room, _ e: MTLRenderCommandEncoder) {
+    func bind(_ r: Room, _ e: MTLRenderCommandEncoder) {
         var u = r.uniforms
         e.setFragmentBytes(&u, length: MemoryLayout<RoomU>.stride, index: 2)
         for i in 0..<3 {
@@ -399,18 +417,25 @@ final class Renderer {
             e.setFragmentTexture(i < r.way.count ? r.way[i] : shelf.even, index: 3 + i)
         }
         e.setFragmentTexture(r.vary, index: 6)
-        e.setFragmentTexture(r.probes, index: 9)
+        e.setFragmentTexture(r.probes, index: 9)            // a thing has none: the city lends it the nearest
         e.setFragmentTexture(mirror, index: 10)
         e.setFragmentTexture(shadow, index: 11)
     }
 
-    private func geometry(_ r: Room, _ e: MTLRenderCommandEncoder, _ m: float4x4, paint: Bool = false, skipHeld: Bool = false, _ want: (Room.Paint) -> Bool) {
+    func count(_ n: Int) { drawn += n; calls += 1 }
+    /// eye: skip fine work that is too far from it to be seen. thin: how much sooner than usual.
+    func geometry(_ r: Room, _ e: MTLRenderCommandEncoder, _ m: float4x4, paint: Bool = false, skipHeld: Bool = false, eye: V3? = nil, thin: Float = 1, base: float4x4? = nil, pose: [float4x4]? = nil, dressed: ((Room.Paint) -> Void)? = nil, _ want: (Room.Paint) -> Bool) {
         e.setVertexBuffer(r.mesh, offset: 0, index: 0)
         var last = (-1, -1)
         for p in r.pieces where want(r.paints[p.paint]) && !r.hidden.contains(p.node) && r.only?.contains(p.node) != false {
-            let n = r.nodes[p.node]
+            if p.reach > 0, let eye {
+                let far = simd_max(simd_max(p.lo - eye, eye - p.hi), V3(repeating: 0)), k = p.reach * thin
+                if simd_length_squared(far) > k * k { continue }
+            }
+            var n = r.nodes[p.node]
+            if let base { n = NodeU(m: base * (pose?[p.node] ?? n.m)) }
             if skipHeld && n.held.x > 0.5 { continue }
-            if Self.outside(p.lo, p.hi, p.node == 0 ? m : m * n.m) { continue }
+            if Self.outside(p.lo, p.hi, p.node == 0 && base == nil ? m : m * n.m) { continue }
             if last.0 != p.node {
                 var u = n
                 e.setVertexBytes(&u, length: MemoryLayout<NodeU>.stride, index: 3)
@@ -428,10 +453,12 @@ final class Renderer {
                 } else { e.setFragmentTexture(q.color, index: 7) }
                 e.setFragmentBytes(&u, length: MemoryLayout<MatU>.stride, index: 4)
                 e.setFragmentTexture(q.shape, index: 8)
+                dressed?(q)
                 last.1 = p.paint
             }
             e.drawIndexedPrimitives(type: .triangle, indexCount: p.count, indexType: .uint32, indexBuffer: r.mesh, indexBufferOffset: r.vertices * 28 + p.first * 4)
             drawn += p.count / 3
+            calls += 1
         }
     }
 }

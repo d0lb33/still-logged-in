@@ -27,8 +27,7 @@ import UIKit
     private func photo<V: View>(_ name: String, _ view: V, _ size: CGSize = CGSize(width: 852, height: 393)) async {
         let k: CGFloat = 2, w = Int(size.width * k), h = Int(size.height * k)
         game.aspect = Float(size.width / size.height)
-        game.update(1 / 30, Thumbs())
-        pictures.refresh(game, CACurrentMediaTime())
+        if stage.city == nil { game.update(1 / 30, Thumbs()); pictures.refresh(game, CACurrentMediaTime()) } else { stage.city!.roam.aspect = game.aspect }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
         d.usage = [.renderTarget, .shaderRead, .shaderWrite]
         d.storageMode = .shared
@@ -37,7 +36,7 @@ import UIKit
             while r.slots.wait(timeout: .now()) != .success { try? await Task.sleep(for: .milliseconds(5)) }
             let c = r.queue.makeCommandBuffer()!
             var e = Effort(); e.scale = 1
-            r.draw(game.shot(), effort: e, to: t, commands: c) { _ in }
+            r.draw(stage.city?.roam.shot() ?? game.shot(), effort: e, to: t, commands: c) { _ in }
             c.commit()
             await withCheckedContinuation { q in DispatchQueue.global().async { c.waitUntilCompleted(); q.resume() } }
         }
@@ -63,6 +62,45 @@ import UIKit
         window.isHidden = true
         n += 1
         try? image.pngData()?.write(to: out.appendingPathComponent(String(format: "%02d-%@.png", n, name)))
+    }
+
+    /// "-cityTour FOLDER": the same for the open city.
+    func runCity() async {
+        stage.enterCity()
+        for _ in 0..<600 where stage.city == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        guard let c = stage.city else { print("no city"); exit(1) }
+        let tall = CGSize(width: 393, height: 852)
+        func pass(_ s: Double, _ t: Thumbs = Thumbs()) async { for k in 0..<Int(s * 30) { c.update(1 / 30, t, game.settings); if k % 5 == 0 { try? await Task.sleep(for: .milliseconds(10)) } } }
+        func screen() -> some View { CityScreen(stage: stage, game: game, city: c) }
+        await pass(4)
+        await photo("start", screen())
+        await photo("start-tall", screen(), tall)
+        c.hud.guide.head(for: .named("marlow"), from: c.position, heading: c.heading)
+        c.hud.drive.pose(steer: 0, throttle: 0.7)
+        await pass(3)
+        await photo("driving", screen())
+        await photo("driving-tall", screen(), tall)
+        c.roam.look(); await pass(1)
+        await photo("seat", screen())
+        await photo("seat-tall", screen(), tall)
+        c.hud.drive.pose(steer: 0, throttle: 0)
+        c.go(to: .named("marlow")!); await pass(5)
+        await photo("arrived", screen())
+        c.roam.look(); c.roam.look(); await pass(1)
+        c.roam.getOut(); await pass(3)
+        await photo("foot", screen())
+        await photo("foot-tall", screen(), tall)
+        c.roam.getIn(); await pass(3)
+        await photo("back in", screen())
+        await photo("map", CityMap(streets: c.streets, position: c.position, heading: c.heading, visited: c.visited, destination: .named("tv"), choose: { _ in }, travel: { _ in }, close: {}))
+        await photo("map-tall", CityMap(streets: c.streets, position: c.position, heading: c.heading, visited: c.visited, destination: .named("tv"), choose: { _ in }, travel: { _ in }, close: {}), tall)
+        await photo("pause", CityPause(stage: stage, game: game, city: c))
+        print("memory", device.currentAllocatedSize / 1_000_000)
+        stage.leaveCity()
+        await ready()
+        await photo("title again", Title(stage: stage, game: game, store: game.store))
+        print("memory after", device.currentAllocatedSize / 1_000_000)
+        exit(0)
     }
 
     func run() async {

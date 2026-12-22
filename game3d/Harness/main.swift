@@ -16,6 +16,20 @@ for pair in a.dropFirst(6) {
     switch k[0] {
     case "rooms": renderer.rooms = try k[1].split(separator: ",").map { try renderer.open(String($0)) }; shot.mirror = renderer.rooms.first?.file.meta.mirrors.first
     case "street": renderer.street = try renderer.openStreet(); shot.street = V4(v[0], v[1], v[2], v[3])
+    case "city": (renderer.city, renderer.street) = try renderer.openCity(URL(fileURLWithPath: k[1])); shot.street = V4(1, 1, 1, 1); shot.mirror = 0; if let r = try? renderer.open("lobby") { renderer.rooms = [r] }
+    case "nomirror": shot.mirror = nil
+    case "body":     // a thing standing somewhere: name,x,y,z,yaw degrees[,lamps,brake,r,g,b]
+        let p = k[1].split(separator: ",").map(String.init), q = p.dropFirst().map { Float($0)! }
+        try renderer.city!.bring([p[0]])
+        var m = float4x4(simd_quatf(angle: q[3] * .pi / 180, axis: V3(0, 0, 1)))
+        m.columns.3 = V4(q[0], q[1], q[2], 1)
+        renderer.city!.bodies.append(Body(thing: p[0], m: m, paint: q.count > 8 ? V3(q[6], q[7], q[8]) : nil, lamps: q.count > 4 ? q[4] : 0, brake: q.count > 5 ? q[5] : 0, rain: 1))
+        renderer.city!.marks.append(RoadMark(m: m * float4x4(diagonal: V4(1.35, 2.9, 1, 1)), color: V4(0.75, 0, 0, 0)))
+        if q.count > 4, q[4] > 0, shot.drive == nil {
+            let r = m * V4(-1, 0, 0, 0), at = m * V4(0, -2.3, 0.62, 1), to = m * V4(0, -1, -0.035, 0)
+            shot.torch = (at.xyz, simd_normalize(to.xyz), 620); shot.drive = r.xyz
+            renderer.city!.bodies[renderer.city!.bodies.count - 1].casts = false
+        }
     case "levels": for r in renderer.rooms { for i in r.levels.indices { r.levels[i] = v[min(i, v.count - 1)] } }
     case "eye": shot.eye = V3(v[0], v[1], v[2])
     case "look": let d = simd_normalize(V3(v[0], v[1], v[2]) - shot.eye); shot.yaw = atan2(d.x, d.y); shot.pitch = asin(d.z)
@@ -49,7 +63,8 @@ if torch > 0 {
     shot.torch = (shot.eye + l.right * 0.16 - l.up * 0.22 + l.fwd * 0.1, simd_normalize(l.fwd * 3 - l.right * 0.12 + l.up * 0.12), torch)
     shot.bounce = V4(shot.eye + l.fwd * 3.2, torch * 0.05)
 }
-shot.film = renderer.rooms.first?.film ?? renderer.street?.film
+if let c = renderer.city { c.stream(shot.eye, wait: true); shot.film = c.film; shot.dust = false; print("blocks", c.tiles.keys.sorted()) }
+else { shot.film = renderer.rooms.first?.film ?? renderer.street?.film }
 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
 d.usage = [.renderTarget, .shaderRead]
 d.storageMode = .shared
@@ -64,7 +79,7 @@ for _ in 0..<frames {
     if let e = c.error { print("GPU error:", e) }
     times.append((c.gpuEndTime - c.gpuStartTime) * 1000)
 }
-print("triangles", renderer.drawn, "gpu ms", times.map { String(format: "%.2f", $0) }.joined(separator: " "), "memory MB", device.currentAllocatedSize / 1_000_000)
+print("triangles", renderer.drawn, "calls", renderer.calls, "gpu ms", times.map { String(format: "%.2f", $0) }.joined(separator: " "), "memory MB", device.currentAllocatedSize / 1_000_000)
 var px = [UInt8](repeating: 0, count: w * h * 4)
 target.getBytes(&px, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
 let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue)!

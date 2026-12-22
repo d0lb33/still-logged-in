@@ -10,8 +10,8 @@ else
   target=air64-apple-ios17.0; sdk=$(xcrun --sdk iphoneos --show-sdk-path); dest='generic/platform=iOS'
   sign=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
 fi
-for s in Room Street; do xcrun metal -target "$target" -std=metal3.1 -isysroot "$sdk" -c Engine/$s.metal -o build/app-$s.air; done
-xcrun metallib build/app-Room.air build/app-Street.air -o build/game.metallib
+for s in Room Street City; do xcrun metal -target "$target" -std=metal3.1 -isysroot "$sdk" -c Engine/$s.metal -o build/app-$s.air; done
+xcrun metallib build/app-Room.air build/app-Street.air build/app-City.air -o build/game.metallib
 xcodegen generate --quiet
 xcodebuild -project StillLoggedIn.xcodeproj -scheme StillLoggedIn -configuration Release -destination "$dest" \
   -derivedDataPath "build/derived-$1" COMPILER_INDEX_STORE_ENABLE=NO "${sign[@]}" build > "build/xcode-$1.log" 2>&1 || {

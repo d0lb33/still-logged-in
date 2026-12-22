@@ -20,6 +20,7 @@ struct Frame {
     float4 bounce;           // where the torch lands, w = strength
     float4 mood;             // dread, black, colour drained, breath
     float4 touches[8];       // x, y, start, strength
+    float4 drive;            // x = 1 when the spotlight is a car's two headlamps, yzw = which way is right for that car
 };
 
 struct Full { float4 position [[position]]; float2 uv; };
@@ -49,6 +50,28 @@ static inline float torchLight(float3 p, constant Frame &f, depth2d<float> shado
     float r2 = dot(d, d);
     l = d / sqrt(r2);
     float c = -dot(l, f.torchDir.xyz);
+    if (f.drive.x > 0.5) {   // dipped beams: wide and low, cut off above, with a kick toward the kerb
+        if (c < 0.55) return 0;
+        float4 s = f.torchProj * float4(p, 1);
+        float3 q = s.xyz / s.w;
+        if (max(abs(q.x), abs(q.y)) > 0.99) return 0;
+        float z = q.z - 0.0004 - 0.0012 / s.w;
+        float2 uv = float2(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
+        float lit = 0;
+        for (int i = 0; i < 4; i++) lit += shadow.sample_compare(shade, uv + (float2(i & 1, i >> 1) - 0.5) * 1.6 / 1024.0, z);
+        float power = 0;
+        for (int k = -1; k <= 1; k += 2) {
+            float3 e = p - (f.torchAt.xyz + f.drive.yzw * 0.56 * float(k));
+            float r = length(e);
+            float3 up = cross(f.drive.yzw, f.torchDir.xyz);
+            float ahead = max(dot(e, f.torchDir.xyz), 0.05), x = dot(e, f.drive.yzw) / ahead, y = dot(e, up) / ahead;
+            float cut = 0.012 + 0.10 * saturate(x * 1.2);
+            float beam = exp(-x * x * 3.6) * (0.16 + 0.84 * exp(-x * x * 26.0)) * smoothstep(cut + 0.045, cut - 0.03, y) * (0.12 + 0.88 * exp(-(y + 0.02) * (y + 0.02) * 95.0));
+            beam += 0.010 * exp(-(x * x + y * y) * 5.0);          // what leaks over the top
+            power += beam / (r * r + 2.5);
+        }
+        return f.torchAt.w * power * lit * 0.25;
+    }
     float cone = smoothstep(f.torchDir.w, mix(f.torchDir.w, 1.0, 0.45), c);
     cone = cone * 0.26 + 0.74 * smoothstep(0.915, 0.992, c) * cone;
     if (cone <= 0) return 0;

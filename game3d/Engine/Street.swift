@@ -17,10 +17,13 @@ final class Street {
     private let device: MTLDevice
     let film: MTLTexture
     static let chunks = ["front", "facade", "street", "far"]
+    /// In the city the road, the sky and the rain are the city's.
+    var inCity = false
     static let footprint = (lo: V3(-9.2, 0.7, -2), hi: V3(9.3, 40, 12))
 
-    init(shelf: Shelf, library: MTLLibrary, hdr: MTLPixelFormat, samples: Int) throws {
+    init(shelf: Shelf, library: MTLLibrary, hdr: MTLPixelFormat, samples: Int, mesh other: URL? = nil) throws {
         device = shelf.device
+        inCity = other != nil
         let url = shelf.folder.appendingPathComponent("rooms/street")
         film = try shelf.film(url.appendingPathComponent("film.lut"))
         let q = MTLRenderPipelineDescriptor()
@@ -33,7 +36,7 @@ final class Street {
         r.storageMode = .private
         ripple = device.makeTexture(descriptor: r)!
 
-        let data = try Data(contentsOf: url.appendingPathComponent("scene.mesh"), options: .mappedIfSafe)
+        let data = try Data(contentsOf: other ?? url.appendingPathComponent("scene.mesh"), options: .mappedIfSafe)
         let head = Int(data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
         let list = try JSONSerialization.jsonObject(with: data.subdata(in: 4..<4 + head)) as! [[String: Any]]
         var at = 0
@@ -157,6 +160,7 @@ final class Street {
     // MARK: drawing
 
     func prepare(_ c: MTLCommandBuffer, _ frame: MTLBuffer) {
+        if inCity { return }
         let d = MTLRenderPassDescriptor()
         d.colorAttachments[0].texture = ripple
         d.colorAttachments[0].loadAction = .dontCare
@@ -195,6 +199,7 @@ final class Street {
             for (i, t) in sheets[k]!.enumerated() { e.setFragmentTexture(t, index: i) }
             parts.filter { $0.name == k }.forEach(part)
         }
+        if inCity { return }
         if !mirrored, let mirror {
             e.setRenderPipelineState(states["ground"]!)
             for (i, t) in sheets["ground"]!.enumerated() { e.setFragmentTexture(t, index: i) }

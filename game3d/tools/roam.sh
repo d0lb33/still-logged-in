@@ -1,0 +1,8 @@
+#!/bin/bash
+# Drives itself through the city and saves pictures:  tools/roam.sh OUTFOLDER W H from=x,y to=x,y [view=cabin] [every=3] [top=50] [for=60] [walk=1] [draw=0]
+set -eo pipefail
+cd "$(dirname "$0")/.."
+for s in Room Street City; do xcrun metal -std=metal3.1 -c Engine/$s.metal -o build/$s.air 2>/dev/null; done
+xcrun metallib build/Room.air build/Street.air build/City.air -o build/mac.metallib
+swiftc -O -suppress-warnings -swift-version 5 -parse-as-library Engine/*.swift City/Ground.swift City/CityGround.swift City/Car.swift City/Rig.swift City/Route.swift City/Traffic.swift City/Loose.swift City/CarVoice.swift City/Roam.swift Harness/drive.swift -module-name drive -o build/drive
+exec build/drive packs/marlow packs/city build/mac.metallib "$@"

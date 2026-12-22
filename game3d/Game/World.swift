@@ -14,7 +14,7 @@ final class Place {
         self.walks = walks
         field = [UInt8](nav)
     }
-    convenience init(room: Room) { self.init(name: room.name, meta: room.file.meta, walks: room.file.nav, nav: room.nav) }
+    convenience init(room: Room) { self.init(name: room.name, meta: room.file.meta, walks: room.file.nav ?? [], nav: room.nav) }
     /// A place drawn some other way, such as the street.
     convenience init(name: String, folder: URL) throws {
         struct File: Decodable { var meta: RoomFile.Meta, nav: [RoomFile.Walk] }
