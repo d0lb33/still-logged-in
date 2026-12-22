@@ -1,0 +1,84 @@
+name: Marlow
+options:
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    PRODUCT_BUNDLE_IDENTIFIER: com.stillloggedin.marlow.cpp
+    PRODUCT_NAME: Marlow
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    CLANG_CXX_LANGUAGE_STANDARD: c++17
+    CLANG_ENABLE_OBJC_ARC: YES
+    GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "SOKOL_METAL=1"]
+    HEADER_SEARCH_PATHS: ["$(SRCROOT)/third_party/sokol", "$(SRCROOT)/build/generated"]
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targetTemplates:
+  Street:
+    type: application
+    sources:
+      - path: src
+        excludes: ["sokol.c"]
+      - path: build/content
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - sdk: Foundation.framework
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: AudioToolbox.framework
+      - sdk: CoreFoundation.framework
+      - sdk: CoreGraphics.framework
+targets:
+  MarlowMac:
+    templates: [Street]
+    platform: macOS
+    dependencies:
+      - sdk: AppKit.framework
+    sources:
+      - path: build/Marlow.icns
+        buildPhase: resources
+    info:
+      path: build/Mac-Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleIconFile: Marlow
+        CFBundleDisplayName: The Marlow
+        NSHighResolutionCapable: true
+        LSApplicationCategoryType: public.app-category.games
+        NSPrincipalClass: NSApplication
+  MarlowPhone:
+    templates: [Street]
+    platform: iOS
+    dependencies:
+      - sdk: UIKit.framework
+      - sdk: AVFoundation.framework
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: NO
+    sources:
+      - path: ../benchmark/App/Media.xcassets
+    info:
+      path: build/Phone-Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDisplayName: Marlow Walk
+        UILaunchScreen: {}
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: SokolSceneConfiguration
+                UISceneDelegateClassName: _sapp_scene_delegate
+        ITSAppUsesNonExemptEncryption: false
+        UIRequiredDeviceCapabilities: [arm64, metal]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

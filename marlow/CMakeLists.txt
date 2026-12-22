@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.22)
+project(Marlow LANGUAGES C CXX)
+
+if(NOT ANDROID)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_executable(walk_test tests/walk_test.cpp src/walk.cpp)
+        target_compile_features(walk_test PRIVATE cxx_std_17)
+        add_test(NAME street_walk COMMAND walk_test "${CMAKE_CURRENT_SOURCE_DIR}/data/nav.bin")
+    endif()
+endif()
+
+if(WIN32)
+    add_executable(marlow WIN32)
+    target_compile_definitions(marlow PRIVATE SOKOL_D3D11 NOMINMAX)
+    target_link_libraries(marlow PRIVATE d3d11 dxgi kernel32 user32 shell32 gdi32 ole32)
+    set(content_dir "$<TARGET_FILE_DIR:marlow>/content")
+elseif(ANDROID)
+    if(DEFINED ANDROID_PLATFORM_LEVEL AND ANDROID_PLATFORM_LEVEL LESS 26)
+        message(FATAL_ERROR "Marlow uses AAudio. Select ANDROID_PLATFORM=android-26 or higher.")
+    endif()
+    add_library(marlow SHARED)
+    target_compile_definitions(marlow PRIVATE SOKOL_GLES3)
+    target_link_libraries(marlow PRIVATE GLESv3 EGL android log aaudio)
+    set_target_properties(marlow PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib/${ANDROID_ABI}")
+    set(content_dir "${CMAKE_CURRENT_BINARY_DIR}/assets/content")
+else()
+    message(STATUS "Only the standalone walking test is available on this host.")
+    return()
+endif()
+
+set(cooked "${CMAKE_CURRENT_SOURCE_DIR}/build")
+if(NOT EXISTS "${cooked}/generated/street.glsl.h" OR NOT EXISTS "${cooked}/content/street.bin"
+   OR NOT EXISTS "${cooked}/content/nav.bin")
+    message(FATAL_ERROR "Missing cooked Marlow assets or shader header. See platforms/PORTS.md.")
+endif()
+
+target_sources(marlow PRIVATE
+    src/main.cpp src/renderer.cpp src/assets.cpp src/ambience.cpp src/walk.cpp src/sokol.c)
+target_compile_features(marlow PRIVATE c_std_11 cxx_std_17)
+target_include_directories(marlow PRIVATE third_party/sokol "${cooked}/generated")
+
+# Refresh changed assets even when no code needs relinking.
+file(GLOB content CONFIGURE_DEPENDS LIST_DIRECTORIES false "${cooked}/content/*")
+add_custom_target(marlow_content
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${content_dir}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${content} "${content_dir}"
+    VERBATIM)
+add_dependencies(marlow marlow_content)

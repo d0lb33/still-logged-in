@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+platform="${1:-both}"
+[[ "$platform" == mac || "$platform" == ios || "$platform" == both ]] || exit 2
+[[ -s build/content/ground.tex && -s build/content/street.bin && -s build/content/nav.bin ]] || tools/prepare.sh
+tools/shaders.sh
+src=../benchmark/App/Media.xcassets/AppIcon.appiconset/icon.png
+if [[ ! -e build/Marlow.icns || "$src" -nt build/Marlow.icns ]]; then
+    mkdir -p build/Marlow.iconset
+    for size in 16 32 128 256 512; do
+        sips -Z "$size" "$src" --out "build/Marlow.iconset/icon_${size}x${size}.png" >/dev/null
+        sips -Z "$((size*2))" "$src" --out "build/Marlow.iconset/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil --convert icns build/Marlow.iconset -o build/Marlow.icns
+fi
+xcodegen generate --quiet
+build_apple() {
+    local target="$1" dest="$2" dir="$3"
+    shift 3
+    xcodebuild -project Marlow.xcodeproj -scheme "$target" -configuration Release -destination "$dest" \
+      -derivedDataPath "$PWD/build/$dir" COMPILER_INDEX_STORE_ENABLE=NO "$@" build > "build/$dir.log" 2>&1 || {
+        grep -E 'error:|Undefined symbols|warning:|ld: ' "build/$dir.log" | tail -28
+        exit 1
+    }
+    tail -3 "build/$dir.log"
+}
+if [[ "$platform" != ios ]]; then
+    build_apple MarlowMac "platform=macOS,arch=arm64" mac CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual
+fi
+if [[ "$platform" != mac ]]; then
+    build_apple MarlowPhone "generic/platform=iOS" phone CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
+fi

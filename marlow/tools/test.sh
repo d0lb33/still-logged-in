@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build
+clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/walk_test.cpp src/walk.cpp -o build/walk_test
+build/walk_test data/nav.bin
+clang++ -std=c++17 -O1 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG -Ithird_party/sokol -Ibuild/generated -Isrc tests/capture.mm src/{walk,assets,renderer}.cpp -framework AppKit -framework Metal -framework QuartzCore -o build/capture
+(cd build && ./capture "$@")
