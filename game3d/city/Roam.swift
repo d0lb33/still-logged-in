@@ -676,7 +676,7 @@ final class Roam {
     /// Jules, whenever they are out of the car and the eye is far enough back to see them.
     private var me: Folk? {
         let seen = way == .walking && shoulder && simd_distance(P2(lens.eye.x, lens.eye.y), at) > 0.62 && (blend >= 1 || blend > 0.35)
-        return seen ? Folk(figure: Self.me2, at: V3(at.x, at.y, high), yaw: .pi - front, walked: walked, still: rest, time: clock) : nil
+        return seen ? Folk(figure: city.jules == nil ? Self.me2 : Jules.figure, at: V3(at.x, at.y, high), yaw: .pi - front, walked: walked, still: rest, time: clock) : nil
     }
     private var still: [Int: Float] = [:]
     static let stranger = (UserDefaults.standard.object(forKey: "stranger") as? Int) ?? 412      // stands in for somebody who has no model yet
