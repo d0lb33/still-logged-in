@@ -506,6 +506,17 @@ final class Roam {
             bend("wiper.l", blade * Self.sweep); bend("wiper.r", blade * Self.sweep)
             bend("needle.speed", min(1, abs(car.speed) * 2.237 / 120) * Self.dial); bend("needle.rev", min(1, (car.occupied ? car.rpm : 0) / 7000) * Self.dial)
             let on: Float = lampsOn ? 1 : 0, stop: Float = car.braking && !cold ? 1 : 0
+            if let c = city.cabin, let room = city.things[Self.me] {
+                var s = Inside(dome: max(lamp, min(1, door * 3)), dials: on * (car.occupied ? 1 : 0), windows: P2(window, 0), doors: P2(door * 1.08, 0))
+                s.gear = car.occupied ? car.gear : 0; s.handbrake = car.occupied ? hands.handbrake : 1; s.wiping = stroke < 1 ? 1 : 0
+                if passenger != nil { s.head = V3(-0.36, 0.15, 1.2); s.map = false }
+                for a in traffic.autos where a.lamps.contains(.head) && simd_distance(P2(a.at.x, a.at.y), P2(car.position.x, car.position.y)) < 28 && s.beams.count < 4 {
+                    let from = (a.body * V4(0, -2.2, 0.65, 1)).xyz, to = simd_normalize(car.position + V3(0, 0, 1.1) - from), straight = simd_dot(to, -a.body.columns.1.xyz)
+                    if straight > 0.3 { s.beams.append(V4(from, 70 * straight * straight * straight)) }
+                }
+                c.now = s
+                pose.merge(c.pose(dt, s, car.matrix, room)) { $1 }
+            }
             let glow: Float = (inCabin ? 0.022 : door > 0.05 ? 0.05 * door : 0.004) + lamp * 0.16
             if let p = passenger, city.beside == nil, way == .driving, rig.view != .chase || blend < 1 || !own { bodies.append(person(p, car.matrix, glow)) }
             bodies.append(Body(thing: Self.me, m: car.matrix, pose: pose, lamps: on, brake: stop, inner: glow, rain: 1, wiper: WiperU(), casts: false))

@@ -23,7 +23,8 @@ def garment(name, d, g, mat, thick, uv=True, sub=1):
 def person(k):
     d = np.load(P / f"coat/dressed_{NAME}_{k:02d}.npz"); before = set(bpy.data.objects); h = C.person(look=(0, 0)); new = [o for o in bpy.data.objects if o not in before]; M = Matrix(d["skull"].tolist()); face = np.unique(np.vstack([h["face_F"], h["neck_F"]]))
     for o in new:
-        if o.name.startswith("face"): o.data.vertices.foreach_set("co", d["face"][face].ravel()); o.data.update()
+        if o.name.startswith("face"): 
+            o.data.vertices.foreach_set("co", d["face"][face].ravel()); hide = d["face_hide"][face]; import bmesh; bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[v for v in bm.verts if hide[v.index]], context="VERTS"); bm.to_mesh(o.data); o.data.update()
         elif o.name.startswith("hair"): o.data.position_data.foreach_set("vector", d["hair"].reshape(-1)); o.data.update_tag()
         elif o.name.startswith(("tee", "shirt", "cloth")): bpy.data.objects.remove(o)
         else: o.matrix_world = M @ o.matrix_world

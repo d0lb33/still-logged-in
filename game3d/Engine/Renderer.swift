@@ -324,6 +324,8 @@ final class Renderer {
             blit.endEncoding()
         }
 
+        if let city { city.cabin?.behind(city, self, c, f, shot, effort); tally("car mirror") }
+
         let e = c.makeRenderCommandEncoder(descriptor: scenePass(colorMS, depthMS, color))!
         e.label = "Room"
         opaque(e, uniforms, f, mirrored: false, outside: outside)

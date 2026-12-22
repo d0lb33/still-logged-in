@@ -127,7 +127,7 @@ void frame(Sim *s, int steps, int fresh, f32 dt) {
             PAR(n, 512, { Touch z = Q[i]; if (z.t < 0) continue; const int *p = H->t + 3 * z.t; f32 w = 1 - z.u - z.v;
                 V P0 = add(add(mul(H->p0[p[0]], w), mul(H->p0[p[1]], z.u)), mul(H->p0[p[2]], z.v)), P1 = add(add(mul(H->p1[p[0]], w), mul(H->p1[p[1]], z.u)), mul(H->p1[p[2]], z.v)), N = add(add(mul(H->no[p[0]], w), mul(H->no[p[1]], z.u)), mul(H->no[p[2]], z.v)); N = mul(N, 1 / (len(N) + 1e-12f));
                 V P = lerp(P0, P1, t), D = sub(x[i], P); f32 d = dot(D, N) - th - s->lift[i]; V sl = sub(D, mul(N, dot(D, N))); if (dot(sl, sl) > ed * ed) continue;
-                f32 on = 0; if (d < 0) { f32 g = -d > s->push ? s->push : -d; x[i] = add(x[i], mul(N, g)); on = g + 2e-5f; } else if (st > 0 && d < 0.007f) { f32 g = st * s->cling[i] * h * h; if (g > d) g = d; x[i] = sub(x[i], mul(N, g)); on = g; }
+                f32 on = 0; if (d < 0) { f32 g = -d > s->push ? s->push : -d; x[i] = add(x[i], mul(N, g)); on = g + 4.8e-4f / steps; } else if (st > 0 && d < 0.007f) { f32 g = st * s->cling[i] * h * h; if (g > d) g = d; x[i] = sub(x[i], mul(N, g)); on = g; }
                 if (on > 0) { V r = sub(sub(x[i], q[i]), mul(sub(P1, P0), 1.f / steps)); r = sub(r, mul(N, dot(r, N))); f32 l = len(r) + 1e-12f, f = mu * on / l; if (f > 1) f = 1; x[i] = sub(x[i], mul(r, f)); } })
         }
         PAR(n, 2048, vel[i] = mul(sub(sub(x[i], q[i]), mul(s->drift[i], 1.f / steps)), 1 / h);)

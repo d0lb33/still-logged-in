@@ -11,7 +11,7 @@ def tri(F): F = np.asarray(F); return F if F.shape[1] == 3 else np.concatenate([
 
 class Pile:
     def __init__(s): s.v, s.t, s.n = [], [], 0
-    def add(s, V, F, kind, uv=None, sharp=None, sky=1.0, flip=False):
+    def add(s, V, F, kind, uv=None, sharp=None, sky=1.0, flip=False, upper=None):
         """sharp: degrees beyond which an edge is an edge; the points there are doubled."""
         V = np.asarray(V, float); T = tri(F); T = T[:, ::-1] if flip else T; c = V[T]; fn = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); keep = np.linalg.norm(fn, axis=1) > 1e-16; T, fn = T[keep], fn[keep]
         if sharp is None: N = np.zeros_like(V); [np.add.at(N, T[:, k], fn) for k in range(3)]; N = unit(N + 1e-30); idx = T; P = V; U = np.zeros((len(V), 2)) if uv is None else np.asarray(uv, float); S = np.broadcast_to(sky, len(V))
@@ -23,7 +23,7 @@ class Pile:
                     if key not in seen: seen[key] = len(P); P.append(V[i]); N.append(n); U.append((0, 0) if uv is None else uv[i]); S.append(sk[i])
                     idx[t, k] = seen[key]
             P, N, U, S = map(np.asarray, (P, N, U, S))
-        a = np.zeros(len(P), PT); a["p"] = P; a["n"] = np.round(N * 127); a["kind"] = KIND[kind]; a["uv"] = U; a["more"][:, 0] = np.round(np.clip(S, 0, 1) * 255); s.v.append(a); s.t.append(idx + s.n); s.n += len(a); return s
+        a = np.zeros(len(P), PT); a["p"] = P; a["n"] = np.round(N * 127); a["kind"] = KIND[kind]; a["uv"] = U; a["more"][:, 0] = np.round(np.clip(S, 0, 1) * 255); a["more"][:, 1] = 0 if upper is None else np.round(np.clip(upper, 0, 1) * 255); s.v.append(a); s.t.append(idx + s.n); s.n += len(a); return s
     def done(s): return np.concatenate(s.v), np.concatenate(s.t)
 
 
@@ -73,10 +73,10 @@ def tube_along(P, r, n=10):
 def sleeve_parts(sleeve, put, who, b, V, d):
     """Only the player's: Sam's clothes are his own."""
     if who != "jules": return {}
-    from bake import open_sky; from flesh import tangent; p = Pile(); o = sleeve.make(3, n=120, m=84, long=250.0, wide=0.93); full = {k: (put(v, k), f, uv) for k, (v, f, uv) in o.items()}; G2 = d["G"][:, ::2, ::2]; F2 = np.stack([G2[:, :-1, :-1], G2[:, :-1, 1:], G2[:, 1:, 1:], G2[:, 1:, :-1]], -1).reshape(-1, 4); bl = [(V, F2)] + [(v, f) for k, (v, f, _) in full.items() if k in ("coat", "knit")]
+    from bake import open_sky; from flesh import tangent; p = Pile(); o = sleeve.make(3, n=100, m=124, long=520.0, wide=0.93); full = {k: (put(v, k), f, uv) for k, (v, f, uv) in o.items()}; G2 = d["G"][:, ::2, ::2]; F2 = np.stack([G2[:, :-1, :-1], G2[:, :-1, 1:], G2[:, 1:, 1:], G2[:, 1:, :-1]], -1).reshape(-1, 4); bl = [(V, F2)] + [(v, f) for k, (v, f, _) in full.items() if k in ("coat", "knit")]
     for k, (v, f, uv) in full.items():
         if k == "knit": s = v.reshape(60, 480, 3)[::4, ::2]; v = s.reshape(-1, 3); I = np.arange(len(v)).reshape(15, 240); f = np.stack([I[:-1], np.roll(I, -1, 1)[:-1], np.roll(I, -1, 1)[1:], I[1:]], -1).reshape(-1, 4); uv = np.asarray(uv).reshape(60, 480, 2)[::4, ::2].reshape(-1, 2)
-        f = f[:, ::-1]; c = v[f]; n = np.zeros_like(v); m = np.cross(c[:, 2] - c[:, 0], c[:, 3] - c[:, 1]); [np.add.at(n, f[:, q], m) for q in range(4)]; n = unit(n + 1e-9); sky = open_sky(v, n, bl, 200); p.add(v * 0.001, f, dict(coat="coat", tab="coat", stitch="thread", stud="stud", knit="knit")[k], uv=uv, sky=np.sqrt(sky))
+        f = f[:, ::-1]; c = v[f]; n = np.zeros_like(v); m = np.cross(c[:, 2] - c[:, 0], c[:, 3] - c[:, 1]); [np.add.at(n, f[:, q], m) for q in range(4)]; n = unit(n + 1e-9); sky = open_sky(v, n, bl, 200); p.add(v * 0.001, f, dict(coat="coat", tab="coat", stitch="thread", stud="stud", knit="knit")[k], uv=uv, sky=np.sqrt(sky), upper=(lambda t: t * t * (3 - 2 * t))(np.clip((-((v - d['J'][1]) @ d['R'][0][:, 2]) - 212) / 86, 0, 1)))
     return dict(sleeve=p.done())
 
 

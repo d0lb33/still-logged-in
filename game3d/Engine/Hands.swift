@@ -23,7 +23,7 @@ struct HandTouch { var at = SIMD2<Float>(0.6, 0.45), down: Float = 0 }
 struct HandQuality: Equatable { var fine = true, shadow = 1024, detail = 0; static let light = HandQuality(fine: false, shadow: 512, detail: 1) }
 
 private struct HandFile: Decodable {
-    struct Clip: Decodable { var name: String, first: Int, count: Int, hands: Int, side: String, loop: Bool, scrub: Bool, a: Int, b: Int, act: String }
+    struct Clip: Decodable { var name: String, first: Int, count: Int, hands: Int, side: String, loop: Bool, scrub: Bool, a: Int, b: Int, act: String, out: Float? }
     struct Run: Decodable { var at: Int, bytes: Int, count: Int }
     struct Hold: Decodable { var R: [V3], at: V3 }
     var points: Int, joints: [V3], axes: [[V3]], parent: [Int], rest: [[Float]], half: [Float], full: [Float], grips: [String], holds: [String: Hold], clips: [Clip], stuff: [String: [Int]], arrays: [String: Run], thumbX: [Float], thumbY: [Float], width: Int
@@ -38,13 +38,13 @@ private struct HandLight {
     var viewProj = matrix_identity_float4x4, shade = matrix_identity_float4x4, from = V4(), even = V4(), grid = V4(), info = V4(), glow = V4(), glowUp = V4(), glowOut = V4(), glowColor = V4(), skin = V4(1, 0, 0, 1 / 1024)
     var lamp = (HandLampU(), HandLampU(), HandLampU(), HandLampU(), HandLampU(), HandLampU())
 }
-private struct HandThing { var m = matrix_identity_float4x4, metal = V4() }
+private struct HandThing { var m = matrix_identity_float4x4, upper = matrix_identity_float4x4, metal = V4() }
 
 /// One hand at one moment, before it is anywhere.
 struct HandPose {
     var eye = V3(), eyeTurn = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), thing = V3(), thingTurn = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), on: Float = 0
     var joint = [Float](repeating: 0, count: 22)            // index, middle, ring, little: knuckle, middle, end, sideways; thumb: across, away, roll, knuckle, end; cup
-    var grips: [(Int, Float)] = [], own = false, act: Float = 0
+    var grips: [(Int, Float)] = [], own: Float = 0, act: Float = 0
 }
 
 final class HandModel {
@@ -57,6 +57,8 @@ final class HandModel {
     private let write: MTLDepthStencilState, below: MTLDepthStencilState
     private var shade: MTLTexture!, pictures: [FacePicture] = []
     private let noAir: MTLTexture, dark: MTLTexture
+    /// Where the shoulders are, when the head has turned on them (in the car, over a lock): the eye as it would be looking straight ahead. nil: they follow `place`.
+    var body: float4x4?
     private(set) var clips: [String: (count: Int, hands: Int, loop: Bool, scrub: Bool, act: String, left: Bool)] = [:]
 
     // where, and in what light
@@ -91,7 +93,7 @@ final class HandModel {
     var touch: HandTouch? { didSet { if touch != nil, oldValue == nil { thumbAt = thumbHome } } }
     private var thumbAt = SIMD3<Float>(0.6, 0.45, 0), thumbHome = SIMD3<Float>(0.61, 0.45, 0), thumbHold: Float = 0
     private(set) var held: float4x4?, act: Float = 0, playing: String?, done = true
-    private var ready: [(HandU, right: Bool)] = [], arms: [float4x4] = [], shown: String?, origin = V3()
+    private var ready: [(HandU, right: Bool)] = [], arms: [(float4x4, float4x4)] = [], shown: String?, origin = V3()
 
     init(folder: URL, device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary, color: MTLPixelFormat = .rg11b10Float, samples: Int = 4) throws {
         (self.folder, self.device) = (folder, device)
@@ -140,7 +142,7 @@ final class HandModel {
     func stop() { run = nil; playing = nil; poses = []; held = nil; done = true; act = 0 }
     /// Seconds a movement takes.
     func length(_ name: String) -> Float { file.clips.first { $0.name == name }.map { Float($0.count) / 60 } ?? 0 }
-    var debug: String { "\(ready.count) hands, on \(poses.map(\.on)), at \(arms.map { $0.columns.3 }), origin \(origin), grips \(poses.map(\.grips))" }
+    var debug: String { "\(ready.count) hands, on \(poses.map(\.on)), at \(arms.map { $0.0.columns.3 }), origin \(origin), grips \(poses.map(\.grips))" }
     /// Straight to a moment of the current movement (for tests).
     func seek(_ t: Float) { run?.time = t; ease = 1 }
 
@@ -150,13 +152,13 @@ final class HandModel {
         return (0..<c.hands).map { h in
             let a = (c.first + h * n + i) * w, b = (c.first + h * n + j) * w
             func v(_ o: Int) -> Float { frames[a + o] + (frames[b + o] - frames[a + o]) * k }
-            func q(_ o: Int) -> simd_quatf { let p = V4(frames[a + o], frames[a + o + 1], frames[a + o + 2], frames[a + o + 3]), r = V4(frames[b + o], frames[b + o + 1], frames[b + o + 2], frames[b + o + 3]); return simd_quatf(vector: simd_normalize(simd_mix(p, simd_dot(p, r) < 0 ? -r : r, V4(repeating: k)))) }
+            func q(_ o: Int) -> simd_quatf { let p = V4(frames[a + o], frames[a + o + 1], frames[a + o + 2], frames[a + o + 3]), r = V4(frames[b + o], frames[b + o + 1], frames[b + o + 2], frames[b + o + 3]); if simd_length_squared(p) < 0.1 { return simd_quatf(ix: 0, iy: 0, iz: 0, r: 1) }; return simd_quatf(vector: simd_normalize(simd_mix(p, simd_dot(p, r) < 0 ? -r : r, V4(repeating: k)))) }
             var p = HandPose()
             p.eye = V3(v(0), v(1), v(2)); p.eyeTurn = q(3); p.thing = V3(v(7), v(8), v(9)); p.thingTurn = q(10); p.on = v(14)
             for m in 0..<22 { p.joint[m] = v(15 + m) }
             if c.a >= 0, v(37) > 0.001 { p.grips.append((c.a, v(37))) }
             if c.b >= 0, v(38) > 0.001 { p.grips.append((c.b, v(38))) }
-            p.own = frames[a + 39] > 0.5; p.act = v(40); return p
+            p.own = v(39); p.act = v(40); return p
         }
     }
     private static func mix(_ a: HandPose, _ b: HandPose, _ k: Float) -> HandPose {
@@ -191,7 +193,7 @@ final class HandModel {
         var p = read(r.clip, r.time)
         if ease < 1, !from.isEmpty { ease = min(1, ease + dt / easeTime); let k = ease * ease * (3 - 2 * ease); for i in p.indices where i < from.count { p[i] = Self.mix(from[i], p[i], k) } }
         // the thumb goes its own way over the glass, quick at first and soft at the end
-        let holds = p.first.map { $0.own && $0.grips.contains { file.grips[$0.0] == "phone" } } ?? false
+        let holds = p.first.map { $0.own > 0.99 && $0.grips.contains { file.grips[$0.0] == "phone" } } ?? false
         thumbHold += ((touch != nil && holds ? 1 : 0) - thumbHold) * min(1, dt * 14)
         if thumbHold > 0.002, !p.isEmpty {
             if let t = touch { let k = 1 - exp(-dt * 19), g = SIMD3(t.at.x, t.at.y, t.down); let d = g - thumbAt; thumbAt += SIMD3(d.x * k, d.y * k, d.z * (1 - exp(-dt * 34))) }
@@ -232,9 +234,9 @@ final class HandModel {
             for k in 0..<3 { ang[21 + k * 2] = max(0, j[16 + k]); ang[22 + k * 2] = max(0, -j[16 + k]) }
             T[3] = Self.about(X, j[21]); T[2] = Self.about(X, j[21] * 0.45); j = []
             // the arm: shoulder, elbow, wrist
-            let right = simd_normalize(V3(place.columns.0.x, place.columns.0.y, 0) + V3(1e-5, 0, 0)), ahead = simd_cross(V3(0, 0, 1), right)
-            let s = right * shoulder.x * flip + ahead * shoulder.y + V3(0, 0, 1) * shoulder.z; var w = at - s; let far = max(0.05, simd_length(w)), reach = min(far, (arm.x + arm.y) * 0.995); w /= far
-            let x = (arm.x * arm.x - arm.y * arm.y + reach * reach) / (2 * reach), y = sqrt(max(0, arm.x * arm.x - x * x)); var pole = V3(0, 0, -1) + right * flip * 0.55 - ahead * 0.25; pole = simd_normalize(pole - w * simd_dot(pole, w))
+            let from = body ?? place, right = simd_normalize(V3(from.columns.0.x, from.columns.0.y, 0) + V3(1e-5, 0, 0)), ahead = simd_cross(V3(0, 0, 1), right)
+            let s = from.columns.3.xyz - origin + right * shoulder.x * flip + ahead * shoulder.y + V3(0, 0, 1) * shoulder.z; var w = at - s; let far = max(0.05, simd_length(w)), reach = min(far, (arm.x + arm.y) * 0.995); w /= far
+            let x = (arm.x * arm.x - arm.y * arm.y + reach * reach) / (2 * reach), y = sqrt(max(0, arm.x * arm.x - x * x)); var pole = V3(0, 0, -1) + right * flip * (clip.out ?? 0.42) - ahead * 0.85; pole = simd_normalize(pole - w * simd_dot(pole, w))
             let elbow = at - w * (reach - x) + pole * y
             // in the hand's own space (the left one's is mirrored)
             let S = float3x3(diagonal: V3(flip, 1, 1)), a = ax(0, 2), b = S * (H.transpose * simd_normalize(at - elbow)); let c = simd_cross(a, b), n = simd_length(c), deg = min(atan2(n, simd_dot(a, b)) * 180 / .pi, mostWrist)
@@ -249,19 +251,32 @@ final class HandModel {
             withUnsafeMutableBytes(of: &one.half) { let o = $0.bindMemory(to: V4.self); for q in 0..<27 where file.full[q] > 0 { let h = file.half[q], e = file.full[q], a = ang[q], hi = simd_clamp((a - h) / (e - h), 0, 1.15); o[q] = V4(a <= h ? max(0, a / h) : 1 - hi, hi, q < 19 ? simd_clamp(a / 75, 0, 1) : 0, 0) } }
             for (k, g) in p.grips.sorted(by: { $0.1 > $1.1 }).prefix(4).enumerated() { one.grip[k] = UInt32(g.0); one.much[k] = g.1 }
             one.info = V4(Float(file.points), flip, 0, 0); ready.append((one, !left))
-            arms.append(withUnsafeBytes(of: &one.bone) { $0.load(as: float4x4.self) })
+            let fore = withUnsafeBytes(of: &one.bone) { $0.load(as: float4x4.self) }
+            // the upper arm: from where the elbow really came to lie, up to the shoulder
+            let down = simd_normalize((fore * V4(a, 0)).xyz), joint = at - down * arm.y, lift = simd_normalize(joint - s), bendE = simd_dot(down, lift) > -0.999 ? simd_quatf(from: down, to: lift) : simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+            var upper = float4x4(bendE); upper.columns.3 = V4(joint - bendE.act(joint), 1); arms.append((fore, upper * fore))
             // the thing goes with the hand
             if i == 0, let g = p.grips.max(by: { $0.1 < $1.1 }).map({ file.grips[$0.0] == "press" ? "phone" : file.grips[$0.0] }) ?? (clip.a >= 0 ? file.grips[clip.a] : nil), ["phone", "ear", "pick", "key"].contains(g) {
                 shown = g == "key" ? "key" : "phone"
-                if p.own {
+                if p.own > 0.001 {
                     // between two grips it slides from the one to the other
                     var q0 = simd_quatf(ix: 0, iy: 0, iz: 0, r: 0), v0 = V3(), sum: Float = 0
                     for (k, m) in p.grips where file.grips[k] != "press" { guard let h = file.holds[file.grips[k]] else { continue }; let q = simd_quatf(float3x3(h.R[0], h.R[1], h.R[2])); q0.vector += (simd_dot(q0.vector, q.vector) < 0 ? -q.vector : q.vector) * m; v0 += h.at * m; sum += m }
                     if sum < 0.02, let h = file.holds[g] { q0 = simd_quatf(float3x3(h.R[0], h.R[1], h.R[2])); v0 = h.at; sum = 1 }
                     let R = H * float3x3(simd_normalize(q0)), v = at + H * (v0 / sum) * 0.001; held = float4x4(V4(R.columns.0, 0), V4(R.columns.1, 0), V4(R.columns.2, 0), V4(v + origin, 1))
+                    if p.own < 0.999 { let l = lying, k = p.own * p.own * (3 - 2 * p.own), q = simd_slerp(simd_quatf(float3x3(l.columns.0.xyz, l.columns.1.xyz, l.columns.2.xyz)), simd_quatf(R), k); held = float4x4(q); held!.columns.3 = V4(simd_mix(l.columns.3.xyz, v + origin, V3(repeating: k)), 1) }
                 }
             }
         }
+    }
+
+    /// The phone as it lies on a desk, `thing` being the place under its middle: turned twelve degrees to the left.
+    var lying: float4x4 { thing * float4x4(V4(cos(0.2094), sin(0.2094), 0, 0), V4(-sin(0.2094), cos(0.2094), 0, 0), V4(0, 0, 1, 0), V4(0, 0, 0.004, 1)) }
+    /// The four corners of the phone's picture in the world: upper left, upper right, lower right, lower left, as its reader sees them. nil when no phone is in the hand.
+    /// For drawing the game's own live phone in the right place; or give that picture as `screen` and it is drawn here, under the thumb, with the glass over it.
+    var glass: [V3]? {
+        guard shown == "phone", let h = held else { return nil }
+        return [V3(-0.03215, 0.0698, 0.004), V3(0.03215, 0.0698, 0.004), V3(0.03215, -0.0698, 0.004), V3(-0.03215, -0.0698, 0.004)].map { (h * V4($0, 1)).xyz }
     }
 
     // MARK: a picture
@@ -319,14 +334,14 @@ final class HandModel {
     private(set) var drawn = 0
     private func stuffs(_ e: MTLRenderCommandEncoder, _ then: ((String) -> Void)?) {
         e.setVertexBuffer(data, offset: file.arrays["stuff"]!.at, index: 0); e.setVertexBytes(&light, length: MemoryLayout<HandLight>.stride, index: 2)
-        func one(_ n: String, _ m: float4x4) {
+        func one(_ n: String, _ m: float4x4, _ upper: float4x4? = nil) {
             guard let r = file.stuff[n] else { return }
-            var t = HandThing(m: m, metal: V4(metal, 0)); e.setVertexBytes(&t, length: MemoryLayout<HandThing>.stride, index: 1); if then != nil { e.setFragmentBytes(&t, length: MemoryLayout<HandThing>.stride, index: 4); drawn += r[1] / 3 }
+            var t = HandThing(m: m, upper: upper ?? m, metal: V4(metal, 0)); e.setVertexBytes(&t, length: MemoryLayout<HandThing>.stride, index: 1); if then != nil { e.setFragmentBytes(&t, length: MemoryLayout<HandThing>.stride, index: 4); drawn += r[1] / 3 }
             e.drawIndexedPrimitives(type: .triangle, indexCount: r[1], indexType: .uint32, indexBuffer: data, indexBufferOffset: file.arrays["stufflist"]!.at + r[0] * 4)
         }
-        for (n, m) in bench { var k = m; k.columns.3 -= V4(origin, 0); one("bench_" + n, k) }
-        if sleeve { for m in arms { one("sleeve", m) } }
-        if goods, let n = shown { var m = held ?? thing; if held == nil, n == "phone" { m = thing * float4x4(V4(cos(0.2094), sin(0.2094), 0, 0), V4(-sin(0.2094), cos(0.2094), 0, 0), V4(0, 0, 1, 0), V4(0, 0, 0.004, 1)) }; m.columns.3 -= V4(origin, 0); if held != nil || n == "phone" { one(n, m) } }
+        if then != nil { for (n, m) in bench { var k = m; k.columns.3 -= V4(origin, 0); one("bench_" + n, k) } }
+        if sleeve { for (m, u) in arms { one("sleeve", m, u) } }
+        if goods, let n = shown { var m = held ?? lying; m.columns.3 -= V4(origin, 0); if held != nil || n == "phone" { one(n, m) } }
     }
 
     /// Draws them. Give the room (or block) first: its reflections, air and fog are used.

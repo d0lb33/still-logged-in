@@ -35,3 +35,4 @@ __pycache__/
 /game3d/packs/city/*.mesh
 /game3d/packs/city/film.lut
 /game3d/city/solid.png
+game3d/packs/people/

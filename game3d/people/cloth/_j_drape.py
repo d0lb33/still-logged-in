@@ -120,6 +120,9 @@ def snaps(c):
     fl, fr = c.of("frontL"), c.of("frontR"); s, l = [], []
     for v in SNAPS:
         for du, dv in ((-0.020, 0), (0.020, 0)): a = np.where(fl)[0][np.argmin(((c.uv[fl] - (du, v + dv)) ** 2).sum(1))]; b = np.where(fr)[0][np.argmin(((c.uv[fr] - (du, v + dv)) ** 2).sum(1))]; s.append((c.weld[a], c.weld[b])); l.append(0.0024)
+    hl, hr = c.of("hoodL"), c.of("hoodR")                  # the stiff rim of the hood stands open like the mouth of a sack
+    for v, gap in ((0.07, 0.165), (0.12, 0.190), (0.17, 0.200), (0.22, 0.192), (0.27, 0.168), (0.296, 0.146)):
+        a, b = (np.where(m)[0][np.argmin(((np.abs(c.uv[m]) - (K.HOODL + 0.030, v)) ** 2).sum(1))] for m in (hl, hr)); s.append((c.weld[a], c.weld[b])); l.append(gap)
     return i4(s), f4(l)
 
 

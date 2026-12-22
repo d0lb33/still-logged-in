@@ -48,7 +48,7 @@ import simd
         switch clip {
         case "key_turn": base = stand * at(0.10, 0.46, -0.32); dress = { a in [("door", base * at(-0.3, 0, 0)), ("lock", base * turn(Y, a))] }
         case "door_push": let m = stand * at(0.12, 0.52, -0.22); me.moves = { a in m * at(0.33, 0, 0) * turn(Z, -a * 48) * at(-0.33, 0, 0) }; dress = { _ in [("door", me.thing * at(-0.05, 0, 0))] }
-        case "handle_pull": let m = stand * at(0.13, 0.50, -0.38); me.moves = { a in m * at(0.45, 0.05, 0) * turn(Z, max(0, a - 1) * 26) * at(-0.45, -0.05, 0) }; dress = { a in [("door", me.thing * at(-0.1, 0.085, 0)), ("handle", me.thing * at(0, 0.05, 0) * turn(X, -min(1, a) * 28.7) * at(0, -0.05, 0) * turn(Y, 90))] }
+        case "handle_pull": let m = stand * at(0.13, 0.50, -0.38); me.moves = { a in m * at(0.45, 0.05, 0) * turn(Z, max(0, a - 1) * 13) * at(-0.45, -0.05, 0) }; dress = { a in [("door", me.thing * at(-0.1, 0.085, 0)), ("handle", me.thing * at(0, 0.05, 0) * turn(X, -min(1, a) * 28.7) * at(0, -0.05, 0) * turn(Y, 90))] }
         case "steer": base = stand * float4x4(V4(1, 0, 0, 0), V4(0, 0.4067, 0.9135, 0), V4(0, -0.9135, 0.4067, 0), V4(0, 0.442, -0.302, 1)); dress = { a in [("wheel", base * turn(Z, -a))] }
         case "gear_push": base = stand * at(0.34, 0.36, -0.504); dress = { a in [("gear", base * at(0, 0, -0.16) * turn(X, -a * 9) * at(0, 0, 0.16))] }
         case "brake_down": base = stand * at(0.315, 0.05, -0.62); dress = { a in [("brake", base * at(0, -0.198, 0) * turn(X, -a) * at(0, 0.198, 0) * turn(X, -90))] }
@@ -62,7 +62,7 @@ import simd
         func lamp(_ p: V3, _ watt: Float, _ size: Float, _ c: V3) -> FaceLamp { FaceLamp(at: (stand * V4(p, 1)).xyz, color: (c * watt * 0.1013), size: size) }
         switch o["light"] ?? "night" {
         case "room": me.even = V3(0.055, 0.047, 0.038); me.lamps = [lamp(V3(-0.75, -0.35, 1.05), 42, 0.28, V3(1, 0.78, 0.55)), lamp(V3(1.8, 1.4, 0.9), 30, 0.35, V3(1, 0.70, 0.42))]; me.glow = V3(0.05, 0.055, 0.065)
-        case "hall": me.lamps = []; me.glow = V3(0.05, 0.055, 0.065)
+        case "hall": me.lamps = []; me.glow = V3(0.15, 0.20, 0.27)
         case "phone": me.even = V3(repeating: 0.0015); me.glow = V3(0.30, 0.36, 0.44) * 0.6
         case "day": me.even = V3(0.10, 0.11, 0.12); me.lamps = [lamp(V3(-1.6, -0.4, 1.4), 90, 0.8, V3(1, 0.96, 0.9))]
         default: me.even = V3(0.0045, 0.006, 0.0085); me.lamps = [lamp(V3(-1.7, -0.1, 1.8), 34, 0.14, V3(1, 0.52, 0.18)), lamp(V3(1.7, 0.2, 0.9), 9, 0.3, V3(0.45, 0.62, 1))]; me.glow = V3(0.20, 0.24, 0.29)

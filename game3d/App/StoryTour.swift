@@ -127,6 +127,10 @@ extension Tour {
             await until("the car", 6) { stage.city != nil && !s.black }
             let r = stage.city!.roam
             await pass(2); await snap("in the car")
+            if r.city.beside != nil {                                            // a look at who is in the other seat, talking
+                r.rig.toward = SIMD2(1.25, -0.02); await pass(1.6); await snap("beside a"); await until("talking", 12) { s.subtitle?.who == "Sam" }; await pass(0.5); await snap("beside b"); await pass(0.4); await snap("beside c")
+                r.rig.toward = SIMD2(0.7, -0.1); await pass(1.2); await snap("beside d"); r.rig.toward = nil
+            } else { print("! nobody beside") }
             let plan: [Slice.Way] = (UserDefaults.standard.string(forKey: "plan") ?? "") == "press" ? [.press, .go, .press, .press, .go, .press, .go] : [.go, .go, .play, .press]
             var k = 0
             let end = clock + 700

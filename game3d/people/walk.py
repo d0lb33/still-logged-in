@@ -101,5 +101,8 @@ if __name__ == "__main__":
         low = ground(R, pos); sole = 0.0; print("lowest point of each boot, mm: least", (low.min(0) * 1000).round(1), " floor needs", sole * 1000)
         for i, n in enumerate("LR"): pos["ankle" + n][:, 2] += np.maximum(sole - low[:, i], 0) + min(0, sole - low[:, i].min())
         if it == 0: pos["pelvis"][:, 2] += sole - 0.5 * low.min(0).sum()
+    from scipy.ndimage import gaussian_filter1d
+    up = ground(R, pos).min(1); drop = gaussian_filter1d(up, 1.2, mode="wrap"); drop = np.minimum(drop, up); print("both feet off the ground by at most, mm", round(up.max() * 1000, 1))
+    for b in pos: pos[b][:, 2] -= drop
     J, Q = zip(*[body(R, pos, k) for k in range(N)]); st = [max(np.linalg.norm(pos["ankle" + n][k] - J[k]["ankle" + n]) for n in "LR") for k in range(N)]; print("legs too short by at most", round(max(st) * 1000, 1), "mm; loop jump", round(max(np.linalg.norm(J[0][j] - 2 * J[-1][j] + J[-2][j]) for j in J[0]) * 1000, 1), "mm against", round(max(np.linalg.norm(J[k + 1][j] - 2 * J[k][j] + J[k - 1][j]) for j in J[0] for k in range(1, N - 1)) * 1000, 1), "inside the loop")
     o = {"J_" + j: np.array([x[j] for x in J]) for j in J[0]}; o.update({"R_" + b: np.array([x[b] for x in Q]) for b in S.NAMES}); np.savez(H.parent / f"build/people/walk_{name}.npz", seconds=T, speed=U, **o); print(name, f"{T:.2f} s, {U:.2f} m/s, eyes at", np.round(np.mean([S.eyes(a, b) for a, b in zip(J, Q)], 0), 3))

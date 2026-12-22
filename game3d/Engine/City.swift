@@ -48,6 +48,7 @@ final class City {
     var marks: [RoadMark] = [], flares: [Flare] = []
     var wind = V4(0, 0, 0, 1)                // how the lens moves; w = how much of the rain reaches it
     var inCar = false
+    private(set) var cabin: Cabin?           // the inside of the player's car, and its mirrors
     var ground: Float = 0                    // height of the road under the lens
     /// 0 red, 1 amber, 2 green for one signal.
     var signal: ((CityFile.Signal, Float) -> Int)?
@@ -122,6 +123,7 @@ final class City {
             states["folk-shadow"] = try device.makeRenderPipelineState(descriptor: d)
         }
         try readFolk(folder.appendingPathComponent("folk.bin"))
+        cabin = Cabin(device, shelf.queue, library, shelf: shelf, hdr: hdr, samples: samples)
         try state("road", "roomVertex", "roadFragment", samples: samples)
         try state("pane", "roomVertex", "thingGlassFragment", samples: samples, blend: "over")
         try state("shade", "markVertex", "shadeFragment", samples: samples, blend: "over")
@@ -307,6 +309,8 @@ final class City {
             cast.append(Ready(room: room, body: body, pose: pose, u: q, a: one.0, b: two.0, far: simd_distance(p, eye)))
         }
 
+        cabin?.prepare(bodies, lamps: Array(close.prefix(8)), time: shot.time, rain: shot.rain, glass: glass)
+
         // people, the same ones together
         crowd = []
         for (k, who) in people.enumerated() {
@@ -408,8 +412,9 @@ final class City {
         e.setDepthStencilState(r.depthWrite)
         for q in cast {
             dress(q, r, e)
+            let rest = mirrored ? nil : cabin?.draw(r, e, room: q.room, body: q.body, pose: q.pose, m: m)
             e.setRenderPipelineState(states["thing" + tag]!)
-            r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { $0.look == .solid || $0.look == .cut }
+            r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { rest?($0) ?? ($0.look == .solid || $0.look == .cut) }
             e.setRenderPipelineState(states["glow" + tag]!)
             r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { $0.look == .glow }
         }

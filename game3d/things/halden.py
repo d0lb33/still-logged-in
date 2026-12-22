@@ -683,7 +683,8 @@ pics = mat("Halden pictures", image=SHEET, rough=0.48, dirt=0.3, stain=0, coat=0
 cut = mat("Halden badges", image=SHEET, rough=0.30, dirt=0, stain=0, cutout=True)
 
 
-SECOND = set()                                                # names that are on the second sheet
+SHEET2, _book2 = ART / "halden_more.png", K.json.loads((ART / "halden_more.json").read_text())
+SECOND = {"headlamp", "mud", "tyre"}                           # names that are on the second sheet; the inside adds the rest
 
 
 def rect(name, u, v, crop=(0, 0, 1, 1)):
@@ -1464,8 +1465,6 @@ clear = indoors(mat("Cup lid plastic", None, 1, (0.52, 0.50, 0.46), 0.28, coat=0
 red_in = indoors(mat("Cabin red", None, 1, (0.20, 0.007, 0.005), 0.20, coat=0.6, dirt=0.2, stain=0.2, stain_scale=20))
 paper_in = indoors(mat("Cabin pictures", image=SHEET, rough=0.55, dirt=0.3, stain=0, coat=0.1))
 badge_in = indoors(mat("Cabin badge", image=SHEET, rough=0.30, dirt=0, stain=0, cutout=True))
-SHEET2 = ROOT / "art/halden_more.png"
-_book2 = json.loads((ROOT / "art/halden_more.json").read_text())
 SECOND |= set(_book2["at"])
 sheet2 = indoors(mat("Cabin papers", image=SHEET2, rough=0.62, dirt=0.25, stain=0))
 pine = indoors(mat("Pine tree", image=SHEET2, rough=0.7, dirt=0, stain=0, cutout=True))
@@ -2212,10 +2211,11 @@ def things_left():
     d = o.data.copy(); u = put(d, "Paper map under"); d.flip_normals(); u.matrix_world = o.matrix_world @ Matrix.Translation((0, 0, -0.0012)); u["own"] = True
     move("map", [o, u], (-0.335, 0.125, 0.476), (0, 0, 1), note="hide it when somebody sits there")
     # torch, rolled against the back of the same seat
-    lathe([(0.0001, -0.100), (0.0135, -0.100), (0.0155, -0.096), (0.0155, -0.060), (0.0140, -0.058), (0.0140, 0.020), (0.0160, 0.030), (0.0225, 0.050), (0.0235, 0.056), (0.0235, 0.074), (0.0215, 0.076), (0.0205, 0.071)], gum, "Torch", 20, 35, loc=(-0.240, 0.290, 0.492), rot=(PI / 2, 0, 1.15))
+    to = [lathe([(0.0001, -0.100), (0.0135, -0.100), (0.0155, -0.096), (0.0155, -0.060), (0.0140, -0.058), (0.0140, 0.020), (0.0160, 0.030), (0.0225, 0.050), (0.0235, 0.056), (0.0235, 0.074), (0.0215, 0.076), (0.0205, 0.071)], gum, "Torch", 20, 35, loc=(-0.240, 0.290, 0.492), rot=(PI / 2, 0, 1.15))]
     m = Matrix.Translation((-0.240, 0.290, 0.492)) @ (Matrix.Rotation(1.15, 4, "Z") @ Matrix.Rotation(PI / 2, 4, "X"))
-    stick(lathe([(0.0208, 0.0715), (0.0120, 0.062), (0.0035, 0.055), (0.0001, 0.055)], bright, "Torch bowl", 20), m)
-    stick(lathe([(0.0236, 0.060), (0.0242, 0.062), (0.0242, 0.066), (0.0236, 0.068)], bright, "Torch ring", 20), m)
+    to.append(stick(lathe([(0.0208, 0.0715), (0.0120, 0.062), (0.0035, 0.055), (0.0001, 0.055)], bright, "Torch bowl", 20), m))
+    to.append(stick(lathe([(0.0236, 0.060), (0.0242, 0.062), (0.0242, 0.066), (0.0236, 0.068)], bright, "Torch ring", 20), m))
+    move("map", to, (-0.335, 0.125, 0.476), (0, 0, 1))       # it goes when somebody sits there, too
     # a folded blanket on the back seat
     for k, (z, w, d_, a) in enumerate(((0.462, 0.235, 0.165, 0.05), (0.492, 0.232, 0.160, 0.07), (0.522, 0.226, 0.158, 0.03))):
         R = []

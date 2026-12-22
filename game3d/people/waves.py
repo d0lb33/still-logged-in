@@ -9,14 +9,14 @@ STYLE = dict(jules=dict(line=([0, 12, 24, 34, 44, 54, 62, 68, 73, 84, 87, 104, 1
 
 def stuck(h, st, rng, k):
     """Wet strands come loose and stuck to the skin. They leave from under the hairline, sweep outward and down, and thin to nothing. x, z: where along the hairline; long; lean: how far sideways for each step down; hairs; wide: mm at the root."""
-    out = []; L = [(22, 90, 74, 1.25, 26, 2.6), (25, 90, 60, 1.05, 9, 0.9), (6, 90, 66, -1.30, 14, 1.4), (-34, 90, 72, -0.70, 34, 3.0), (-38, 90, 56, -0.45, 10, 1.0), (43, 90, 78, 0.42, 30, 2.8), (47, 90, 50, 0.30, 8, 0.8)]
+    out = []; L = [(24, 90, 96, 1.05, 60, 3.0), (27, 90, 80, 0.95, 20, 1.0), (-32, 90, 100, -0.85, 70, 3.4), (-36, 90, 78, -0.62, 22, 1.1), (44, 90, 104, 0.40, 60, 3.0)]
     for sx in (1, -1): L += [(sx * 58, 50, 86 * rng.uniform(0.8, 1.1), sx * 0.02, 40, 3.4), (sx * 61, 40, 66, sx * 0.10, 12, 1.2), (sx * 64, 24, 80 * rng.uniform(0.8, 1.1), sx * 0.02, 30, 3.0)]
     P, _, C = h.scatter(60000, lambda C: scalp(C, st["line"], 4.0) * (C[:, 2] > 0), rng); front = P[P[:, 1] > -45]
     for x, z, long, lean, m, wide in L:
         q = front[np.abs(front[:, 0] - x) < 2.5]; q = q[q[:, 2] > (z if z < 60 else -99) - 6]; c = q[np.argmin(q[:, 2])] + [0, -3.0, 6.0]; c, nn = h.near(c[None]); S = np.zeros((k, 3)); S[0] = c[0]; step = long / (k - 1); ph, wl = rng.uniform(0, 6.28), rng.uniform(34, 60)
         for i in range(1, k):
             s = i * step; _, nn = h.near(S[i - 1][None]); nn = nn[0]; f = i / k; d = np.array([lean * (1.25 - 1.1 * f) + 0.30 * np.sin(2 * np.pi * s / wl + ph), 0, -1.0]); d = d - nn * (d @ nn); p, n2 = h.near((S[i - 1] + d / np.linalg.norm(d) * step)[None]); S[i] = p[0] + n2[0] * 0.10
-        T = unit(np.gradient(S, axis=0)); _, NN = h.near(S); B = unit(np.cross(T, NN)); t = np.linspace(0, 1, k)[None, :, None]; w = rng.uniform(-1, 1, (m, 1, 1)); part = 1 + 0.35 * np.sin(2.2 * np.pi * t + 4 * w); R = S[None] + B[None] * w * wide * ((1 - t) ** 0.8 * part + 0.05) + NN[None] * (0.03 + 0.12 * rng.random((m, 1, 1)) * (1 - 0.6 * t)); idx = np.linspace(0, 1, k)[None] * rng.uniform(0.45, 1.0, (m, 1)) * (k - 1); lo = np.clip(idx.astype(int), 0, k - 2); fr = (idx - lo)[..., None]; r = np.arange(m)[:, None]; out.append(R[r, lo] * (1 - fr) + R[r, lo + 1] * fr)
+        T = unit(np.gradient(S, axis=0)); _, NN = h.near(S); B = unit(np.cross(T, NN)); t = np.linspace(0, 1, k)[None, :, None]; w = rng.uniform(-1, 1, (m, 1, 1)); part = 1 + 0.35 * np.sin(2.2 * np.pi * t + 4 * w); R = S[None] + B[None] * w * wide * ((1 - t) ** 0.6 * part + 0.05) + NN[None] * (0.03 + 0.12 * rng.random((m, 1, 1)) * (1 - 0.6 * t)); idx = np.linspace(0, 1, k)[None] * rng.uniform(0.72, 1.0, (m, 1)) * (k - 1); lo = np.clip(idx.astype(int), 0, k - 2); fr = (idx - lo)[..., None]; r = np.arange(m)[:, None]; out.append(R[r, lo] * (1 - fr) + R[r, lo + 1] * fr)
     return np.concatenate(out)
 
 

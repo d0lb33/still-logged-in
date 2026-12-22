@@ -34,6 +34,8 @@ def dress(name, k, clothes=None):
             N = normals(X, cut.T); pc, u = np.zeros(cut.n, int), np.zeros(cut.n); pc[cut.weld] = cut.piece; u[cut.weld] = cut.uv[:, 0]; near = ramp(0.060 - np.abs(u), 0, 0.02); X = X + N * (near * np.where(pc == cut.names.index("frontL"), 0.0022, np.where(pc == cut.names.index("frontR"), -0.0016, 0)))[:, None]; J_, cutJ = X, cut
         o[g + "_V"], o[g + "_T"] = X, cut.T
         if sheet: o[g + "_uv"] = CP.uvs(cut)[cut.tri]
+    # what is well under the T-shirt is not drawn; the edge of it stays inside the cloth
+    import json; ring = np.array(json.load(open(B / f"{name}_body_contract.json"))["neck_ring"]); r = P; t_ = cKDTree(ring); dd, ii = t_.query(r); below = ring[ii, 2] - r[:, 2]; X, T = o["shirt_V"], o["shirt_T"]; N = normals(X, T); q = o["face"]; far, i = cKDTree(X).query(q); s = ((q - X[i]) * N[i]).sum(1); hit = (below > 0.001) & (far < 0.05); push = np.where(hit, np.maximum(s + 0.0025, 0), 0) * ramp(below, 0.0, 0.004); o["face"] = q - N[i] * push[:, None]; o["face_hide"] = below > 0.016; print("neck skin moved in by at most", (push.max() * 1000).round(1), "mm;", int(o["face_hide"].sum()), "points left out")
     # snaps, cords
     st = []; prof = [(0.0076, 0.0002), (0.0076, 0.0014), (0.0068, 0.0021), (0.0052, 0.0019), (0.0040, 0.0024), (0.0015, 0.0026), (0.0001, 0.0026)]
     for v in (-0.125, -0.245, -0.365, -0.485, -0.605): q, n = lay(cutJ, J_, "frontL", (0.004, v), 0.001); st.append(disc(q[0], n[0], prof))
@@ -59,7 +61,7 @@ def dress(name, k, clothes=None):
     bt = np.load(B / "boots.npz")
     for n, s in (("L", 1), ("R", -1)):
         for q in ("upper", "sole", "lace", "loop"): o[f"boot{n}_{q}"] = stand(bt[q + "|V"], J, R, n)
-    np.savez(B / f"coat/dressed_{name}_{k:02d}.npz", J=np.array([J["neck"], J["pelvis"]]), **{a: (b.astype(np.int32) if b.dtype.kind == "i" else b.astype(np.float32)) for a, b in o.items()}); print(name, k, "ready; lowest boot", min(o[f"boot{n}_sole"][:, 2].min() for n in "LR").round(4))
+    np.savez(B / f"coat/dressed_{name}_{k:02d}.npz", J=np.array([J["neck"], J["pelvis"]]), **{a: (b if b.dtype.kind == "b" else b.astype(np.int32) if b.dtype.kind == "i" else b.astype(np.float32)) for a, b in o.items()}); print(name, k, "ready; lowest boot", min(o[f"boot{n}_sole"][:, 2].min() for n in "LR").round(4))
 
 
 if __name__ == "__main__": [dress(sys.argv[1], int(k)) for k in sys.argv[2:]]

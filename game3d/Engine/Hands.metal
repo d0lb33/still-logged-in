@@ -29,7 +29,8 @@ struct HandLight {
     HandLamp lamp[6];
 };
 struct Stuff { packed_float3 p; char n[3]; char kind; packed_float2 uv; uchar4 more; };
-struct HandThing { float4x4 m; float4 metal; };
+struct HandThing { float4x4 m; float4x4 upper; float4 metal; };                                                  // upper: for what follows the upper arm
+static float3 stuffAt(Stuff s, constant HandThing &t) { float4 p = float4(float3(s.p), 1); return mix((t.m * p).xyz, (t.upper * p).xyz, s.more.y / 255.0); }
 
 // ---------------------------------------------------------------- bones and flesh
 kernel void handMove(uint i [[thread_position_in_grid]], const device HandPoint *v [[buffer(0)]], const device HandFix *fix [[buffer(1)]], const device packed_half4 *left [[buffer(2)]], constant HandU &u [[buffer(3)]], device HandLive *o [[buffer(4)]]) {
@@ -60,13 +61,13 @@ vertex HandOut handVertex(uint i [[vertex_id]], const device HandDrawn *d [[buff
 }
 vertex float4 handShadeVertex(uint i [[vertex_id]], const device HandDrawn *d [[buffer(0)]], const device HandLive *v [[buffer(1)]], constant HandLight &l [[buffer(2)]]) { return l.shade * float4(float3(v[d[i].base].p), 1); }
 vertex StuffOut stuffVertex(uint i [[vertex_id]], const device Stuff *v [[buffer(0)]], constant HandThing &t [[buffer(1)]], constant HandLight &l [[buffer(2)]]) {
-    StuffOut o; Stuff s = v[i]; o.at = (t.m * float4(float3(s.p), 1)).xyz; o.n = (t.m * float4(float3(s.n[0], s.n[1], s.n[2]) / 127.0, 0)).xyz; o.home = float3(s.p) * 1000; o.uv = s.uv; o.sky = s.more.x / 255.0; o.kind = s.kind; o.position = handClip(o.at, l); return o;
+    StuffOut o; Stuff s = v[i]; o.at = stuffAt(s, t); float4 n = float4(float3(s.n[0], s.n[1], s.n[2]) / 127.0, 0); o.n = mix((t.m * n).xyz, (t.upper * n).xyz, s.more.y / 255.0); o.home = float3(s.p) * 1000; o.uv = s.uv; o.sky = s.more.x / 255.0; o.kind = s.kind; o.position = handClip(o.at, l); return o;
 }
-vertex float4 stuffShadeVertex(uint i [[vertex_id]], const device Stuff *v [[buffer(0)]], constant HandThing &t [[buffer(1)]], constant HandLight &l [[buffer(2)]]) { return l.shade * (t.m * float4(float3(v[i].p), 1)); }
+vertex float4 stuffShadeVertex(uint i [[vertex_id]], const device Stuff *v [[buffer(0)]], constant HandThing &t [[buffer(1)]], constant HandLight &l [[buffer(2)]]) { return l.shade * float4(stuffAt(v[i], t), 1); }
 
 static float3 handAir(float3 w, float3 n, constant HandLight &l, constant RoomU &r, texturecube_array<half> probes, texture2d_array<half> air) {
     float3 e = l.even.rgb;
-    if (l.glowOut.w > 0) e += (reflection(w, n, uint(l.even.w), 1.0, r, probes) * 1.3 + 0.004) * l.glowOut.w;
+    if (l.glowOut.w > 0) e += (reflection(w, n, uint(l.even.w), 1.0, r, probes) * 0.55 + reflection(w, n, uint(l.even.w), 0.62, r, probes) * 0.75 + 0.004) * l.glowOut.w;   // the sharper one keeps the lamps' side and the dark side apart
     if (l.info.y > 0) {
         float2 uv = (w.xy - l.grid.xy) * l.grid.zw; float up = saturate((w.z - l.info.z - 0.7) / 1.9); float3 k = n * n; int side[3] = {n.x > 0 ? 0 : 1, n.y > 0 ? 2 : 3, n.z > 0 ? 4 : 5};
         for (int i = 0; i < 3; i++) e += l.info.y * k[i] * mix(float3(air.sample(smooth, uv, side[i]).rgb), float3(air.sample(smooth, uv, 6 + side[i]).rgb), up);
@@ -75,7 +76,7 @@ static float3 handAir(float3 w, float3 n, constant HandLight &l, constant RoomU 
 }
 static float handShade(float3 p, float3 n, constant HandLight &l, float2 at, depth2d<float> shade_) {
     float3 q = (l.shade * float4(p + n * 0.0011, 1)).xyz; float2 uv = float2(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5); float s = 0;
-    if (any(uv < 0.01) || any(uv > 0.99)) return 1;
+    if (any(uv < 0.01) || any(uv > 0.99) || q.z < 0 || q.z > 1) return 1;
     float a = fract(52.9829189 * fract(dot(at, float2(0.06711056, 0.00583715)))) * 6.2831853, wide = l.skin.w, hold = 0, some = 0;
     constexpr sampler raw(filter::nearest, address::clamp_to_edge);
     for (int k = 0; k < 6; k++) { float t = a + k * 2.4, r = sqrt((k + 0.5) / 6.0) * 9 * wide; float z = shade_.sample(raw, uv + r * float2(cos(t), sin(t))); if (z < q.z - 0.0015) { hold += q.z - z; some += 1; } }

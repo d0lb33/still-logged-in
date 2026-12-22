@@ -177,8 +177,8 @@ def hang(c):
         def hood(q, vv, s, x0):                            # stood up round the head and then thrown back
             L = HOODL; a = np.clip(q, 0, L) / L * np.pi * 0.93; over = ramp(vv, 0.20, 0.33); rr = 0.090 + 0.035 * np.sin(np.pi * np.clip(vv / 0.34, 0, 1)); x = s * (rr * np.sin(a) * (1 - over) + x0 * ramp(vv + np.maximum(-q, 0), 0.02, 0.10)); y = 0.010 + rr * 0.95 * np.cos(a) + np.maximum(-q, 0); z = np.minimum(vv, 0.28 + 0.3 * (vv - 0.28)); base = HPS - 0.004 - 0.028 * (1 - np.cos(a)); th = 2.65 * ramp(vv, 0.0, 0.09); dy = y - 0.085
             return np.stack([x, 0.085 + dy * np.cos(th) + z * np.sin(th) + 0.02 * ramp(vv, 0, 0.09), base + 0.03 * ramp(vv, 0, 0.09) - dy * np.sin(th) + z * np.cos(th)], 1)
-        for n, s in (("L", 1), ("R", -1)): m = c.of("hood" + n); X[m] = hood(-u[m] * s, v[m], s, 0.045)
-        m = c.of("hoodM"); top = c.P["hoodR"]["top"][::-1]; l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(top, axis=0), axis=1))]; q, vv = (np.interp(v[m], l, top[:, k]) for k in (0, 1)); Y = hood(q, vv, 1, 0.045); X[m] = np.c_[-u[m] * 0.9, Y[:, 1:]]
+        for n, s in (("L", 1), ("R", -1)): m = c.of("hood" + n); X[m] = hood(-u[m] * s, v[m], s, 0.062)
+        m = c.of("hoodM"); top = c.P["hoodR"]["top"][::-1]; l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(top, axis=0), axis=1))]; q, vv = (np.interp(v[m], l, top[:, k]) for k in (0, 1)); Y = hood(q, vv, 1, 0.062); X[m] = np.c_[-u[m] * 0.9, Y[:, 1:]]
     elif c.name == "shirt":
         for p, b in (("front", False), ("back", True)): trunk(p, b, 0.182, 0.128, HPS + 0.002, 0.016)
         m = c.of("band"); L = np.ptp(u[m]); a = u[m] / L * 2 * np.pi; X[m] = np.stack([-0.084 * np.sin(a), 0.004 + 0.070 * np.cos(a), HPS - 0.018 - 0.020 * (1 - np.cos(a)) + v[m]], 1)
