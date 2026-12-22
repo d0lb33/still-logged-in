@@ -1,4 +1,4 @@
-"""A FaceKit head for the phone. /opt/miniconda3/bin/python3 people_export/face.py NAME [IN] [OUT] [skip=maps]
+"""A FaceKit head for the phone. /opt/miniconda3/bin/python3 people_export/face.py NAME [IN] [OUT] [skip=maps] [shirt=off]
 Reads NAME_kit, _hair, _cast and the skin pictures from IN (default build/people and art/people), writes OUT (default build/faces/NAME): face.bin, face.json and the skin as KTX with every size in it.
 
 The game bends the small mesh of 24,000 points and makes the fine one from it with fixed weights, so the fine normals are right for any mixture of shapes."""
@@ -118,7 +118,8 @@ def main():
     # ---- soft shade: what every point sees of the space round it
     L = clib("vis"); nd = 256; i = np.arange(nd) + 0.5; ph = np.arccos(1 - 2 * i / nd); th = np.pi * (1 + 5**0.5) * i; dirs = np.ascontiguousarray(np.stack([np.cos(th) * np.sin(ph), np.sin(th) * np.sin(ph), np.cos(ph)], 1), f32)       # their space, y forward
     hide_t, hide_v, o_ = [], [], 0
-    fi = tris(cast["face_F"]); ne = tris(cast["neck_F"]); hide_v = [cast["face_V"], cast["tee_V"]]; hide_t = [fi, ne, tris(cast["tee_F"]) + len(cast["face_V"])]
+    fi = tris(cast["face_F"]); ne = tris(cast["neck_F"]); hide_v = [cast["face_V"]]; hide_t = [fi, ne]
+    if "shirt=off" not in sys.argv and NAME != "sam": hide_v.append(cast["tee_V"]); hide_t.append(tris(cast["tee_F"]) + len(cast["face_V"]))      # shirt=off: somebody whose body brings a collar of its own; the bust's would leave a black band on the neck
     from eye import shapes; import eye as EY
     balls = []
     for q in "LR": x, y, z_, r = cast["eye" + q]; EY.R = r - 0.15; (vi, fi_), (vo, fo) = EY.shapes(48); balls.append((vo, fo, np.array([x, y, z_]), r)); hide_t.append(tris(fo) + sum(len(v) for v in hide_v)); hide_v.append(vo + [x, y, z_])
