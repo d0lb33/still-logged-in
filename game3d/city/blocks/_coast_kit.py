@@ -306,7 +306,7 @@ def garden(w, d, door, seed=0, wall="Dressed stone", h=0.72, gate_=True, hedge_=
     r = random.Random(f"garden{seed}")
     F.wall_strip(w, h, m=wall, cap="Concrete", thick=0.24, gaps=[(door - 0.55, door + 0.55)], piers=2.6, seed=seed)
     if gate_:
-        F.gate(0.98, 0.95, x=door, y=0.12, kind="iron", open_=r.choice((0, 8, 34)), posts=False, seed=seed)
+        F.gate(0.98, 0.95, x=door, y=0.12, kind="iron", open_={0: 74, 8: 80, 34: 86}[r.choice((0, 8, 34))], posts=False, seed=seed)
     s = F.Soup(f"garden{seed}")
     for a, b in ((0.05, door - 0.62), (door + 0.62, w - 0.05)):
         if b - a > 0.3:

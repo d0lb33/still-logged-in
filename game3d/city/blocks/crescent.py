@@ -22,7 +22,7 @@ specs = []
 for i, (wall, n) in enumerate(look):
     specs.append(dict(w=W, style="stucco", floors=n, seed=200 + i, wall=wall, roof="mansard" if n == 4 else "flat", stoop=0.72, shutters=0, balcony=0, quoins=False, dish=0, bays=3,
                       lit=0.0 if i == EMPTY else 0.42, porch=0 if i == EMPTY else 1, side="Brick common", door=("Paint dark", "Paint colour", "Verdigris")[i % 3], roofs=("chimney", "vents") if n == 5 else ("chimney",)))
-row = terrace(sea, 13.0, specs, back=SET, d=10.4, ends=(True, high(4)))
+row = terrace(sea, 13.0, specs, back=SET, d=10.4, ends=(True, True))
 for i, h in enumerate(row):
     w, door = h["w"], h["doors"][0]
     with house(h):
@@ -79,9 +79,9 @@ with tf(cor):                                                   # a slated hat o
                 F.dormer(0, 0, 0.75, 1.15, 0.9, "Paint cream", "round", q == 250, "Paint cream")
 tn = 180 - ((exc.yaw - sea.yaw(sea.length, 0.1)) % 360)
 with sea.at(sea.length - 12.0, soft=0.05):
-    nor = F.corner_building(12.0, 12.0, tn, 4, "stucco", 22, cut=2.6, ground="doors", side_ground="doors", depth=9.5, wall="Stucco cream", side="Brick common", lit=0.4, ends=(True, high(3)), shutters=0, balcony=0, dish=0, porch=1)
+    nor = F.corner_building(12.0, 12.0, tn, 4, "stucco", 22, cut=2.6, ground="doors", side_ground="doors", depth=9.5, wall="Stucco cream", side="Brick common", lit=0.4, ends=(True, True), shutters=0, balcony=0, dish=0, porch=1)
 with exc.at(exc.length - 12.0):
-    sw = F.corner_building(12.0, 13.0, 90, 4, "loft", 23, cut=2.4, ground="doors", side_ground="shops", wall="Brick red", side="Brick common", lit=0.35, room="home", fire=0, ends=(high(3), True))
+    sw = F.corner_building(12.0, 13.0, 90, 4, "loft", 23, cut=2.4, ground="doors", side_ground="shops", wall="Brick red", side="Brick common", lit=0.35, room="home", fire=0, ends=(True, True))
 sf = corner(exc, exc.length - 12.0, sw, [("chemist", dict(state="closed", seed=231, sign="painted")), ("bakery", dict(state="shuttered", seed=232, sign="painted"))])
 
 # ---------------------------------------------------------------- Exchange
@@ -137,9 +137,9 @@ ring = [(cx + 2.9 * math.cos(t), cy + 2.9 * math.sin(t)) for t in np.linspace(0,
 floor(ring, "Paving", 0.075)
 floor([(cx - 0.75, 160.3), (cx + 0.75, 160.3), (cx + 0.75, cy - 2.6), (cx - 0.75, cy - 2.6)], "Paving", 0.07)
 floor([(cx + 2.7, cy - 0.7), (194.0, 163.6), (194.4, 164.9), (cx + 2.7, cy + 0.7)], "Paving", 0.07)
-with near(35):                                                 # long grass where the mower cannot get, along the edge of the flags
-    S.grass_tufts([(x + (x - cx) * 0.03, y + (y - cy) * 0.03, G + 0.05) for x, y in ring[2:-3]], 0.32, 3)
-    S.grass_tufts([(cx + 2.8, cy + 0.85, G + 0.05), (194.3, 165.05, G + 0.05)], 0.5, 4); S.grass_tufts([(cx - 0.85, 162.2, G + 0.05), (cx - 0.85, cy - 2.7, G + 0.05)], 0.4, 5)
+with near(35):                                                 # long grass where the mower cannot get, at the foot of the hedges
+    S.grass_tufts([(163.72, 162.6, G + 0.05), (163.72, 170.8, G + 0.05)], 0.4, 3); S.grass_tufts([(163.72, 173.4, G + 0.05), (163.72, 182.0, G + 0.05)], 0.4, 4)
+    S.grass_tufts([(cx + 1.8, 161.72, G + 0.05), (200.0, 161.72, G + 0.05)], 0.6, 5)
 with at(cx, cy, G + 0.07):
     s = F.Soup("sundial")
     s.lathe("Dressed stone", 0, 0, [(0.62, 0), (0.62, 0.12), (0.46, 0.14), (0.46, 0.26), (0.26, 0.32), (0.17, 0.46), (0.21, 0.70), (0.16, 0.96), (0.27, 1.06), (0.34, 1.10), (0.34, 1.17), (0.0, 1.18)], 12)
@@ -149,8 +149,8 @@ with at(cx, cy, G + 0.07):
 iron([(162.6, 160.3), (cx - 0.85, 160.3)], 1.35, 0.15, 71)
 iron([(cx + 0.85, 160.3), (201.9, 160.3), (201.9, 161.4)], 1.35, 0.15, 72)
 with at(cx, 160.18, G):
-    F.gate(1.64, 1.5, x=0, y=0.12, kind="iron", open_=0, seed=77)
-S.hedge([(163.4, 161.3), (cx - 1.3, 161.3)], 1.25, 0.7); S.hedge([(cx + 1.3, 161.3), (200.6, 161.3)], 1.15, 0.7); S.hedge([(163.3, 162.2), (163.3, 183.0)], 1.5, 0.7)
+    F.gate(1.64, 1.5, x=0, y=0.12, kind="iron", open_=78, seed=77)
+S.hedge([(163.4, 161.3), (cx - 1.3, 161.3)], 1.25, 0.7); S.hedge([(cx + 1.3, 161.3), (200.6, 161.3)], 1.15, 0.7); S.hedge([(163.3, 162.2), (163.3, 171.2)], 1.5, 0.7); S.hedge([(163.3, 172.9), (163.3, 183.0)], 1.4, 0.7)
 for x, y, h_, k in ((167.0, 178.0, 9.0, 3), (184.5, 165.8, 8.2, 5)):
     with at(x, y, G + 0.03):
         S.tree(("plane", "lime")[k % 2], h_, k)
@@ -181,6 +181,8 @@ car("hatch", 212.0, 155.42, -91.2, RED)
 loose("bin", *exc.point(29.6)); loose("sign", *park.point(5.0)); loose("bag", *sea.point(52.0, 1.0))
 
 # ---------------------------------------------------------------- pictures
+with at(*to_wall(159.2, 173.6, 90, 3.0), G, 90):                 # the back of the flats, seen through the hedge
+    wall_lamp(0, 2.9, cold=True, watts=200)
 shot("tip", (253, 142.5, 1.5), (231, 163, 10), 20)
 shot("curve", sea.eye(4, 12.5, 1.35), tuple(sea.point(50, 2)) + (6.5,), 22)
 shot("curve2", sea.eye(100, 11.5, 1.35), tuple(sea.point(56, 2)) + (6.5,), 24)
@@ -195,6 +197,8 @@ shot("north", (143, 228, 1.5), (156, 212, 7), 22)
 shot("exchange", (140.5, 214, 1.5), (150, 186, 5), 22)
 shot("inside", (166.5, 164.0, 1.76), (182, 175, 2.6), 20)
 shot("door", sea.eye(57.6, 0.9, 1.7), tuple(sea.point(53.4, 2.7)) + (2.0,), 22)
+shot("westend", sea.eye(97.0, 3.0, 1.7), tuple(sea.point(88.0, 4.5)) + (3.2,), 22)
+shot("strip", (168.0, 173.5, 1.76), (160.5, 171.6, 1.5), 22)
 shot("above", (262, 214, 58), (196, 182, 2), 30)
 shot("hill", (150, 268, 42), (180, 190, 2), 28)
 shot("top", (191, 188, 110), (191, 188.5, 0), 40)

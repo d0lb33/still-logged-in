@@ -17,7 +17,7 @@ high = lambda n: 4 + 3.3 * (n - 1)
 s0 = exc.length - 13.4
 a = 180 - ((sea.yaw(0, 0.1) - exc.yaw) % 360)
 with exc.at(s0):
-    pub = F.corner_building(13.4, 12.4, a, 3, "stucco", 4, cut=2.6, ground="doors", side_ground="shops", ends=(high(3), high(4)), wall="Stucco blue", side="Brick common", lit=0.45, dish=0, balcony=0, shutters=0)
+    pub = F.corner_building(13.4, 12.4, a, 3, "stucco", 4, cut=2.6, ground="doors", side_ground="shops", ends=(True, True), wall="Stucco blue", side="Brick common", lit=0.45, dish=0, balcony=0, shutters=0)
 pf = corner(exc, s0, pub, [("bar", dict(name="THE HALF FATHOM", state="open", seed=5, sign="painted", depth=0)), ("bar", dict(name="ALES & STOUT", state="shuttered", seed=8))])
 with pf(pub["sides"][1]):
     with at(1.85, 0, 0):
@@ -259,6 +259,8 @@ for y, n, c in ((8.5, "sedan", NAVY),):    # Exchange, facing north
     car(n, 144.93 + rng.uniform(-0.05, 0.05), y, 180 + rng.uniform(-1.5, 1.5), c)
 
 # ---------------------------------------------------------------- pictures
+with at(*to_wall(168.4, 22.2, 0, 2.35), G):                      # the yard behind the pub: one lamp on the back of the lock-ups
+    wall_lamp(0, 2.2, cold=False, watts=1000)
 shot("pub", (142.5, -10.5, 1.5), (156, 6, 4.2), 24)
 shot("bend", sea.eye(-2, 11.5, 1.35), tuple(sea.point(40, 0)) + (6,), 24)
 shot("bend2", sea.eye(36, 11.5, 1.35), tuple(sea.point(74, -1)) + (6.5,), 24)
@@ -272,6 +274,8 @@ shot("lantern2", (143, 62, 1.5), (166, 52, 6), 22)
 shot("lane", (151.5, 30.6, 1.76), (175, 30, 2.4), 22)
 shot("lane2", (201.6, 50, 1.76), (196, 28, 3), 20)
 shot("exchange", (140.5, 48, 1.5), (149.5, 24, 5), 22)
+shot("pubback", (166.5, 19.5, 1.76), (159.0, 13.2, 2.6), 20)
+shot("gardens", sea.eye(33.5, 1.8, 1.7), tuple(sea.point(38.0, 1.5)) + (1.1,), 24)
 shot("above", (252, -34, 62), (192, 28, 2), 30)
 shot("above2", (150, 100, 58), (192, 28, 2), 28)
 shot("top", (195, 26, 120), (195, 26.5, 0), 40)

@@ -23,7 +23,7 @@ def wall_to(a, b_, h=2.1, m="Brick common", gaps=(), seed=0, **kw):
 
 # ================================================================ the flats
 with exc.at(exc.length - 12.0):
-    sw = F.corner_building(12.0, 14.0, 90, 4, "tenement", 41, cut=2.4, ground="doors", side_ground="shops", wall="Brick red", side="Brick common", lit=0.35, fire=0, dish=0, ends=(True, high(3)))
+    sw = F.corner_building(12.0, 14.0, 90, 4, "tenement", 41, cut=2.4, ground="doors", side_ground="shops", wall="Brick red", side="Brick common", lit=0.35, fire=0, dish=0, ends=(True, True))
 corner(exc, exc.length - 12.0, sw, [("corner grocery", dict(state="open", seed=411, sign="painted", awning="green", depth=0)), ("tailor", dict(state="shuttered", seed=412)), ("empty shop", dict(state="empty", seed=413))])
 with lan.at(14.2):
     l1 = F.building(13.6, 10.0, 3, "office60", 42, ground="shops", spandrel="Stucco blue", side="Brick common", left=False, right=False, lit=0.35, room="home", roofs=("aerial", "vents"))
@@ -33,7 +33,7 @@ for i, (x0, x1) in enumerate(l1["bays"]):
 with lan.at(27.8):
     l2 = F.building(13.2, 10.0, 4, "mill", 43, ground="doors", wall="Brick red", side="Brick common", left=high(3), right=True, lit=0.35, room="home", fire=0, hoist=False)
 with park.at(park.length - 13.0):
-    nw = F.corner_building(13.0, 12.0, 90, 4, "stucco", 44, cut=2.6, ground="doors", side_ground="doors", wall="Stucco red", side="Brick common", lit=0.35, dish=0, balcony=0, shutters=0, ends=(high(3), True), porch=1)
+    nw = F.corner_building(13.0, 12.0, 90, 4, "stucco", 44, cut=2.6, ground="doors", side_ground="doors", wall="Stucco red", side="Brick common", lit=0.35, dish=0, balcony=0, shutters=0, ends=(True, True), porch=1)
 with park.at(park.length - 13.0 - 14.0):
     p1 = F.building(14.0, 10.0, 3, "deco", 45, ground="doors", wall="Stucco cream", side="Brick common", left=True, right=False, lit=0.35, roofs=("aerial", "vents"))
 with park.at(park.length - 27.0 - 13.6):
@@ -162,10 +162,13 @@ with at(149.35, 113.9, G):                                      # the office: gl
     with s.turn(0, 6.9, 0, -90):
         s.wall("Stucco cream", 0, 6.9, 0, 3.3, [(4.4, 6.5, 0.75, 2.45, 0)]); F.window(s, 5.45, 0.75, 2.1, 1.7, kind="fixed", lit=True, room="office", depth=0.08, plain=True)
     s.add("Stucco cream", [(3.5, 6.9, 0), (0, 6.9, 0), (0, 6.9, 3.3), (3.5, 6.9, 3.3)], [(0, 1, 2, 3)])
+    s.box("Stucco cream", 3.42, 3.66, 0.01, 0.72, 0, 3.3, "")      # the return between the office and the first room
     s.box("Tar roof", -0.1, 3.6, -1.3, 6.95, 3.3, 3.5, ""); s.box("Verdigris", -0.13, 3.63, -1.35, -1.3, 3.24, 3.56, "")
     s.flush("Office")
     shops.neon_sign("OFFICE", 0.24, 2.68, "teal", y=-0.03)
     light("area", (1.8, -0.6, 3.2), (1.0, 0.78, 0.52), 260, "night", 2.4, (1.8, -1.2, 0), size_y=0.8, name="Office light")
+with at(194.6, 88.4, G):                                        # the blind end of the east wing, over the way through to the rides
+    wall_lamp(0, 3.0, cold=False, watts=220)
 # the court
 floor([(149.2, 84.6), (189.8, 84.6), (189.8, 113.0), (149.2, 113.0)], "Wet tar", 0.02)
 ramp(146.0, 103.4, -90, 6.4)
@@ -381,7 +384,7 @@ with lan.at(Lx(197.2)):
     dodgems()
 with lan.at(Lx(190.5)):                                         # the back way in, beside the flats
     F.wall_strip(6.4, 2.4, m="Brick common", gaps=[(1.3, 5.1)], seed=11)
-    F.gate(3.7, 2.4, x=3.2, y=0.12, kind="sheet", open_=0, seed=12)
+    F.gate(3.7, 2.4, x=3.2, y=0.12, kind="sheet", open_=64, seed=12)
 
 # ================================================================ Ocean Park
 floor([(197.0, 88.0), (224.0, 88.0), (224.0, 86.6), tuple(sea.point(16.6, 0.4)), tuple(sea.point(24, 0.4)), tuple(sea.point(34, 0.4)), tuple(sea.point(45, 0.4)), tuple(sea.point(60, 0.4)), (243.6, 139.4), (197.0, 139.4)], "Wet tar", 0.02)
@@ -416,8 +419,8 @@ with at(0, 0, G):
     iron([(243.3, 139.72), (224.6, 139.72)], 1.95, 0.17, 91, reach=42, stays=2.0)
 with park.at(244.12 - 208.6):                                   # a fence of sheet along Park Road, and the lorry gate
     F.wall_strip(11.6, 2.4, m="Corrugated", cap="Old timber", gaps=[(5.6, 9.8)], piers=2.4, thick=0.12, seed=21)
-    F.gate(4.1, 2.4, x=7.7, y=0.10, kind="sheet", open_=0, seed=22)
-wall_to((197.05, 84.9), (197.05, 121.0), 2.5, "Corrugated", seed=23, thick=0.12, cap="Old timber")
+    F.gate(4.1, 2.4, x=7.7, y=0.10, kind="sheet", open_=71, seed=22)
+wall_to((197.05, 84.9), (197.05, 121.0), 2.5, "Corrugated", gaps=[(0.5, 2.3)], seed=23, thick=0.12, cap="Old timber")
 wall_to((197.05, 121.0), (197.05, 139.6), 2.5, "Corrugated", seed=24, thick=0.12, cap="Old timber")
 with park.at(244.12 - 224.2):                                   # the back of the ghost train: painted boards along the pavement
     s = F.Soup("ghost back"); s.box("Old timber", 0, 15.4, 0, 0.12, 0, 4.4, "k"); s.box("Dressed stone", 0, 15.4, -0.05, 0.02, 0, 0.3, "k")
@@ -487,6 +490,10 @@ shot("lantern", (190, 63.4, 1.5), (218, 72, 4), 22)
 shot("park", (226, 147.6, 1.5), (208, 134, 6), 20)
 shot("park2", (258, 150.0, 1.5), (234, 124, 7), 24)
 shot("exchange", (140.5, 142.5, 1.5), (151, 118, 5), 22)
+shot("back", (194.2, 66.2, 1.6), (194.6, 80, 2.0), 22)
+shot("gap", (194.2, 82.6, 1.76), (206, 92.5, 3.4), 20)
+shot("lorry", (201.2, 146.2, 1.6), (208, 118, 4.0), 22)
+shot("rear", (174.0, 82.8, 1.76), (161, 81.6, 2.6), 20)
 shot("above", (286, 78, 56), (216, 106, 2), 28)
 shot("top", (199, 105.5, 125), (199, 106, 0), 40)
 exec(os.environ.get("EXTRA", ""))
