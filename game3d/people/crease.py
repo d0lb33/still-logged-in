@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent)); from head import A, ease, smooth
 WHERE = dict(brow=("browInnerUp", "browOuterUp"), frown=("browDown",), eye=("cheekSquint", "eyeSquint", "eyeBlink"), mouth=("mouthSmile", "cheekSquint"))
 
 
-def make(name="sam", size=2048):
+def make(name, size=2048):
     from scipy.ndimage import gaussian_filter1d; from scipy.spatial import cKDTree
     d = np.load(OUT / f"{name}_head.npz"); at, i = raster(d["FT"], d["UV"], d["VU"], size, size); on = i >= 0; S = Field(at, on); x, f, z = np.abs(at[:, 0]), at[:, 1], at[:, 2]; VU = d["VU"][np.unique(d["FT"])]; tree = cKDTree(VU); rng = np.random.default_rng(PEOPLE[name]["seed"] + 70); deep = 0.7 + 0.8 * PEOPLE[name]["age"]
     def paint(lines):
@@ -32,4 +32,4 @@ def weights(w):
     g = lambda n: 0.5 * (w.get(n + "_L", 0.0) + w.get(n + "_R", 0.0)); c = lambda v: float(min(1.0, max(0.0, v))); return dict(brow=c(0.8 * g("browInnerUp") + 0.5 * g("browOuterUp")), frown=c(g("browDown") + 0.35 * g("browInnerUp")), eye=c(0.8 * g("cheekSquint") + 0.6 * g("eyeSquint") + 0.25 * g("eyeBlink") + 0.5 * g("mouthSmile")), mouth=c(g("mouthSmile") + 0.4 * g("cheekSquint") + 0.3 * g("mouthFrown") + 0.3 * g("mouthStretch")))
 
 
-if __name__ == "__main__": make((sys.argv[1:] or ["sam"])[0])
+if __name__ == "__main__": make(sys.argv[1])

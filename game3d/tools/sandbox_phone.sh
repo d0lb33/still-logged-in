@@ -7,7 +7,7 @@ if [ -z "${SAME:-}" ]; then
   rm -rf $o/src $o/res $o/App $o/shaders; mkdir -p $o/src $o/res/{people,cast,voice} $o/App $o/shaders/people_export
   cp -Rc Engine $o/src/Engine; cp people_export/*.h $o/shaders/people_export/
   if [ -d build/visage/Engine ]; then cp build/visage/Engine/* $o/src/Engine/; cp build/visage/people_export/*.h $o/shaders/people_export/ 2>/dev/null || true; fi
-  rm -f $o/src/Engine/Hands* $o/src/Engine/sounds.json; mkdir $o/src/Sandbox; cp Sandbox/Stage.swift Sandbox/*.metal $o/src/Sandbox/; cp Slice/Lips.swift SandboxPhone/App.swift $o/src/
+  rm -f $o/src/Engine/sounds.json; mkdir $o/src/Sandbox; cp Sandbox/Stage.swift Sandbox/*.metal $o/src/Sandbox/; cp Slice/Lips.swift SandboxPhone/App.swift $o/src/
   mkdir -p $o/shaders/Engine; mv $o/src/Engine/*.metal $o/src/Engine/*.h $o/shaders/Engine/; mv $o/src/Sandbox/*.metal $o/shaders/Engine/
   for f in packs/people/*/face.json build/visage/*/face.json build/faces/*/face.json; do
     d=$(dirname "$f"); n=$(basename "$d"); [ -f "$d/face.bin" ] || continue

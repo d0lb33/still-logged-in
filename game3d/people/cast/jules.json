@@ -145,6 +145,19 @@
    "foot": 0.045,
    "toes": 9,
    "shoulder": 4.0
+  },
+  "tall": 1.75,
+  "cloth": "fine",
+  "hands": "jules",
+  "build": {
+   "wide": 0.945,
+   "arm": 0.15,
+   "leg": 0.1,
+   "trunk": 0.075,
+   "waist": 0.05,
+   "deep": 0.055,
+   "belly": 0.0,
+   "roomy": 1.0
   }
  }
 }
