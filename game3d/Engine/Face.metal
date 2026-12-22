@@ -26,17 +26,35 @@ struct FaceU {
 };
 struct Stencil { ushort i; packed_half3 w; };
 struct Delta { packed_short3 d; ushort s; };
-struct Rig { float4 turn; float4 pivot; float4 shift; };                    // a quaternion, where the neck bends, where the head has gone
+struct Grab { float4 at; float4 out; float4 pull; };                        // where a finger holds the skin, w = how far round it moves; which way out is; how far it is pulled
+struct Rig { float4 turn; float4 pivot; float4 shift; float4 ball[2]; float4 ahead[2]; Grab grab[2]; };                    // a quaternion, where the neck bends, where the head has gone
 struct Posed { float4 p; float4 n; float4 t; };                             // w: how much the skin is stretched; light inside the mouth; -
 struct Fixed { packed_float2 uv; half sh[9]; packed_uchar4 more; packed_char2 hand; };
 static float3 spin(float4 q, float3 v) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 static float3 rows(constant float4 *m, float3 d) { return float3(dot(m[0].xyz, d), dot(m[1].xyz, d), dot(m[2].xyz, d)); }
 
 // ---------------------------------------------------------------- shapes, neck, fine mesh
+// How far a point lies outside the eye: the ball, and the bulge of the clear skin on its front (people/eye.py, shapes).
+static float eyeGap(float3 d, float3 ahead, float R, thread float3 &up) {
+    float3 e = d - ahead * (sqrt(R * R - 3.6e-5) - 0.004984); float a = length(d), b = length(e);
+    if (b - 0.0078 < a - R) { up = e / max(b, 1e-6); return b - 0.0078; }
+    up = d / max(a, 1e-6); return a - R;
+}
 kernel void faceBend(uint i [[thread_position_in_grid]], const device float4 *rest [[buffer(0)]], const device uint *first [[buffer(1)]], const device Delta *d [[buffer(2)]],
                      constant float *w [[buffer(3)]], constant Rig &r [[buffer(4)]], device float4 *out [[buffer(5)]]) {
     float3 p = rest[i].xyz;
     for (uint k = first[i]; k < first[i + 1]; k++) { float a = w[d[k].s]; if (a != 0) p += a * (0.05 / 32767.0) * float3(short3(d[k].d)); }
+    // skin under a finger goes with it, and less and less of what is round it; what lies behind it, teeth and bone, stays
+    for (int k = 0; k < 2; k++) if (r.grab[k].at.w > 0) {
+        float3 d = rest[i].xyz - r.grab[k].at.xyz; float in = min(dot(d, r.grab[k].out.xyz), 0.0);
+        float f = saturate(1 - (dot(d, d) + in * in * 3) / (r.grab[k].at.w * r.grab[k].at.w));
+        p += r.grab[k].pull.xyz * f * f * saturate(rest[i].w * 1.5);
+    }
+    // a lid runs over the eye, not through it: no deeper than it lies on the open eye, wherever the eye looks
+    for (int k = 0; k < 2; k++) if (r.ball[k].w > 0 && distance(rest[i].xyz, r.ball[k].xyz) < 0.028) {
+        float3 up; float open = eyeGap(rest[i].xyz - r.ball[k].xyz, normalize(float3(k == 0 ? 0.035 : -0.035, -1, 0)), r.ball[k].w, up), now = eyeGap(p - r.ball[k].xyz, r.ahead[k].xyz, r.ball[k].w, up);
+        p += up * max(min(open, 0.0005) - now, 0.0);
+    }
     float h = rest[i].w;
     float4 q = normalize(mix(float4(0, 0, 0, 1), r.turn, h));
     out[i] = float4(r.pivot.xyz + spin(q, p - r.pivot.xyz) + r.shift.xyz * h, 1);

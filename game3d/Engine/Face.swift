@@ -58,7 +58,9 @@ private struct FaceU {
     var back = (V4(), V4(), V4()), out = (V4(), V4(), V4()), ball = (V4(), V4()), gaze = (V4(), V4(), V4(), V4(), V4(), V4())
     var iris = V4(), fold = V4(), info = V4(), lens = (V4(), V4()), lensUp = V4(), probe = V4(), inside = V4(), sheer = V4()
 }
-private struct FaceRig { var turn = V4(0, 0, 0, 1), pivot = V4(), shift = V4() }
+private struct FaceRig { var turn = V4(0, 0, 0, 1), pivot = V4(), shift = V4(), ball = (V4(), V4()), ahead = (V4(), V4()), grab = (FaceGrab(), FaceGrab()) }
+/// A finger that holds the skin, in the head's own space at rest: where, w = how far round it the skin moves; which way out is; how far it is pulled.
+struct FaceGrab { var at = V4(), out = V4(), pull = V4() }
 private struct Lobe { var way = V4(), color = V4() }
 private struct AirU { var lobe = (Lobe(), Lobe(), Lobe(), Lobe(), Lobe(), Lobe(), Lobe(), Lobe()), even = V4(), count = V4(), grid = V4(), at = V4() }
 private struct HairU { var first: UInt32 = 0, points: UInt32 = 0, count: UInt32 = 0, k: UInt32 = 0, thick = V4(), what = V4(), dye = V4() }
@@ -163,6 +165,8 @@ final class FaceModel {
     /// Draws whatever else can stand between a lamp and the face. The matrix takes points of the person's space.
     var occluders: ((MTLRenderCommandEncoder, float4x4) -> Void)?
     var quality = FaceQuality()
+    /// Two fingers at most; one with no reach holds nothing.
+    var grabs = (FaceGrab(), FaceGrab())
     var glasses = true, shirt = true
     /// Dioptres of the glasses; nought for window glass.
     var strength: Float = -1.75
@@ -312,7 +316,24 @@ final class FaceModel {
     /// How far a shape goes, counted from the face at rest: some people hold their lids lower than others.
     private func eased(_ i: Int) -> Float { resting.isEmpty ? weights[i] : resting[i] + weights[i] * (1 - resting[i]) }
     private var resting: [Float] = []
+    private var ahead = (V4(0, -1, 0, 0), V4(0, -1, 0, 0))          // where each eye points, in the head
     private func w2(_ n: String) -> Float { (w(n + "_L") + w(n + "_R")) / 2 }
+
+    /// From the head at rest to the world, as it was last drawn.
+    var placed: float4x4 { headPlace }
+    /// Where a look from `eye` along `way` first meets the skin of the head, in the head's own space at rest.
+    func meets(_ eye: V3, _ way: V3) -> V3? {
+        let inv = headPlace.inverse, o = (inv * V4(eye, 1)).xyz, d = simd_normalize((inv * V4(way, 0)).xyz)
+        let p = (data.contents() + at["cage"]!).assumingMemoryBound(to: V4.self)
+        var best: Float = .infinity
+        for i in 0..<file.cage where p[i].w > 0.55 {
+            let q = p[i].xyz - o, t = simd_dot(q, d)
+            if t > 0.02, t < best, simd_length_squared(q - d * t) < 0.0055 * 0.0055 { best = t }
+        }
+        return best < .infinity ? o + d * best : nil
+    }
+    /// The middle of the nearer eye: skin near it has less to give.
+    func eyeNear(_ p: V3) -> Float { file.balls.map { simd_distance($0.at, p) }.min() ?? 1 }
 
     /// What this takes just now, in bytes.
     var memory: Int { ([data, cagePosed, posed, lids, sh] + ring).reduce(0) { $0 + $1.allocatedSize } + [dark, gathered, half, metric, cabin].reduce(0) { $0 + ($1?.allocatedSize ?? 0) } + skin.values.reduce(0) { $0 + $1.bytes } }
@@ -360,7 +381,8 @@ final class FaceModel {
         for i in 0..<min(2, file.balls.count) {
             let q = i == 0 ? "_L" : "_R", s: Float = i == 0 ? 1 : -1
             let yaw = 34 * (w("eyeLookOut" + q) - w("eyeLookIn" + q)) * s + 2 * s + gaze.x, up = 27 * w("eyeLookUp" + q) - 30 * w("eyeLookDown" + q) + gaze.y
-            let m = r * float3x3(simd_quatf(angle: yaw * .pi / 180, axis: V3(0, 0, 1)) * simd_quatf(angle: -up * .pi / 180, axis: V3(1, 0, 0)))
+            let own = float3x3(simd_quatf(angle: yaw * .pi / 180, axis: V3(0, 0, 1)) * simd_quatf(angle: -up * .pi / 180, axis: V3(1, 0, 0))), m = r * own
+            if i == 0 { ahead.0 = V4(-own.columns.1, 0) } else { ahead.1 = V4(-own.columns.1, 0) }
             let p = V4((headPlace * V4(file.balls[i].at, 1)).xyz, file.balls[i].r)
             if i == 0 { u.ball.0 = p; (u.gaze.0, u.gaze.1, u.gaze.2) = (V4(m.columns.0, 0), V4(m.columns.1, 0), V4(m.columns.2, 0)) }
             else { u.ball.1 = p; (u.gaze.3, u.gaze.4, u.gaze.5) = (V4(m.columns.0, 0), V4(m.columns.1, 0), V4(m.columns.2, 0)) }
@@ -430,6 +452,8 @@ final class FaceModel {
         o.copyMemory(from: &u, byteCount: MemoryLayout<FaceU>.stride)
         let to = (o + Self.wAt).assumingMemoryBound(to: Float.self); for i in 0..<min(weights.count, 128) { to[i] = eased(i) }
         var rig = FaceRig(turn: turn.vector, pivot: V4(file.pivot, 0), shift: V4(shift, 0))
+        if file.balls.count > 1 { rig.ball = (V4(file.balls[0].at, file.balls[0].r - 0.00009), V4(file.balls[1].at, file.balls[1].r - 0.00009)); rig.ahead = ahead }
+        rig.grab = grabs
         (o + Self.rigAt).copyMemory(from: &rig, byteCount: MemoryLayout<FaceRig>.stride)
         (o + Self.airAt).copyMemory(from: &air, byteCount: MemoryLayout<AirU>.stride)
 
