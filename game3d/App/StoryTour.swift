@@ -12,6 +12,8 @@ extension Tour {
             try? FileManager.default.createDirectory(at: Slice.file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? JSONEncoder().encode(s).write(to: Slice.file)
         }
+        if from == "rooms" { runRooms(); return }
+        if from == "walk" { await runWalk(); return }
         if from == "visit" {                                                       // from "Explore the city", through the doors and out again
             stage.enterCity()
             while stage.city == nil { try? await Task.sleep(for: .milliseconds(50)) }
@@ -27,8 +29,7 @@ extension Tour {
         s.log = { print(String(format: "%6.1f %@", clock, $0)) }
         func tick(_ t: Thumbs = Thumbs()) async {
             let dt: Float = 1 / 30
-            s.update(dt); clock += Double(dt)
-            if stage.act == .city { stage.city?.update(dt, t, g.settings) } else { g.update(dt, t) }
+            stage.advance(dt, t); clock += Double(dt)
             await Task.yield(); await Task.yield()
             if Int(clock * 30) % 12 == 0 { try? await Task.sleep(for: .milliseconds(2)) }
             if let h = s.hint, h != said { said = h; print(String(format: "%6.1f   > %@", clock, h)) }
@@ -40,6 +41,7 @@ extension Tour {
             return true
         }
         func snap(_ name: String) async {
+            print(String(format: "%6.1f   [%@: graphics %d MB, held %d MB, %@, city %@]", clock, name, g.renderer.device.currentAllocatedSize / 1_000_000, Means.held / 1_000_000, Means.words, stage.city == nil ? "away" : "there"))
             let size = UserDefaults.standard.bool(forKey: "tall") ? CGSize(width: 393, height: 852) : CGSize(width: 852, height: 393)
             if let c = stage.city, stage.act == .city { await photo(name, ZStack { CityScreen(stage: stage, game: g, city: c, story: s.s.beat != .after); SliceView(slice: s, city: true) }, size) }
             else { await photo(name, SliceRooms(slice: s, hud: g.hud), size) }
@@ -49,15 +51,27 @@ extension Tour {
             let end = clock + most
             var stuck = 0, last = SIMD2<Float>()
             while clock < end {
-                let (at, yaw) = stage.city.map { ($0.roam.at, $0.roam.yaw) } ?? (SIMD2(g.at.x, g.at.y), g.yaw), d = p - at
+                let (at, yaw) = s.roam.map { ($0.at, $0.yaw) } ?? (SIMD2(g.at.x, g.at.y), g.yaw), d = p - at
                 if simd_length(d) < near { return true }
                 var b = atan2(d.x, d.y) - yaw; b -= 2 * .pi * (b / (2 * .pi)).rounded()
                 var t = Thumbs(); t.look.x = simd_clamp(b, -0.12, 0.12); t.walk = SIMD2(stuck > 20 ? (stuck / 40 % 2 == 0 ? 0.7 : -0.7) : 0, abs(b) < 0.8 ? 1 : 0)
                 stuck = simd_distance(at, last) < 0.004 && abs(b) < 0.5 ? stuck + 1 : max(0, stuck - 1); last = at
                 await tick(t)
             }
-            print(String(format: "%6.1f ! could not walk to", clock), p, "stands at", stage.city?.roam.at ?? SIMD2(g.at.x, g.at.y), g.room)
+            print(String(format: "%6.1f ! could not walk to", clock), p, "stands at", s.roam?.at ?? SIMD2(g.at.x, g.at.y), g.room)
             return false
+        }
+        /// Through the front doors with a hand on them, from whichever side. They stick the first time.
+        func doors(out: Bool) async -> Bool {
+            _ = await walk(to: SIMD2(0, out ? 1.7 : -0.45), near: 0.3, most: 14)
+            guard stage.act == .playing else { print("! the rooms did not take over", stage.act, s.roam?.at ?? .zero); return false }
+            for _ in 0..<3 where g.stands(open: "door.front", in: "lobby") < 0.5 {
+                if let l = g.world.leaves.values.first(where: { $0.use == "door.front" && $0.place == "lobby" }) { g.use(l) }
+                await pass(1.6)
+                if g.stands(open: "door.front", in: "lobby") < 0.5 { await until("he has said it", 12) { s.subtitle == nil } }
+            }
+            _ = await walk(to: SIMD2(0, out ? -2.2 : 1.9), near: 0.3, most: 14)
+            return out ? stage.act == .city : g.room == "lobby"
         }
         func spot(_ n: String) -> SIMD2<Float>? { g.world.places[g.room]?.meta.spots[n].map { SIMD2($0.at.x, $0.at.y) } }
 
@@ -65,7 +79,7 @@ extension Tour {
             await until("the lobby", 20) { s.inRooms && !s.black && !g.hud.loading }; await pass(2); await snap("visit"); print("inside:", g.room, g.at)
             _ = await walk(to: SIMD2(0, 5)); g.yaw += 1.2; await pass(1); await snap("visit lobby"); _ = await walk(to: SIMD2(0, 1.4))
             if let l = g.world.leaves.values.filter({ $0.use == "door.front" && $0.place == "lobby" }).first ?? g.world.leaves.values.first(where: { $0.use == "door.front" }) { g.use(l); await pass(3); g.use(l); await pass(2) }
-            _ = await walk(to: SIMD2(0, -1.6), most: 12)
+            _ = await walk(to: SIMD2(0, -2.4), near: 0.3, most: 12)
             print("out:", await until("the city again", 40) { stage.act == .city && stage.city != nil && !s.black }, stage.city?.roam.at ?? .zero); let shut = clock; await until("light outside", 60) { (stage.city?.roam.black ?? 1) < 0.1 }; print("dark for", clock - shut); await pass(1); await snap("out again")
             print("saved a story:", Slice.started); exit(0)
         }
@@ -82,8 +96,8 @@ extension Tour {
             print("on foot at", r.at)
             if !(await walk(to: SIMD2(5.6, -3.4), most: 12)) { r.stand(SIMD2(3, -3.4), facing: -1) }
             _ = await walk(to: SIMD2(0, -2.6)); await pass(0.5)
-            print("doors:", r.atTheMarlow, stage.city?.door ?? false); await snap("doors")
-            s.goInside()
+            print("doors:", r.atTheMarlow, "walk in:", stage.doorway.walkable(Entrance.all[0])); await snap("doors")
+            if UserDefaults.standard.bool(forKey: "button") { s.goInside() } else { print("walked in:", await doors(out: false), "stuck first:", s.s.said.contains("j.lift")); await snap("carpet") }
         }
         if s.s.beat == .marlow, !s.s.dark {
             await until("the lobby", 20) { s.inRooms && !s.black && !g.hud.loading }; await pass(1); await snap("inside")
@@ -115,10 +129,14 @@ extension Tour {
             await hear("back", 540); await hear("speakers", 784)
             await until("he rings", 40) { s.incoming }; await pass(1); await snap("incoming"); s.answer(); await until("he hangs up", 30) { !s.incoming }
             await until("street", 20) { s.s.beat == .street }; await pass(4); await snap("booth after")
-            s.told("enter street")
+            if UserDefaults.standard.bool(forKey: "button") { s.told("enter street") } else {
+                await until("the city behind", 60) { stage.city != nil }
+                g.begin(at: "lobby", spot: "entrance"); await until("the lobby", 20) { g.room == "lobby" && !g.hud.loading && !g.travelling }; await pass(1); await snap("lobby again")
+                print("walked out:", await doors(out: true), "beat", s.s.beat)
+            }
         }
         if s.s.beat == .street {
-            await until("the street", 15) { stage.city != nil && !s.black }; await pass(2); await snap("across the road")
+            let dark = Date(); await until("the street", 60) { stage.city != nil && !s.black }; print("light after", Date().timeIntervalSince(dark), "real seconds"); await pass(2); await snap("across the road")
             await pass(6); await snap("he waits")
             _ = await walk(to: SIMD2(-9, -12), most: 25); await snap("halfway"); _ = await walk(to: SIMD2(-11.2, -21.5), near: 0.8, most: 25)
             await pass(4); await snap("sam"); await until("get in", 60) { s.s.beat == .drive }

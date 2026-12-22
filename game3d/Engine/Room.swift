@@ -104,6 +104,13 @@ struct RoomU {
     var at: (V4, V4, V4, V4, V4, V4) = (.zero, .zero, .zero, .zero, .zero, .zero)
     var lo: (V4, V4, V4, V4, V4, V4) = (.zero, .zero, .zero, .zero, .zero, .zero)
     var hi: (V4, V4, V4, V4, V4, V4) = (.zero, .zero, .zero, .zero, .zero, .zero)
+    var spill = Spill()
+}
+/// The street shining in by the doors of a room. All nothing for the rest.
+struct Spill {
+    var door = V4(), roof = V4(), bulbs = V4(), ground = V4(), wet = V4()
+    var from: (V4, V4, V4) = (.zero, .zero, .zero), to: (V4, V4, V4) = (.zero, .zero, .zero), band = V4(), gap = V4()
+    var lamp: (V4, V4, V4, V4) = (.zero, .zero, .zero, .zero), sodium = V4()
 }
 struct NodeU { var m = matrix_identity_float4x4, held = V4() }
 
@@ -128,6 +135,8 @@ final class Room {
     var hidden: Set<Int> = []
     var only: Set<Int>?              // a room behind a shut door: draw nothing of it but the door
     var levels: [Float]
+    /// What comes in by the doors, and how much of the still picture of it, baked into the first layer, is left.
+    var spill = Spill(), still: Float = 1
     private(set) var constants = RoomU()
     /// A block knows what of it can be seen from where; the city sets `shown` for each picture.
     let sight: Sight?
@@ -249,7 +258,8 @@ final class Room {
 
     var uniforms: RoomU {
         var u = constants
-        for (i, l) in levels.enumerated() { u.level[i] = l }
+        for (i, l) in levels.enumerated() { u.level[i] = i == 0 ? l * still : l }
+        u.spill = spill
         return u
     }
 

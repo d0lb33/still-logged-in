@@ -251,7 +251,9 @@ final class City {
         if wait, !asked.isEmpty { stream(p, going: v) }
     }
     /// The phone is short of memory: only what is close stays.
-    func lighten() { for (n, d) in order where d > reach * 0.6 { tiles[n] = nil }; reach = 60; keep = 80 }
+    @discardableResult func lighten() -> Bool { let had = tiles.count; reach = 48; keep = 60; thin(to: reach); return tiles.count < had }      // never less than `ready` asks for, or it would come and go for ever
+    /// Lets go of every block further off than this. They come back by themselves the next time `stream` asks.
+    func thin(to m: Float) { for (n, d) in order where d > m { tiles[n] = nil } }
     /// How much of what is close is there. 1 when nothing is missing.
     var ready: Bool { order.allSatisfy { $0.1 > 45 || tiles[$0.0] != nil || broken[$0.0] != nil } }
     /// Blocks that would not open, and when to try again. The city goes on without them rather than staying dark.

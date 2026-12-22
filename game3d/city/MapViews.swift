@@ -422,7 +422,7 @@ final class MiniMap: UIView {
 
     init(places: [CityPlace] = CityPlace.all) {
         super.init(frame: CGRect(x: 0, y: 0, width: Self.side, height: Self.side))
-        let k = UIScreen.main.scale, R = Self.side / 2
+        let k = traitCollection.displayScale, R = Self.side / 2
         shade.frame = bounds; shade.shadowPath = CGPath(ellipseIn: bounds, transform: nil); shade.shadowColor = UIColor.black.cgColor; shade.shadowOpacity = 0.55; shade.shadowRadius = 9; shade.shadowOffset = CGSize(width: 0, height: 2)
         layer.addSublayer(shade)
         dial.frame = bounds; dial.cornerRadius = R; dial.masksToBounds = true; dial.backgroundColor = MapSheet.sea.cgColor
@@ -444,6 +444,7 @@ final class MiniMap: UIView {
         put(me, CityInk.arrow(20), dial)
         rim.path = CGPath(ellipseIn: bounds.insetBy(dx: 0.5, dy: 0.5), transform: nil); rim.fillColor = nil; rim.strokeColor = CityInk.cream.withAlphaComponent(0.42).cgColor; rim.lineWidth = 1
         rim.contentsScale = k
+        registerForTraitChanges([UITraitDisplayScale.self]) { (self: MiniMap, _) in self.rim.contentsScale = self.traitCollection.displayScale }
         layer.addSublayer(rim)
         put(north, Self.letter(), layer)
         put(auto, Self.wheels(), layer); auto.isHidden = true

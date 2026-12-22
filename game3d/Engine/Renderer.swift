@@ -36,7 +36,11 @@ struct Shot {
     var dust = true
     var mirror: Float? = nil       // height of the polished floor in view
     var touches: [V4] = []
+    var peek: (V3, V3)? = nil      // indoors: two places just outside the doors, to ask what of the street is in sight
 }
+
+/// What goes over a threshold with somebody, from one set of rules to another. step: how far through the present step, 0 to 1.
+struct Carry { var at = SIMD2<Float>(), yaw: Float = 0, pitch: Float = 0, pace = SIMD2<Float>(), step: Float = 0, foot = false, bob: Float = 0, eye = V3(), lookYaw: Float = 0, lookPitch: Float = 0, fov: Float = 60 }
 
 /// How hard to work.
 struct Effort: Equatable {
@@ -231,6 +235,7 @@ final class Renderer {
         tally = []
         outer = (0, 0)
         let lens = Self.lens(shot, aspect: Float(target.width) / Float(target.height))
+        let city = shot.street == nil ? nil : self.city              // indoors, with none of it in the picture
         var f = Frame()
         f.viewProj = lens.viewProj
         let plane = shot.mirror ?? -100
@@ -289,7 +294,7 @@ final class Renderer {
             return d
         }
 
-        if let city { city.look(f.eye.xyz, f.torchAt.w > 0 ? f.torchAt.xyz : f.eye.xyz); street?.look(f.eye.xyz, f.eye.xyz) }
+        if let city { let p = shot.peek; city.look(p?.0 ?? f.eye.xyz, p?.1 ?? (f.torchAt.w > 0 ? f.torchAt.xyz : f.eye.xyz)); street?.look(f.eye.xyz, f.eye.xyz) }
 
         let s = MTLRenderPassDescriptor()
         s.depthAttachment.texture = shadow

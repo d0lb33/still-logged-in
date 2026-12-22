@@ -99,6 +99,10 @@ fragment half4 cabinFragment(CabinIn in [[stage_in]], constant Frame &f [[buffer
         e = DOME * k.glow.x * b.g + DIALS * k.glow.y * b.b * 7.0;
         e *= 1 + 0.5 * (dot(cn, float3(0, 0, 1)) - dot(cg, float3(0, 0, 1)));
     }
+    if (SEATED) {                                                             // the glow of the dash on the front of him: broad, so it gives him his shape between the street lamps
+        float3 to = float3(-0.02, -0.44, 0.86) - in.car; float r2 = dot(to, to);
+        e += DIALS * k.glow.y * 0.22 * saturate(dot(cn, to) / sqrt(r2) * 0.65 + 0.35) / (r2 + 0.10) * deep;
+    }
     float turn = SEATED ? 0.0 : 1.0;                                          // the grain catches it as it leans
     float3 way = float3(sees.y - sees.z, sees.w - sees.x, 0.35 * dot(sees, float4(1))) / max(dot(sees, float4(1)), 1e-4);
     float3 soft = in.sky0 * sees.x + in.sky1 * sees.y + in.sky2 * sees.z + in.sky3 * sees.w;

@@ -129,6 +129,7 @@ final class DriveControls: UIView {
     private var quiet: [Float] = [0, 0, 0], shown: [Float] = [-1, -1, -1], exit: Float = 0            // seconds without a touch, and what is drawn: steering, pedals, buttons
     private let motion = CMMotionManager()
     private var level: Double?
+    private var laid = CGSize.zero
     private var home = CGPoint.zero                                                 // where the track rests
 
     override init(frame: CGRect) {
@@ -174,6 +175,8 @@ final class DriveControls: UIView {
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
     private func arrange() {
         guard bounds.width > 1 else { return }
+        // The phone was turned, opened or folded: what the thumbs held is somewhere else now, and so is level.
+        if bounds.size != laid { laid = bounds.size; fingers = [:]; aim = 0; foot = (0, 0); level = nil }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         let s = safeAreaInsets, wide = bounds.width > bounds.height, l = max(s.left, 16) + (wide ? 2 : 0), r = bounds.width - max(s.right, 16) - (wide ? 2 : 0), b = bounds.height - max(s.bottom, 14) - (wide ? 4 : 10)
         let g = wide ? CGSize(width: 66, height: 122) : CGSize(width: 64, height: 128), k = wide ? CGSize(width: 78, height: 88) : CGSize(width: 74, height: 90)

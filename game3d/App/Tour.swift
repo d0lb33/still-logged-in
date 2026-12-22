@@ -27,10 +27,18 @@ import simd
     }
     private func ready() async { for _ in 0..<400 { game.update(1 / 30, Thumbs()); try? await Task.sleep(for: .milliseconds(25)); if !game.hud.loading, !game.busy, game.room != "" { break } }; await pass(2) }
 
-    func photo<V: View>(_ name: String, _ view: V, _ size: CGSize = CGSize(width: 852, height: 393)) async {
+    /// "-shape 678x466": every picture in that shape instead, upright ones on their side of it. For the iPhone Duo's two screens and whatever comes next.
+    private static let shape: CGSize? = UserDefaults.standard.string(forKey: "shape").flatMap { let n = $0.split(separator: "x").compactMap { Double($0) }; return n.count == 2 ? CGSize(width: max(n[0], n[1]), height: min(n[0], n[1])) : nil }
+
+    func photo<V: View>(_ name: String, _ view: V, _ asked: CGSize = CGSize(width: 852, height: 393)) async {
+        let size = Self.shape.map { asked.width > asked.height ? $0 : CGSize(width: $0.height, height: $0.width) } ?? asked
         let k: CGFloat = 2, w = Int(size.width * k), h = Int(size.height * k)
+        // After a jump the city stays dark until its blocks are in, and they come at their own pace, not at the tour's.
+        for _ in 0..<400 { guard let c = stage.city, c.roam.black > 0.02 else { break }; c.update(1 / 30, Thumbs(), game.settings); try? await Task.sleep(for: .milliseconds(20)) }
         game.aspect = Float(size.width / size.height)
-        if stage.city == nil { game.update(1 / 30, Thumbs()); pictures.refresh(game, CACurrentMediaTime()) } else { stage.city!.roam.aspect = game.aspect }
+        if stage.city == nil { game.update(1 / 30, Thumbs()) }
+        if stage.act != .city { pictures.refresh(game, CACurrentMediaTime()) }
+        stage.city?.roam.aspect = game.aspect
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
         d.usage = [.renderTarget, .shaderRead, .shaderWrite]
         d.storageMode = .shared
@@ -39,7 +47,7 @@ import simd
             while r.slots.wait(timeout: .now()) != .success { try? await Task.sleep(for: .milliseconds(5)) }
             let c = r.queue.makeCommandBuffer()!
             var e = Effort(); e.scale = 1
-            r.draw(stage.city?.roam.shot() ?? game.shot(), effort: e, to: t, commands: c) { _ in }
+            r.draw(stage.city == nil ? game.shot() : stage.shot ?? game.shot(), effort: e, to: t, commands: c) { _ in }
             c.commit()
             await withCheckedContinuation { q in DispatchQueue.global().async { c.waitUntilCompleted(); q.resume() } }
         }
