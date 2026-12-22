@@ -60,6 +60,9 @@ struct Spoken: Decodable {
 
     let game: Game
     weak var stage: Stage?
+    /// The phones, as things in somebody's hand.
+    private(set) lazy var handset = Handset(self)
+    func putAway() { if showing { showing = false } else { screen = .none } }
     let ear: Ear?
     let maya = Recording.maya
     private(set) var now = 0.0
@@ -85,7 +88,7 @@ struct Spoken: Decodable {
         game.hud.hasTorch = true
         t = s.t
     }
-    static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(UserDefaults.standard.string(forKey: "storyTour") == nil ? "voicemail.json" : "voicemail-tour.json")
+    static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(UserDefaults.standard.string(forKey: "playBeat") != nil ? "voicemail-try.json" : UserDefaults.standard.string(forKey: "storyTour") == nil ? "voicemail.json" : "voicemail-tour.json")
     static var started: Bool { FileManager.default.fileExists(atPath: file.path) }
     static func forget() { try? FileManager.default.removeItem(at: file) }
     func keep() {
@@ -203,7 +206,7 @@ struct Spoken: Decodable {
 
     /// The city is open round us.
     func arrived(in r: Roam) {
-        r.own = s.beat != .after
+        r.own = s.beat != .after; handset.open()
         switch s.beat {
         case .car:
             r.park(near: SIMD2(3, -4.5)); r.sit(cold: true); run(car)
@@ -235,7 +238,7 @@ struct Spoken: Decodable {
     /// The lobby is about to be looked into from the street. It has to be as the story left it.
     func ready() { power() }
     /// The rooms have the player now, a step before the doors.
-    func atTheDoors() { power(); black = false; out = true }
+    func atTheDoors() { power(); black = false; out = true; if !visiting { handset.open() } }
     /// The city has come up behind somebody who is indoors.
     func stands(_ r: Roam) {
         r.own = s.beat != .after
@@ -277,7 +280,7 @@ struct Spoken: Decodable {
     }
     private func enterRooms(_ room: String, _ spot: String) {
         screen = .none; advise(nil)
-        power(); out = false
+        power(); out = false; handset.open()
         stage?.rooms(for: self, room, spot)
         switch s.beat {
         case .booth: run(booth)

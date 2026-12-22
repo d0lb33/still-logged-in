@@ -561,6 +561,8 @@ final class Roam {
             "lorry": Lights(head: V3(0.660, -3.46, 0.570), front: V3(0.829, -3.46, 0.570), tail: V3(0.942, 3.38, 0.515), brake: V3(0.808, 3.38, 0.515), rear: V3(0.665, 3.38, 0.515))]
     }()
     private static let warm = V3(1.0, 0.86, 0.62), red = V3(1.0, 0.05, 0.02), amber = V3(1.0, 0.42, 0.03)
+    /// The car, while the eye is in it.
+    var cabin: float4x4? { inCabin ? car.matrix : nil }
     private var inCabin: Bool { way == .driving && rig.view == .cabin && blend > 0.55 }
     /// Lamps burn while somebody is in it, and until Jules has walked away.
     private var lampsOn: Bool { !cold && (way == .driving || simd_distance(at, P2(car.position.x, car.position.y)) < 32) }

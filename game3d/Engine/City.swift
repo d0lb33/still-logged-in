@@ -376,6 +376,7 @@ final class City {
                           probes: (q.a, Int(q.u.probe.x), q.b, Int(q.u.probe.y), q.u.probe.z), others: others)
             r.guest?.street(posts: posts, air: (air, u.air), ground: ground, others: others)
         }
+        if let h = r.hands { let q = cast.first { $0.body.wiper != nil }; h.street(posts: posts, air: (air, u.air), ground: ground, car: inCar ? q.map { ($0.room, $0.body.m) } : nil, inner: q?.u.probe.w ?? 0, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) }) }
         let mine = cast.first { $0.body.wiper != nil }, dry = mine.map { sheltered($0.body.m.columns.3.xyz + V3(0, 0, 1.6)) } ?? false
         glass?.step(c, time: shot.time, view: f.viewProj, eye: eye, me: mine.map { ($0.room, $0.body.m, $0.body.pose) }, rain: dry ? 0 : shot.rain, lights: shown, shown: r.color)
     }

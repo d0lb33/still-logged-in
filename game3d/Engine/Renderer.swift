@@ -230,6 +230,15 @@ final class Renderer {
     /// Draws into `target`. The caller has already waited on `slots`; it is signalled when the chip is done.
     /// The hands of somebody else, seen from outside, or nil. (Jules's own are a different thing.)
     var guest: HandModel? { didSet { guest?.shadeOf = self } }
+    /// The phones of the story, and the cradle in the car.
+    var phones: HeldScreen?
+    /// While something is held close to the eye, the rest is a little out of focus: its corners in the picture, and how much.
+    struct Soft { var a = V4(), b = V4(), much = V4() }
+    var soft = Soft()
+    /// The rooms have the player, though the street may stand behind the doors.
+    var indoors = false
+    /// Jules's own hands, or nil.
+    var hands: HandModel? { didSet { hands?.shadeOf = self } }
     func draw(_ shot: Shot, effort: Effort, to target: MTLTexture, commands c: MTLCommandBuffer, last: ((MTLCommandBuffer) -> Void)? = nil) {
         resize(target.width, target.height, effort)
         turn = (turn + 1) % 3
@@ -320,6 +329,7 @@ final class Renderer {
         let outside = shot.street == nil ? nil : street
         outside?.prepare(c, uniforms)
         city?.prepare(self, c, uniforms, f, shot)
+        if let h = hands { if indoors, let r = rooms.first { h.inside(r) }; h.prepare(c, viewProj: f.viewProj) }
         if let h = guest, city?.stands == true { h.prepare(c, viewProj: f.viewProj) }
         if shot.mirror != nil {
             let m = c.makeRenderCommandEncoder(descriptor: scenePass(mirrorMS, mirrorDepth, mirror))!
@@ -340,6 +350,9 @@ final class Renderer {
         opaque(e, uniforms, f, mirrored: false, outside: outside, glimpsed: glimpsed)
         tally("street")
         city?.solids(self, e, f, mirrored: false)
+        hands?.solids(e, self, frame: uniforms)
+        phones?.solids(e, self, f, frame: uniforms)
+        var clean: UInt32 = 0; e.setVertexBytes(&clean, length: 4, index: 2)            // hands and phones leave their own there; what follows asks it whether this is the mirror
         if let h = guest, city?.stands == true { h.solids(e, self, frame: uniforms); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }
         tally("city")
         e.setDepthStencilState(depthRead)
@@ -398,6 +411,7 @@ final class Renderer {
             e.setFragmentTexture(bloom[0], index: 1)
             e.setFragmentTexture(shot.film, index: 2)
             e.setFragmentTexture(shot.next ?? shot.film, index: 3)
+            e.setFragmentBytes(&soft, length: MemoryLayout<Soft>.stride, index: 5)
         }
         if let scaler {
             scaler.colorTexture = graded

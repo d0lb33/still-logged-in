@@ -77,7 +77,7 @@ import simd
                     link?.invalidate()
                     await Tour(stage: self, game: g, device: device, folder: folder).runStory()
                 }
-                if UserDefaults.standard.bool(forKey: "city") { enterCity() } else if let debug {
+                if Touches.wanted { Touches.run(self) } else if UserDefaults.standard.bool(forKey: "city") { enterCity() } else if let debug {
                     store.send(.start)
                     for q in story.story.questions.prefix(UserDefaults.standard.integer(forKey: "solved")) {
                         for id in q.solutions[0] { store.find(record: id); store.send(.pin(id)); store.send(.select(id)) }
@@ -191,6 +191,7 @@ import simd
         guard let game else { return }
         if act == .city { city?.update(dt, t, game.settings) } else { game.update(dt, t) }
         doorway.follow(dt)
+        if let s = slice, let x = shot { s.handset.tick(x, dt, roam: act == .city ? city?.roam : nil) }     // the phones, once everything has moved
     }
     var shot: Shot? { act == .playing ? game?.shot() : city?.roam.shot() ?? game?.shot() }
 
@@ -251,7 +252,7 @@ import simd
     }
     func leaveSlice() {
         guard let s = slice else { return }
-        s.end()
+        s.end(); s.handset.close()
         doorway.forget()
         closeCity()
         s.game.fold()
@@ -316,7 +317,7 @@ import simd
         guard let drawable = layer.nextDrawable(), let c = r.queue.makeCommandBuffer() else { r.slots.signal(); return }
         // Behind the phone the room only needs to breathe.
         var e = governor.effort
-        if slice?.screen == .maya || (act != .city ? game.hud.phone : city?.paused == true) { e.scale = min(e.scale, 0.6) }
+        if (act != .city ? game.hud.phone : city?.paused == true) { e.scale = min(e.scale, 0.6) }
         r.draw(shot ?? game.shot(), effort: e, to: drawable.texture, commands: c) { [governor] b in governor.finished((b.gpuEndTime - b.gpuStartTime) * 1000) }
         c.present(drawable)
         c.commit()

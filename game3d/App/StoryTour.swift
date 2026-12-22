@@ -264,7 +264,7 @@ extension Tour {
                 if s.choices {
                     if k < 6 { await snap("answer \(k)") }
                     let w = plan[k % plan.count]; k += 1
-                    if w == .play { s.choose(.play); await pass(0.4); await snap("exhibits"); s.show(s.s.caught ? .messages : .speakers) } else { s.choose(w) }
+                    if w == .play { s.choose(.play); await pass(0.4); await snap("exhibits"); await pass(1.6); await snap("exhibits at rest"); s.show(s.s.caught ? .messages : .speakers) } else { s.choose(w) }
                 }
                 if s.s.done.count >= 3 || s.hint == "Go on up to the lookout.", simd_distance(SIMD2(r.car.position.x, r.car.position.y), SIMD2(-95.9, 389.3)) > 45 { stage.city!.go(to: .named("lookout")!); await pass(2); await snap("at the top") }
                 if s.hint?.hasPrefix("There is something") == true, !s.s.heard.contains("seven") { await snap("her messages"); s.playSeven(); await pass(14) }
