@@ -835,7 +835,7 @@ def tug(paint="paint:black", name="n_stubborn"):
 def far_shore(x0, x1, y=-265.0, seed=0, lights=26, top=11.0):
     """A low dark headland and its few lit windows. Only the lamps are drawn from the other end of town."""
     g = np.random.default_rng(seed); n = max(6, int((x1 - x0) / 9)); X = np.linspace(x0, x1, n + 1)
-    H = lambda x: top * (0.42 + 0.30 * math.sin(x / 61.0 + 1.0) + 0.20 * math.sin(x / 23.0) + 0.08 * math.sin(x / 8.3 + 2)) * min(1.0, (x - x0) / 45, (x1 - x) / 45) + 1.0 - 2.6 * max(0, 1 - min(x - x0, x1 - x) / 12)
+    H = lambda x: top * max(0.30 + 0.05 * math.sin(x / 11.0), 0.42 + 0.30 * math.sin(x / 61.0 + 1.0) + 0.20 * math.sin(x / 23.0) + 0.08 * math.sin(x / 8.3 + 2)) * min(1.0, (x - x0) / 45, (x1 - x) / 45) + 1.0 - 2.6 * max(0, 1 - min(x - x0, x1 - x) / 12)
     Y = lambda x: y - 26 * math.sin(x / 120.0)
     with Q.near(1000):
         Q.add("Far shore", [(x, Y(x), z) for x in X for z in (SEA - 0.4, H(x))], [(2 * i + 2, 2 * i, 2 * i + 1, 2 * i + 3) for i in range(n)])
@@ -946,7 +946,7 @@ def ferry_boat(name="name"):
         add("Deck lamp", rod([(x - 0.5, 0, D1 - 0.13), (x + 0.5, 0, D1 - 0.13)], 0.03, 6)); lit(x, 0, D1 - 0.42, 230, 2900, 0.35)
     add(white, quad((a, w, Z0), (a, -w, Z0), (a, -w, Z1), (a, w, Z1)))
     for s in (-1, 1):                                        # her name on a board along the side
-        with Q.turn(a + 8.6, s * (w + 0.02), Z1 + 0.17, 0 if s < 0 else 180):
+        with Q.turn(a + 10.6, s * (w + 0.02), Z1 + 0.17, 0 if s < 0 else 180):
             box(TIMBER, -1.42, 1.42, -0.035, 0.0, -0.03, 0.42, c=0.012); pic(name, ((-1.37, -0.037, 0.0), (1.37, -0.037, 0.0), (1.37, -0.037, 0.385), (-1.37, -0.037, 0.385)))
     for y in (-1.2, 1.2):                                    # doors onto the after deck
         box(TIMBER, a - 0.04, a + 0.02, y - 0.42, y + 0.42, D0 + 0.06, D0 + 1.95, c=0.01); add("Curtain lit", quad((a - 0.045, y + 0.25, D0 + 1.0), (a - 0.045, y - 0.25, D0 + 1.0), (a - 0.045, y - 0.25, D0 + 1.7), (a - 0.045, y + 0.25, D0 + 1.7)))

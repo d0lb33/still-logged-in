@@ -1,7 +1,7 @@
 """The reservoir: everything inside the loop of the hill road. A stepped masonry dam with water coming down it, a promenade round the water,
 a gothic valve tower at the end of its footbridge, the keeper's lodge, steps and paths from Upper Street, and the terrace of the public lookout.
   AROUND=1 SAVE=0 SHOT=lookout,dam RES=1600 SAMPLES=48 Blender -b --factory-startup -P city/blocks/hill.py"""
-import sys
+import math, sys
 from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parents[2] / "blender"), str(Path(__file__).resolve().parent)]
 from city import *  # noqa
@@ -401,7 +401,9 @@ for i in range(22):
     x, y = R.uniform(-160, 165), R.uniform(262, 372)
     if free(x, y, 1.0) and open_view(x, y, height(x, y) + 0.7, 0.5): H.rock(i, x, y, height(x, y) - 0.25, R.uniform(0.7, 2.2), R.uniform(0, 6), (R.uniform(-0.2, 0.2), 0), 160)
 
-CT._probes(); probe((CX, 279.0, 10.6), (CX - 57, 270, 8.2), (CX + 57, 312, 26))
+CT._probes()                                                        # the engine takes six at most: the one that landed on the water gives way to the lake's own
+_pr = CT.K.meta["probes"]; _pr.remove(min(_pr, key=lambda q: math.dist(q["at"][:2], (CX, 290))))
+probe((CX, 279.0, 10.6), (CX - 57, 270, 8.2), (CX + 57, 312, 26))
 H.swap(Zinc="Steel", Stucco_red="Dressed stone", Street_bark="Street bark dark", Old_timber="Street timber", Brick_red="Dressed stone")
 H.report()
 z = lambda x, y, e=1.6: (x, y, height(x, y) + G + e)

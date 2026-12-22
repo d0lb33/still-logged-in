@@ -1,7 +1,7 @@
 """Squeeze baked city blocks and the things that move about in it into packs/city.
   Blender -b --factory-startup -P blender/pack_city.py -- BLOCK [BLOCK...] things/NAME ...
 city/join.py then makes the maps the whole city shares."""
-import json, shutil, sys
+import json, shutil, sys, tempfile
 import numpy as np
 import bpy
 from pathlib import Path
@@ -29,16 +29,16 @@ def plain(src, tag, out, half=False):
     squeeze(TMP / f"{tag}.png", out, "ASTC6x6", 4, "Clamp", *LIN)
 
 
+MAKING = Path(tempfile.mkdtemp(prefix="making-", dir=HERE / "build"))
 done = []
 for want in sys.argv[sys.argv.index("--") + 1:]:
     thing = want.startswith("things/")
     name = want.split("/")[-1]
     IN = HERE / "build" / want if thing else HERE / "build/city" / name
     RAW, here = IN / "raw", want if thing else f"tiles/{name}"
-    OUT, tag = PACK / here, "city-" + want.replace("/", "-")
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    OUT.mkdir(parents=True)
+    tag = "city-" + want.replace("/", "-")
+    OUT = MAKING / tag                                           # put in its place only when it is whole: others read the pack meanwhile
+    OUT.mkdir()
     bpy.ops.wm.open_mainfile(filepath=str(IN / "scene.blend"))
     j = json.loads((IN / "room.json").read_text())
     mats = {}
@@ -72,6 +72,14 @@ for want in sys.argv[sys.argv.index("--") + 1:]:
     print("packed", here, len(mats), "materials", len(j["parts"]), "parts", flush=True)
 
 bad = finish()
-for here, d in done:
+for here, made in done:
+    d = PACK / here
+    if bad:
+        print("FAILED: some pictures would not squeeze, so", here, "stays as it was"); continue
+    d.parent.mkdir(parents=True, exist_ok=True)
+    if d.exists():
+        d.rename(MAKING / ("old-" + made.name))
+    made.rename(d)
     print(here, round(sum(f.stat().st_size for f in d.iterdir()) / 1e6, 1), "MB")
 print("materials", round(sum(f.stat().st_size for f in SURF.iterdir()) / 1e6, 1), "MB;", len(jobs), "pictures,", bad, "failed", flush=True)
+shutil.rmtree(MAKING)

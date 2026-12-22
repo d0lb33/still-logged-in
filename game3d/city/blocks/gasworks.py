@@ -13,6 +13,7 @@ import street as S  # noqa: E402
 b = block("gasworks")
 west_mats()
 mat("Holder plate", "rusty_metal_sheet", 2.3, (0.082, 0.096, 0.088), (0.25, 0.75), metal=0.15, normal=0.9, coat=0.25, dirt=0.7, wear=0.25, stain=0.75, stain_scale=0.5)
+mat("Waste grass", "leafy_grass", 2.4, (0.026, 0.032, 0.013), (0.82, 1.0), normal=1.6, dirt=0.35, stain=0.6, stain_scale=0.12)      # rough: a glossy one mirrors a different box in every square
 mat("Holder tank", "green_metal_rust", 2.1, (0.036, 0.058, 0.044), (0.25, 0.8), metal=0.15, normal=1.0, coat=0.25, dirt=0.7, wear=0.25, stain=0.7, stain_scale=0.4)
 for q in ("Holder plate", "Holder tank"):
     F._weather(bpy.data.materials[q], 0.7, 0.35)
@@ -25,7 +26,7 @@ LOT = [(-352, 152.99), (-298.477, 152.99), (-295.71, 156.957), (-292.613, 158.61
 
 def under(x, y):
     if y > 228 and x < -204 or x < -324 and y > 206:
-        return "Wet grass"
+        return "Waste grass"
     if -284 < x < -268 or (178 < y < 190 and x > -274) or (x > -204 and y < 243) or (-268 < x < -252 and y > 190):
         return "Wet tar"
     return "Ballast"
@@ -34,7 +35,7 @@ def under(x, y):
 land(LOT, under)
 s = West("verge"); q = s.rng                                                                          # grass does not stop on a line
 for x, y in [(x + q.uniform(-2, 2), 228 + q.uniform(-1.5, .5)) for x in range(-322, -204, 5)] + [(-204 + q.uniform(-1, 1), y) for y in range(230, 243, 4)] + [(-324 + q.uniform(-1, 1), y) for y in range(208, 228, 5)] + [(q.uniform(-200, -188), 243 + q.uniform(-.6, .3)) for _ in range(5)] + [(-338 + q.uniform(-3, 3), q.uniform(160, 206)) for _ in range(9)]:
-    n = 11; w = q.uniform(2.4, 4.6); s.add("Wet grass", [(x, y, H(x, y) + .02)] + [(x + w * k * math.cos(a), y + w * .7 * k * math.sin(a), H(x + w * k * math.cos(a), y + w * .7 * k * math.sin(a)) + .012) for a, k in ((i * 2 * math.pi / n, q.uniform(.55, 1.1)) for i in range(n))], [(0, 1 + i, 1 + (i + 1) % n, -1) for i in range(n)])
+    n = 11; w = q.uniform(2.4, 4.6); s.add("Waste grass", [(x, y, H(x, y) + .02)] + [(x + w * k * math.cos(a), y + w * .7 * k * math.sin(a), H(x + w * k * math.cos(a), y + w * .7 * k * math.sin(a)) + .012) for a, k in ((i * 2 * math.pi / n, q.uniform(.55, 1.1)) for i in range(n))], [(0, 1 + i, 1 + (i + 1) % n, -1) for i in range(n)])
 s.flush("Verge")
 
 
@@ -95,10 +96,10 @@ def holder(name, cx, cy, R, N, Hf, lifts, colour, kind, levels, seed, seen):
         s.add("Coal", [(0, 0, T - .22)] + [((R - .08) * math.cos(t), (R - .08) * math.sin(t), T - .22) for t in np.arange(32) * 2 * math.pi / 32], [(0, 1 + i, 1 + (i + 1) % 32, -1) for i in range(32)])     # water, black
         cups = []
         for i, u in enumerate(lifts):                                                                # what has risen
-            rows = max(1, round(u / 1.22)); ring(s, colour, q, z - .3, z + u, n, rows)
+            rows = max(1, round(u / 1.22)); ring(s, colour, q, z - (.3 if u > 2 else .06), z + u, n, 1)      # one tall course: a short one behind the rim below is dropped by the bake
             with s.near(100):
                 for j in range(1, rows):
-                    band(s, colour, q + .018, z - .3 + (u + .3) * j / rows, .08, .012, n)
+                    band(s, colour, q - .002, z - .3 + (u + .3) * j / rows, .08, .032, n)
                 for t in (np.arange(N * 2) + .5) * math.pi / N:                                      # stays up the sides
                     c, e = math.cos(t), math.sin(t); s.tube(colour, [((q + .05) * c, (q + .05) * e, z - .2), ((q + .05) * c, (q + .05) * e, z + u - .1)], .05, 4)
             with s.near(32):                                                                         # rivets, on the side people see
@@ -508,7 +509,7 @@ def street_wall():
             for i in range(1, 22):
                 x = w * i / 22; s.box("~green", x - .012, x + .012, -.012, .012, 1.29, 3.35 + .28 * math.sin(math.pi * x / w), "b")
             s.tube("~green", [(.05, 0, 2.9), (w - .05, 0, 1.25)], .03, 4)
-    s.pic("hours", -283.6, 160.38, 1.6, 1.0)
+    s.pic("noadmit", -283.6, 160.38, 1.6, .7)
     s.flush("Street wall")
     light("point", (-276.5, 160.2, 5.7), kelvin(2700), 700, "night", .1, name="Gate lantern")
 
@@ -704,8 +705,10 @@ shot("holder", (-281.0, 168.5, 1.76), (-292, 180, 8), 18)
 shot("holderb", (-243, 191.6, 1.76), (-236, 203, 6), 20)
 shot("purify", (-214, 180.2, 1.76), (-222, 198, 4), 20)
 shot("hilltop", (-168.0, 291, H(-168, 291) + 1.3), (-250, 215, 6), 24)
+shot("g8", (-250, 240, 1.9), (-340, 262, 6), 24)
+shot("z4", (-262, 226, 3), (-275, 236, 0), 18)
 shot("above", (-205, 110, 62), (-262, 205, 0), 22)
 shot("top", (-265, 222, 170), (-265, 226, 0), 24)
-settle({**W.CARS, **W.KITS, "Paint cream": "Dressed stone", "Brick common": "Brick red", "Stucco red": "Brick red", "Amber lens": "Red lens"}, {**W.THIN, "Street rail": 90, "Street tree": 170, "Street signal": 0, "Street cover": 40})
+settle({**W.CARS, **W.KITS, "Paint cream": "Dressed stone", "Brick common": "Brick red", "Stucco red": "Brick red", "Amber lens": "Red lens", "Wet grass": "Waste grass", "Steel": "Street steel", "Chrome": "Street steel"}, {**W.THIN, "Street rail": 90, "Street tree": 170, "Street signal": 0, "Street cover": 40})
 tally()
 finish()

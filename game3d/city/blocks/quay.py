@@ -130,7 +130,8 @@ with Q.near(30):
     for z in (1.18, 1.76):
         box("cell:c_brass", NX - 0.815, NX - 0.785, NY + 0.080, NY + 0.090, G + z, G + z + 0.09, c=0.002)
 add("Deck lamp", rod([(NX - 0.55, NY + 0.165, G + 2.115), (NX + 0.55, NY + 0.165, G + 2.115)], 0.010, 6)); add(IRON, *[rod([(NX + q, NY + 0.165, G + 2.115), (NX + q, NY + 0.165, G + 2.165)], 0.014, 5) for q in (-0.56, 0.56)])
-light("area", (NX, NY + 0.62, G + 2.06), 2900, 34, "night", 1.2, aim=(NX, NY, G + 1.35), size_y=0.1).visible_camera = False
+for q in (-0.42, 0.42):
+    light("point", (NX + q, NY + 1.05, G + 1.72), 2900, 20, "night", 0.12)
 
 Q.reach = 0
 W.traps(12.55, -26.30, G, 3, 4)

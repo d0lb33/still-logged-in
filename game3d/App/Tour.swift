@@ -1,6 +1,7 @@
 import Metal
 import SwiftUI
 import UIKit
+import simd
 
 /// "-tour FOLDER": the app walks through its own screens and photographs each one, picture and interface together. For checking without a hand on the glass.
 @MainActor final class Tour {
@@ -96,9 +97,40 @@ import UIKit
         await photo("map-tall", CityMap(streets: c.streets, position: c.position, heading: c.heading, visited: c.visited, destination: .named("tv"), choose: { _ in }, travel: { _ in }, close: {}), tall)
         await photo("pause", CityPause(stage: stage, game: game, city: c))
         print("memory", device.currentAllocatedSize / 1_000_000)
+        // On foot to the theatre's doors, and through them.
+        c.go(to: .named("marlow")!); await pass(4)
+        c.roam.getOut(); await pass(3)
+        for _ in 0..<900 where !c.roam.atTheMarlow {
+            let p = c.roam.at, aim = p.y < -4.2 && p.x < 5.2 ? SIMD2<Float>(p.y < -6.4 && p.x < 4.4 ? 5.6 : 5.6, p.x > 4.6 ? -3.4 : p.y) : SIMD2<Float>(0, -2.2)     // round the car
+            let g = aim - p, b = atan2(g.x, g.y) - c.roam.yaw
+            var t = Thumbs(); t.look.x = simd_clamp(b - 2 * .pi * (b / (2 * .pi)).rounded(), -0.05, 0.05); t.walk = SIMD2(0, 0.7)
+            c.update(1 / 30, t, game.settings)
+        }
+        await pass(0.5)
+        print("at the doors:", c.roam.atTheMarlow, c.door, c.roam.at)
+        await photo("doors", screen())
+        stage.enterMarlow()
+        await ready()
+        print("inside:", stage.act, game.room, "city gone:", stage.city == nil, "memory", device.currentAllocatedSize / 1_000_000)
+        await photo("story", Play(stage: stage, game: game, hud: game.hud, store: game.store))
+        stage.enterCity()
+        for _ in 0..<600 where stage.city == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        print("out again:", stage.act, stage.city != nil, "memory", device.currentAllocatedSize / 1_000_000)
+        guard stage.city != nil else { exit(1) }
+        for k in 0..<120 { stage.city!.update(1 / 30, Thumbs(), game.settings); if k % 5 == 0 { try? await Task.sleep(for: .milliseconds(10)) } }
+        await photo("out again", CityScreen(stage: stage, game: game, city: stage.city!))
         stage.leaveCity()
         await ready()
         await photo("title again", Title(stage: stage, game: game, store: game.store))
+        for n in 1...3 {
+            stage.enterCity()
+            for _ in 0..<600 where stage.city == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            for k in 0..<120 { stage.city!.update(1 / 30, Thumbs(), game.settings); if k % 5 == 0 { try? await Task.sleep(for: .milliseconds(10)) } }
+            let there = device.currentAllocatedSize / 1_000_000
+            stage.leaveCity()
+            await ready(); try? await Task.sleep(for: .seconds(1))
+            print("visit", n, "in the city", there, "at the title", device.currentAllocatedSize / 1_000_000)
+        }
         print("memory after", device.currentAllocatedSize / 1_000_000)
         exit(0)
     }

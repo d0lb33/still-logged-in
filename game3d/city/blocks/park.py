@@ -104,11 +104,11 @@ for i, (line, w, ring) in enumerate(PATHS):
         a, c = (pts[k - 1] if k else (pts[-2] if ring else pts[0])), (pts[k + 1] if k < n - 1 else (pts[1] if ring else pts[-1]))
         d = (c - a).normalized(); m = Vector((-d.y, d.x))
         left.append(pts[k] + m * w / 2); right.append(pts[k] - m * w / 2)
-    s.add("Wet tar", [(*p, z) for p in right] + [(*p, z) for p in left], [(k, k + 1, n + k + 1, n + k) for k in range(n - 1)], off=(0, 0, 0))
+    s.add("Paving" if i in (3, 4, 5, 6, 7, 8, 9, 11, 12, 13) else "Wet tar", [(*p, z) for p in right] + [(*p, z) for p in left], [(k, k + 1, n + k + 1, n + k) for k in range(n - 1)], off=(0, 0, 0))
     for side, g in ((left, 1), (right, -1)):                   # a line of setts down each edge, not across another path's mouth
         for k in range(n - 1):
             mid = (side[k] + side[k + 1]) / 2
-            if off(mid, i) > -0.05:
+            if off(mid, i) > -0.17:
                 p = [pts[k], pts[k + 1]]
                 u = [(side[k + e] - p[e]).normalized() for e in (0, 1)]
                 o = [side[k + e] + u[e] * 0.16 for e in (0, 1)]
@@ -135,15 +135,15 @@ def fence(p, q, gaps=(), h=1.35, piece=18.0):
                     x = a + (c - a) * i / m
                     s.box(IRON, x - 0.035, x + 0.035, 0.185, 0.255, 0.46, 1.78, "b")
                     s.add(IRON, [(x - 0.05, 0.17, 1.78), (x + 0.05, 0.17, 1.78), (x + 0.05, 0.27, 1.78), (x - 0.05, 0.27, 1.78), (x, 0.22, 1.98)], [(0, 1, 4, -1), (1, 2, 4, -1), (2, 3, 4, -1), (3, 0, 4, -1)])
-                n = round((c - a) / 0.17)
+                n = round((c - a) / 0.185)
                 for i in range(1, n):                          # from the road each bar is one thin strip; close by it is square iron with a spear
                     x = a + (c - a) * i / n; e = 0.0085 * (1 if i % 2 else -1)
                     s.quad(IRON, (x - 0.0085, 0.22 - e, 0.46), (x + 0.0085, 0.22 + e, 0.46), (x + 0.0085, 0.22 + e, 1.68), (x - 0.0085, 0.22 - e, 1.68))
                 with s.near(24):
                     for i in range(1, n):
                         x = a + (c - a) * i / n
-                        s.box(IRON, x - 0.0095, x + 0.0095, 0.2105, 0.2295, 0.46, 1.70, "tb")
-                        s.add(IRON, [(x - 0.022, 0.22, 1.70), (x, 0.205, 1.70), (x + 0.022, 0.22, 1.70), (x, 0.235, 1.70), (x, 0.22, 1.82)], [(0, 1, 4, -1), (1, 2, 4, -1), (2, 3, 4, -1), (3, 0, 4, -1)])
+                        s.add(IRON, [(x + 0.011 * math.cos(q), 0.22 + 0.011 * math.sin(q), z) for z in (0.46, 1.70) for q in (-1.571, 0.524, 2.618)], [(0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)])
+                        s.add(IRON, [(x, 0.198, 1.69), (x + 0.021, 0.233, 1.69), (x - 0.021, 0.233, 1.69), (x, 0.22, 1.83)], [(0, 1, 3, -1), (1, 2, 3, -1), (2, 0, 3, -1)])
             s.flush("Park railing")
 
 
@@ -189,7 +189,7 @@ def gateway(x, y, yaw, w, h=2.6, lantern=False, leaves=88, arch=None):
         a = math.radians(yaw)
         for g in (-1, 1):
             c = g * (w / 2 + 0.31)
-            light("point", (x + math.cos(a) * c - math.sin(a) * 0.22, y + math.sin(a) * c + math.cos(a) * 0.22, G + h + 1.55), kelvin(2500), 1300, "night", 0.12, name="Gate lantern")
+            light("point", (x + math.cos(a) * (c - g * 0.45) + math.sin(a) * 0.35, y + math.sin(a) * (c - g * 0.45) - math.cos(a) * 0.35, G + h + 0.8), kelvin(2500), 1100, "night", 0.12, name="Gate lantern")
 
 
 hyp = (V2(LOT[2]) - V2(LOT[1])).length
@@ -347,18 +347,18 @@ with s.near(60):                                               # chairs left sta
 s.flush("Bandstand")
 
 # ---------------------------------------------------------------- the lamps
-LAMPS = [(-31.6, 164.5), (-23.4, 170.0), (-28.2, 181.3), (-12.0, 180.9), (-25.4, 193.0), (1.6, 199.6), (-8.6, 212.0), (12.0, 182.0), (30.6, 188.3), (52.0, 185.4), (70.0, 187.0), (80.5, 194.4), (-96.0, 195.0), (-80.6, 208.3), (-63.9, 204.6), (-46.0, 207.7), (-90.3, 176.0), (-64.0, 171.4),
-         (-46.0, 166.4), (33.6, 164.2), (41.6, 176.4), (17.6, 213.7), (47.0, 210.8), (62.6, 205.9), (86.5, 201.2)]
+LAMPS = [(-31.6, 164.5), (-23.4, 170.0), (-28.2, 181.3), (-12.0, 180.9), (-25.4, 193.0), (20.6, 204.9), (-8.6, 212.0), (30.6, 188.3), (52.0, 185.4), (70.0, 187.0), (39.6, 193.0), (-96.0, 195.0), (-63.9, 204.6), (-46.0, 207.7), (-90.3, 176.0), (-64.0, 171.4),
+         (33.6, 164.2), (41.6, 176.4), (17.6, 213.7), (62.6, 205.9), (86.5, 201.2)]
 for i, (x, y) in enumerate(LAMPS):
-    dead = i in (5, 17)
+    dead = i == 4
     with s.turn(x, y, 0, 0):                                   # what is seen from across the gardens
         s.lathe(IRON, 0, 0, [(0.09, 0.0), (0.05, 0.9), (0.03, 3.1)], 4)
         if not dead:
-            s.lathe(LIT, 0, 0, [(0.05, 3.28), (0.09, 3.62), (0.0, 3.63)], 4)
+            s.lathe(LIT, 0, 0, [(0.0, 3.53), (0.07, 3.55), (0.09, 3.66), (0.0, 3.67)], 4)
     with near(55):
         with at(x, y, G, rng.uniform(0, 90)): S.lamp("old")
     if not dead:
-        light("point", (x, y, G + 3.45), kelvin(2480), 5200, "night", 0.12, name="Old lamp")
+        light("point", (x, y, G + 3.45), kelvin(2480), 6000, "night", 0.06, name="Old lamp")
 s.flush("Park lamp")
 
 # ---------------------------------------------------------------- the keeper
@@ -469,6 +469,9 @@ for x in (77.6, 84.3, 91.0):
     s.tube(IRON, [(x, cy - 1.38, z), (x, cy - 1.38, z + 0.75)], 0.01, 3)
     light("point", (x, cy - 1.4, G + z - 0.2), (0.72, 1.0, 0.86), 750, "night", 0.3, name="Glasshouse light")
 s.flush("Glasshouse")
+with near(40), shops.bags("Palm house", fine=20) as (bag, fine_):
+    with bag.at((mx0 + mx1) / 2, cy - 4.6, G, 0):
+        shops.channel(bag, "PALM HOUSE", 0, -0.262, 2.72, 0.17, "chip:green", "steel", 0.012)
 
 # ---------------------------------------------------------------- the refreshment hut, shut
 with s.turn(9.0, 214.1, 0, 0):
@@ -530,7 +533,7 @@ for qx in (-1, 1):
     for qy in (-1, 1):
         x0, x1 = sorted((30 + qx * 1.4, 30 + qx * 7.4)); y0, y1 = sorted((198.5 + qy * 1.3, 198.5 + qy * 5.6))
         s.prism("Street earth", [(x0 + 0.3, y0 + 0.3), (x1 - 0.3, y0 + 0.3), (x1 - 0.3, y1 - 0.3), (x0 + 0.3, y1 - 0.3)], 0.0, 0.05, "z")
-        with at(0, 0, G):
+        with near(95), at(0, 0, G):
             S.hedge([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], 0.62, 0.42)
         with near(60):
             for i in range(4):
@@ -544,7 +547,7 @@ s.flush("Park beds")
 TREES = [("plane", -36.5, 165.8, 13.5), ("plane", -17.0, 171.0, 14.0), ("plane", 2.0, 176.0, 13.0), ("plane", 22.5, 178.0, 12.5), ("plane", -50.0, 214.0, 14.5), ("plane", 52.0, 196.0, 13.0), ("plane", -97.5, 178.0, 13.0),
          ("lime", 8.0, 192.8, 10.0), ("lime", 64.0, 183.0, 10.5), ("lime", -26.0, 209.5, 11.0), ("lime", -70.0, 214.0, 10.0),
          ("bare", -35.0, 194.0, 11.0), ("bare", 26.0, 164.8, 10.5), ("bare", 84.5, 219.5, 10.0), ("bare", -88.0, 213.0, 11.0),
-         ("pine", -98.0, 222.0, 12.0), ("pine", -92.0, 165.0, 11.0), ("pine", 24.0, 221.5, 12.5), ("pine", 102.0, 217.5, 11.5)]
+         ("pine", -98.0, 222.0, 12.0), ("pine", -92.0, 165.0, 11.0), ("pine", 102.0, 217.5, 11.5)]
 for i, (kind, x, y, h) in enumerate(TREES):
     if not clear((x, y), 0.5):
         print("TREE in the way", kind, x, y, round(off((x, y)), 2))
@@ -564,17 +567,17 @@ for k in range(900):                                           # evergreens in b
 print("shrubs", banks)
 
 # ---------------------------------------------------------------- benches, bins, boards
-for k, deg in enumerate((200, 250, 290, 335, 15, 60, 110)):    # round the bandstand, looking in
+for k, deg in enumerate((200, 290, 335, 15, 110)):    # round the bandstand, looking in
     a = math.radians(deg); p = (BX + 12.6 * math.cos(a), BY + 12.6 * math.sin(a))
     if off(p) > 0.3:
         with near(60):
             with at(*p, G + 0.01, deg - 90): S.bench(1.8, True, None, k)
-for k, (x, y, yaw) in enumerate(((-70.5, 204.3, 0), (-52.0, 204.6, 0), (-76.0, 172.8, 180), (-50.0, 169.6, 180), (18.5, 188.4, 0), (46.0, 184.0, 180), (29.4, 171.5, 90), (42.6, 171.5, 270), (30.0, 191.6, 180), (79.0, 201.0, 180), (91.0, 201.0, 180))):
+for k, (x, y, yaw) in enumerate(((-70.5, 204.3, 0), (-52.0, 204.6, 0), (-50.0, 169.6, 180), (18.5, 188.4, 0), (46.0, 184.0, 180), (29.4, 171.5, 90), (42.6, 171.5, 270), (79.0, 201.0, 180), (92.0, 201.0, 180))):
     if off((x, y)) < 0.25: print("BENCH in the way", x, y, round(off((x, y)), 2))
     with near(60):
         with at(x, y, G + 0.01, yaw): S.bench(1.8, True, None, k)
 with near(70):
-    for x, y in ((-24.0, 166.0), (-23.5, 201.5), (33.2, 180.0), (14.2, 214.2), (-58.5, 210.0), (77.0, 187.4)):
+    for x, y in ((-23.5, 201.5), (33.2, 180.0), (14.2, 214.2), (77.0, 187.4)):
         if off((x, y)) < 0.2: print("BIN in the way", x, y)
         with at(x, y, G): S.bin_cast("green")
     with at(-1.0, 183.2, G, 20): S.drinking_fountain()
@@ -587,7 +590,7 @@ for x, y, yaw in ((-32.6, 162.2, 0), (32.6, 162.3, 0), (83.6, 191.6, 48)):    # 
             for k in range(7):
                 s.box(IRON, -0.40, 0.40 - rng.uniform(0, 0.4), -0.057, -0.055, 1.50 - k * 0.055, 1.515 - k * 0.055, "k")
     a = math.radians(yaw)
-    with shops.bags("Board words", fine=35) as (bag, fine_):
+    with near(45), shops.bags("Board words", fine=35) as (bag, fine_):
         with bag.at(x, y, G, yaw): shops.channel(bag, "GATES CLOSE AT DUSK", 0, -0.056, 1.72, 0.075, "chip:cream", "steel", 0.004, fit=0.98)
 s.flush("Park boards")
 cells = {}
@@ -603,7 +606,8 @@ for k, pts in cells.items():
         with at(0, 0, G): S.puddle_leaves(pts, hash(k) % 97)
 with near(45):
     with at(0, 0, G):
-        S.grass_tufts([shore(t, 0.55) for t in np.linspace(0.2, 2.9, 24)], 0.7, 1); S.grass_tufts([shore(t, 0.55) for t in np.linspace(3.4, 6.0, 24)], 0.7, 2)
+        for k, (a, c) in enumerate(((0.2, 1.12), (2.02, 2.95), (3.35, 4.26), (5.16, 6.1))):
+            S.grass_tufts([shore(t, 0.74) for t in np.linspace(a, c, 11)], 0.7, k)
         S.grass_tufts([(-100, 160.65), (-34, 160.65)], 0.9, 3); S.grass_tufts([(-22, 160.65), (32, 160.65)], 0.9, 4)
 sound("pond", (PX, PY + 6, 0.5), "loop_drip", 0.4)
 sound("glasshouse tubes", (84, 208, 3), "loop_neon", 0.25)
@@ -628,5 +632,14 @@ shot("north", (-9, 236, 1.6), (-11, 210, 2.8), 24)
 shot("above", (-10, 118, 62), (-8, 196, 0), 26)
 shot("above2", (150, 262, 58), (30, 192, 0), 26)
 shot("hill", (-10, 330, 40), (-6, 195, 0), 34)
+for o in list(C.scene.objects):                                # the finest twigs only where somebody can stand under them
+    if o.name.startswith("Street tree") and o.get("reach", 0) == 50 and off(o.matrix_world.translation) > 3.4:
+        bpy.data.objects.remove(o)
+drains = [o for o in C.scene.objects if o.name.startswith("Street drain")]
+C.view_layer.update()
+spots = sorted({(round(o.matrix_world.translation.x, 1), round(o.matrix_world.translation.y, 1)) for o in drains})
+for o in drains:                                               # every other gully
+    if spots.index((round(o.matrix_world.translation.x, 1), round(o.matrix_world.translation.y, 1))) % 2:
+        bpy.data.objects.remove(o)
 thin_trees(); fade(drain=60, plate=45, grate=45, manhole=60)
 done({"Paint colour": "Park green", "Stucco red": "Brick soot", "Park lantern": "Park lantern"})

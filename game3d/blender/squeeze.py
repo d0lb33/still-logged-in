@@ -1,5 +1,5 @@
 """Pictures into what the chip reads. Shared by pack.py (rooms) and pack_city.py (the city and its vehicles). Runs inside Blender."""
-import bpy, re, subprocess
+import bpy, os, re, subprocess
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -157,9 +157,14 @@ def material(name, q, RAW, OUT, here, tag):
 
 
 def run(q):
-    r = subprocess.run(q, capture_output=True, text=True)
+    """Each picture is made beside its place and moved in whole: the game may be reading the pack meanwhile."""
     out = Path([x for x in q if x.startswith("--output=")][0][9:])
-    return out, r.returncode if out.exists() else 1, (r.stdout + r.stderr)[-300:]
+    new = out.with_name(f".{os.getpid()}-{out.name}")
+    r = subprocess.run([f"--output={new}" if x.startswith("--output=") else x for x in q], capture_output=True, text=True)
+    code = r.returncode if new.exists() else 1
+    if not code:
+        os.replace(new, out)
+    return out, code, (r.stdout + r.stderr)[-300:]
 
 
 def finish():

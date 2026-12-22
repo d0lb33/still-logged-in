@@ -376,7 +376,7 @@ def arch(w=8.6, h=6.2, seed=1):
     b.box(0, 0.0, h - 0.6, 1.4, 0.2, 0.6, "chip:navy")
     # the gates: steel tube and mesh board, one leaf standing open
     for sx, op in ((-1, 4), (1, 58)):
-        with b.at(sx * (w / 2 - 0.80), 0.1, 0, -sx * -op if sx > 0 else op):
+        with b.at(sx * (w / 2 - 0.80), 0.1, 0, -op if sx > 0 else op):
             L = w / 2 - 0.86; e = -sx
             fine.m = b.m
             for z in (0.18, 1.1, 2.1):

@@ -210,10 +210,10 @@ final class City {
         lock.lock()
         let new = arrived; arrived = []
         lock.unlock()
-        for (n, r) in new { asked.remove(n); if let r { tiles[n] = r } }
+        for (n, r) in new { asked.remove(n); if let r { tiles[n] = r; broken[n] = nil } else { broken[n] = CFAbsoluteTimeGetCurrent() + 8 } }
         order = file.tiles.map { ($0, min(away($0, p), away($0, p + v * 1.6) + 8)) }.sorted { $0.1 < $1.1 }
         for (n, d) in order where d > keep { tiles[n] = nil }
-        for (n, d) in order where d < reach && tiles[n] == nil && !asked.contains(n) {
+        for (n, d) in order where d < reach && tiles[n] == nil && !asked.contains(n) && broken[n, default: 0] < CFAbsoluteTimeGetCurrent() {
             asked.insert(n)
             let job = { [weak self, shelf, maker] in
                 var r: Room?
@@ -228,7 +228,9 @@ final class City {
     /// The phone is short of memory: only what is close stays.
     func lighten() { for (n, d) in order where d > reach * 0.6 { tiles[n] = nil }; reach = 60; keep = 80 }
     /// How much of what is close is there. 1 when nothing is missing.
-    var ready: Bool { order.allSatisfy { $0.1 > 45 || tiles[$0.0] != nil } }
+    var ready: Bool { order.allSatisfy { $0.1 > 45 || tiles[$0.0] != nil || broken[$0.0] != nil } }
+    /// Blocks that would not open, and when to try again. The city goes on without them rather than staying dark.
+    private var broken: [String: Double] = [:]
     /// Slow the first time.
     func bring(_ names: [String]) throws { for n in names where things[n] == nil { things[n] = try Room(n, sort: .thing, shelf: shelf, maker: maker) } }
 

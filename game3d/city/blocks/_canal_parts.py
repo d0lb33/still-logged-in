@@ -746,33 +746,6 @@ def thrift(more={}, keep=()):
         del MATS[k]
 
 
-def split(most=3.0):
-    """Cut big faces up. The bake asks of every triangle whether it can be seen, at two spots only, and throws a long wall away if a pier stands before both."""
-    import bmesh
-    for o in K.C.scene.objects:
-        if o.type != "MESH" or o.get("ground") or o.name.startswith("Backdrop") or len(o.modifiers):
-            continue
-        road = {i for i, m in enumerate(o.data.materials) if m and MATS.get(m.name, {}).get("kind") in ("road", "glass", "glow", "cut", "rooms")}
-        big = lambda q: q.material_index not in road and q.calc_area() > most
-        bm = bmesh.new()
-        bm.from_mesh(o.data)
-        for _ in range(9):
-            q = [f for f in bm.faces if big(f)]
-            if not q:
-                break
-            if any(len(f.verts) > 3 for f in q):
-                q = [f for f in bmesh.ops.triangulate(bm, faces=[f for f in q if len(f.verts) > 3])["faces"]] + [f for f in q if f.is_valid and len(f.verts) == 3]
-                q = [f for f in set(q) if big(f)]
-            e = {max(f.edges, key=lambda e: e.calc_length()) for f in q}
-            if not e:
-                break
-            bmesh.ops.subdivide_edges(bm, edges=list(e), cuts=1)
-            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
-            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) == 4 and any(not l.is_convex or abs(l.calc_angle() - math.pi) < 1e-3 for l in f.loops)])
-        bm.to_mesh(o.data)
-        bm.free()
-
-
 def tally():
     """Triangles by reach, and the names of the surfaces."""
     n, own, names = {}, 0, set()

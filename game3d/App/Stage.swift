@@ -145,6 +145,7 @@ import simd
     /// Through the glass doors: the story, from its beginning or from where it was left.
     func enterMarlow() {
         closeCity()
+        thumbs = Thumbs()
         start()
     }
 

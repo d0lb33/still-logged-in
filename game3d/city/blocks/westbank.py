@@ -542,6 +542,5 @@ Q.thin({"Facade Paint cream": 170, "Facade Ironwork": 150, "Facade Stucco red": 
 Q.thrift({"Neon dead": "Paint dark", "Neon white": "Lantern mantle", "Neon amber": "Lantern mantle", "Shop brass": "Zinc", "Shop steel": "Zinc", "Shop tile": "Dressed stone", "Shop paint black": "Paint dark", "Shop paint green": "Verdigris",
           "Brick red": "Brick soot", "Street rubber": "Paint dark", "Tyre": "Paint dark", "Drain iron": "Ironwork", "Works light": "Curtain lit", "Street cold tube": "Lantern mantle", "Street bark": "Old timber", "Street bark dark": "Old timber", "Street earth": "Old timber"})
 Q.look()
-Q.split()
 Q.tally()
 finish()
