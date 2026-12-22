@@ -36,7 +36,7 @@ vertex SolidOut solidVertex(uint i [[vertex_id]], const device SVtx *v [[buffer(
     o.position = (mirror ? f.mirrorProj : f.viewProj) * float4(o.world, 1);
     o.uv = float2(v[i].uv) / 65535.0;
     o.uv.y = 1 - o.uv.y;
-    o.clip[0] = mirror ? o.world.z - 0.01 : 1.0;
+    o.clip[0] = mirror ? o.world.z - f.fwd.w - 0.01 : 1.0;
     return o;
 }
 
@@ -66,7 +66,7 @@ vertex TubeOut tubeVertex(uint i [[vertex_id]], const device SVtx *v [[buffer(0)
     o.world = v[i].p;
     o.normal = float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0;
     o.position = (mirror ? f.mirrorProj : f.viewProj) * float4(o.world, 1);
-    o.clip[0] = mirror ? o.world.z - 0.01 : 1.0;
+    o.clip[0] = mirror ? o.world.z - f.fwd.w - 0.01 : 1.0;
     return o;
 }
 fragment half4 tubeFragment(TubeIn in [[stage_in]], constant Frame &f [[buffer(1)]], constant float &power [[buffer(3)]]) {
