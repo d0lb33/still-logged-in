@@ -552,7 +552,7 @@ for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed 
         listened = 0.5
         let b = Self.beds[here] ?? "oldtown"
         if b != bed { bed = b; sound.enter(zone: b, fade: 3) }
-        sound.muffle(id: "bed", amount: inCabin ? 0.55 : 0)
+        sound.muffle(id: "bed", amount: inCabin ? 0.55 : city.sheltered(lens.eye) ? 0.35 : 0)
         // Things that hum, drip and mutter, as the blocks say.
         for t in city.tiles.values { for q in t.file.meta.sounds {
             let id = "\(t.name)/\(q.id)", d = simd_distance(q.at, e)

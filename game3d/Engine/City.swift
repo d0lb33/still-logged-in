@@ -65,7 +65,7 @@ final class City {
     private(set) var things: [String: Room] = [:]
     private var states: [String: MTLRenderPipelineState] = [:]
     private let ripplePipe: MTLRenderPipelineState, ripple: MTLTexture
-    private var air: MTLTexture!, hill: MTLTexture!, edge: MTLTexture!
+    private var air: MTLTexture!, hill: MTLTexture!, edge: MTLTexture!, roof: MTLTexture!, over: [Float16] = []
     private var wet: [String: MTLTexture] = [:]
     private var u = CityU()
     private var puffs = [Puff](repeating: Puff(), count: 420), nextPuff = 0
@@ -134,7 +134,7 @@ final class City {
         try state("puff", "puffVertex", "puffFragment", samples: samples, blend: "add")
 
         try readAir(Data(contentsOf: folder.appendingPathComponent("air.bin")))
-        try readMaps(hill: Data(contentsOf: folder.appendingPathComponent("hill.bin")), ground: Data(contentsOf: folder.appendingPathComponent("ground.bin"), options: .mappedIfSafe))
+        try readMaps(hill: Data(contentsOf: folder.appendingPathComponent("hill.bin")), ground: Data(contentsOf: folder.appendingPathComponent("ground.bin"), options: .mappedIfSafe), roof: Data(contentsOf: folder.appendingPathComponent("roof.bin")))
         for n in file.tiles {
             let d = try Data(contentsOf: folder.appendingPathComponent("tiles/\(n)/far.mesh"))
             let (v, i) = d.withUnsafeBytes { (Int($0.loadUnaligned(as: UInt32.self)), Int($0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))) }
@@ -186,17 +186,26 @@ final class City {
         u.air = V4((Float(ix) - 0.5) * step, (Float(iy) - 0.5) * step, 1 / (Float(nx) * step), 1 / (Float(ny) * step))
     }
 
-    private func readMaps(hill h: Data, ground g: Data) throws {
+    private func readMaps(hill h: Data, ground g: Data, roof o: Data) throws {
         func size(_ d: Data) -> (Int, Int) { d.withUnsafeBytes { (Int($0.loadUnaligned(as: UInt32.self)), Int($0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))) } }
-        let (w, hh) = size(h), (gw, gh) = size(g)
-        guard h.count == 8 + w * hh * 2, g.count == 8 + gw * gh * 3 else { throw PackFault.damaged("the city's ground") }
+        let (w, hh) = size(h), (gw, gh) = size(g), (ow, oh) = size(o)
+        guard h.count == 8 + w * hh * 2, g.count == 8 + gw * gh * 3, o.count == 8 + ow * oh * 2 else { throw PackFault.damaged("the city's ground") }
         hill = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .r16Float, width: w, height: hh, mipmapped: false))!
         h.withUnsafeBytes { hill.replace(region: MTLRegionMake2D(0, 0, w, hh), mipmapLevel: 0, withBytes: $0.baseAddress! + 8, bytesPerRow: w * 2) }
+        roof = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .r16Float, width: ow, height: oh, mipmapped: false))!
+        o.withUnsafeBytes { roof.replace(region: MTLRegionMake2D(0, 0, ow, oh), mipmapLevel: 0, withBytes: $0.baseAddress! + 8, bytesPerRow: ow * 2) }
+        over = o.dropFirst(8).withUnsafeBytes { Array($0.bindMemory(to: Float16.self)) }
         edge = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .r8Unorm, width: gw / 2, height: gh / 2, mipmapped: false))!
         var e = [UInt8](repeating: 0, count: gw / 2 * (gh / 2))
         g.withUnsafeBytes { b in for y in 0..<gh / 2 { for x in 0..<gw / 2 { e[y * (gw / 2) + x] = b[8 + (y * 2 * gw + x * 2) * 3 + 1] } } }
         edge.replace(region: MTLRegionMake2D(0, 0, gw / 2, gh / 2), mipmapLevel: 0, withBytes: e, bytesPerRow: gw / 2)
         u.map = V4(file.bounds[0], file.bounds[1], 1 / (file.bounds[2] - file.bounds[0]), 1 / (file.bounds[3] - file.bounds[1]))
+    }
+
+    /// Something overhead keeps the rain off here.
+    func sheltered(_ p: V3) -> Bool {
+        let x = Int((p.x - file.bounds[0]) * 2), y = Int((p.y - file.bounds[1]) * 2)
+        return x >= 0 && y >= 0 && x < roof.width && y < roof.height && p.z < Float(over[y * roof.width + x])
     }
 
     // MARK: blocks that come and go
@@ -457,6 +466,7 @@ final class City {
         }
         let rain = { [self] in
             guard shot.rain > 0, wind.w > 0 else { return }
+            e.setVertexTexture(roof, index: 2)
             e.setRenderPipelineState(states["drop"]!)
             e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: Int(Float(effort.drops) * shot.rain))
             e.setRenderPipelineState(states["crown"]!)

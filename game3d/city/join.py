@@ -2,6 +2,7 @@
 packs/city/city.json   the plan, plus lamps' and signals' places and loose things of every block
 packs/city/hill.bin    heights, 0.5 m, half floats
 packs/city/ground.bin  0.25 m, three bytes a cell: distance to the nearest solid thing (2 cm steps, 0 = inside), distance to the edge of the road (2 cm steps round 128, more = off the road), what it is made of
+packs/city/roof.bin    the highest thing overhead, 0.5 m, half floats, -100 where the sky is open: no rain below it
 packs/city/air.bin     light in the air every 6 m at 0.7 and 2.6 m, six ways, half floats"""
 import json, math, sys
 import numpy as np
@@ -85,6 +86,30 @@ g = np.stack([np.clip(two(dist) / 0.02, 0, 255), np.clip(two(edge) / 0.02 + 128,
 (OUT / "ground.bin").write_bytes(np.array([W // 2, H // 2], "<u4").tobytes() + np.round(g).astype(np.uint8).tobytes())
 hill = np.load(HERE / "city/height.npy").astype("<f2")
 (OUT / "hill.bin").write_bytes(np.array(hill.shape[::-1], "<u4").tobytes() + hill.tobytes())
+# what keeps the rain off: ceilings, glass roofs, awnings, canopies
+RW, RH = W // 4, H // 4
+roof, over, rng = np.full(RW * RH, -100, np.float32), np.zeros(RW * RH, np.float32), np.random.default_rng(1)
+for n in tiles:
+    raw = (OUT / "tiles" / n / "room.mesh").read_bytes(); nv, ni = np.frombuffer(raw, "<u4", 2)
+    v = np.frombuffer(raw, np.uint8, nv * 28, 8).reshape(nv, 28)[:, :12].copy().view("<f4").reshape(-1, 3)
+    t = v[np.frombuffer(raw, "<u4", ni, 8 + nv * 28).reshape(-1, 3)]
+    e, d = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    flat = np.abs(e[:, 0] * d[:, 1] - e[:, 1] * d[:, 0]) / 2
+    c = t.mean(1); hy, hx = np.clip(((c[:, 1] - Y0) / 0.5).astype(int), 0, hill.shape[0] - 1), np.clip(((c[:, 0] - X0) / 0.5).astype(int), 0, hill.shape[1] - 1)
+    k = (flat > 0.002) & (c[:, 2] > hill[hy, hx] + 2.2)
+    e, d, flat, o = e[k], d[k], flat[k], t[k, 0]
+    m = np.ceil(flat / 0.02).astype(int); i = np.repeat(np.arange(len(m)), m)
+    a, b_ = rng.random(len(i)), rng.random(len(i)); s = a + b_ > 1; a[s], b_[s] = 1 - a[s], 1 - b_[s]
+    p = o[i] + e[i] * a[:, None] + d[i] * b_[:, None]
+    x, y = ((p[:, 0] - X0) / 0.5).astype(int), ((p[:, 1] - Y0) / 0.5).astype(int)
+    k = (x >= 0) & (x < RW) & (y >= 0) & (y < RH); j = y[k] * RW + x[k]
+    np.maximum.at(roof, j, p[k, 2]); over += np.bincount(j, (flat / m)[i][k], RW * RH).astype(np.float32)
+roof[over < 0.11] = -100                                                 # wires, twigs and lanterns do not count
+roof = nd.grey_closing(roof.reshape(RH, RW), 3)                         # pinholes between the samples
+for x0, y0, x1, y1, z in ((-5.15, -3.85, 5.15, -0.9, 5.7), (-8.2, -0.9, 8.2, 12, 9)):      # the Marlow is not one of the blocks
+    q = roof[round((y0 - Y0) * 2):round((y1 - Y0) * 2), round((x0 - X0) * 2):round((x1 - X0) * 2)]; q[:] = np.maximum(q, z)
+(OUT / "roof.bin").write_bytes(np.array([RW, RH], "<u4").tobytes() + roof.astype("<f2").tobytes())
+Image.fromarray(np.uint8(np.clip(roof[::-1] * 8 + 20, 0, 255))).save(HERE / "build/roof.png")
 # the air: places inside walls take what their neighbours have
 S = 6.0
 ix, iy = math.floor(X0 / S), math.floor(Y0 / S)

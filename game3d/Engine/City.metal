@@ -542,7 +542,11 @@ static float heightAt(float2 p, constant CityU &u, texture2d<float> hill, textur
     float2 uv = (p - u.map.xy) * u.map.zw;
     return hill.sample(smooth, uv, level(0)).r + (edge.sample(smooth, uv, level(0)).r > 0.504 ? 0.16 : 0.0);
 }
-vertex DropOut dropVertex(uint i [[vertex_id]], uint k [[instance_id]], constant Frame &f [[buffer(1)]], constant CityU &u [[buffer(6)]]) {
+static bool under(float3 p, constant CityU &u, texture2d<float> roof) {      // a roof, an awning or a canopy keeps the rain off
+    constexpr sampler near(filter::nearest, address::clamp_to_edge);
+    return p.z < roof.sample(near, (p.xy - u.map.xy) * u.map.zw, level(0)).r;
+}
+vertex DropOut dropVertex(uint i [[vertex_id]], uint k [[instance_id]], constant Frame &f [[buffer(1)]], constant CityU &u [[buffer(6)]], texture2d<float> roof [[texture(2)]]) {
     DropOut o;
     float3 h = hash3(k * 3 + 11), h2 = hash3(k * 3 + 5003);
     const float2 span = float2(24, 24);
@@ -559,7 +563,7 @@ vertex DropOut dropVertex(uint i [[vertex_id]], uint k [[instance_id]], constant
     float4 a = f.viewProj * float4(p, 1), b = f.viewProj * float4(q, 1);
     float away = min(a.w, b.w);
     float clear = u.info.z > 0.5 ? 2.2 : 0.7;                               // none inside the car
-    if (away < clear || float(k % 100) >= u.wind.w * 100) { o.position = float4(2, 2, 2, 1); o.color = 0; o.across = 0; return o; }
+    if (away < clear || float(k % 100) >= u.wind.w * 100 || under(p, u, roof)) { o.position = float4(2, 2, 2, 1); o.color = 0; o.across = 0; return o; }
     float2 sa = a.xy / a.w, sb = b.xy / b.w;
     float2 dir = normalize((sb - sa) * f.size.xy + 1e-5);
     float wide = (0.0007 + 0.0006 * h2.z) * 2.0 * f.right.w / away * f.size.x * 0.5;
@@ -574,7 +578,7 @@ vertex DropOut dropVertex(uint i [[vertex_id]], uint k [[instance_id]], constant
     o.color = half3(lampAir(p, u, f) * min(1.0, wide / drawn) * smoothstep(1.5, 5.0, away) * exp(-away * 0.03) * 1.6 * longer);
     return o;
 }
-vertex DropOut crownVertex(uint i [[vertex_id]], uint k [[instance_id]], constant Frame &f [[buffer(1)]], constant CityU &u [[buffer(6)]], texture2d<float> hill [[texture(0)]], texture2d<float> edge [[texture(1)]]) {
+vertex DropOut crownVertex(uint i [[vertex_id]], uint k [[instance_id]], constant Frame &f [[buffer(1)]], constant CityU &u [[buffer(6)]], texture2d<float> hill [[texture(0)]], texture2d<float> edge [[texture(1)]], texture2d<float> roof [[texture(2)]]) {
     DropOut o;
     float3 h = hash3(k * 5 + 21);
     float beat = f.eye.w * (3.6 + 2 * h.x) + h.y, v = fract(beat);
@@ -584,7 +588,7 @@ vertex DropOut crownVertex(uint i [[vertex_id]], uint k [[instance_id]], constan
     float a = 6.283 * g.z;
     float3 p = float3(xy + float2(cos(a), sin(a)) * 0.045 * v, heightAt(xy, u, hill, edge) + 0.004 + 0.055 * sin(M_PI_F * v) * (0.4 + g.x));
     float4 c = f.viewProj * float4(p, 1);
-    if (c.w < 0.6 || g.z > u.wind.w) { o.position = float4(2, 2, 2, 1); o.color = 0; o.across = 0; return o; }
+    if (c.w < 0.6 || g.z > u.wind.w || under(p, u, roof)) { o.position = float4(2, 2, 2, 1); o.color = 0; o.across = 0; return o; }
     float2 s = float2((i & 1) ? 1.0 : -1.0, (i & 2) ? 1.0 : -1.0);
     float2 px = (0.0026 + 0.0022 * g.z) * float2(f.right.w, f.ahead.w) / c.w * f.size.xy * 0.5, drawn = max(px, 0.6);
     c.xy += s * drawn * f.size.zw * 2.0 * c.w;
