@@ -209,6 +209,12 @@ def street_points(step, reach=70.0):
 YARDS = np.zeros((0, 3))
 
 
+def box_away(P):
+    """How far each place is from the block's own box."""
+    x0, y0, x1, y1 = BLOCK["box"]
+    return np.hypot(np.maximum(np.maximum(x0 - P[:, 0], P[:, 0] - x1), 0), np.maximum(np.maximum(y0 - P[:, 1], P[:, 1] - y1), 0))
+
+
 def walkable(full):
     """Yards, alleys, courts, arcades, piers: every metre of the lots somebody can walk to from the pavement. full: everything solid, glass too."""
     x0, y0, x1, y1 = BLOCK["box"]
@@ -324,6 +330,33 @@ def hidden(o):
         rest = np.flatnonzero(~seen & (size > 0.12))
         if len(rest):
             seen[ask(rest, hill, tree, 3, 2)] = True
+    def look(E, T, idx, rays, lo, hi, tell=False):
+        """Out from where people stand, every way they can turn their heads: whatever they see stays. Finds the big wall that ask() misses
+        when a sill or a pier hides it from the few eyes it tried. idx: which face is which in T. Returns how much of what was hit had been missed."""
+        new = hit = 0
+        q = rng.integers(0, len(E), rays)
+        yaw, pitch = rng.uniform(-math.pi, math.pi, rays), rng.uniform(lo, hi, rays)
+        U = np.column_stack([np.cos(pitch) * np.sin(yaw), np.cos(pitch) * np.cos(yaw), np.sin(pitch)])
+        P = E[q] + (np.column_stack([rng.uniform(-1, 1, (rays, 2)), rng.uniform(-0.35, 0.3, rays)]) if not THING else 0)
+        cast = T.ray_cast
+        for p, u in zip(P.tolist(), U.tolist()):
+            i = cast(p, u, 160)[2]
+            if i is None:
+                continue
+            i = idx[i]; hit += 1
+            if seen[i]:
+                continue
+            new += 1
+            if not tell:
+                seen[i] = True
+                (fore if nor[i] @ u < 0 else aft)[i] += 1
+        return new / max(hit, 1)
+    if not THING:
+        near = street_points(2.0)
+        near = np.concatenate([near[box_away(near) < 45], YARDS]) + (0, 0, 1.6)
+        look(near, tree, keep, 8_000_000, -0.6, 1.25)
+        look(np.concatenate([eyes, hill]), tree, keep, 500_000, -0.7, 0.9)
+        print("still missing", round(100 * look(near, tree, keep, 300_000, -0.6, 1.25, tell=True), 3), "% of what a walker sees", flush=True)
     print("looked in", round(time.time() - t), "s", flush=True)
     seen |= who > 0
     lab = components(f, len(v))
