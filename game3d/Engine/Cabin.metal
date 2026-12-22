@@ -27,10 +27,16 @@ struct CabinIn {
     float2 t, l;
     float3 sky0 [[flat]], sky1 [[flat]], sky2 [[flat]], sky3 [[flat]];
 };
-vertex CabinIn cabinVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant Node &node [[buffer(3)]], constant CityU &u [[buffer(6)]], constant CabinU &k [[buffer(14)]],
+/// Somebody who sits here breathes, sways with the car and shivers: s = breath 0..1, shoulders to his left and backward in metres, shiver. The same sum is Sit.moved in Cabin.swift, for his head. The belt's upper end stays in its guide.
+static float3 sitting(float3 p, float4 s) {
+    float up = smoothstep(0.58, 1.04, p.z) * smoothstep(0.02, 0.24, distance(p, float3(-0.654, 0.285, 1.207))); float3 c = (p - float3(-0.36, 0.33, 0.88)) / float3(0.20, 0.20, 0.17);
+    float chest = exp(-dot(c, c)) * smoothstep(0.43, 0.27, p.y);
+    return p + float3(s.y * up + s.w * up, s.z * up - 0.0055 * s.x * chest, 0.0020 * s.x * up + 0.0022 * s.x * chest);
+}
+vertex CabinIn cabinVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant Node &node [[buffer(3)]], constant CityU &u [[buffer(6)]], constant CabinU &k [[buffer(14)]], constant float4 &sits [[buffer(15)]],
                              texture2d_array<half> air [[texture(14)]]) {
     CabinIn o;
-    o.world = (node.m * float4(float3(v[i].p), 1)).xyz;
+    o.world = (node.m * float4(any(sits != 0) ? sitting(float3(v[i].p), sits) : float3(v[i].p), 1)).xyz;
     o.n = (node.m * float4(float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0, 0)).xyz;
     o.position = f.viewProj * float4(o.world, 1);
     o.car = (k.inv * float4(o.world, 1)).xyz; o.cn = (k.inv * float4(o.n, 0)).xyz;
