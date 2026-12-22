@@ -1,6 +1,6 @@
 # Windows and Android
 
-Run these commands from `marlow/` with CMake 3.22 or newer. First cook the assets on the Mac. If building on another machine, copy `build/content/` and `build/generated/street.glsl.h` into the same paths there. The header contains both HLSL 5 and GLSL ES 3 shaders.
+Run these commands from `marlow/` with CMake 3.22 or newer. First cook the assets on the Mac. If building on another machine, copy `build/content/` and the entire `build/generated/` folder into the same paths there. The generated headers contain both HLSL 5 and GLSL ES 3 shaders.
 
 ## Windows
 

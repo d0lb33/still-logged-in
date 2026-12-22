@@ -7,6 +7,9 @@
 struct Walk {
     // Metres, Z up. Yaw turns clockwise from +Y, positive pitch looks up.
     float x, y, z, yaw, pitch;
+    float fov = 52, roll = 0; // Short-side FOV in degrees, roll in radians.
+    float rightAxis() const { return stickRight; }
+    float forwardAxis() const { return stickForward; }
     bool fast = false;
     bool stickActive = false;
     float stickX = 0, stickY = 0, knobX = 0, knobY = 0;

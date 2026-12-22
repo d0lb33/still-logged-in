@@ -7,9 +7,11 @@ layout(binding=0) uniform vertex_frame {
     vec4 camFront; // xyz basis, w vertical focal length
     vec4 camUp;    // w = -1 for the reflected world
     vec4 extent;
+    vec4 motion; // ground height, velocity xy, driving view
 };
 vec4 project(vec3 position) {
     vec3 d = position * vec3(1,1,camUp.w) - eyeTime.xyz;
+    d.z+=motion.x*(1.0-camUp.w);
     float depth = dot(d,camFront.xyz);
     return vec4(dot(d,camRight.xyz)*camRight.w, dot(d,camUp.xyz)*camFront.w, depth-0.045, depth);
 }
@@ -35,6 +37,23 @@ vec3 skyTone(vec3 t) {
 }
 @end
 
+@block headlights
+layout(binding=2) uniform headlights {
+    vec4 carPose;  // headlamp midpoint, intensity
+    vec4 forwardCar;
+};
+vec3 beam(vec3 p){
+    vec3 d=p-carPose.xyz;
+    float reach=dot(d,forwardCar.xyz);
+    float across=abs(dot(d.xy,vec2(forwardCar.y,-forwardCar.x)));
+    float high=d.z-forwardCar.z*reach;
+    float side=abs(across-.66)/(.64+.38*max(reach,0.0));
+    float cone=(1.0-smoothstep(.34,1.25,side))*(1.0-smoothstep(.0,.18,high/(1.0+abs(reach))));
+    cone*=smoothstep(-.05,.6,reach)*(1.0-smoothstep(21.0,42.0,reach));
+    return vec3(1.0,.69,.37)*cone*(carPose.w*4.3/(1.0+.012*reach*reach));
+}
+@end
+
 @vs mesh_vs
 @include_block vertex_frame
 layout(location=0) in vec3 position;
@@ -50,6 +69,7 @@ void main(){
 @end
 
 @fs building_fs
+@include_block headlights
 @include_block sky_light
 layout(binding=1) uniform material {
     vec4 observer;
@@ -62,13 +82,14 @@ in vec3 surface;
 in vec2 coord;
 out vec4 color;
 void main(){
-    if(mode.z<0.0 && world.z<0.01) discard;
+    if(mode.z<0.0 && world.z<mode.w+.01) discard;
     vec3 v=normalize(observer.xyz-world);
     vec3 n=normalize(surface+vec3(.00001));
     float facing=clamp(abs(dot(n,v)),0.0,1.0);
     vec3 c;
     if(mode.x<0.5){
-        c=haze(radiance(texture(sampler2D(sheet,linearSampler),coord).rgb),world,observer.xyz);
+        c=radiance(texture(sampler2D(sheet,linearSampler),coord).rgb);
+        c=haze(c+beam(world)*(.065+.13*facing)*min(vec3(1.0),c*10.0+.17),world,observer.xyz);
     } else if(mode.x<1.5) {
         c=red*mode.y*mix(0.35,1.0,smoothstep(0.0,0.9,facing))
           +vec3(.05,.035,.035)*(.3+.7*pow(1.0-facing,3.0));
@@ -174,6 +195,7 @@ void main(){
 @program ripple fullscreen ripple_fs
 
 @fs ground_fs
+@include_block headlights
 @include_block sky_light
 layout(binding=1) uniform road_frame {
     vec4 roadEye;
@@ -181,6 +203,8 @@ layout(binding=1) uniform road_frame {
     vec4 roadAhead;
     vec4 viewport; // 1/w, 1/h, framebuffer y orientation, rain
     vec4 stepRing;
+    vec4 pavement; // style, ground, surface type, velocity
+    vec4 tracks[8]; // wake position, creation time and strength
 };
 layout(binding=0) uniform texture2D sheet;
 layout(binding=1) uniform texture2D water;
@@ -190,6 +214,8 @@ layout(binding=4) uniform texture2D slabColor;
 layout(binding=5) uniform texture2D slabShape;
 layout(binding=6) uniform texture2D waves;
 layout(binding=7) uniform texture2D mirrored;
+layout(binding=8) uniform texture2D marlowGround;
+layout(binding=9) uniform texture2D terrain;
 layout(binding=0) uniform sampler linearSampler;
 layout(binding=1) uniform sampler repeatSampler;
 in vec3 world;
@@ -209,8 +235,18 @@ void main(){
         color=vec4(haze(vec3(.001,.004,.008)+sea*.36,world,roadEye.xyz),1.0);
         return;
     }
-    vec3 w=texture(sampler2D(water,repeatSampler),coord).rgb;
-    bool slab=world.z>.08;
+    vec2 waterUV=vec2((p.x+20.0)/44.0,1.0-(p.y+24.0)/44.0);
+    vec3 w=texture(sampler2D(water,repeatSampler),waterUV).rgb;
+    int style=int(pavement.x+.5);
+    bool slab=style==4;
+    bool paint=style==1 || style==2;
+    vec4 field=textureLod(sampler2D(terrain,linearSampler),(p+vec2(352,80))/vec2(704,520),0.0);
+    float openAir=1.0-smoothstep(.35,1.3,field.y-world.z);
+    float gutter=exp(-abs(field.z)*4.0);
+    // Rounded marquee is separate from the streamed tiles and their roof field.
+    float edge=length(max(vec2(abs(p.x)-3.8,-2.51-p.y),vec2(0.0)));
+    if(p.y<.8 && edge<1.25)openAir=0.0;
+    if(p.y<.0 && p.y>-5.0)gutter+=1.8*exp(-pow(abs(edge-1.33+.05*sin(3.1*p.x)),2.0)*55.0);
     vec2 a=p/(slab ? 2.7:3.0);
     vec2 b=mat2(-.5885,.8085,-.8085,-.5885)*a*.91+vec2(.37,.61);
     float pick=smoothstep(.44,.56,w.g);
@@ -225,12 +261,20 @@ void main(){
     }
     vec2 stone=shape.rg*2.0-1.0;
     float depth=(slab ? 5.865:7.85)-(w.r*10.0+shape.b*(slab ? 1.6:4.2));
-    float pool=smoothstep(-.1,.3,depth), damp=smoothstep(-2.4,.2,depth);
+    depth+=gutter*1.15-3.4*clamp((1.0-surface.z)*50.0,0.0,1.0)-(1.0-openAir)*3.2;
+    float pool=smoothstep(-.35,.4,depth), damp=smoothstep(-2.4,.2,depth);
     vec3 dry=col*(slab ? vec3(.5,.48,.46):vec3(.12,.125,.135));
+    if(paint)dry=mix(style==1?vec3(.56,.52,.45):vec3(.59,.29,.035),dry,smoothstep(.29,.69,shape.b+.55*(w.g-.5))*.64);
+    if(style==3)dry=col*.41;
     vec3 c=mix(dry,dry*vec3(.22,.22,.25),mix(.45,.8,damp));
     if(!slab) c=mix(c,vec3(.004),w.b*.6);
     vec4 bake=texture(sampler2D(sheet,linearSampler),coord);
     vec3 glow=radiance(bake.rgb);
+    float local=1.0-smoothstep(8.0,19.0,length(p*vec2(1,.74)));
+    vec4 hero=texture(sampler2D(marlowGround,linearSampler),waterUV);
+    glow=mix(glow,max(glow,radiance(hero.rgb)),local);
+    bake.a=mix(.20,hero.a,local);
+    c+=vec3(.0015,.0018,.002);
     c*=glow*max(.15,1.0+1.6*dot(stone,normalize(vec2(0,-2)-p+.001))*(1.0-pool));
     float graze=pow(1.0-clamp(v.z,0.0,1.0),3.0);
     c+=glow*(5.0*bake.a)*(slab ? .022:.10)*(.25+graze)*mix(.35,1.0,w.g)*(1.0-pool)*(.4+.6*damp)*(.55+.9*shape.b);
@@ -238,11 +282,24 @@ void main(){
     float t=roadEye.w;
     vec2 slope=texture(sampler2D(waves,repeatSampler),p/2.0).rg+.6*texture(sampler2D(waves,repeatSampler),p/1.43+.37).rg;
     slope+=.0035*vec2(sin(p.x*5.1+t*1.3+2.0*sin(p.y*2.3+t*.7)),cos(p.y*4.3-t*1.1+2.0*sin(p.x*1.9-t*.5)));
+    slope*=openAir;
     float age=t-stepRing.z;
     if (age<2.0 && age>=0.0) {
         vec2 d=p-stepRing.xy;
         float r=length(d)+.0001,front=r-age*.85;
         slope+=d/r*cos(front*38.0)*exp(-front*front*26.0-age*1.5)*.12;
+    }
+    // Short-lived, receding wakes at the tyre contact patches.
+    if(pavement.w>.2 && dist<22.0){
+        for(int i=0;i<8;i++){
+            vec2 d=p-tracks[i].xy;
+            float elapsed=t-tracks[i].z;
+            float r=length(d)+.0001;
+            if(r<1.8 && elapsed>=0.0 && elapsed<1.6){
+                float f=r-elapsed*1.25;
+                slope+=d/r*(.17*cos(f*33.0)*exp(-f*f*13.0-elapsed*2.5))*tracks[i].w;
+            }
+        }
     }
     slope*=smoothstep(.5,6.0,dist+1.5)/(1.0+dist*.05);
     vec2 skin=mix(stone*.30,slope,pool);
@@ -265,7 +322,13 @@ void main(){
         }
         image/=6.0;
     }
-    c=mix(c,image,fresnel*film);
+    float level=1.0-smoothstep(.18,.98,abs(world.z-pavement.y));
+    c=mix(c,image,fresnel*film*level);
+    vec3 halfDir=normalize(v+normalize(carPose.xyz-world));
+    c+=beam(world)*(dry*(paint?1.8:.85)+pow(max(0.0,dot(normalize(vec3(skin,1)),halfDir)),60.0)*.42);
+    vec2 dcar=world.xy-carPose.xy;
+    float contact=length(vec2(dot(dcar,forwardCar.xy)+2.2,dot(dcar,vec2(forwardCar.y,-forwardCar.x)))*vec2(.37,.83));
+    c*=.29+.71*smoothstep(.63,1.27,contact);
     color=vec4(haze(c,world,roadEye.xyz),1);
 }
 @end
@@ -276,8 +339,18 @@ void main(){
 @include_block randoms
 out vec2 across;
 out vec3 lighting;
-const vec3 lamps[6]=vec3[6](vec3(6.1,-4.45,3.61),vec3(14.7,7.6,3.61),vec3(14.7,20,3.61),
-                         vec3(8.8,14.5,3.61),vec3(-10.6,-4.45,3.61),vec3(17.6,-4.45,3.61));
+layout(binding=3) uniform storm {
+    vec4 lamps[12];
+    vec4 car;
+    vec4 axle;
+    vec4 signals[32]; // xyz + lit lens
+    vec4 halos[8]; // bright points on approaching vehicles
+};
+layout(binding=10) uniform texture2D rainMap;
+layout(binding=2) uniform sampler rainSample;
+vec4 field(vec2 xy){
+    return textureLod(sampler2D(rainMap,rainSample),(xy+vec2(352,80))/vec2(704,520),0.0);
+}
 vec3 airLight(vec3 p) {
     vec3 c=vec3(.03,.055,.085);
     vec2 d=max(abs(p.xy-vec2(0,-1.9))-vec2(4.6,1.8),vec2(0));
@@ -285,9 +358,15 @@ vec3 airLight(vec3 p) {
     vec3 s=max(abs(p-vec3(0,-3.5,6))-vec3(4.4,.1,1.2),vec3(0));
     c+=vec3(1,.012,.006)*.75/(1.0+1.6*dot(s,s));
     for(int i=0;i<6;++i){
-        vec3 q=p-lamps[i];
+        vec3 q=p-lamps[i].xyz;
         c+=vec3(1,.36,.085)*.55/(.12+dot(q,q));
     }
+    vec3 diff=p-car.xyz;
+    float reach=dot(diff.xy,axle.xy);
+
+    float side=abs(dot(diff.xy,vec2(axle.y,-axle.x)));
+    c+=vec3(.49,.35,.21)*axle.w*smoothstep(1.0,3.0,reach)*(1.0-smoothstep(4.0,19.0,reach))*
+       (1.0-smoothstep(.25,1.4,side/(reach*.32+1.5)))*(1.0-smoothstep(.8,2.0,abs(diff.z-.65)));
     return c;
 }
 void main(){
@@ -296,24 +375,86 @@ void main(){
     across=corner;
     gl_Position=vec4(2,2,2,1);
     lighting=vec3(0);
-    if(k<6){
-        vec4 c=project(lamps[k]);
+    if(k<52){
+        vec4 lamp;
+        float size=1.1;
+        if(k<12) {
+            lamp=lamps[k]; lighting=-vec3(1.0,.38,.09);
+        }else if(k<44) {
+            lamp=signals[k-12];
+            if(lamp.w<0.0)return;
+            size=.16;
+            lighting=lamp.w<.5 ? vec3(-1,-.014,-.004):lamp.w<1.5?vec3(-1,-.45,-.025):vec3(-.014,-1,-.39);
+            lighting*=260.0;
+        }else{
+            lamp=halos[k-44];
+            if(lamp.w==0.0)return;
+            size=lamp.w>0.0 ? 1.28:.60;
+            lighting=lamp.w>0.0 ? vec3(-3.4,-2.3,-1.4):vec3(-2.8,-.05,-.01);
+        }
+        vec4 c=project(lamp.xyz);
         if(c.w<.1)return;
-        c.xy+=corner*1.15*vec2(camRight.w,camFront.w);
+        c.z-=.014/max(.5,c.w);
+        c.xy+=corner*size*vec2(camRight.w,camFront.w);
         gl_Position=c;
-        lighting=-vec3(1.0,.38,.09);
         return;
     }
     vec3 h=noise3(uint(k)*3u+11u), h2=noise3(uint(k)*3u+5003u);
+    if(k<128){
+        // Low, wind-driven mist visible in the lamps and the headlight cones.
+        float life=fract(eyeTime.w*.33+h.z);
+        vec2 center=eyeTime.xy+vec2(-camRight.y,camRight.x)*8.0;
+        vec2 xy=center+(fract(h.xy-center/32.0)-.5)*32.0+vec2(life*1.7,.0);
+        vec4 f=field(xy);
+        if(f.y>f.x+1.0)return;
+        vec3 p=vec3(xy,f.x+.18+life*.4);
+        vec4 c=project(p);
+        if(c.w<2.0)return;
+        c.xy+=corner*vec2(camRight.w,camFront.w)*vec2(1.3+life*1.6,.15+life*.6);
+        gl_Position=c;
+        lighting=airLight(p)*(.019*sin(life*3.14159))*smoothstep(2.0,5.0,c.w);
+        return;
+    }
+    if(k<206){
+        // Fixed drip points on the canopy edge. Each drop accelerates until impact.
+        float x=9.8*(h.x-.5);
+        float y=-2.51-sqrt(max(.0,1.30*1.30-pow(max(abs(x)-3.80,.0),2.0)));
+        float fall=fract(h.z+eyeTime.w*(.56+.41*h.y))*1.5;
+        if(fall>=1.0)return;
+        vec3 p=vec3(x,y,.16+3.49*(1.0-fall*fall));
+        vec4 c=project(p);
+        if(c.w<.15 || c.w>22.0)return;
+        c.xy+=corner*vec2(camRight.w,camFront.w)*vec2(max(.002,c.w/extent.x),.012+.055*fall);
+        gl_Position=c;
+        lighting=vec3(1.0,.50,.19)*.27;
+        return;
+    }
     vec2 ahead=vec2(-camRight.y,camRight.x);
-    if(k<1250){
+    // Water freed from the wheel wells follows the car and falls behind it.
+    if(k<450){
+        if(car.w<.8 || motion.w==1.0)return;
+        float u=fract(eyeTime.w*2.8+h.x);
+        float side=h.y<.5?-1.0:1.0;
+        vec2 xy=car.xy-axle.xy*(1.45+u*min(6.8,car.w*.31));
+        xy+=vec2(axle.y,-axle.x)*side*(.7+u*(.28+1.05*h2.x));
+        vec3 p=vec3(xy,car.z+.05+sin(3.14*u)*(.12+h.z*.83)*min(1.0,car.w*.085));
+        vec4 c=project(p);
+        if(c.w<.3)return;
+        c.xy+=corner*(.008+u*u*.11)*vec2(camRight.w,camFront.w);
+        gl_Position=c;
+        lighting=airLight(p)*(.4+1.3*h2.z)*(1.0-u)*min(1.0,car.w*.08);
+        return;
+    }
+    if(k<1680){
         float beat=eyeTime.w*(3.6+2.0*h.x)+h.y;
         float u=fract(beat);
         vec3 g=noise3(uint(k)*5u+uint(floor(beat))*7919u+3u);
         float reach=1.2+13.0*g.y*g.y;
         vec2 xy=eyeTime.xy+ahead*reach+camRight.xy*(g.x-.5)*reach*1.7;
-        if((xy.y>-3.85 && abs(xy.x)<5.15)|| xy.y>-.6) return;
-        float base=xy.y>-4.9 && (xy.x<9.3||xy.x>14.0) ? .16:0.0;
+        vec4 f=field(xy);
+        if(f.y>f.x+.65 || (motion.w==1.0 && reach<2.15))return;
+        if(xy.y<.8 && length(max(vec2(abs(xy.x)-3.8,-2.51-xy.y),vec2(0)))<1.25)return;
+        float base=f.x;
         vec3 p=vec3(xy+vec2(cos(6.283*g.z),sin(6.283*g.z))*.045*u,base+.004+.055*sin(u*3.14159)*(.4+g.x));
         vec4 c=project(p);
         if(c.w<.05) return;
@@ -327,10 +468,21 @@ void main(){
     vec2 home=eyeTime.xy+ahead*10.5;
     vec2 xy=home+(fract(h.xy-home/24.0)-.5)*24.0;
     float z=fract(h.z-eyeTime.w*(8.0+1.5*h2.x)/15.0)*15.0;
-    vec3 lean=vec3(.09,.02,1.0);
-    vec3 p=vec3(xy,0)+lean*z;
-    if((p.y>-3.85 && abs(p.x)<5.15 && z<5.7)||(p.y>-.9 && abs(p.x)<8.2))return;
-    vec4 a=project(p), b=project(p+lean*(.17+.17*h2.y));
+    vec3 lean=vec3(.085+.03*sin(eyeTime.w*.68),.02,1.0);
+    vec4 ground=field(xy);
+    vec3 p=vec3(xy,ground.x)+lean*z;
+    if(p.z<ground.y)return;
+    if(p.z<5.7 && p.y<.8 && length(max(vec2(abs(p.x)-3.8,-2.51-p.y),vec2(0)))<1.25)return;
+    // Occasional longer drips where an awning ends.
+    if(k<2500) {
+        float roof=field(xy+vec2(.56,.18)).y;
+        if(roof>ground.x+1.8 && roof<ground.x+7.0 && ground.y<ground.x+1.0){
+            float v=fract(h.z+eyeTime.w*1.25);
+            p=vec3(xy,mix(roof,ground.x,v*v));
+        }
+    }
+    if(motion.w==1.0 && distance(p.xy,car.xy)<2.45 && p.z<car.z+1.7)return;
+    vec4 a=project(p), b=project(p+(lean+vec3(motion.yz*.09,0))*(.17+.17*h2.y));
     if(min(a.w,b.w)<.7)return;
     vec2 dir=normalize((b.xy/b.w-a.xy/a.w)*extent.xy+.00001);
     float radius=(.0007+.0006*h2.z)*camRight.w/a.w*extent.x;
@@ -423,31 +575,91 @@ void main(){
 @end
 @program film fullscreen film_fs
 
-// Full harbour geometry lives across the street. The second vertex field
-// carries the surface tint or atlas coordinates in these three batches.
-@fs dock_fs
+@vs city_vs
+@include_block vertex_frame
+layout(location=0) in vec3 position;
+layout(location=1) in vec4 normal;
+layout(location=2) in vec2 uv;
+layout(location=3) in vec2 lightUV;
+out vec3 world;
+out vec3 surface;
+out vec2 coord;
+out vec2 lightCoord;
+void main(){
+    world=position; surface=normal.xyz; coord=uv;
+    lightCoord=lightUV;
+    gl_Position=project(world);
+}
+@end
+@fs block_fs
 @include_block sky_light
-layout(binding=1) uniform dock_material {
-    vec4 dockEye;
-    vec4 category;
+@include_block headlights
+layout(binding=1) uniform block_material {
+    vec4 blockEye;
+    vec4 tint;
+    vec4 roughness;
+    vec4 info;
+    vec4 flags;
 };
 layout(binding=0) uniform texture2D sheet;
-layout(binding=1) uniform texture2D signs;
+layout(binding=1) uniform texture2D albedo;
+layout(binding=2) uniform texture2D normals;
+layout(binding=3) uniform texture2D horizon;
 layout(binding=0) uniform sampler linearSampler;
+layout(binding=1) uniform sampler repeatSampler;
 in vec3 world;
 in vec3 surface;
 in vec2 coord;
+in vec2 lightCoord;
 out vec4 color;
+
+vec3 windowLight(vec3 n,vec3 view){
+    vec2 grid=vec2(coord.x,1.0-coord.y);
+    vec2 slot=floor(grid);
+    vec3 dir=vec3(dot(view,normalize(cross(vec3(0,0,1),n))),view.z,max(.001,-dot(view,n)));
+    vec3 origin=vec3(fract(grid)*vec2(1,.75),0);
+    vec3 edge=step(vec3(0),dir)*vec3(1,.75,1);
+    vec3 t=(edge-origin)/(dir+mix(vec3(-.0001),vec3(.0001),step(vec3(0),dir)));
+    vec3 hit=origin+dir*min(min(t.x,t.y),t.z);
+    vec2 uv=clamp((hit.xy*vec2(1,1.333333)-.5)/(1.0+hit.z)+.5,.007,.993);
+    vec2 tex=(vec2(mod(slot.x,8.0),floor(slot.x*.125))+vec2(uv.x,1.0-uv.y))*.125;
+    vec3 c=textureLod(sampler2D(albedo,linearSampler),tex,0.0).rgb;
+    return (c*c+c*.35)*max(.012,slot.y*.30);
+}
 void main(){
-    if(category.y<0.0 && world.z<.01) discard;
-    vec3 irradiance=radiance(texture(sampler2D(sheet,linearSampler),coord).rgb);
-    vec3 c=surface*(irradiance+vec3(.003,.006,.012));
-    if(category.x>1.5){
-        vec4 decal=texture(sampler2D(signs,linearSampler),surface.xy);
-        if(surface.z>.5 && decal.a<.5) discard;
-        c=radiance(decal.rgb)*(irradiance+.014);
-    }else if(category.x>.5) c=surface;
-    color=vec4(haze(c,world,dockEye.xyz),1);
+    if(flags.z<0.0 && world.z<flags.w+.005)discard;
+    vec4 lm=texture(sampler2D(sheet,linearSampler),lightCoord);
+    vec3 lit=radiance(lm.rgb);
+    int kind=int(tint.w+.5);
+    vec3 n=normalize(surface+vec3(.00001));
+    vec3 v=normalize(blockEye.xyz-world);
+    vec4 tex=texture(sampler2D(albedo,repeatSampler),coord);
+    vec4 shape=texture(sampler2D(normals,repeatSampler),coord);
+    if(flags.x<.5)tex=vec4(1);
+    if(flags.y<.5)shape=vec4(.5,.5,.52,1);
+    float nv=clamp(abs(dot(v,n)),0.0,1.0);
+    vec3 c;
+    if(kind==6)c=lit;
+    else if(kind==4)c=windowLight(n,-v);
+    else if(kind==3)c=(flags.x>.5 && info.x>0.0)?tex.rgb*info.x:tint.rgb*(.55+.45*sqrt(nv));
+    else if(kind==5){
+        vec3 r=reflect(-v, n);
+        vec3 sky=skyTone(textureLod(sampler2D(horizon,linearSampler),skyUV(r),0.0).rgb);
+        c=(sky+.003)*(.13+.87*pow(1.0-nv,4.0));
+    } else {
+        if(kind==1 && tex.a<.5)discard;
+        vec3 base=tex.rgb*tint.rgb;
+        float rough=clamp(mix(roughness.x,roughness.y,shape.b)+lm.a-.5,.03,1.0);
+        vec2 bump=(shape.rg*2.0-1.0)*roughness.w;
+        float grain=clamp(1.0+dot(bump,vec2(.62,.8)),.45,1.55);
+        float fresnel=pow(1.0-nv,4.0);
+        vec3 env=vec3(.012,.019,.026)+lit*.15;
+        c=base*grain*(lit+vec3(.003,.005,.008))+
+          env*(.055+fresnel+.25*roughness.z)*(1.0-rough*.73);
+        c+=base*info.x;
+        c+=beam(world)*(base+.018)*(.28+.72*abs(dot(n,forwardCar.xyz)));
+    }
+    color=vec4(kind==5 ? c:haze(c,world,blockEye.xyz),1);
 }
 @end
-@program harbour mesh_vs dock_fs
+@program city city_vs block_fs

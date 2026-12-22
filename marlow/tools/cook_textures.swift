@@ -136,15 +136,8 @@ func run() throws {
         print("\(name).tex  \(sizes[0].width)x\(sizes[0].height)  \(sizes.count) levels")
     }
 
-    try autoreleasepool { try cook("light", .sky, limit: 2048, folder: "data/quay") }
-    try autoreleasepool { try cook("shop", .sky, limit: 1024, folder: "data/quay") }
-    let horizon = "data/horizon"
-    for file in try FileManager.default.contentsOfDirectory(atPath: horizon).sorted() where file.hasSuffix(".ktx") {
-        let name = String(file.dropLast(4))
-        try autoreleasepool { try cook(name, .sky, limit: 512, folder: horizon) }
-    }
     for name in ["front", "facade", "lobby", "street", "far"] {
-        try autoreleasepool { try cook(name, .lit, limit: name == "front" || name == "facade" ? 4096 : 2048) }
+        try autoreleasepool { try cook(name, .lit, limit: name == "front" || name == "facade" ? 4096 : 1024) }
     }
     try autoreleasepool { try cook("ground", .ground) }
     try autoreleasepool { try cook("sky", .sky) }

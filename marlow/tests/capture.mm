@@ -5,12 +5,30 @@
 #define SOKOL_LOG_IMPL
 #define SOKOL_GFX_IMPL
 #include "sokol_log.h"
+#include "sokol_gfx.h"
+#undef SOKOL_GFX_IMPL
 #include "renderer.hpp"
 #include "assets.hpp"
+#include "hud.hpp"
 #include <cstdio>
 #include <stdexcept>
 #include <cmath>
 
+static Drive game;
+static Roads roads;
+static bool showHUD=false,showMap=false;
+// The offscreen pass has no window. Use the same HUD snapshot without device input.
+void MarlowInput(MarlowAction,float) {}
+void MarlowDestination(float,float) {}
+static void drawHUD(){
+    MarlowState s{};
+    s.driving=game.driving;
+    s.canEnter=game.canEnter();
+    s.canLeave=game.canLeave();
+    s.speedKmh=std::abs(game.car.speed)*3.6f;
+    s.mapOpen=showMap;
+    hud::draw(game,roads,s,5);
+}
 static void picture(const Walk& p,int w,int h,float time,const char* name) {
     sg_image_desc d{};
     d.width=w; d.height=h; d.usage.color_attachment=true;
@@ -20,7 +38,9 @@ static void picture(const Walk& p,int w,int h,float time,const char* name) {
     v.color_attachment.image=output;
     sg_pass pass{};
     pass.attachments.colors[0]=sg_make_view(v);
-    street::draw(p,w,h,time,pass);
+    roads.update(game,0,time);
+    hud::size(w,h);
+    street::draw(game,roads,w,h,time,pass,true,showHUD?drawHUD:nullptr);
     sg_commit();
     auto info=sg_mtl_query_image_info(output);
     id<MTLTexture> src=(__bridge id<MTLTexture>)info.tex[info.active_slot];
@@ -55,28 +75,43 @@ int main(int argc,char** argv) {
         d.environment.metal.device=(__bridge const void*)device;
         d.environment.defaults={SG_PIXELFORMAT_RGBA8,SG_PIXELFORMAT_NONE,1};
         d.logger.func=slog_func;
+        street::configure(d);
         sg_setup(d);
-        Walk p;
-        auto nav=readAsset("nav.bin");
-        if(!p.load(nav.data(),nav.size()))return 3;
+        if(!game.load())return 3;
+        roads.load();
+        auto& p=game.camera;
         street::load(SG_PIXELFORMAT_RGBA8,argc>1);
+        hud::load(SG_PIXELFORMAT_RGBA8,argc>1,true);
         picture(p,1440,864,3,"arrival.png");
-        for(int i=0;i<240;i++)p.tick(1.f/60,0,1,false);
-        p.pitch=.31f;
-        picture(p,1440,864,7,"crossing.png");
-        for(int i=0;i<325;i++)p.tick(1.f/60,0,1,false);
-        p.pitch=.06f;
-        picture(p,1440,864,12.4,"canopy.png");
-        p.reset();
-        p.touch(1,0,.16f,.82f,.5f); p.touch(1,1,.17f,.775f,.5f);
+        showHUD=true;
+        picture(p,1440,864,3,"hud.png");
+        showHUD=false;
         picture(p,720,1440,3,"portrait.png");
-        p.reset();
-        p.yaw=3.14159f; p.pitch=0;
-        picture(p,1040,560,3,"reverse.png");
-        p.yaw=1.5708f;
-        picture(p,1040,560,3,"side.png");
-        p.yaw=-1.5708f;
-        picture(p,1040,560,3,"west.png");
+        p.yaw=3.14159f;p.pitch=0;
+        picture(p,1200,720,3,"reverse.png");
+        game.spawn(-46,-16,1.5708f);
+        picture(p,1440,864,5,"chase.png");
+        roads.destination({-96,390},{game.car.x,game.car.y});
+        showHUD=showMap=true;
+        picture(p,1440,864,5,"map.png");
+        showMap=false;
+        picture(p,1170,540,5,"guide.png");
+        showHUD=false;
+        game.view=1;
+        game.spawn(-46,-16,1.5708f);
+        picture(p,1440,864,6,"cabin.png");
+        game.view=0;
+        game.spawn(140,72,0);
+        picture(p,1360,820,8,"exchange.png");
+        game.spawn(-176,170,0);
+        picture(p,1360,820,9,"bridge.png");
+        game.spawn(-95.9,389.3,3.14159f,false);
+        p.x=-95.9;p.y=389.3;p.z=game.ground.height(p.x,p.y)+1.62f;
+        p.pitch=-.15;p.yaw=2.96;
+        picture(p,1440,864,10,"lookout.png");
+        game.reset();p.x=0;p.y=-3.2;p.z=1.78;p.yaw=0;p.pitch=.16;
+        picture(p,1360,820,11,"canopy.png");
+        hud::release();
         street::release();
         sg_shutdown();
     }

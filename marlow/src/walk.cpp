@@ -55,6 +55,8 @@ bool Walk::load(const unsigned char* bytes, std::size_t length) {
 
 void Walk::reset() {
     clearInput();
+    fov = 52;
+    roll = 0;
     x = -6.4f;
     y = -18.6f;
     z = eye;

@@ -32,12 +32,12 @@ endif()
 
 set(cooked "${CMAKE_CURRENT_SOURCE_DIR}/build")
 if(NOT EXISTS "${cooked}/generated/street.glsl.h" OR NOT EXISTS "${cooked}/content/street.bin"
-   OR NOT EXISTS "${cooked}/content/nav.bin")
+   OR NOT EXISTS "${cooked}/content/tiles.bin")
     message(FATAL_ERROR "Missing cooked Marlow assets or shader header. See platforms/PORTS.md.")
 endif()
 
 target_sources(marlow PRIVATE
-    src/main.cpp src/renderer.cpp src/assets.cpp src/ambience.cpp src/walk.cpp src/sokol.c)
+    src/main.cpp src/renderer.cpp src/assets.cpp src/ambience.cpp src/walk.cpp src/drive.cpp src/roads.cpp src/blocks.cpp src/vehicles.cpp src/hud.cpp src/sokol.c)
 target_compile_features(marlow PRIVATE c_std_11 cxx_std_17)
 target_include_directories(marlow PRIVATE third_party/sokol "${cooked}/generated")
 

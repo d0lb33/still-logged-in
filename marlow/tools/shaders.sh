@@ -12,3 +12,6 @@ if [[ ! -x "$tool" ]]; then
 fi
 mkdir -p build/generated
 "$tool" -i shaders/street.glsl -o build/generated/street.glsl.h --ifdef --no-log-cmdline -l metal_macos:metal_ios:metal_sim:hlsl5:glsl300es:glsl410
+for pass in vehicles hud; do
+    "$tool" -i "shaders/$pass.glsl" -o "build/generated/$pass.glsl.h" --ifdef --no-log-cmdline -l metal_macos:metal_ios:metal_sim:hlsl5:glsl300es:glsl410
+done

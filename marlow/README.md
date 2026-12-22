@@ -1,41 +1,70 @@
-# The Marlow · C++ street prototype
+# Marlow Free Roam
 
-The player starts across the street from the theater. Cross the road, walk up onto the pavement, look under the bulbs and turn around toward the bakery and waterfront. The playable space ends at the street boundaries and closed lobby doors. The distant blocks are scenery. There are no story interactions, driving or saves in this build.
+A first-person C++17 sandbox on the original 28-block harbor map. You start by the yellow door next to the bakery, opposite the Marlow, with the Halden just to your left. Take the car up Signal Hill, head down past the cannery and park by the theater. You can also cover the streets on foot.
 
-| Input | Walk | Look | Other |
-| --- | --- | --- | --- |
-| Desktop | WASD, hold Shift to run | Click to capture the mouse, or use the arrow keys | Esc releases the mouse, R resets, F toggles full screen |
-| Phone or tablet | Drag anywhere on the left half | Drag on the right half | Both touches work at once in portrait or landscape |
+The sandbox covers exterior exploration. The apartment and theater interiors, story interactions, characters and save system remain outside this build. It resets to the quay on launch. Traffic follows authored roads and signal timing. Reflections in car mirrors come from baked surroundings, so moving traffic is absent in them. The weather models shelter, splashes, drips, mist, spray, fading ripples and moving windshield water. It uses approximations of the Swift game's fluid effects.
 
-## Build on Apple silicon
+## Play
 
-Use Xcode with the macOS and iOS SDKs, XcodeGen and Python 3. Run from this directory. The initial cook uses Metal to read the game's original ASTC assets and afconvert for the street audio. The shader script fetches a pinned, checksum-verified copy of sokol-shdc on first use, or accepts an existing executable via SHDC.
+| Action | Mac or Windows | iPhone and iPad |
+| --- | --- | --- |
+| Walk or steer | WASD, Shift to run | Drag on the left. Hold the runner to sprint |
+| Look | Click to capture the mouse, Esc to release, or use arrow keys | Drag on the right |
+| Enter or exit | E beside the car or when stopped | Get in or Exit when available |
+| Accelerate and brake | W and S | Gas and Brake, or drag the left stick up and down |
+| Reverse | Keep holding S after stopping | Keep holding Brake after stopping |
+| Handbrake, horn | Space, H | Hold the parking brake or horn button |
+| Chase, cabin, bonnet | V | Camera button |
+| Radio | Q | Radio button |
+| Route | M, then click a road. Scroll to zoom | Tap the round map, pinch to zoom, drag to pan and tap a road |
+| Return to the quay | R | Hold reset for 0.85 seconds |
+| Full screen | F | Automatic |
+
+Mac also has native **Drive** and **Navigate** menus with destinations and a command to locate the car. The map pauses the simulation. A gold line follows the shortest road route and updates when you take another turn. It clears on approach. The red dot marks the theater and the blue dot marks your parked car.
+
+## Apple builds
+
+Use an Apple silicon Mac, Xcode with the iOS and macOS SDKs, XcodeGen and a Python 3 environment with NumPy, Pillow and Matplotlib. Run from this directory. The first cook fetches a checksum-verified, pinned sokol-shdc executable or accepts an existing path via SHDC.
+
+The original baked city is required. The default source is the sibling checkout at `../../Still Logged In/game3d/packs/city`. Set CITY_PACK to an alternate complete directory with tiles, things, materials, terrain and street geometry. The scripts only read that directory. The illustrated maps, audio and hero textures come from this worktree's game3d and benchmark folders. Set COOK_PYTHON if the local Python path differs from /opt/miniconda3/bin/python3.
 
 ```sh
 tools/prepare.sh
 tools/apple.sh
-open build/mac/Build/Products/Release/Marlow.app
+open build/free-mac/Build/Products/Release/Marlow.app
 tools/package.sh
 ```
 
-- Run `tools/prepare.sh` again after changing source assets. `tools/apple.sh` regenerates the shader header and Xcode project and accepts `mac` or `ios` to build just one app.
-- The Mac target is ad hoc signed and targets Apple silicon on macOS 14+. The device target is unsigned for arm64 iOS/iPadOS 17+. Sign the IPA before installation. Its display name is **Marlow Walk** and its bundle ID is `com.stillloggedin.marlow.cpp`. Keep it distinct from the main game when signing.
-- `tools/package.sh` checks the Apple binaries, signature state and resources, then writes a ZIP, IPA and SHA-256 manifest under `build/releases/`. Both Apple targets must already be built.
-- For [Windows and Android](platforms/PORTS.md), reuse `build/content/` and `build/generated/street.glsl.h`. After cross-building both on Mac, use `tools/package.sh --all` to include the Windows ZIP and Android test APK. The Windows executable needs its adjacent content folder.
+- Prepare again after asset changes. The cook uses offline Swift/Metal for original ASTC textures and Apple audio tools for source recordings.
+- `tools/apple.sh` regenerates shaders, stages only mobile texture levels for iOS and generates the Xcode project. Use `mac` or `ios` for a single target.
+- The Mac app is locally signed for Apple silicon, macOS 14+. The device build targets arm64 iOS/iPadOS 17+. Sign the IPA before installation. Use the independent bundle identifier `com.stillloggedin.marlow.freeroam` or another ID distinct from the main game and the street prototype.
+- `tools/package.sh` needs both Apple targets. It verifies platform, signature state, content and archive integrity. Outputs are under `build/releases/FreeRoam/`. Add `--all` after building [Windows and Android](platforms/PORTS.md) to include the Windows player and test APK.
+- All runtime data is local. A complete build uses several GB of temporary space.
 
-## Verification
+## Native UI boundary
+
+[The C header](src/MarlowBridge.h) exposes the game state and commands with plain types and C linkage. Swift imports it through the Xcode bridging header. UIKit controls in [AppleControls.mm](src/AppleControls.mm) and the AppKit menus in [MacControls.mm](src/MacControls.mm) are Objective-C++. The artwork, minimap and route overlay draw on the same render surface on each platform.
+
+The host reads a copied MarlowState and invokes MarlowInput for buttons, pedals and axes on the game thread. Send zero on release or cancellation. MarlowLook accepts deltas, MarlowDestination takes world metres east and north, and MarlowClearInput releases held controls on interruption. The engine owns player position, camera, collision and simulation. A host with a separate UI thread should marshal commands onto the game thread and publish snapshots back. No renderer or platform object crosses this interface. The Swift import check is in [BridgeCheck.swift](tests/BridgeCheck.swift).
+
+## Testing
 
 ```sh
+tools/bridge-test.sh
 tools/test.sh
 tools/test.sh mobile
-build/mac/Build/Products/Release/Marlow.app/Contents/MacOS/Marlow --smoke
+tools/tour.sh --full
+tools/tour.sh --full --desktop
+tools/smoke.sh
 ```
 
-The first two runs exercise movement, collision, curbs, focus and multi-touch, then capture seven views in `build/*.png` using the production renderer on Mac Metal. The mobile option selects the lower resolution budget, reduced particle count and 2× MSAA. Each run replaces the previous captures. The last command opens the real Mac app, holds forward for 90 simulated frames and quits. It should report about 2.39 metres forward along the street's Y axis. Run on devices separately to assess sustained performance, thermal load and touch feel.
+The control tests cover driver entry, camera changes, steering, automatic transmission, parking, collisions, exit and walking up to the doors. The short circuit runs at 30, 60 and 120 simulation steps per second. A separate traffic test checks routes and car poses. The capture tests use the production renderer on Mac Metal and write images in build. Each capture run replaces its previous images.
 
-## Implementation
+The extended tour samples three frames per simulated second over about 2 km. It checks that all 28 detailed blocks appear, the cache stays bounded and all three views work across both orientations. This repeatable tour excludes traffic. To exercise the staged phone assets, copy build/tour into build/mobile after the Apple build and run it there with `--full`. The smoke test launches the real Mac app, enters the car, drives with traffic, switches camera and radio, opens and closes the map, then exits. Mobile settings on macOS do not establish device frame rates, touch feel or thermals.
 
-- C++17 owns the camera, movement, sound mixer and rendering. [Sokol](https://github.com/floooh/sokol/tree/31978f3d7ab41157be054b6864322a51658ed9cd) provides windowing, input, audio and the graphics API. The vendored headers and license are in `third_party/sokol`. The Apple backend compiles as Objective-C. Swift is only used by the offline texture tool.
-- `shaders/street.glsl` feeds Metal, D3D11 and GLES 3 from the same shader source. The world is drawn from the player and from a mirrored camera. The road distorts the reflection with animated ripples. Glass, rain, bloom and the film lookup finish the frame. Lighting on static surfaces comes from the original night, house and neon layers combined at cook time.
-- `../benchmark/Assets` supplies the Marlow geometry, lighting and materials. `../game3d/audio` supplies rain and footsteps. `data/` holds a snapshot of the original street navigation and additional quay and skyline geometry. `data/place.json` documents the coordinate system, spawn and navigation constants used in `src/walk.cpp`.
-- The prototype keeps all scene assets resident. The portable files take about 428 MiB uncompressed. Smaller device textures and streaming would help before expanding the walkable area. Android needs a GLES 3 driver with renderable, filterable floating-point color buffers.
+## Engine layout
+
+- [Drive](src/drive.cpp) and [Roads](src/roads.cpp) handle movement, wheel physics, collision fields, traffic and route planning. World coordinates are metres, Z up, yaw clockwise from north.
+- [Blocks](src/blocks.cpp) reads distant geometry once. Detailed meshes, lighting and shared materials stream from disk on demand. The loader looks ahead 1.6 seconds and uploads on the render thread. Detail residency caps are eight on mobile and twelve on desktop. The renderer culls individual material groups by bounds and visibility.
+- [Renderer](src/renderer.cpp) and [Vehicles](src/vehicles.cpp) share the HDR scene, reflections and camera. GLSL is translated to Metal, D3D11 and GLES 3 sources. Android needs renderable and filterable float buffers. [Sokol](https://github.com/floooh/sokol/tree/31978f3d7ab41157be054b6864322a51658ed9cd) supplies the graphics, windowing and audio APIs. Its headers and license are vendored in third_party, alongside the DejaVu font license.
+- [Audio](src/ambience.cpp) mixes the engine, weather, tires, traffic, location sounds and two radio stations. FM tracks are compact mono versions of the original programs.

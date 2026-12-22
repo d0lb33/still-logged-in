@@ -6,24 +6,21 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    PRODUCT_BUNDLE_IDENTIFIER: com.stillloggedin.marlow.cpp
+    PRODUCT_BUNDLE_IDENTIFIER: com.stillloggedin.marlow.freeroam
     PRODUCT_NAME: Marlow
-    MARKETING_VERSION: "0.1"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2"
+    CURRENT_PROJECT_VERSION: "2"
     CLANG_CXX_LANGUAGE_STANDARD: c++17
     CLANG_ENABLE_OBJC_ARC: YES
     GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "SOKOL_METAL=1"]
     HEADER_SEARCH_PATHS: ["$(SRCROOT)/third_party/sokol", "$(SRCROOT)/build/generated"]
-    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/src/MarlowBridge.h"
 targetTemplates:
   Street:
     type: application
     sources:
       - path: src
         excludes: ["sokol.c"]
-      - path: build/content
-        type: folder
-        buildPhase: resources
     dependencies:
       - sdk: Foundation.framework
       - sdk: Metal.framework
@@ -38,6 +35,9 @@ targets:
     dependencies:
       - sdk: AppKit.framework
     sources:
+      - path: build/content
+        type: folder
+        buildPhase: resources
       - path: build/Marlow.icns
         buildPhase: resources
     info:
@@ -46,7 +46,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleIconFile: Marlow
-        CFBundleDisplayName: The Marlow
+        CFBundleDisplayName: Marlow Free Roam
         NSHighResolutionCapable: true
         LSApplicationCategoryType: public.app-category.games
         NSPrincipalClass: NSApplication
@@ -62,13 +62,16 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_MACCATALYST: NO
     sources:
+      - path: build/mobile/content
+        type: folder
+        buildPhase: resources
       - path: ../benchmark/App/Media.xcassets
     info:
       path: build/Phone-Info.plist
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        CFBundleDisplayName: Marlow Walk
+        CFBundleDisplayName: Free Roam
         UILaunchScreen: {}
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false

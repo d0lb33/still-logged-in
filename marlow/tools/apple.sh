@@ -3,8 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 platform="${1:-both}"
 [[ "$platform" == mac || "$platform" == ios || "$platform" == both ]] || exit 2
-[[ -s build/content/ground.tex && -s build/content/street.bin && -s build/content/nav.bin ]] || tools/prepare.sh
+[[ -s build/content/ground.tex && -s build/content/street.bin && -s build/content/tiles.bin && -s build/content/hud.font && -s build/content/roads.dat ]] || tools/prepare.sh
 tools/shaders.sh
+python3 tools/stage_mobile.py
 src=../benchmark/App/Media.xcassets/AppIcon.appiconset/icon.png
 if [[ ! -e build/Marlow.icns || "$src" -nt build/Marlow.icns ]]; then
     mkdir -p build/Marlow.iconset
@@ -26,8 +27,8 @@ build_apple() {
     tail -3 "build/$dir.log"
 }
 if [[ "$platform" != ios ]]; then
-    build_apple MarlowMac "platform=macOS,arch=arm64" mac CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual
+    build_apple MarlowMac "platform=macOS,arch=arm64" free-mac CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual
 fi
 if [[ "$platform" != mac ]]; then
-    build_apple MarlowPhone "generic/platform=iOS" phone CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
+    build_apple MarlowPhone "generic/platform=iOS" free-phone CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
 fi

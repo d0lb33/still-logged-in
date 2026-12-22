@@ -1,0 +1,202 @@
+#include "roads.hpp"
+#include "assets.hpp"
+#include <algorithm>
+#include <cmath>
+#include <sstream>
+#include <stdexcept>
+#include <queue>
+
+namespace {
+float gap(MapPoint a,MapPoint b) {return std::hypot(a.x-b.x,a.y-b.y);}
+float sq(float x){return x*x;}
+}
+void Roads::load() {
+    *this=Roads{};
+    auto data=readAsset("roads.dat");
+    std::istringstream in(std::string(data.begin(),data.end()));
+    int n,m,l,p,s;
+    if(!(in>>n>>m>>l>>p>>s) || n<=0 || n>100 || m<1 || m>500 || l<0 || l>999 ||
+       p<1 || p>100 || s<0 || s>999) throw std::runtime_error("Missing road network");
+    names.resize(n);
+    for(auto& name:names) {in>>name; std::replace(name.begin(),name.end(),'_',' ');}
+    streets.resize(m);
+    for(auto& e:streets) {
+        int count;
+        if(!(in>>e.road>>e.width>>count) || e.road<0 || e.road>=n || count<2 || count>2048)
+            throw std::runtime_error("Bad street");
+        e.points.resize(count);
+        int prev=-1;
+        for(int i=0;i<count;i++){
+            auto& q=e.points[i];
+            in>>q.x>>q.y;
+            int subdivisions=i ? std::max(1,int(std::ceil(gap(q,e.points[i-1])/4))):1;
+            for(int j=1;j<=subdivisions;j++) {
+                auto a=i ? e.points[i-1]:q;
+                MapPoint point{a.x+(q.x-a.x)*j/subdivisions,a.y+(q.y-a.y)*j/subdivisions};
+                int id=int(graph.size());
+                if(!i || i+1==count){
+                    int k=nearest(point);
+                    if(k>=0 && gap(point,graph[k].p)<.25f)id=k;
+                }
+                if(id==int(graph.size()))graph.push_back({point,e.road,{}});
+                if(prev>=0 && id!=prev) {
+                    graph[prev].links.push_back(id); graph[id].links.push_back(prev);
+                }
+                prev=id;
+            }
+        }
+    }
+    lamps.resize(l);
+    for(auto& post:lamps) in>>post.x>>post.y>>post.z>>post.tall;
+    signals.resize(s);
+    for(auto& v:signals)in>>v.x>>v.y>>v.z>>v.fx>>v.fy>>v.step>>v.node>>v.branch;
+    lanes.resize(p);
+    const char* fleet[]={"sedan","taxi","hatch","van","estate","coupe","pickup","sedan","police","hatch"};
+    constexpr float colors[][3]={{.09,.13,.18},{.44,.39,.31},{.22,.025,.02},{.035,.045,.048},{.12,.18,.14},{.28,.25,.21}};
+    for(int k=0;k<p;k++){
+        auto& lane=lanes[k];
+        int count;
+        if(!(in>>count) || count<2 || count>5000)throw std::runtime_error("Bad traffic lane");
+        lane.resize(count);
+        for(auto& q:lane)in>>q.x>>q.y>>q.limit>>q.node>>q.branch>>q.stop;
+        if(!in)throw std::runtime_error("Truncated traffic route");
+        for(int j=0;j<3;j++) {
+            int i=(count*(j*13+2+(k*7)%9)/39)%count;
+            auto& a=lane[i];
+            if(gap({a.x,a.y},{-10,-22})<19)continue;
+            bool busy=false;
+            for(auto& other:actors) if(gap({a.x,a.y},{other.car.x,other.car.y})<13)busy=true;
+            if(busy) continue;
+            vehicles::Car car;
+            car.x=a.x;car.y=a.y;car.speed=5;car.lights=1;
+            car.model=fleet[(k*3+j)%10];
+            if(car.model!="taxi" && car.model!="police")
+                std::copy_n(colors[(k+3*j)%6],3,car.paint);
+            actors.push_back({car,k,i,0});
+        }
+    }
+}
+
+int Roads::nearest(MapPoint p) const {
+    float best=1e9; int index=-1;
+    for(size_t i=0;i<graph.size();++i){
+        auto q=graph[i].p;
+        float d=sq(p.x-q.x)+sq(p.y-q.y);
+        if(d<best){best=d;index=int(i);}
+    }
+    return index;
+}
+void Roads::destination(MapPoint point, MapPoint at){
+    target=point;
+    lastNode=-1;
+    navigating=true;
+    navigate(at);
+}
+void Roads::navigate(MapPoint at){
+    int start=nearest(at);
+    if(start<0)return;
+    street=names[graph[start].road];
+    if(!navigating)return;
+    int finish=nearest(target);
+    if(gap(at,graph[finish].p)<9){cancel();return;}
+    if(start==lastNode)return;
+    lastNode=start;
+    std::vector<float> dist(graph.size(),1.e9f);
+    std::vector<int> prev(graph.size(),-1);
+    using Pair=std::pair<float,int>;
+    std::priority_queue<Pair,std::vector<Pair>,std::greater<Pair>> queue;
+    dist[start]=0;
+    queue.emplace(0,start);
+    while(!queue.empty()){
+        auto [cost,i]=queue.top();
+        queue.pop();
+        if(cost>dist[i])continue;
+        if(i==finish)break;
+        for(int j:graph[i].links){
+            float next=cost+gap(graph[i].p,graph[j].p);
+            if(next<dist[j]){
+                prev[j]=i; dist[j]=next; queue.emplace(next,j);
+            }
+        }
+    }
+    route.clear();
+    if(dist[finish]>1e8f){cancel();return;}
+    metres=dist[finish];
+    for(int i=finish;i>=0;i=prev[i])route.push_back(graph[i].p);
+    std::reverse(route.begin(),route.end());
+}
+
+// 0 = stop, 1 = amber, 2 = go. Crossroads share their clock with the lamps.
+int Roads::light(int node,int branch,float time){
+    float cycle=std::fmod(time+float(node)*5.75f+float(branch)*14,28.f);
+    return cycle<10.5f ? 2:cycle<12.5f ? 1:0;
+}
+void Roads::update(Drive& d,float dt,float time){
+    visible.clear(); obstacles.clear();
+    const auto& eye=d.camera;
+    navigate(d.driving ? MapPoint{d.car.x,d.car.y}:MapPoint{eye.x,eye.y});
+    for(auto& driver:actors){
+        auto& c=driver.car;
+        auto& lane=lanes[driver.lane];
+        const int size=int(lane.size());
+        auto tangent=[&](int index) {
+            const auto& a=lane[(index+size-1)%size];
+            const auto& b=lane[(index+1)%size];
+            return std::atan2(b.x-a.x,b.y-a.y);
+        };
+        auto angle=[](float a){return std::remainder(a,6.283185307f);};
+        const auto& now=lane[driver.index];
+        if(c.spin==0) c.yaw=tangent(driver.index);
+        float goal=now.limit;
+        if(now.node>=0 && light(now.node,now.branch,time)!=2)
+            goal=std::min(goal,std::max(0.f,(now.stop-3)*.85f));
+        float sx=std::sin(c.yaw), sy=std::cos(c.yaw);
+        auto follow=[&](float x,float y,float half){
+            float dx=x-c.x,dy=y-c.y;
+            float ahead=dx*sx+dy*sy;
+            if(ahead>0 && ahead<26 && std::abs(dx*sy-dy*sx)<half)
+                goal=std::min(goal,std::max(0.f,(ahead-6)*.92f));
+        };
+        for(auto& other:actors) if(&other!=&driver) follow(other.car.x,other.car.y,1.85f);
+        follow(d.car.x,d.car.y,2.15f);
+        if(!d.driving)follow(eye.x,eye.y,1.35f);
+        c.brake=goal<c.speed-.35f || c.speed<.4f;
+        c.speed+=std::clamp(goal-c.speed,-8.5f*dt,2.35f*dt);
+        driver.along+=dt*c.speed;
+        c.spin=angle(c.spin+dt*c.speed/.31f);
+        for(int step=0;step<4;step++){
+            auto& a=lane[driver.index];
+            int next=(driver.index+1)%int(lane.size());
+            auto& b=lane[next];
+            float length=std::max(.01f,std::hypot(b.x-a.x,b.y-a.y));
+            if(driver.along>=length){driver.along-=length;driver.index=next;continue;}
+            float f=driver.along/length;
+            c.x=a.x+(b.x-a.x)*f;c.y=a.y+(b.y-a.y)*f;
+            // Blend the two knot tangents through the wrap at ±pi. Steering
+            // follows signed curvature, using a typical sedan wheelbase.
+            float from=tangent(driver.index), bend=angle(tangent(next)-from);
+            c.yaw=angle(from+f*bend);
+            float target=std::clamp(std::atan2(2.65f*bend,length),-.55f,.55f);
+            c.steer+=(target-c.steer)*(1-std::exp(-dt*12));
+            // Look ahead far enough to indicate before stopping at the light.
+            int k=next;
+            float reach=length-driver.along;
+            for(int n=0;n<15 && reach<14;++n){
+                int j=(k+1)%size;
+                reach+=std::hypot(lane[j].x-lane[k].x,lane[j].y-lane[k].y);
+                k=j;
+            }
+            float turn=angle(tangent(k)-c.yaw);
+            if(std::abs(turn)>.50f)c.blink=turn>0?1.f:-1.f;
+            else if(std::abs(turn)<.16f && std::abs(c.steer)<.08f)c.blink=0;
+            break;
+        }
+        if(std::hypot(c.x-eye.x,c.y-eye.y)>115)continue;
+        sx=std::sin(c.yaw);sy=std::cos(c.yaw);
+        c.z=d.ground.rise(c.x,c.y);
+        c.pitch=std::atan2(d.ground.rise(c.x+sx,c.y+sy)-d.ground.rise(c.x-sx,c.y-sy),2.f);
+        visible.push_back(c);
+        obstacles.push_back({c.x,c.y,c.yaw,.92f,2.24f,c.speed*sx,c.speed*sy});
+    }
+    d.setTraffic(obstacles);
+}

@@ -2,12 +2,14 @@
 
 import json
 import math
+import sys
 from pathlib import Path
 import shutil
 import struct
 
 
 MARLOW = Path(__file__).resolve().parents[1]
+CITY = Path(sys.argv[1]) if len(sys.argv)>1 else MARLOW.parents[1]/"Still Logged In/game3d/packs/city"
 ASSETS = MARLOW.parent / "benchmark" / "Assets"
 CONTENT = MARLOW / "build" / "content"
 SOURCE_VERTEX = struct.Struct("<3f3bx2H")
@@ -54,7 +56,7 @@ class Mesh:
 
 
 def add_scene(mesh):
-    with (ASSETS / "scene.mesh").open("rb") as source:
+    with (CITY / "street.mesh").open("rb") as source:
         header_size, = struct.unpack("<I", source.read(4))
         parts = json.loads(source.read(header_size))
         for part in parts:
@@ -101,33 +103,10 @@ def add_bulbs(mesh, bulbs):
 
 
 def add_ground(mesh):
-    vertices, indices = [], []
-    for x0, y0, x1, y1, z in (
-        (-220, -23.52, 220, -4.9, 0),
-        (-220, -27.5, 220, -23.52, 0.135),
-        (-540, -530, 540, -27.5, -1.6),
-        (9.3, -4.9, 14, 40, 0),
-        (-60, -4.9, 9.3, 40, 0.16),
-        (14, -4.9, 60, 40, 0.16),
-    ):
-        nx = max(1, int((x1 - x0) / (50 if z < 0 else 6)))
-        ny = max(1, int((y1 - y0) / (50 if z < 0 else 6)))
-        base = len(vertices)
-        for i in range(nx + 1):
-            x = x0 + (x1 - x0) * i / nx
-            for j in range(ny + 1):
-                y = y0 + (y1 - y0) * j / ny
-                vertices.append((x, y, z, 0, 0, 1, (x + 20) / 44, 1 - (y + 24) / 44))
-                if i < nx and j < ny:
-                    a = base + i * (ny + 1) + j
-                    b = a + ny + 1
-                    indices.extend((a, b, b + 1, a, b + 1, a + 1))
-    # Vertical lip on the harbour kerb.
-    k = len(vertices)
-    for x, z in ((-220, 0), (220, 0), (220, .14), (-220, .14)):
-        vertices.append((x, -23.52, z, 0, 1, 0, (x + 20) / 44, .99))
-    indices.extend((k, k+1, k+2, k, k+2, k+3))
-    mesh.add("ground", vertices, indices)
+    # One sea plane below the streamed roads and harbour retaining walls.
+    mesh.add("ground", [(x, y, -1.7, 0, 0, 1, 0, 0)
+             for x, y in [(-1600,-1500), (1600,-1500), (1600,1500), (-1600,1500)]],
+             [0,1,2,0,2,3])
 
 
 def add_glass(mesh, windows, doors):
@@ -152,76 +131,13 @@ def add_glass(mesh, windows, doors):
     mesh.add("pane", vertices, indices)
 
 
-def add_harbour(mesh):
-    # The original benchmark only faced north. Use baked low-detail blocks
-    # for the other views without loading the whole city or its simulation.
-    far_vertex = struct.Struct("<3f2H")
-    for path in sorted((MARLOW / "data/horizon").glob("*.mesh")):
-        data = path.read_bytes()
-        vcount, icount = struct.unpack_from("<II", data)
-        end = 8 + vcount * far_vertex.size
-        if end + icount * 4 != len(data):
-            raise ValueError(f"Bad horizon geometry: {path}")
-        vertices = ((x, y, z, 0, 0, 1, u / 65535, 1 - v / 65535)
-                    for x, y, z, u, v in far_vertex.iter_unpack(data[8:end]))
-        mesh.add(path.stem, vertices, (i for i, in INDEX.iter_unpack(data[end:])))
-
-
-def add_quay(mesh):
-    # At this range the far model has holes. Keep the real quay silhouette
-    # and baked lighting, using the material tint in place of detail normals.
-    root = MARLOW / "data/quay"
-    meta = json.loads((root / "room.json").read_bytes())
-    raw = (root / "room.mesh").read_bytes()
-    count, index_count = struct.unpack_from("<II", raw)
-    vtx = struct.Struct("<3f4x2f2H")
-    offset = 8 + count * vtx.size
-    if len(raw) != offset + index_count * 4:
-        raise ValueError("Invalid quay geometry")
-    batches = {}
-    for part in meta["parts"]:
-        m = meta["mats"][part["mat"]]
-        kind = m["kind"]
-        if kind == "glass" or (kind == "road" and part["mat"] != "Street setts"):
-            continue
-        if part["reach"] and part["reach"] < max(0, part["lo"][0]-11, -14-part["hi"][0]):
-            continue
-        group = "dock"
-        tint = m.get("color", [.24,.16,.10])
-        if kind == "glow":
-            group = "beacon"
-        elif m.get("c", "").endswith("city_quay-c.ktx"):
-            group = "shop"
-        elif m.get("emit"):
-            group = "beacon"
-            tint = [.14*x for x in tint]
-        elif m.get("c"):
-            # Average reflectance for the non-hero background material.
-            reflectance = {"Street paint": .16, "Street cast": .065, "Sea timber": .18,
-                          "Brick red": .3, "Ironwork": .19, "Hut boards": .08}.get(part["mat"],.22)
-            tint = [x*reflectance for x in tint]
-        vertices, indices, remap = batches.setdefault(group, ([], [], {}))
-        for i, in struct.iter_unpack("<I", raw[offset+4*part["first"]:offset+4*(part["first"]+part["count"])]):
-            key = (i, part["mat"])
-            if key not in remap:
-                x,y,z,t,u,lx,ly = vtx.unpack_from(raw,8+i*vtx.size)
-                params = (t, 1-u, float(kind=="cut")) if group=="shop" else tint
-                remap[key] = len(vertices)
-                vertices.append((x,y,z,*params,lx/65535,1-ly/65535))
-            indices.append(remap[key])
-    for group,(vertices,indices,_) in batches.items():
-        mesh.add(group, vertices, indices)
-
-
 def main():
     live = json.loads((ASSETS / "live.json").read_bytes())
     mesh = Mesh()
     add_scene(mesh)
     add_bulbs(mesh, live["bulbs"])
     add_ground(mesh)
-    add_harbour(mesh)
-    add_quay(mesh)
-    add_glass(mesh, live["panes"], live["glass"])
+    add_glass(mesh, json.loads((CITY / "panes.json").read_bytes()), live["glass"])
     CONTENT.mkdir(parents=True, exist_ok=True)
     mesh.save(CONTENT / "street.bin")
     shutil.copyfile(ASSETS / "film.lut", CONTENT / "film.lut")

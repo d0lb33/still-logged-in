@@ -2,18 +2,18 @@
 # Package already-built Release targets. Use --all after building Windows and Android too.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mac=build/mac/Build/Products/Release/Marlow.app
-phone=build/phone/Build/Products/Release-iphoneos/Marlow.app
+mac=build/free-mac/Build/Products/Release/Marlow.app
+phone=build/free-phone/Build/Products/Release-iphoneos/Marlow.app
 codesign --verify --strict --deep "$mac"
 plutil -lint "$phone/Info.plist"
-[[ "$(plutil -extract CFBundleIdentifier raw "$phone/Info.plist")" == com.stillloggedin.marlow.cpp ]]
+[[ "$(plutil -extract CFBundleIdentifier raw "$phone/Info.plist")" == com.stillloggedin.marlow.freeroam ]]
 [[ "$(plutil -extract DTPlatformName raw "$phone/Info.plist")" == iphoneos ]]
 xcrun lipo "$phone/Marlow" -verify_arch arm64
 if [[ -e "$phone/embedded.mobileprovision" ]] || codesign -d "$phone" 2>/dev/null; then
     echo "Build the unsigned device target with tools/apple.sh ios" >&2
     exit 1
 fi
-diff -rq build/content "$phone/content"
+diff -rq build/mobile/content "$phone/content"
 diff -rq build/content "$mac/Contents/Resources/content"
 
 python3 - "$mac" "$phone" "$@" <<'PY'
@@ -29,8 +29,8 @@ mac, phone = map(Path, sys.argv[1:3])
 ports = sys.argv[3:] == ['--all']
 if sys.argv[3:] and not ports:
     sys.exit('Usage: tools/package.sh [--all]')
-out = Path('build/releases')
-out.mkdir(exist_ok=True)
+out = Path('build/releases/FreeRoam')
+out.mkdir(parents=True,exist_ok=True)
 
 def archive(name, entries):
     with tempfile.TemporaryDirectory(dir=out) as tmp:
@@ -53,11 +53,11 @@ def archive(name, entries):
 
 with ThreadPoolExecutor(max_workers=3) as pool:
     packages = [
-        pool.submit(archive, 'Marlow-Walk-CPP-01-unsigned.ipa', [(phone,'Payload/Marlow.app')]),
-        pool.submit(archive, 'Marlow-Walk-macOS.zip', [(mac,'Marlow.app')]),
+        pool.submit(archive, 'Marlow-Free-Roam-02-unsigned.ipa', [(phone,'Payload/Marlow.app')]),
+        pool.submit(archive, 'Marlow-Free-Roam-macOS.zip', [(mac,'Marlow.app')]),
     ]
     if ports:
-        packages.append(pool.submit(archive,'Marlow-Walk-Windows-x64.zip',[
+        packages.append(pool.submit(archive,'Marlow-Free-Roam-Windows-x64.zip',[
             (Path('build/windows/marlow.exe'),'marlow.exe'),(Path('build/content'),'content')]))
     files = [job.result() for job in packages]
 if ports:
@@ -66,7 +66,7 @@ if ports:
         if z.testzip() or any(z.read('assets/content/'+p.name) != p.read_bytes()
                              for p in Path('build/content').glob('*') if p.is_file() and not p.name.startswith('.')):
             raise ValueError('Rebuild the Android package with tools/android-test.sh')
-    files.append(shutil.copyfile(apk, out/'Marlow-Walk-Android-arm64.apk'))
+    files.append(shutil.copyfile(apk, out/'Marlow-Free-Roam-Android-arm64.apk'))
 with (out/'SHA256SUMS').open('w') as checksums:
     for file in files:
         digest = hashlib.sha256()

@@ -2,131 +2,288 @@
 #include "sokol_gfx.h"
 #include "sokol_glue.h"
 #include "sokol_log.h"
-#include "assets.hpp"
 #include "ambience.hpp"
+#include "hud.hpp"
 #include "renderer.hpp"
-#include "walk.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <unordered_map>
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
+
 namespace {
 #if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
 constexpr bool mobile=true;
 #else
 constexpr bool mobile=false;
 #endif
-Walk player;
+#ifdef __APPLE__
+constexpr bool native=true;
+#else
+constexpr bool native=false;
+#endif
+Drive game;
+Roads roads;
 std::array<bool,512> held{};
+std::array<float,MarlowRun+1> axes{};
+std::unordered_map<uintptr_t,MarlowAction> buttons;
 float clockTime=0;
-bool loaded=false, suspended=false;
+bool loaded=false,suspended=false,mapOpen=false;
+int station=0;
 bool smoke=false;
 int smokeFrames=0;
-float initialY=0;
-
-void init() {
+std::chrono::steady_clock::time_point beginTest;
+float startX=0;
+void stopInput(){
+    axes.fill(0);
+    held.fill(false);
+    buttons.clear();
+    hud::resetMap();
+    game.clearInput();
+}
+void clear(){
+    stopInput();
+    if(!mobile && sapp_mouse_locked())sapp_lock_mouse(false);
+}
+void init(){
     sg_desc desc{};
     desc.environment=sglue_environment();
     desc.logger.func=slog_func;
+    street::configure(desc);
     sg_setup(desc);
     try {
-        auto nav=readAsset("nav.bin");
-        if(!player.load(nav.data(),nav.size()))throw std::runtime_error("Invalid street navigation grid");
-        street::load(desc.environment.defaults.color_format,mobile);
+        if(!game.load())throw std::runtime_error("Invalid city ground");
+        roads.load();
+        roads.update(game,0,0);
+        auto format=desc.environment.defaults.color_format;
+        street::load(format,mobile);
+        hud::load(format,mobile,native);
         ambience::start();
-        initialY=player.y;
         loaded=true;
-    } catch(const std::exception& e) {
+        startX=game.car.x;
+#ifdef __APPLE__
+        MarlowInstallControls();
+#endif
+    }catch(const std::exception& e){
         std::fprintf(stderr,"Marlow could not start: %s\n",e.what());
         sapp_quit();
     }
 }
+void overlay(){hud::draw(game,roads,MarlowGetState(),clockTime);}
 void frame(){
-    if(!loaded || suspended || sapp_width()<1 || sapp_height()<1)return;
-    float dt=std::clamp(float(sapp_frame_duration()),.001f,.05f);
-    if(smoke) {
+    int w=sapp_width(),h=sapp_height();
+    if(!loaded || suspended || w<1 || h<1)return;
+    float dt=std::clamp(float(sapp_frame_duration()),.001f,.067f);
+    hud::size(w,h);
+    game.setAspect(float(w)/h);
+    if(smoke){
         dt=1.f/60.f;
-        held[SAPP_KEYCODE_W]=true;
+        if(smokeFrames==12){
+            MarlowInput(MarlowEnterExit,1);
+            if(!game.driving)std::fprintf(stderr,"Smoke test could not enter the car\n");
+            MarlowDestination(140,150);
+            beginTest=std::chrono::steady_clock::now();
+        }
+        // Model a held pedal during the drive. Focus and resize events deliberately
+        // release user controls, so an input replay samples the pedal each frame.
+        if(smokeFrames>=12 && smokeFrames<135)MarlowInput(MarlowThrottle,1);
+        if(smokeFrames==45)MarlowInput(MarlowRadio,1);
+        if(smokeFrames==60 || smokeFrames==100 || smokeFrames==120)MarlowInput(MarlowCamera,1);
+        if(smokeFrames==135 || smokeFrames==144)MarlowInput(MarlowMap,1);
     }
-    clockTime+=dt;
-    player.look((held[SAPP_KEYCODE_RIGHT]-held[SAPP_KEYCODE_LEFT])*dt*660,
-                (held[SAPP_KEYCODE_DOWN]-held[SAPP_KEYCODE_UP])*dt*470);
-    player.tick(dt,float(held[SAPP_KEYCODE_D]-held[SAPP_KEYCODE_A]),
-              float(held[SAPP_KEYCODE_W]-held[SAPP_KEYCODE_S]),
-              held[SAPP_KEYCODE_LEFT_SHIFT]||held[SAPP_KEYCODE_RIGHT_SHIFT]);
-    ambience::update(dt,player.x,player.y,player.fast);
+    if(!mapOpen){
+        clockTime+=dt;
+        game.look((held[SAPP_KEYCODE_RIGHT]-held[SAPP_KEYCODE_LEFT])*dt*660,
+                  (held[SAPP_KEYCODE_DOWN]-held[SAPP_KEYCODE_UP])*dt*470);
+        Controls controls{};
+        controls.right=held[SAPP_KEYCODE_D]-held[SAPP_KEYCODE_A]+axes[MarlowWalkRight];
+        controls.forward=held[SAPP_KEYCODE_W]-held[SAPP_KEYCODE_S]+axes[MarlowWalkForward];
+        controls.steer=held[SAPP_KEYCODE_D]-held[SAPP_KEYCODE_A]+axes[MarlowSteer];
+        controls.throttle=std::max(float(held[SAPP_KEYCODE_W]),axes[MarlowThrottle]);
+        controls.brake=std::max(float(held[SAPP_KEYCODE_S]),axes[MarlowBrake]);
+        controls.sprint=held[SAPP_KEYCODE_LEFT_SHIFT]||held[SAPP_KEYCODE_RIGHT_SHIFT]||axes[MarlowRun]>0;
+        controls.handbrake=std::max(float(held[SAPP_KEYCODE_SPACE]),axes[MarlowHandbrake]);
+        roads.update(game,dt,clockTime);
+        game.update(dt,controls);
+        float wipe=vehicles::player(game,clockTime).wipePhase;
+        ambience::update(dt,game,axes[MarlowHorn]>0 || held[SAPP_KEYCODE_H],&roads,wipe);
+    }
+#ifdef __APPLE__
+    MarlowRefreshControls(MarlowGetState());
+#endif
     sg_pass pass{};
     pass.swapchain=sglue_swapchain();
-    if(pass.swapchain.width>0) street::draw(player,sapp_width(),sapp_height(),clockTime,pass);
+    if(pass.swapchain.width>0){
+        if(mapOpen){
+            // The map covers the entire screen. Let the 3D scene rest while planning.
+            pass.action.colors[0].load_action=SG_LOADACTION_CLEAR;
+            pass.action.colors[0].clear_value={.03f,.05f,.09f,1};
+            sg_begin_pass(pass);
+            overlay();
+            sg_end_pass();
+        }else street::draw(game,roads,w,h,clockTime,pass,false,overlay);
+    }
     sg_commit();
-    if(smoke && ++smokeFrames==90) {
-        std::printf("Marlow walk test: %d frames, %.2f metres forward\n",smokeFrames,player.y-initialY);
+    if(smoke && ++smokeFrames==165){
+        double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-beginTest).count();
+        std::printf("Marlow drive: %d frames, %.2f m east, %.2fs elapsed, %d traffic cars, route %.0fm\n",
+                    smokeFrames,game.car.x-startX,seconds,roads.trafficCount(),roads.metres);
+        std::printf("Bridge: driving %d, camera %d, station %d, map %d\n",int(game.driving),game.view,station,int(mapOpen));
         std::fflush(stdout);
         sapp_quit();
     }
 }
-void clear(){
-    player.clearInput();
-    held.fill(false);
-    if(!mobile && sapp_mouse_locked())sapp_lock_mouse(false);
-}
-void event(const sapp_event* e) {
+void event(const sapp_event* e){
+    if(!loaded)return;
     switch(e->type){
     case SAPP_EVENTTYPE_KEY_DOWN:
     case SAPP_EVENTTYPE_KEY_UP:
-        if(static_cast<unsigned>(e->key_code)<held.size()) held[e->key_code]=e->type==SAPP_EVENTTYPE_KEY_DOWN;
+        if(static_cast<unsigned>(e->key_code)<held.size())held[e->key_code]=e->type==SAPP_EVENTTYPE_KEY_DOWN;
         if(e->type==SAPP_EVENTTYPE_KEY_DOWN && !e->key_repeat){
-            if(e->key_code==SAPP_KEYCODE_ESCAPE)clear();
-            if(e->key_code==SAPP_KEYCODE_R)player.reset();
-            if(e->key_code==SAPP_KEYCODE_F && !mobile)sapp_toggle_fullscreen();
+            switch(e->key_code){
+                case SAPP_KEYCODE_ESCAPE:if(mapOpen)MarlowInput(MarlowMap,1);else clear();break;
+                case SAPP_KEYCODE_E:MarlowInput(MarlowEnterExit,1);break;
+                case SAPP_KEYCODE_V:MarlowInput(MarlowCamera,1);break;
+                case SAPP_KEYCODE_Q:MarlowInput(MarlowRadio,1);break;
+                case SAPP_KEYCODE_R:MarlowInput(MarlowReset,1);break;
+                case SAPP_KEYCODE_M:MarlowInput(MarlowMap,1);break;
+                case SAPP_KEYCODE_F:if(!mobile)sapp_toggle_fullscreen();break;
+                default:break;
+            }
         }
         break;
     case SAPP_EVENTTYPE_MOUSE_DOWN:
-        if(!mobile && e->mouse_button==SAPP_MOUSEBUTTON_LEFT)sapp_lock_mouse(true);
+        if(!mobile && e->mouse_button==SAPP_MOUSEBUTTON_LEFT && !sapp_mouse_locked()){
+            if(mapOpen){hud::mapContact(0,0,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());break;}
+            if(!hud::pointer(e->mouse_x/std::max(1,sapp_width()),e->mouse_y/std::max(1,sapp_height()),true,mapOpen))
+                sapp_lock_mouse(true);
+        }
+        break;
+    case SAPP_EVENTTYPE_MOUSE_SCROLL:
+        if(mapOpen)hud::scroll(e->scroll_y,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());
+        break;
+    case SAPP_EVENTTYPE_MOUSE_UP:
+        if(!mobile && mapOpen)hud::mapContact(0,2,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());
         break;
     case SAPP_EVENTTYPE_MOUSE_MOVE:
-        if(sapp_mouse_locked())player.look(e->mouse_dx,e->mouse_dy);
+        if(!mobile && mapOpen)hud::mapContact(0,1,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());
+        else if(sapp_mouse_locked())MarlowLook(e->mouse_dx,e->mouse_dy);
         break;
     case SAPP_EVENTTYPE_TOUCHES_BEGAN:
     case SAPP_EVENTTYPE_TOUCHES_MOVED:
     case SAPP_EVENTTYPE_TOUCHES_ENDED:
     case SAPP_EVENTTYPE_TOUCHES_CANCELLED:{
-        int phase=e->type==SAPP_EVENTTYPE_TOUCHES_BEGAN ? 0:e->type==SAPP_EVENTTYPE_TOUCHES_MOVED ? 1:2;
+        int phase=e->type==SAPP_EVENTTYPE_TOUCHES_BEGAN?0:e->type==SAPP_EVENTTYPE_TOUCHES_MOVED?1:2;
         float w=float(std::max(sapp_width(),1)),h=float(std::max(sapp_height(),1));
         for(int i=0;i<e->num_touches;i++){
-            auto& t=e->touches[i];
-            if(t.changed)player.touch(t.identifier,phase,t.pos_x/w,t.pos_y/h,w/h);
+            const auto& t=e->touches[i];
+            if(!t.changed)continue;
+            float x=t.pos_x/w,y=t.pos_y/h;
+            if(mapOpen){
+                hud::mapContact(t.identifier,e->type==SAPP_EVENTTYPE_TOUCHES_CANCELLED?3:phase,x,y);
+                continue;
+            }
+            MarlowAction action=MarlowMap;
+            if(!phase && hud::pointer(x,y,true,mapOpen,&action)){
+                if(action!=MarlowMap)buttons[t.identifier]=action;
+                continue;
+            }
+            auto it=buttons.find(t.identifier);
+            if(it!=buttons.end()){
+                if(phase==2){MarlowInput(it->second,0);buttons.erase(it);}
+            }else if(!mapOpen)game.touch(t.identifier,phase,x,y,w/h);
         }
         break;
     }
     case SAPP_EVENTTYPE_RESIZED:
     case SAPP_EVENTTYPE_UNFOCUSED:clear();break;
     case SAPP_EVENTTYPE_SUSPENDED:
-    case SAPP_EVENTTYPE_ICONIFIED:clear(); suspended=true; ambience::suspend(true); break;
+    case SAPP_EVENTTYPE_ICONIFIED:clear();suspended=true;ambience::suspend(true);break;
     case SAPP_EVENTTYPE_RESUMED:
-    case SAPP_EVENTTYPE_RESTORED:suspended=false; ambience::suspend(false);break;
+    case SAPP_EVENTTYPE_RESTORED:suspended=false;ambience::suspend(mapOpen);break;
     default:break;
     }
 }
 void cleanup(){
-    if(loaded){ambience::stop();street::release();}
+    if(loaded){
+#ifdef __APPLE__
+        MarlowRemoveControls();
+#endif
+        ambience::stop();hud::release();street::release();
+        loaded=false;
+    }
     sg_shutdown();
 }
+} // namespace
+
+MarlowState MarlowGetState(){
+    MarlowState s{};
+    if(!loaded)return s;
+    s.driving=game.driving;
+    s.canEnter=!game.driving && game.canEnter();s.canLeave=game.driving && game.canLeave();
+    s.view=game.view;s.station=station;s.mapOpen=mapOpen;
+    s.speedKmh=std::abs(game.car.speed)*3.6f;s.rpm=game.car.rpm;s.gear=game.car.gear;
+    s.carX=game.car.x;s.carY=game.car.y;
+    s.x=s.driving?s.carX:game.camera.x;s.y=s.driving?s.carY:game.camera.y;
+    s.yaw=s.driving?game.car.yaw:game.camera.yaw;
+    s.waypointMetres=roads.metres;
+    std::snprintf(s.street,sizeof s.street,"%s",roads.street.c_str());
+    return s;
 }
-sapp_desc sokol_main(int argc, char** argv) {
+void MarlowClearInput(){if(loaded)clear();}
+void MarlowInput(MarlowAction action,float value){
+    if(!loaded || unsigned(action)>=axes.size() || !std::isfinite(value))return;
+    if(mapOpen && action!=MarlowMap && action!=MarlowReset)return;
+    axes[action]=std::clamp(value,-1.f,1.f);
+    if(value<=0)return;
+    switch(action){
+        case MarlowEnterExit:
+            if(game.toggleCar())stopInput();
+            else hud::toast(game.driving?"Stop beside the kerb":"Move closer to the car",clockTime);
+            break;
+        case MarlowCamera:
+            if(game.driving)game.cycleView();
+            break;
+        case MarlowRadio:
+            if(game.driving){
+                station=ambience::cycleRadio();
+                hud::toast(station==1?"FM   /   Slack Water":station==2?"FM   /   After Hours":"Radio off",clockTime);
+            }
+            break;
+        case MarlowReset:
+            mapOpen=false;roads.cancel();clear();game.reset();
+            ambience::suspend(suspended);
+            break;
+        case MarlowMap:
+            mapOpen=!mapOpen;clear();ambience::suspend(suspended || mapOpen);break;
+        default:break;
+    }
+}
+void MarlowDestination(float east,float north){
+    if(!loaded)return;
+    auto s=MarlowGetState();
+    if(!std::isfinite(east) || !std::isfinite(north))roads.cancel();
+    else roads.destination({east,north},{s.x,s.y});
+    if(mapOpen)MarlowInput(MarlowMap,1);
+}
+void MarlowLook(float dx,float dy){
+    if(loaded && !mapOpen && std::isfinite(dx) && std::isfinite(dy))game.look(dx,dy);
+}
+
+sapp_desc sokol_main(int argc,char** argv){
     smoke=!mobile && argc==2 && std::strcmp(argv[1],"--smoke")==0;
     sapp_desc d{};
     d.init_cb=init; d.frame_cb=frame; d.event_cb=event; d.cleanup_cb=cleanup;
-    d.width=1360; d.height=820; d.high_dpi=true;
-    d.window_title="The Marlow";
+    d.width=1360;d.height=820;d.high_dpi=true;
+    d.window_title="Marlow  /  Free Roam";
     d.depth_format=SAPP_PIXELFORMAT_NONE;
     d.logger.func=slog_func;
-    d.icon.sokol_default=false;
     return d;
 }

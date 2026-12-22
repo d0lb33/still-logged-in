@@ -1,9 +1,10 @@
 #pragma once
 #include "sokol_gfx.h"
-#include "walk.hpp"
-
+#include "roads.hpp"
 namespace street {
+void configure(sg_desc& desc);
 void load(sg_pixel_format outputFormat, bool mobile);
-void draw(const Walk& camera, int width, int height, float time, sg_pass output);
+void draw(const Drive& drive, const Roads& roads, int width, int height, float time,
+          sg_pass output, bool wait=false, void (*overlay)()=nullptr);
 void release();
 }

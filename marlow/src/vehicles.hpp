@@ -1,0 +1,28 @@
+#pragma once
+#include "sokol_gfx.h"
+#include <string>
+#include <vector>
+
+class Drive;
+
+namespace vehicles {
+struct Car {
+    std::string model = "halden";
+    float x=0, y=0, z=0, yaw=0, pitch=0, roll=0;
+    float steer=0, spin=0, speed=0, brake=0, lights=0, blink=0, wiper=0;
+    float paint[3]={-1,-1,-1};
+    int view=0; // 0 outside, 1 cabin, 2 bonnet
+    float rpm=0, wipePhase=-1, door=0;
+    int gear=0;
+    bool individual=false;
+    struct Tire { float steer=0, spin=0, travel=0; } tires[4];
+};
+Car player(const Drive& drive, float time);
+// Front or rear lamp centres, with a signed halo type in the last channel.
+void halos(const Car& car, float viewerX, float viewerY, float (&out)[2][4]);
+void load(sg_pixel_format hdr, int samples);
+void release();
+// Call within the two HDR world passes after drawing opaque scenery.
+void draw(const float* eyeTime, const float* camRight, const float* camFront, const float* camUp,
+          const Car& player, const std::vector<Car>& others, float mirrorZ=0, sg_view previousScene={});
+}

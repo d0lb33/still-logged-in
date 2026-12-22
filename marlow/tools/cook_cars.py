@@ -1,0 +1,161 @@
+"""Cook the original city's rigid vehicles, animated pivots and reflection probes."""
+from pathlib import Path
+import json
+import math
+import struct
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+CITY = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT.parent.parent / 'Still Logged In/game3d/packs/city').resolve()
+BUILD = ROOT / 'build'
+OUT = BUILD / 'content'
+TMP = BUILD / 'car-cook'
+NAMES = 'halden bus coupe estate hatch lorry pickup police sedan taxi van'.split()
+JOINTS = ['','wheel.fl','wheel.fr','wheel.rl','wheel.rr','steering','needle.speed','needle.rev',
+          'wiper.l','wiper.r','freshener','gear','handbrake','door.fl']
+SHEETS = ['halden_sheet', 'halden_more', 'traffic_sheet']
+RAW = struct.Struct('<3f4b2f2H')
+VERT = struct.Struct('<3f4b2f4e8B')
+INT = struct.Struct('<I')
+
+
+def make_array(name, paths):
+    # Sokol wants all slices of level zero, then all slices of level one, etc.
+    sources = [path.read_bytes() for path in paths]
+    w, h, count = struct.unpack_from('<3I', sources[0])
+    with (OUT / name).open('wb') as out:
+        out.write(struct.pack('<4I', w, h, count, len(paths)))
+        base = 12
+        for i in range(count):
+            end = base + max(1, w >> i) * max(1, h >> i) * 4
+            for blob in sources:
+                if blob[:12] != sources[0][:12] or len(blob) < end:
+                    raise ValueError(f'Inconsistent slices for {name}')
+                out.write(blob[base:end])
+            base = end
+
+
+def textures(city):
+    jobs = []
+    probes = []
+    def job(src, dst, width, levels=1, mode='linear'):
+        if not dst.exists() or dst.stat().st_mtime < max(src.stat().st_mtime, cook.stat().st_mtime):
+            jobs.append(f'{src}\t{dst}\t{width}\t{levels}\t{mode}\n')
+        return dst
+
+    cook = ROOT / 'tools/cook_vehicle_textures.swift'
+    binary = BUILD / 'cook_vehicle_textures'
+    if not binary.exists() or binary.stat().st_mtime < cook.stat().st_mtime:
+        subprocess.run(['swiftc', '-module-cache-path', BUILD/'vmodules', cook, '-o', binary], check=True)
+    mats = set()
+    for name in NAMES:
+        folder = CITY/'things'/name
+        job(folder/'light.ktx', TMP/f'{name}.tex', 1024 if name=='halden' else 512)
+        for data in json.loads((folder/'room.json').read_text())['mats'].values():
+            if 'c' in data:
+                mats.add(Path(data['c']).stem[:-2])
+    scans = sorted(mats.difference(SHEETS))
+    scanfiles = [job(CITY/'materials'/f'{s}-c.ktx', TMP/f'{s}.tex', 256, 9) for s in scans]
+    for i, name in enumerate(SHEETS):
+        side = 2048 if i == 1 else 1024
+        job(CITY/'materials'/f'{name}-c.ktx', OUT/f'v-{name}.tex', side, side.bit_length())
+    panfiles = []
+    for tile in city['tiles']:
+        folder = CITY/'tiles'/tile
+        for i, probe in enumerate(json.loads((folder/'room.json').read_text())['meta']['probes']):
+            probe_file = folder/f'probe-{i}.ktx'
+            if probe_file.is_file():
+                panfiles.append(job(probe_file, TMP/f'p-{tile}-{i}.tex', 256, 5, 'hdr'))
+                probes.append((*probe['at'], len(probes)))
+    if jobs:
+        plan = TMP/'plates.tsv'
+        plan.write_text(''.join(jobs))
+        subprocess.run([binary, plan], check=True)
+    make_array('v-trim.array', scanfiles)
+    make_array('v-probes.array', panfiles)
+    return probes, SHEETS+scans
+
+
+def vertices_for(name, textures, vertices, indices):
+    folder = CITY/'things'/name
+    obj = json.loads((folder/'room.json').read_text())
+    mesh = (folder/'room.mesh').read_bytes()
+    count, items = struct.unpack_from('<2I', mesh)
+    begin = 8 + count*RAW.size
+    if begin + items*4 != len(mesh):
+        raise ValueError(f'Bad mesh for {name}')
+    light = (TMP/f'{name}.tex').read_bytes()
+    w,h,_ = struct.unpack_from('<3I', light)
+    joints = obj['meta']['nodes']
+    record = bytearray()
+    for joint in JOINTS:
+        node = joints.get(joint, {'axis':[1,0,0], 'pivot':[0,0,0]})
+        record.extend(struct.pack('<6f', *node['pivot'], *node['axis']))
+    # One joint and material per face, so only two draws per vehicle regardless of details.
+    starts = []
+    for glass in (False, True):
+        starts.append(len(indices)//4)
+        for part in obj['parts']:
+            mat = obj['mats'][part['mat']]
+            if part['node']=='driver' or (mat['kind']=='glass') != glass:
+                continue
+            node = part['node']
+            if node in ['window.fl','winder.fl','lever.fl']:
+                node='door.fl'
+            bone = JOINTS.index(node) if node in JOINTS else 0
+            color = mat.get('color',[1,1,1])
+            layer = mat.get('layer')
+            emit = 0
+            if mat.get('emit'):
+                emit, layer = mat['emit']
+            if mat['kind']=='glow':
+                emit = max(color)
+                color = [v/emit for v in color]
+            layer = {None:0,'lamps':1,'brake':2,'blink':3}.get(layer,0)
+            tex = textures.index(Path(mat['c']).stem[:-2])+1 if mat.get('c') else 0
+            role = {'Body paint':1, 'Car glass':2,'Lamp glass':3,'Mirror':4}.get(part['mat'],0)
+            rough = sum(mat.get('rough',[.3,.3]))/2
+            r,m,c = [round(255*value) for value in (rough,mat.get('metal',0),mat.get('coat',0))]
+            cabin = mat.get('mirror',0) > 0
+            first = begin + part['first']*4
+            mapping = {}
+            for (i,) in INT.iter_unpack(mesh[first:first+4*part['count']]):
+                if i not in mapping:
+                    x,y,z,nx,ny,nz,_,u,v,lx,ly = RAW.unpack_from(mesh,8+RAW.size*i)
+                    occlusion = light[12+4*((65535-ly)*h//65536*w + lx*w//65536)+1]
+                    mapping[i] = len(vertices)//VERT.size
+                    vertices.extend(VERT.pack(x,y,z,nx,ny,nz,bone,u,1-v,*color,emit,
+                                             r,m,c,occlusion,role,layer,tex,cabin))
+                indices.extend(INT.pack(mapping[i]))
+    starts.append(len(indices)//4)
+    print(f'{name}: {(starts[2]-starts[0])//3:,} triangles')
+    return struct.pack('<16s3I',name.encode(),*starts)+record
+
+
+def main():
+    OUT.mkdir(parents=True,exist_ok=True)
+    TMP.mkdir(parents=True,exist_ok=True)
+    city = json.loads((CITY/'city.json').read_text())
+    probes, names = textures(city)
+    lamps = [(6.1,-4.45,3.61,0),(14.7,7.6,3.61,0),(14.7,20,3.61,0),(8.8,14.5,3.61,0)]
+    for lamp in city['posts']:
+        x,y,z = lamp['at']
+        a = math.radians(lamp['yaw'])
+        lamps.append((x,y,z+3.45,0) if lamp['kind']=='old' else
+                     (x+1.7*math.sin(a),y-1.7*math.cos(a),z+7.35,1))
+    vertices,indices = bytearray(),bytearray()
+    records = b''.join(vertices_for(n,names,vertices,indices) for n in NAMES)
+    with (OUT/'vehicles.bin').open('wb') as stream:
+        stream.write(struct.pack('<4s5I',b'CAR1',len(NAMES),len(lamps),len(probes),
+                                 len(vertices)//VERT.size,len(indices)//4))
+        stream.write(records)
+        for vec in lamps+probes:
+            stream.write(struct.pack('<4f',*vec))
+        stream.write(vertices)
+        stream.write(indices)
+    print(f'{len(lamps)} streetlights, {len(probes)} reflection probes')
+
+
+if __name__=='__main__':
+    main()
