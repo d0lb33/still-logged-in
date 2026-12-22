@@ -95,7 +95,24 @@ def clear(p, d=0.8):
 
 
 # ---------------------------------------------------------------- the ground
-lay(s, GRASS, LOT, 0.0, [POND])
+CUTS = (-103.8, -36.0, 22.0, 64.0, 121.2)                      # one set of reflections for each of these; the lawn is cut where they meet, so no seam wanders across it
+
+
+def strip(poly, x0, x1):
+    """What of a convex outline lies between two lines going north."""
+    for x, g in ((x0, 1), (x1, -1)):
+        out = []
+        for a, c in zip(poly, poly[1:] + poly[:1]):
+            u, v = (a[0] - x) * g, (c[0] - x) * g
+            if u >= 0: out.append(a)
+            if u * v < 0: out.append((x, a[1] + (c[1] - a[1]) * u / (u - v)))
+        poly = out
+    return poly
+
+
+for x0, x1, at_ in zip(CUTS, CUTS[1:], ((-50.0, 178.0), (-3.0, 182.0), (45.0, 191.0), (80.0, 197.0))):
+    lay(s, GRASS, strip(LOT, x0, x1), 0.0, [POND] if x0 < -100 else [])
+    probe((*at_, G + 1.7), (x0, 148.0, 0.0), (x1, 240.0, 34.0))
 for i, (line, w, ring) in enumerate(PATHS):
     slabs = i not in (0, 1, 2, 10)
     z = 0.010 + 0.0012 * i if slabs else 0.027 + 0.0015 * min(i, 3)     # the drive lies over the ends of the slab paths
@@ -214,7 +231,7 @@ with shops.bags("Gate name", fine=60) as (bag, fine_):
                 shops.channel(bag, c, 0, 0, 0, hh, "chip:gold", "steel", 0.02)
 
 # ---------------------------------------------------------------- the pond
-wz = 0.05 - G                                                  # its water, just above the road's height, so the live mirror fits it
+wz = 0.02 - G                                                  # its water: the live mirror only takes what lies within 5 cm of the road's height
 n = len(POND)
 s.add(WATER, [(x, y, wz) for x, y in POND], [(a, c, d, -1) for a, c, d in F._tess(POND)])
 for k in range(n):

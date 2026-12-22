@@ -70,7 +70,7 @@ def crane():
                 for t in (0, 0.33, 0.67):
                     c = np.array(p) + (np.array(q) - np.array(p)) * t
                     s.tube("Ironwork", [(*c, 5.34), (*c, 6.38)], 0.018, 4)
-        with s.turn(-a - 0.05, 0, 0, -90):         # up the landward end
+        with s.turn(-a - 0.05, -0.85, 0, -90):     # up beside the sea leg, clear of the walk
             Q.ladder(s, 0, G + 0.9, 5.3, 0.36, 0.42, 0.10, "Ironwork", False, 90, 1.0)
         with s.turn(a - 0.1, w + 0.22, 0, 180):  # for whoever walks this way
             word(s, "jib", 0, 1.75, w=0.92, y=-0.03)

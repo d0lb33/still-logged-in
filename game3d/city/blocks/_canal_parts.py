@@ -751,7 +751,10 @@ def thrift(more={}, keep=()):
         if o.type == "MESH":
             for i, m in enumerate(o.data.materials):
                 if m and m.name in swap:
-                    F.M(swap[m.name])
+                    if swap[m.name] not in bpy.data.materials and swap[m.name] not in F.BOOK:       # a neighbour's, in a test picture
+                        continue
+                    if swap[m.name] not in bpy.data.materials:
+                        F.M(swap[m.name])
                     o.data.materials[i] = bpy.data.materials[swap[m.name]]
             used |= {m.name for m in o.data.materials if m}
     for k in [k for k in MATS if k not in used]:

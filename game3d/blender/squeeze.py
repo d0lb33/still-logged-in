@@ -57,6 +57,9 @@ def limit(tile):
     return s
 
 
+queued = {}                                # picture -> (its place in jobs, size, cut): two materials may ask for one picture in the same run
+
+
 def surface(key, color=None, normal=None, rough=None, size=2048, wrap="Repeat", cut=False, orm=None):
     """color -> key-c.ktx, normal+rough(+metal) -> key-s.ktx. Made once for the whole pack; the biggest size asked for wins."""
     key = re.sub(r"[^A-Za-z0-9_.-]", "_", key)
@@ -71,14 +74,23 @@ def surface(key, color=None, normal=None, rough=None, size=2048, wrap="Repeat", 
         made = max(Path(p).stat().st_mtime for p in ((color,) if tag == "c" else (normal, rough, orm)) if p and Path(p).exists())
         if f.exists() and note.exists() and int(note.read_text()) >= size and f.stat().st_mtime >= made:
             continue
+        if f in queued:
+            i, was, holes = queued[f]
+            if was >= size and (holes or not cut or tag == "s"):
+                continue
+            size, keep = max(size, was), cut or holes
+            jobs[i] = None                                       # the better of the two takes its place
+        else:
+            keep = cut
+        queued[f] = (len(jobs), size, keep)
         note.write_text(str(size))
         t = TMP / f"{key}-{tag}.png"
         if tag == "c":
             b = load(color, size)
-            if not cut:
+            if not keep:
                 b[..., 3] = 1
             save(b, t, False)
-            squeeze(t, f, "ASTC6x6" if size > 512 else "ASTC5x5", 12, wrap, *SRGB, *(KEEP if cut else ()))
+            squeeze(t, f, "ASTC6x6" if size > 512 else "ASTC5x5", 12, wrap, *SRGB, *(KEEP if keep else ()))
         else:
             n = load(normal, size) if normal else None
             r = load(rough, size) if rough else load(orm, size) if orm else None
@@ -170,7 +182,7 @@ def run(q):
 def finish():
     """Do all the squeezing that was asked for. Returns how many failed."""
     bad = 0
-    for out, code, note in ThreadPoolExecutor(8).map(run, jobs):
+    for out, code, note in ThreadPoolExecutor(8).map(run, [j for j in jobs if j]):
         if code:
             bad += 1
             print("FAILED", out, note, flush=True)
