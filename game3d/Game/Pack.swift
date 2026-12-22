@@ -66,7 +66,8 @@ struct Pack: Decodable {
     /// from: the lens. to: the four corners it spreads to, top left, top right, bottom left, bottom right. layer: the light it belongs to.
     struct Ray: Decodable { let from: V3, to: [V3], start: Float?, color: V3, layer: String }
     struct Level: Decodable { let when: Check?; let set: [String: Float] }
-    struct Join: Decodable { let a: String, b: String, door: String?, glass: Bool? }
+    /// glass: seen through even when shut. near: but only from this close, in metres.
+    struct Join: Decodable { let a: String, b: String, door: String?, glass: Bool?, near: Float? }
     struct Lock: Decodable { let until: Check, say: String?, sound: String? }
     struct Start: Decodable { var room: String, spot: String }
     var id: String, title: String, version: String, engine: Int

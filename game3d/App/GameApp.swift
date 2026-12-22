@@ -91,7 +91,7 @@ struct Intro: View {
             }
             .padding(.horizontal, 30).padding(.bottom, 22).frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .onAppear { game.showOpening(0) }
+        .onAppear { game.readyOpening(); game.showOpening(0) }
         .onChange(of: n) { _, n in game.showOpening(n) }
         .contentShape(Rectangle())
         .onTapGesture { if n + 1 < lines.count { withAnimation(.easeInOut(duration: 0.7)) { n += 1 } } else { done() } }

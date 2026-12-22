@@ -56,7 +56,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     private var levels: [String: [Float]] = [:]
     private var lightSpeed: [String: Float] = [:], flicker: [String: Float] = [:]
     private var oldFilm: MTLTexture?, filmMix: Float = 1
-    private var visible: [String] = []
+    private var visible: [String] = [], within: [String] = []
     private var seesStreet = false
     private(set) var hands: (room: String, node: String, turn: simd_quatf, amount: Float, putting: Bool, center: V3, size: Float)?
     private var shifts: [String: (from: V3, to: V3, t: Float, over: Float)] = [:]     // things nudged from their place
@@ -118,9 +118,10 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         attract = true
         telling = true
         going = (o[n].room, o[n].spot)
-        blackGoal = 1
         blackSpeed = 1.4
     }
+    /// Fetch those places while the first line is being read.
+    func readyOpening() { for o in pack.opening ?? [] { load(o.room) } }
     private var telling = false, dolly: Float = 0
     /// Into the story: a new one, or wherever it was left.
     func begin(at place: String? = nil, spot: String = "") {
@@ -198,7 +199,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     private func cue(_ n: String) {
         let names = ["pin": "paper", "unpin": "paper", "solve": "music_deduction", "miss": "phone_down", "notify": "phone_buzz", "flip": "page_turn"]
         if let s = names[n] { sound?.play(s, volume: 0.5) } else if sound?.catalogue[n] != nil { sound?.play(n, volume: 0.6) }
-        if n == "solve" { onBump?(0.9) }
+        if n == "solve" { onBump?(0.9) } else if n == "miss" { onBump?(0.6) } else if n == "pin" || n == "unpin" { onBump?(0.2) }
     }
 
     // MARK: words
@@ -337,6 +338,8 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
 
     private func travel(_ dt: Float) {
         if let g = going {
+            // During the introduction the last place stays up until the next one is there. Nobody should read in the dark.
+            if telling, !ready(g.room), !broken.contains(g.room) { load(g.room); return }
             blackGoal = 1
             guard black > 0.98 || clock < 0.2 else { return }
             if room != g.room || !ready(g.room) {
@@ -587,6 +590,8 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
 
     private func usable(_ r: String, _ u: RoomFile.Use) -> Bool {
         if let n = u.node, let q = loaded[r], let i = q.nodeIndex[n], q.hidden.contains(i) { return false }
+        // Once open, a cupboard gives way to what is in it. (Its doors still answer.)
+        if pack.behind.contains(where: { $0.key.hasPrefix(r + "/") && $0.value.contains(u.id) }), world.leaves.values.contains(where: { $0.place == r && $0.use == u.id && $0.amount > 0.5 }) { return false }
         if let first = pack.behind["\(r)/\(u.id)"], !first.allSatisfy({ d in world.leaves.values.contains { $0.place == r && $0.use == d && $0.amount > 0.5 } }) { return false }
         // Things nobody has written a line for are not offered.
         return pack.things["\(r)/\(u.id)"] != nil || u.record != nil || u.lift || world.leaves.values.contains { $0.place == r && $0.use == u.id }
@@ -597,7 +602,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     }
 
     func pick(_ p: SIMD2<Float>) -> World.Hit? {
-        world.touch(eye, ray(p), in: visible, doors: pack.joins.filter { $0.a == room || $0.b == room }.compactMap(\.door), extra: usable, moved: shift)?.hit
+        world.touch(eye, ray(p), in: within, doors: pack.joins.filter { $0.a == room || $0.b == room }.compactMap(\.door), extra: usable, moved: shift)?.hit
     }
 
     /// A tap. Returns what it landed on, for the harness.
@@ -784,7 +789,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
 
     /// The dot on a thing within reach.
     private func point() {
-        guard hands == nil, hud.lines == nil, going == nil else { if !hud.dots.isEmpty { hud.dots = [] }; return }
+        guard hands == nil, hud.lines == nil, going == nil, hud.card == nil else { if !hud.dots.isEmpty { hud.dots = [] }; return }
         var out: [Hud.Dot] = []
         let e = eye
         func offer(_ id: String, _ c: V3, _ reach: Float, _ label: String) {
@@ -792,7 +797,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             guard d < reach + 0.9, let s = screen(c), s.x > 0.06, s.x < 0.94, s.y > 0.08, s.y < 0.92 else { return }
             out.append(.init(id: id, x: (s.x * 500).rounded() / 500, y: (s.y * 500).rounded() / 500, near: d < reach + 0.35 && abs(s.x - 0.5) < 0.24 && abs(s.y - 0.5) < 0.22, label: label))
         }
-        for r in visible {
+        for r in within {
             for u in world.places[r]?.meta.uses ?? [] where usable(r, u) {
                 var c = u.center
                 if let n = u.node, let m = shift(r, n) { c = (m * V4(c, 1)).xyz }
@@ -821,6 +826,16 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             }
             r.levels = l
         }
+        // Machinery turns for as long as the lamp behind it burns.
+        if let r = loaded[room], !settings.steady, let b = pack.rooms[room]?.beam, let k = r.file.meta.layers.firstIndex(of: b.layer), r.levels[k] > 0.05 {
+            for (n, i) in r.file.meta.nodes { if let a = i.axis, let rpm = i.rpm {
+                // Faster than a film camera can follow, so it is shown the way one would catch it.
+                let turn = abs(rpm) > 600 ? Float(Int(clock * 24)) * 0.7 : clock * rpm / 60 * 2 * .pi
+                var o = matrix_identity_float4x4, back = o
+                o.columns.3 = V4(i.pivot, 1); back.columns.3 = V4(-i.pivot, 1)
+                r.set(n, o * float4x4(simd_quatf(angle: turn.truncatingRemainder(dividingBy: 2 * .pi), axis: simd_normalize(a))) * back)
+            } }
+        }
         if streetReady {
             let n = pack.rooms.first { $0.value.baked == "street" }!.key, goal = streetTargets(), v = (lightSpeed[n] ?? 0.8) * dt
             var l = levels[n] ?? goal
@@ -836,20 +851,26 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     private var eyeOpen: Float = 1
     private func film(_ n: String) -> MTLTexture? { pack.rooms[n]?.baked == "street" ? renderer.street?.film : loaded[n]?.film }
 
+    private func close(_ j: Pack.Join) -> Bool {
+        guard let r = j.near, let d = j.door else { return true }
+        return world.leaves.values.contains { ($0.place == j.a || $0.place == j.b) && $0.use == d && simd_length(middle($0) - at) < r }
+    }
     private func see() {
-        var out = [room], i = 0
+        var out = [room], reach = [room], i = 0      // seen, and with nothing shut in the way
         while i < out.count {
             for j in pack.joins {
                 let other: String
                 if j.a == out[i] { other = j.b } else if j.b == out[i] { other = j.a } else { continue }
-                guard !out.contains(other), ready(other) else { continue }
-                var open = j.glass == true && (i == 0 || pack.rooms[other]?.baked != "street") || j.door == nil
-                if !open, let d = j.door { open = [j.a, j.b].contains { r in world.leaves.values.contains { $0.place == r && ($0.info.name == d || $0.use == d) && $0.amount > 0.015 } } }
-                if open { out.append(other) }
+                guard !reach.contains(other), ready(other) else { continue }
+                var open = j.door == nil
+                if let d = j.door { open = [j.a, j.b].contains { r in world.leaves.values.contains { $0.place == r && ($0.info.name == d || $0.use == d) && $0.amount > 0.015 } } }
+                if open, reach.contains(out[i]) { reach.append(other) }
+                if !out.contains(other), open || (j.glass == true && i == 0 && close(j)) { out.append(other) }
             }
             i += 1
         }
         visible = out
+        within = reach
         seesStreet = streetReady && out.contains { pack.rooms[$0]?.baked == "street" }
         for n in out { loaded[n]?.only = nil }
         // A shut door has two sides, whichever room it was made with.
@@ -859,6 +880,12 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             doors[b, default: []].formUnion(r.file.meta.doors.filter { $0.name == d || $0.use == d }.compactMap { r.nodeIndex[$0.name] })
         }
         for (n, only) in doors { loaded[n]!.only = only }
+        // A door that swings into this room is lit by this room, not only by the one it was made with.
+        if let here = loaded[room] {
+            let m = here.file.meta, on = zip(m.layers, here.levels).dropFirst().map(\.1).max() ?? 0
+            let c = m.air / max(0.001, simd_reduce_max(m.air)) * (0.02 + 0.06 * min(1, on)) / m.exposure
+            for l in world.leaves.values where l.isDoor { loaded[l.place]?.spill(l.info.name, l.place == room ? V3() : c * min(1, l.amount * 2)) }
+        }
         renderer.rooms = (out + doors.keys.sorted().filter { !doors[$0]!.isEmpty }).compactMap { loaded[$0] }
     }
 

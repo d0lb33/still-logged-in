@@ -248,6 +248,11 @@ for y in (YN, YS):
             box(cx + q * (GAP + 0.045), y - s * 0.018, F, 0.142, 0.040, 0.20, trim, 0.008, "Casing block")
         box(cx, y - s * 0.014, F + 2.50, 2 * GAP + 0.22, 0.030, 0.13, trim, 0.009, "Casing", 3)
         box(cx, y - s * 0.026, F + 2.61, 2 * GAP + 0.27, 0.052, 0.034, trim, 0.009, "Casing cap", 3)
+# the lobby's own frames are only finished on the lobby's side: line the holes from here
+for cx in DOORS:
+    for q in (-1, 1):
+        box(cx + q * 0.987, 11.184, F, 0.128, 0.066, 2.53, trim, 0.004, "Lobby door lining")
+    box(cx, 11.184, F + 2.378, 2.10, 0.066, 0.152, trim, 0.004, "Lobby door lining")
 # east end: a blind wall
 quad([(XE, YN, F), (XE, YS, F), (XE, YS, H), (XE, YN, H)], cream, "Wall")
 # west: the exit's own frame fills the end up to 2.98; over it, wall, and a bead to close the gap

@@ -223,13 +223,41 @@ def hidden(o):
     print("kept", len(d.polygons), "of", n, flush=True)
 
 
+def away(cen):
+    """How far each point is from anywhere a person can stand."""
+    pts = []
+    for w in META["walks"]:
+        p = np.array(w["points"], float)
+        for a, b in zip(p, np.roll(p, -1, 0)):
+            pts += [a + (b - a) * t for t in np.linspace(0, 1, max(2, int(np.linalg.norm(b - a) / 0.8)), endpoint=False)]
+        lo, hi = p.min(0), p.max(0)
+        for x in np.arange(lo[0], hi[0], 0.8):
+            for y in np.arange(lo[1], hi[1], 0.8):
+                if inside((x, y), p[:, :2]):
+                    pts.append((x, y, height((x, y), p)))
+    pts = np.array(pts)
+    pts[:, 2] += 1.2
+    pts = pts[:: max(1, len(pts) // 700)].astype(np.float32)
+    cen = np.asarray(cen, np.float32)
+    return np.concatenate([np.sqrt(((cen[i:i + 4000, None] - pts[None]) ** 2).sum(2).min(1)) for i in range(0, len(cen), 4000)])
+
+
 def cut(o):
     d = o.data
+    feet = np.concatenate([np.array(w["points"], float) for w in META["walks"]])
     bm = bmesh.new(); bm.from_mesh(d)
     for axis in range(3):
         co = [v.co[axis] for v in bm.verts]
         step = 2.7
-        for t in np.arange(math.ceil(min(co) / step) * step + 0.017, max(co), step):
+        lo, hi = feet[:, axis].min() - 12, feet[:, axis].max() + 12
+        ts = list(np.arange(math.ceil(max(min(co), lo) / step) * step + 0.017, min(max(co), hi), step))
+        for end, way_ in ((max(ts) if ts else hi, 1), (min(ts) if ts else lo, -1)):      # farther off, ever larger pieces
+            t, k = end, step
+            while min(co) < t + way_ * k * 1.6 < max(co):
+                k *= 1.6
+                t += way_ * k
+                ts.append(t)
+        for t in ts:
             way = Vector((0, 0, 0)); way[axis] = 1
             big = [f for f in bm.faces if min(v.co[axis] for v in f.verts) < t - 0.3 and max(v.co[axis] for v in f.verts) > t + 0.3]
             if not big:
@@ -239,6 +267,29 @@ def cut(o):
             bmesh.ops.split_edges(bm, edges=[e for e in r["geom_cut"] if isinstance(e, bmesh.types.BMEdge)])
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
     bm.to_mesh(d); bm.free()
+
+
+def thrift(m):
+    """Things you cannot get near need less of the sheet: shrink each island by how far off it is."""
+    n = len(m.polygons)
+    f = np.empty(n * 3, np.int32); m.loops.foreach_get("vertex_index", f)
+    uv = np.empty(n * 6, np.float32); m.uv_layers["Light"].data.foreach_get("uv", uv); uv = uv.reshape(-1, 2)
+    v = np.empty(len(m.vertices) * 3, np.float32); m.vertices.foreach_get("co", v); v = v.reshape(-1, 3)
+    far = away(v[f.reshape(-1, 3)].mean(1))
+    key = np.stack([f, np.round(uv[:, 0] * 2e5).astype(np.int64), np.round(uv[:, 1] * 2e5).astype(np.int64)], 1)
+    _, c = np.unique(key, axis=0, return_inverse=True); c = c.reshape(-1, 3)
+    lab = np.arange(c.max() + 1)
+    while True:
+        low = lab[c].min(1)
+        new = lab.copy(); np.minimum.at(new, c.ravel(), np.repeat(low, 3)); new = new[new]
+        if (new == lab).all():
+            break
+        lab = new
+    isle = lab[c[:, 0]]
+    near = np.full(len(lab), 1e9); np.minimum.at(near, isle, far)
+    k = np.clip(5.0 / np.maximum(near[isle], 1e-3), 0.004, 1.0)
+    m.uv_layers["Light"].data.foreach_set("uv", (uv * np.repeat(k, 3)[:, None]).astype(np.float32).ravel())
+    print("far off", int((k < 0.999).sum()), "triangles, least", round(float(k.min()), 3), flush=True)
 
 
 def unwrap(o):
@@ -253,6 +304,9 @@ def unwrap(o):
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=0.0004, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    thrift(m)
+    bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=0.00035, shape_method="CONVEX")
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -260,8 +314,11 @@ def unwrap(o):
     uv = uv.reshape(-1, 3, 2)
     a, b = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]
     used = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum() / 2
-    area = sum(p.area for p in m.polygons)
-    print("unwrapped in", round(time.time() - t), "s, uses", round(100 * float(used)), "%,", round(math.sqrt(float(used) / area) * SIZE), "texels a metre", flush=True)
+    tri = np.array([p.area for p in m.polygons]); mine = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]) / 2
+    cen = np.empty(len(m.polygons) * 3, np.float32); m.polygons.foreach_get("center", cen)
+    close = away(cen.reshape(-1, 3)) < 4
+    area, used = tri[close].sum(), used
+    print("unwrapped in", round(time.time() - t), "s, uses", round(100 * float(used)), "%,", round(math.sqrt(float(mine[close].sum()) / area) * SIZE), "texels a metre close by", flush=True)
 
 
 def inside(q, poly):
@@ -751,9 +808,11 @@ if "mesh" in WHAT or "unique" in WHAT:
     rec["p"], rec["t"] = co, u0
     rec["n"][:, :3], rec["n"][:, 3] = np.clip(np.round(no * 127), -127, 127), np.repeat(best, 3)
     rec["l"] = np.clip(np.round(u1 * 65535), 0, 65535)
-    cell = np.floor(cen / 4.0).astype(int)
-    order = np.lexsort((cell[:, 2], cell[:, 1], cell[:, 0], mi, nd))
-    key = np.stack([nd, mi, cell[:, 0], cell[:, 1], cell[:, 2]], 1)[order]
+    size = 5.0 * 2 ** np.floor(np.log2(np.maximum(1, away(cen) / 10.0)))          # what is far off is drawn in bigger lumps
+    cell = np.floor(cen / size[:, None]).astype(int)
+    size = size.astype(int)
+    order = np.lexsort((cell[:, 2], cell[:, 1], cell[:, 0], size, mi, nd))
+    key = np.stack([nd, mi, size, cell[:, 0], cell[:, 1], cell[:, 2]], 1)[order]
     tri_rec = rec.reshape(-1, 3)[order].reshape(-1)
     u, inv = np.unique(tri_rec, return_inverse=True)
     idx = inv.reshape(-1)

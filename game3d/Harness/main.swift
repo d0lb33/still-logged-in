@@ -26,6 +26,13 @@ for pair in a.dropFirst(6) {
     case "dread": shot.dread = v[0]
     case "time": shot.time = v[0]
     case "scale": effort.scale = v[0]
+    case "beam":     // the projector's, as pack.json has it, for the first room
+        let j = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: a[1] + "/pack.json"))) as! [String: Any]
+        let b = ((j["rooms"] as! [String: Any])[renderer.rooms[0].file.meta.name] as! [String: Any])["beam"] as! [String: Any]
+        func p3(_ x: Any) -> V3 { let q = (x as! [Any]).map { ($0 as! NSNumber).floatValue }; return V3(q[0], q[1], q[2]) }
+        let to = (b["to"] as! [Any]).map(p3)
+        shot.beam = Beam(at: V4(p3(b["from"]!), 1), a: V4(to[0], 1), b: V4(to[1], 1), c: V4(to[2], 1), d: V4(to[3], 1), color: V4(p3(b["color"]!) * v[0], (b["start"] as? NSNumber)?.floatValue ?? 0))
+        shot.dust = true
     case "door":
         let p = k[1].split(separator: ",").map(String.init)
         for r in renderer.rooms { if let d = r.file.meta.doors.first(where: { $0.name == p[0] }) {

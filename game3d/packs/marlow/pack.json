@@ -35,12 +35,12 @@
     { "a": "street", "b": "lobby", "door": "door.front", "glass": true },
     { "a": "lobby", "b": "offices", "door": "door.cash" },
     { "a": "lobby", "b": "offices", "door": "door.manager" },
-    { "a": "lobby", "b": "passage", "door": "door.stalls.west" },
-    { "a": "lobby", "b": "passage", "door": "door.stalls.east" },
+    { "a": "lobby", "b": "passage", "door": "door.stalls.west", "glass": true, "near": 5 },
+    { "a": "lobby", "b": "passage", "door": "door.stalls.east", "glass": true, "near": 5 },
     { "a": "lobby", "b": "upstairs", "door": "door.stair" },
-    { "a": "passage", "b": "house", "door": "door.house.west" },
-    { "a": "passage", "b": "house", "door": "door.house.east" },
-    { "a": "passage", "b": "alley", "door": "door.side" }
+    { "a": "passage", "b": "house", "door": "door.house.west", "glass": true, "near": 4.5 },
+    { "a": "passage", "b": "house", "door": "door.house.east", "glass": true, "near": 4.5 },
+    { "a": "passage", "b": "alley", "door": "door.side", "glass": true }
   ],
 
   "hums": { "booth.hum": "loop_neon", "hum": "loop_neon", "canvas_rain": "loop_canvas", "drip_bin": "loop_drip", "clock": "loop_clock", "harbour.lap": "loop_harbour", "harbour.halyard": "loop_halyard", "harbour.bell": "loop_bell", "rain.window": "loop_rain_glass", "rain.door": "loop_rain_door", "radiator.tick": "loop_pipe", "pipe.tick": "loop_pipe", "lamp.flicker": "loop_dying_lamp" },

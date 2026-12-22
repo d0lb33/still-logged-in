@@ -74,7 +74,7 @@ struct RoomFile: Decodable {
     struct Spot: Decodable { var at: V3, look: V3 }
     struct Emitter: Decodable { var id: String, at: V3, sound: String, volume: Float }
     struct Probe: Decodable { var at: V3, lo: V3, hi: V3 }
-    struct NodeInfo: Decodable { var pivot: V3 }
+    struct NodeInfo: Decodable { var pivot: V3; var axis: V3?, rpm: Float? }
     struct Meta: Decodable {
         var name: String, layers: [String], exposure: Float, air: V3, haze: Float
         var doors: [Door], uses: [Use], spots: [String: Spot], sounds: [Emitter], probes: [Probe], mirrors: [Float], nodes: [String: NodeInfo]
@@ -214,9 +214,14 @@ final class Room {
     }
 
     /// Turn a door round its hinge, slide a drawer, or put a thing in the hand.
+    /// Light a part gets from somewhere its own room knows nothing about: a door standing open into the next one.
+    func spill(_ node: String, _ c: V3) {
+        guard let i = nodeIndex[node] else { return }
+        nodes[i].held = V4(nodes[i].held.x, c.x, c.y, c.z)
+    }
     func set(_ node: String, _ m: float4x4, held: Bool = false) {
         guard let i = nodeIndex[node] else { return }
-        nodes[i] = NodeU(m: m, held: V4(held ? 1 : 0, 0, 0, 0))
+        nodes[i] = NodeU(m: m, held: V4(held ? 1 : 0, nodes[i].held.y, nodes[i].held.z, nodes[i].held.w))
     }
     func show(_ node: String, _ on: Bool) {
         guard let i = nodeIndex[node] else { return }

@@ -18,7 +18,7 @@ struct RoomU {
     float4 info;             // reflections, their last mip, layers
     float4 at[6], lo[6], hi[6];
 };
-struct Node { float4x4 m; float4 held; };   // held.x = lifted into the hand
+struct Node { float4x4 m; float4 held; };   // held.x = lifted into the hand; yzw = light from the room it swings into
 
 struct Out {
     float4 position [[position]];
@@ -145,7 +145,10 @@ fragment half4 roomFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
     if (held) {   // in the hand: soft light from the room all round it
         lit.e = reflection(in.world, n, in.probe, 1.0, r, probes) * 1.3 + 0.02;
         lit.way = 0;
-    } else lit = gather(in, ng, n, r, light, way);
+    } else {
+        lit = gather(in, ng, n, r, light, way);
+        lit.e += node.held.yzw * (0.8 + 0.2 * n.z);
+    }
     float3 f0 = mix(float3(0.04), base, metal);
     float3 c = base * (1 - metal) * lit.e;
     float glowLayer = m.emit.w;
@@ -310,18 +313,19 @@ kernel void soften(texturecube<half> src [[texture(0)]], texture2d_array<half, a
 
 // ---------------------------------------------------------------- dust in a beam: the projector's, and the torch's
 struct BeamU { float4 at; float4 corner[4]; float4 color; };       // apex, four far corners, colour (w = where it starts)
-struct BeamOut { float4 position [[position]]; float3 world; float2 st [[center_no_perspective]]; };
+struct BeamOut { float4 position [[position]]; float3 world; float2 st; float thick [[flat]]; };
 vertex BeamOut beamVertex(uint i [[vertex_id]], uint k [[instance_id]], constant Frame &f [[buffer(1)]], constant BeamU &b [[buffer(2)]]) {
     // Slices through the cone, facing the eye.
-    float t = (float(k) + 0.5) / 40.0;
-    t = mix(b.color.w, 1.0, t);
+    // Closer together near the lens, where the cone is narrow and passes right overhead.
+    float u = (float(k) + 0.5) / 40.0;
+    float t = mix(b.color.w, 1.0, pow(u, 1.8));
     float3 c[4];
     for (int j = 0; j < 4; j++) c[j] = mix(b.at.xyz, b.corner[j].xyz, t);
-    const int order[4] = {0, 1, 3, 2};
     BeamOut o;
-    o.world = c[order[i]];
+    o.world = c[i];
     o.position = f.viewProj * float4(o.world, 1);
     o.st = float2(i & 1, i >> 1) * 2 - 1;
+    o.thick = 1.8 * pow(u, 0.8);
     return o;
 }
 fragment half4 beamFragment(BeamOut in [[stage_in]], constant Frame &f [[buffer(1)]], constant BeamU &b [[buffer(2)]]) {
@@ -329,10 +333,11 @@ fragment half4 beamFragment(BeamOut in [[stage_in]], constant Frame &f [[buffer(
     float d = distance(p, b.at.xyz);
     float t = f.eye.w;
     float smoke = 0.62 + 0.24 * sin(p.x * 2.1 + t * 0.21 + 1.7 * sin(p.y * 0.9 - t * 0.13)) + 0.18 * sin(p.z * 4.3 - t * 0.17 + 2.0 * sin(p.x * 1.3 + t * 0.1));
-    float edge = smoothstep(1.0, 0.72, max(abs(in.st.x), abs(in.st.y)));
+    float2 rim = smoothstep(1.0, 0.45, abs(in.st));
+    float edge = rim.x * rim.y * 1.35;
     float3 v = normalize(p - f.eye.xyz), l = normalize(p - b.at.xyz);
     float toward = 0.35 + 1.6 * pow(saturate(dot(v, -l)), 6.0) + 0.5 * pow(saturate(dot(v, l)), 4.0);
-    float near = smoothstep(0.15, 1.6, distance(p, f.eye.xyz));
+    float near = smoothstep(0.3, 4.5, distance(p, f.eye.xyz)) * in.thick;
     return half4(half3(b.color.rgb * smoke * edge * toward * near / (1 + d * 0.35) / 40.0), 1);
 }
 struct MoteOut { float4 position [[position]]; half3 c; float2 st; };
@@ -348,7 +353,7 @@ vertex MoteOut moteVertex(uint i [[vertex_id]], uint k [[instance_id]], constant
     if (b.color.w >= 0) {   // inside the projector's pyramid?
         float3 q = p - b.at.xyz, m = (b.corner[0].xyz + b.corner[1].xyz + b.corner[2].xyz + b.corner[3].xyz) / 4 - b.at.xyz;
         float s = dot(q, m) / dot(m, m);
-        float3 off = q - m * s, x = (b.corner[1].xyz - b.corner[0].xyz) * 0.5 * s, z = (b.corner[3].xyz - b.corner[0].xyz) * 0.5 * s;
+        float3 off = q - m * s, x = (b.corner[1].xyz - b.corner[0].xyz) * 0.5 * s, z = (b.corner[2].xyz - b.corner[0].xyz) * 0.5 * s;
         if (s > 0.02 && s < 1 && abs(dot(off, x)) < dot(x, x) && abs(dot(off, z)) < dot(z, z)) c += b.color.rgb * 2.2;
     }
     c += r.air.rgb * dot(r.level.xyz, float3(0.3, 1, 0.4)) * 0.5;

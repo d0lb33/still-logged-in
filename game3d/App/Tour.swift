@@ -22,7 +22,7 @@ import UIKit
     private func pass(_ seconds: Double) async {
         for k in 0..<Int(seconds * 30) { game.update(1 / 30, Thumbs()); if k % 30 == 0 { await Task.yield(); try? await Task.sleep(for: .milliseconds(15)) } }
     }
-    private func ready() async { for _ in 0..<400 { game.update(1 / 30, Thumbs()); try? await Task.sleep(for: .milliseconds(25)); if !game.hud.loading, game.room != "" { break } }; await pass(2) }
+    private func ready() async { for _ in 0..<400 { game.update(1 / 30, Thumbs()); try? await Task.sleep(for: .milliseconds(25)); if !game.hud.loading, !game.busy, game.room != "" { break } }; await pass(2) }
 
     private func photo<V: View>(_ name: String, _ view: V, _ size: CGSize = CGSize(width: 852, height: 393)) async {
         let k: CGFloat = 2, w = Int(size.width * k), h = Int(size.height * k)
