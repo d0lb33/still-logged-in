@@ -77,12 +77,14 @@ static float poolAt(float2 p, constant RainU &q, texture2d<float> hill, texture2
     float2 uv = (p - q.map.xy) * q.map.zw;
     uint s = under_.read(uint2(clamp(uv, 0.0, 0.9999) * float2(under_.get_width(), under_.get_height()))).r;
     if (s >= 4) return -2;
+    float kerb = edgeAt(p, q.map, edge);
+    if (kerb > 0.0 && kerb < 0.36) return -2;                               // the kerbstone stands proud and drains
     Puddles d = puddles(p);
     float w = mix(float(water.sample(tiled, d.a, level(0)).r), float(water.sample(tiled, d.b, level(0)).r), d.mix_);
     float2 g = float2(hill.sample(smooth, uv + float2(0.7 * q.map.z, 0), level(0)).r - hill.sample(smooth, uv - float2(0.7 * q.map.z, 0), level(0)).r,
                       hill.sample(smooth, uv + float2(0, 0.7 * q.map.w), level(0)).r - hill.sample(smooth, uv - float2(0, 0.7 * q.map.w), level(0)).r) / 1.4;
     float slope = saturate(dot(g, g) * 20.0);
-    return poolLevel(w, 0.42, s == 3, s == 2, slope) + (s < 2 ? gutterAt(edgeAt(p, q.map, edge)) : 0.0);
+    return poolLevel(w, 0.42, s == 3, s == 2, slope) + (s < 2 ? gutterAt(kerb) : 0.0);
 }
 
 // ---------------------------------------------------------------- light on water in the air
@@ -217,7 +219,8 @@ kernel void rainLand(uint k [[thread_position_in_grid]], device Drop *drops [[bu
             float2 p = float2(e.at[0], e.at[1]) + float2(e.out) * 0.05 + s * 0.03 + q.gust.zw * fall * 0.12;
             d.at = float3(p, 0); d.big = 1.5 + 0.5 * s.x;
             land(d, q, lid, hill, edge, roof, under_, water, (e.seed + uint(j) * 31U) & 0xFFFFFF);
-            if ((d.kind & 7) == 0) d.kind |= 1;                             // it has worn itself a puddle
+            float kerb = edgeAt(p, q.map, edge);
+            if ((d.kind & 7) == 0 && !(kerb > 0.0 && kerb < 0.36)) d.kind |= 1;      // it has worn itself a puddle
             d.when = when;
             drops[k] = d;
         }
@@ -299,8 +302,21 @@ vertex SparkOut sparkVertex(uint i [[vertex_id]], uint k [[instance_id]], consta
         o.more = float2(3, seen);
         return o;
     }
-    // the crown and the jet stand on the surface and face the eye
     float3 side = normalize(cross(n, v)), up = n;
+    if (shape == 1 && kind != 1 && kind != 3) {                             // on stone there is no wall of water: it bursts flat, a ragged star that is gone in a blink
+        float t = age / 0.06;
+        if (t >= 1) return nothing();
+        float2 c = float2((i & 1) ? 1.0 : -1.0, (i & 2) ? 1.0 : -1.0);
+        float wide = (0.004 + 0.016 * sqrt(t)) * min(big, 1.25);
+        float4 o4 = f.viewProj * float4(at + (side * c.x + normalize(cross(n, side)) * c.y) * wide + n * 0.004, 1);
+        if (o4.w < 0.22) return nothing();
+        SparkOut o;
+        o.position = o4; o.st = c; o.more = float2(4 + 0.9 * t, float(seed & 255));
+        float px = wide * f.right.w / o4.w * f.size.x * 0.5;
+        o.color = half3((rainLight(at + n * 0.02, v, u, f, air) + 0.2 * mirrorGlow(at, f, mirror)) * 2.0 * (0.3 + 0.9 * hash1(seed + 9)) * (1 - t) * fade * smoothstep(0.8, 2.5, px));
+        return o;
+    }
+    // the crown and the jet stand on the surface and face the eye
     float t = shape == 1 ? age / 0.10 : (age - 0.045) / 0.195;
     float wide, tall;
     float high = saturate(dot(v, n));                                       // how much from above it is seen: the lip opens into an oval
@@ -323,6 +339,12 @@ vertex SparkOut sparkVertex(uint i [[vertex_id]], uint k [[instance_id]], consta
 }
 fragment half4 sparkFragment(SparkOut in [[stage_in]]) {
     float k;
+    if (in.more.x > 3.5) {                                                  // the flat burst on stone: spokes of unequal length that part from the middle
+        float t = (in.more.x - 4) / 0.9, r = length(in.st), a = atan2(in.st.y, in.st.x), s = in.more.y;
+        float spoke = 0.5 + 0.5 * sin(a * 7.0 + s + 1.3 * sin(a * 2.0 + s * 1.7)), reach = 0.45 + 0.5 * (0.5 + 0.5 * sin(a * 3.0 + s * 2.3));
+        k = pow(spoke, 3.0) * smoothstep(reach, reach * 0.6, r) * smoothstep(0.75 * t - 0.15, 0.75 * t + 0.1, r) * 0.9;
+        return half4(in.color * half(k), 0);
+    }
     if (in.more.x > 2.5) {                                                  // a round bead: it hides what is behind it, and the lamp above makes one point on it
         float r2 = dot(in.st, in.st), body = smoothstep(1.0, 0.55, r2);
         float2 g = in.st - float2(0.25, 0.35);
