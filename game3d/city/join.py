@@ -61,6 +61,12 @@ for b in P["blocks"]:
     if (OUT / "tiles" / b["name"] / "room.json").exists():
         tiles.append(b["name"])
 deck = mask(decks); land |= deck; water &= ~deck
+hill = np.load(HERE / "city/height.npy")
+for q in sorted((HERE / "build/city").glob("*/raise.npz")):              # ground a block has piled up on the city's own; too steep to climb but on its stairs
+    q = np.load(q); i, j = q["i"], q["j"]; hill = hill.copy(); hill[j, i] += q["z"]
+    a, b = np.gradient(hill, 0.5); steep = np.hypot(a, b)[j, i] > 1.1; steep &= ~q["way"]; n = round(0.5 / F)
+    for y, x in zip(j[steep], i[steep]):
+        solid[y * n:(y + 1) * n, x * n:(x + 1) * n] = True
 open_ = ~solid & land & ~water
 lab, n = nd.label(open_)                                                 # rooms nobody can get into, and the sea, count as solid
 keep = np.unique(lab[road & open_]); keep = keep[keep > 0]
@@ -84,7 +90,7 @@ kind[water] = 7
 two = lambda a: a.reshape(H // 2, 2, W // 2, 2).mean((1, 3))
 g = np.stack([np.clip(two(dist) / 0.02, 0, 255), np.clip(two(edge) / 0.02 + 128, 0, 255), kind[::2, ::2]], 2)
 (OUT / "ground.bin").write_bytes(np.array([W // 2, H // 2], "<u4").tobytes() + np.round(g).astype(np.uint8).tobytes())
-hill = np.load(HERE / "city/height.npy").astype("<f2")
+hill = hill.astype("<f2")
 (OUT / "hill.bin").write_bytes(np.array(hill.shape[::-1], "<u4").tobytes() + hill.tobytes())
 # what keeps the rain off: ceilings, glass roofs, awnings, canopies
 RW, RH = W // 4, H // 4

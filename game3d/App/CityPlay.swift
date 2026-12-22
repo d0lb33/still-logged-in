@@ -50,6 +50,7 @@ import simd
         hud.drive.invert = settings.invert
         hud.mode = roam.way == .driving ? .driving : .walking
         hud.nearCar = roam.nearCar
+        hud.car = roam.way == .walking ? SIMD2(roam.car.position.x, roam.car.position.y) : nil
         let w = hud.tick(dt, position: position, heading: heading, speed: roam.car.speed)
         roam.hands = .init(steer: w.steer, throttle: w.throttle, brake: w.brake, handbrake: w.handbrake, walk: thumbs.walk, look: roam.way == .driving ? w.look : thumbs.look)
         roam.update(dt)

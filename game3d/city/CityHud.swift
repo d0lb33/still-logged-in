@@ -366,6 +366,8 @@ final class DriveControls: UIView {
     /// Who hears the keyboard on foot: the LensView. It gets it back when you step out.
     weak var walker: UIResponder?
     /// The car is close enough to get into. `car` names it: "Get in" alone when empty.
+    /// Where it stands while you walk, for the map.
+    var car: SIMD2<Float>? { didSet { map.car = car } }
     var nearCar = false { didSet { if nearCar != oldValue { offer() } } }
 
     private let speed = UILabel(), unit = UILabel(), road = UILabel(), hint = UILabel(), way = UIImageView(), enter = UIButton(configuration: .filled()), veil = CAGradientLayer()

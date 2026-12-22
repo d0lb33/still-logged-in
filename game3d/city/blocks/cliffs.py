@@ -112,14 +112,14 @@ works(s.flush("Chapel"))
 light("point", (X - 4.9 - 0.4, Y, Z + 7.3), kelvin(2300), 120, "night", 0.08, name="Chapel lamp")
 
 # ---------------------------------------------------------------- the steps up to it, and a churchyard wall
-s = Soup(7); n = 38; x0, x1 = 218.2, 236.4; zb = g(218.2, 262.5)
+s = Soup(7); n = 38; x0, x1 = x_foot, x_top = 218.2, 236.4; zb = g(218.2, 262.5)
 for i in range(n):
     xa = x0 + (x1 - x0) * i / n; z = zb + (Z - 0.0 - zb) * (i + 1) / n
     s.block("Dressed stone", xa, xa + (x1 - x0) / n + 0.16, 261.65, 263.35, z - 0.7, z + s.rng.uniform(-0.006, 0.006), 0.014, "br")
 for yy in (261.35, 263.65):
     p = line([(x0 - 0.1, yy), (x1, yy)], 1.4); climb(s, p, 0.85, 0.36, "Rubble wall", z=lambda x, y: zb + (Z - zb) * np.clip((x - x0) / (x1 - x0), 0, 1), deep=1.6, over=0.05, ch=0.12)
     pier(s, x0 - 0.35, yy, zb, 0.60, 1.5)
-with s.turn(x0 - 0.35, 262.5, zb, -90): F.gate(s, 1.7, 1.25, 0.0, 0.0, "iron", None, 0, False)
+with s.turn(x0 - 0.35, 262.5, zb, -90): F.gate(s, 1.7, 1.25, 0.0, 0.0, "iron", None, -82, False)      # standing open, down the path: behind it the steps begin at once
 yw = [(237.0, 263.85), (237.0, 267.6), (250.6, 267.6), (250.6, 257.4), (237.0, 257.4), (237.0, 261.15)]
 climb(s, line(yw, 1.7), lambda t: 0.80 + 0.05 * math.sin(t * 1.7), 0.40, "Rubble wall", z=lambda x, y: Z - 0.1, deep=1.2, over=0.04, ch=0.12)
 for x, y, h_, t in ((239.6, 258.7, 0.8, 5), (241.2, 258.6, 0.7, -4), (246.5, 258.6, 0.85, 3), (248.4, 266.2, 0.75, -6), (248.9, 264.4, 0.6, 8)):      # a few old stones
@@ -185,6 +185,12 @@ for row, step_, inset, zc in ((0, 4, 1.0, 0.9), (1, 5, 3.0, 3.2)):       # its f
         i += 1; H.rock(i, x, y, zc - (1.2 if row and y < 258 and 225 < x < 256 else 0) + R.uniform(-0.5, 0.5), big, math.atan2(o.y, o.x) + math.pi / 2 + R.uniform(-0.35, 0.35), (math.radians(R.uniform(58, 84) if row == 0 else R.uniform(34, 62)), R.uniform(-0.5, 0.5)), 420, flat=R.uniform(1.0, 1.5)); n += 1
 for i in range(16):                                                 # and the sides of the cut
     sd = R.choice((-1, 1)); x, y = R.uniform(220.5, 233), 262.5 + sd * R.uniform(3.4, 4.8); big = R.uniform(1.8, 3.4); H.rock(i, x, y, zat(x, y) - 0.5 * big, big, (0 if sd > 0 else math.pi) + R.uniform(-0.5, 0.5), (R.uniform(0.7, 1.2), R.uniform(-0.3, 0.3)), 240, flat=R.uniform(1.0, 1.5)); n += 1
+# where a walker's feet are on all this: city/join.py and the bake add it to the city's heights
+bx, by = CT.PLAN["bounds"][:2]; jj, ii = np.mgrid[0:CT.HILL.shape[0], 0:CT.HILL.shape[1]]; px, py = bx + (ii + 0.5) * 0.5, by + (jj + 0.5) * 0.5
+k = (px > 210) & (px < 275) & (py > 224) & (py < 299); P_ = np.c_[px[k], py[k]]; up = np.maximum(lift(P_), 0)
+way = (np.abs(P_[:, 1] - 262.5) < 1.3) & (P_[:, 0] > 217.4) & (P_[:, 0] < 237.2)
+up = np.where(way, [zb + (Z - zb) * np.clip((x - x_foot) / (x_top - x_foot) + 0.013, 0, 1) - g(x, y) for x, y in P_], up)
+np.savez_compressed(CT.ROOT / "build/city/cliffs/raise.npz", i=ii[k], j=jj[k], z=up.astype(np.float32), way=way)
 light("spot", (211.5, 257.0, 0.6), kelvin(3300), 1500, "night", 0.15, aim=(236, 262.5, 8.0), angle=58, blend=1.0, name="Chapel flood")
 s = Soup(12); s.box("Ironwork", 211.2, 211.5, 256.8, 257.2, 0.2, 0.55, ""); s.box("Warm bulb", 211.5, 211.51, 256.86, 257.14, 0.28, 0.48, "kfltb"); works(s.flush("Flood"))
 print("rocks", n)

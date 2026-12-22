@@ -411,9 +411,11 @@ final class MiniMap: UIView {
     var onTap: (() -> Void)?
     /// The street you are on, for VoiceOver.
     var road = ""
+    /// Where your car stands while you are out of it.
+    var car: SIMD2<Float>? { didSet { if car != oldValue { fresh = true } } }
 
     private let dial = CALayer(), world = CALayer(), sheet = CALayer(), casing = CAShapeLayer(), line = CAShapeLayer(), rim = CAShapeLayer(), shade = CALayer()
-    private let me = CALayer(), pin = CALayer(), far = CALayer(), north = CALayer()
+    private let me = CALayer(), pin = CALayer(), far = CALayer(), north = CALayer(), auto = CALayer()
     private var marks: [(place: CityPlace, layer: CALayer)] = []
     private var span: Float = 90, wrote: CGFloat = 0, now = 0.0, fresh = true
     private var last = (p: SIMD2<Float>(repeating: .infinity), h: Float.infinity, span: Float(0)), drawn: [SIMD2<Float>] = [], cut: Float = -1, target: String?, heading: Float = 0
@@ -444,6 +446,7 @@ final class MiniMap: UIView {
         rim.contentsScale = k
         layer.addSublayer(rim)
         put(north, Self.letter(), layer)
+        put(auto, Self.wheels(), layer); auto.isHidden = true
         put(pin, CityInk.pin(23), layer); pin.anchorPoint = CGPoint(x: 0.5, y: 0.96)
         put(far, Self.pip(), layer)
         pin.isHidden = true; far.isHidden = true
@@ -459,7 +462,10 @@ final class MiniMap: UIView {
     @objc private func tapped() { onTap?() }
     override func accessibilityActivate() -> Bool { onTap?(); return onTap != nil }
     override var accessibilityValue: String? {
-        get { "Facing \(CityWords.compass(heading))" + (road.isEmpty ? "" : ", \(road)") + (target.flatMap { CityPlace.named($0) }.map { ", going to \($0.name)" } ?? "") }
+        get { "Facing \(CityWords.compass(heading))" + (road.isEmpty ? "" : ", \(road)") + (target.flatMap { CityPlace.named($0) }.map { ", going to \($0.name)" } ?? "") + (car.map { c in
+            let d = c - last.p, m = simd_length(d)
+            return m < 4 ? ", your car is here" : ", your car is \(CityWords.spoken(m, miles: CityChoices.now.miles)) \(CityWords.compass(atan2(d.x, d.y)))"
+        } ?? "") }
         set { }
     }
 
@@ -515,8 +521,27 @@ final class MiniMap: UIView {
                 far.setAffineTransform(CGAffineTransform(rotationAngle: atan2(a.y - R, a.x - R) + .pi / 2))
             } else { pin.position = a }
         } else { pin.isHidden = true; far.isHidden = true }
+        auto.isHidden = car == nil
+        if let car {
+            // At the rim when it is farther off than the map shows, so there is always a way back to it.
+            let a = place(car), d = reach(a)
+            auto.position = d > R - 4 ? CGPoint(x: R + (a.x - R) / d * (R - 4), y: R + (a.y - R) / d * (R - 4)) : a
+            auto.opacity = Float(min(1, max(0, (hypot(a.x - nose.x, a.y - nose.y) - 7) / 6)))
+            for (_, l) in marks where hypot(l.position.x - auto.position.x, l.position.y - auto.position.y) < 17 { l.opacity = 0 }
+        }
         north.position = CGPoint(x: R + sin(turn) * (R - 1), y: R - cos(turn) * (R - 1))
-        north.opacity = !far.isHidden && hypot(far.position.x - north.position.x, far.position.y - north.position.y) < 17 ? 0 : 1
+        north.opacity = !far.isHidden && hypot(far.position.x - north.position.x, far.position.y - north.position.y) < 17 || !auto.isHidden && hypot(auto.position.x - north.position.x, auto.position.y - north.position.y) < 17 ? 0 : 1
+    }
+
+    /// Your own car: cream with a dark car in it, the other way round from the places.
+    private static func wheels() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20), format: CityGlyph.crisp).image { r in
+            let c = r.cgContext
+            c.setFillColor(CityInk.night.cgColor); c.fillEllipse(in: CGRect(x: 0, y: 0, width: 20, height: 20))
+            c.setFillColor(CityInk.cream.cgColor); c.fillEllipse(in: CGRect(x: 1.5, y: 1.5, width: 17, height: 17))
+            guard let i = UIImage(systemName: "car.side.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .bold))?.withTintColor(CityInk.night, renderingMode: .alwaysOriginal) else { return }
+            i.draw(at: CGPoint(x: (20 - i.size.width) / 2, y: (20 - i.size.height) / 2))
+        }
     }
 
     private static func letter() -> UIImage {

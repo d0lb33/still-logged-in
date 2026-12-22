@@ -25,6 +25,8 @@ STAND_IN = ("Backdrop", "Cubes")
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = json.loads((ROOT / "city/plan.json").read_text())
 HILL = np.load(ROOT / "city/height.npy")
+for q_ in sorted((ROOT / "build/city").glob("*/raise.npz")):            # ground a block has piled up on the city's own
+    q_ = np.load(q_); HILL = HILL.copy(); HILL[q_["j"], q_["i"]] += q_["z"]
 BX, BY = PLAN["bounds"][:2]
 BLOCK = None if THING else next(b for b in PLAN["blocks"] if b["name"] == META["block"])
 

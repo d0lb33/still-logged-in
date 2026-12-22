@@ -363,7 +363,7 @@ def pier(s, x, y, z, w=0.62, h=1.35, m="Dam stone", cap="Dressed stone", ball=Fa
     with s.turn(x, y, z, yaw):
         a = w / 2; s.box(m, -a, a, -a, a, -0.7, h, "tb")
         s.sweep(cap, [(-a, a), (-a, -a), (a, -a), (a, a)], [(0, h - 0.02), (0.07, h), (0.07, h + 0.10), (0.02, h + 0.15), (-a, h + 0.15 + w * 0.32)], closed=True, caps=False)
-        s.sweep(cap, [(-a, a), (-a, -a), (a, -a), (a, a)], [(0.0, 0.30), (0.05, 0.26), (0.05, -0.3)], closed=True, caps=False)
+        s.sweep(cap, [(-a, a), (-a, -a), (a, -a), (a, a)], [(0.05, -0.3), (0.05, 0.26), (0.0, 0.30)], closed=True, caps=False)
         if ball:
             r = w * 0.26; z0 = h + 0.10 + w * 0.32
             s.lathe(cap, 0, 0, [(r * 0.55, z0 - 0.05), (r * 0.5, z0 + 0.05)] + [(r * math.sin(q), z0 + 0.05 + r - r * math.cos(q)) for q in np.linspace(0.5, math.pi - 0.02, 7)], 10)
