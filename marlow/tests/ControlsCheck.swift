@@ -1,0 +1,207 @@
+import CoreMotion
+import UIKit
+
+/// Run the production UIKit views offscreen. UIKit handles hit testing and target
+/// dispatch. The stub records what reaches the engine across the C boundary.
+@main
+@MainActor
+struct ControlsCheck {
+    static func main() {
+        UIView.setAnimationsEnabled(false)
+        checkStick()
+        for (w, h) in [(375, 667), (393, 852), (440, 956)] {
+            check(CGSize(width: w, height: h))
+            check(CGSize(width: h, height: w))
+        }
+    }
+
+    private static func checkStick() {
+        var stick = WalkStick(start: CGPoint(x: 80, y: 200))
+        func push(_ points: CGFloat) -> SIMD2<Float> {
+            stick.move(to: CGPoint(x: 80, y: 200 - points))
+        }
+        guard push(9) == .zero, !stick.active,
+              push(26) == SIMD2(0, 0.5), stick.active,
+              push(52) == SIMD2(0, 1),
+              push(120).y > 1, stick.start == CGPoint(x: 80, y: 138),
+              push(62) == .zero else {
+            print("Walking stick did not match the original dead zone, travel or floating origin")
+            exit(1)
+        }
+        print("Walking stick OK at 9, 26, 52 and 120 points")
+    }
+
+    private static func checkDriving(_ controls: FreeRoamControls, require: (Bool, String) -> Void) {
+        guard let drive = controls.subviews.compactMap({ $0 as? DriveControls }).first else {
+            require(false, "missing driving overlay")
+            return
+        }
+        drive.choices = CityChoices()
+        let w = controls.bounds.width, h = controls.bounds.height
+        let steering = CGPoint(x: 80, y: h - 48)
+        let gas = CGPoint(x: w - 54, y: h - 62)
+        let floorGas = CGPoint(x: gas.x, y: gas.y - 32)
+        let brake = CGPoint(x: w - 130, y: floorGas.y)
+        for p in [steering, gas, brake] {
+            require(controls.hitTest(p, with: nil) === drive, "thumb blocked at \(p)")
+        }
+        // Use two stable identities through the same point handlers as UITouch.
+        let fingers = (NSObject(), NSObject())
+        defer { withExtendedLifetime(fingers) {} }
+        let left = ObjectIdentifier(fingers.0), right = ObjectIdentifier(fingers.1)
+        func expect(_ steer: Float, _ throttle: Float, _ stop: Float) {
+            // Let the original game's steering and pedal ramps settle.
+            for _ in 0..<20 { controls.sample(1 / 60) }
+            for (action, value) in [(MarlowSteer, steer), (MarlowThrottle, throttle), (MarlowBrake, stop)] {
+                let actual = StubValue(action)
+                require(abs(actual - value) < 0.001, "axis \(action.rawValue) yielded \(actual), expected \(value)")
+            }
+        }
+        drive.startFinger(left, at: steering)
+        drive.startFinger(right, at: gas)
+        expect(0, 0.58, 0)
+        drive.moveFinger(left, to: CGPoint(x: steering.x + 74, y: steering.y))
+        drive.moveFinger(right, to: floorGas)
+        expect(1, 1, 0)
+        drive.moveFinger(right, to: brake)
+        expect(1, 0, 0.58)
+        drive.endFinger(right)
+        expect(1, 0, 0)
+        drive.endFinger(left)
+        expect(0, 0, 0)
+
+        drive.startFinger(left, at: steering)
+        drive.moveFinger(left, to: CGPoint(x: steering.x - 74, y: steering.y))
+        drive.startFinger(right, at: gas)
+        expect(-1, 0.58, 0)
+        controls.releaseInputs()
+        controls.refresh(MarlowGetState())
+        drive.moveFinger(right, to: floorGas)
+        expect(0, 0, 0)
+    }
+
+    private static func check(_ size: CGSize) {
+        let name = "\(Int(size.width))×\(Int(size.height))"
+        func require(_ condition: Bool, _ reason: String) {
+            if !condition {
+                print("Controls check failed on \(name) — \(reason)")
+                exit(1)
+            }
+        }
+        var state = MarlowState()
+        state.canEnter = 1
+        StubSetState(state)
+        MarlowClearInput()
+        let controls = FreeRoamControls(frame: CGRect(origin: .zero, size: size))
+        func update() {
+            StubSetState(state)
+            controls.refresh(state)
+            controls.layoutIfNeeded()
+            controls.sample(1 / 60)
+        }
+        func find(_ label: String, in view: UIView) -> UIControl? {
+            if let button = view as? UIControl, button.accessibilityLabel == label { return button }
+            for child in view.subviews {
+                if let found = find(label, in: child) { return found }
+            }
+            return nil
+        }
+        func button(_ label: String) -> UIControl {
+            guard let view = find(label, in: controls) else {
+                print("Controls check failed on \(name) — missing \(label)")
+                exit(1)
+            }
+            let frame = view.convert(view.bounds, to: controls)
+            let point = CGPoint(x: frame.midX, y: frame.midY)
+            require(controls.bounds.contains(frame), "\(label) outside display at \(frame)")
+            require(view.isEnabled && controls.hitTest(point, with: nil) === view,
+                    "\(label) cannot receive taps at \(point)")
+            return view
+        }
+        func tap(_ label: String, _ action: MarlowAction) {
+            let pad = button(label)
+            let before = StubPresses(action)
+            pad.sendActions(for: .touchDown)
+            pad.sendActions(for: .touchUpInside)
+            require(StubPresses(action) == before + 1, "\(label) should send one press")
+        }
+        func hold(_ label: String, _ action: MarlowAction) {
+            let pad = button(label)
+            for end in [UIControl.Event.touchUpInside, .touchUpOutside, .touchCancel] {
+                pad.sendActions(for: .touchDown)
+                controls.sample(1 / 60)
+                require(StubValue(action) > 0, "\(label) did not engage")
+                pad.sendActions(for: end)
+                controls.sample(1 / 60)
+                require(StubValue(action) == 0, "\(label) stuck after \(end)")
+            }
+        }
+
+        update()
+        _ = button("Settings")
+        hold("Sprint", MarlowRun)
+        let enter = button("Get in")
+        enter.sendActions(for: .touchDown)
+        enter.sendActions(for: .touchCancel)
+        require(StubPresses(MarlowEnterExit) == 0, "cancelled tap entered car")
+
+        // The player can step out of reach before the finger lifts.
+        enter.sendActions(for: .touchDown)
+        state.canEnter = 0
+        StubSetState(state)
+        enter.sendActions(for: .touchUpInside)
+        require(StubPresses(MarlowEnterExit) == 0, "stale tap entered car")
+        state.canEnter = 1
+        update()
+        tap("Get in", MarlowEnterExit)
+        state.canEnter = 0
+        state.driving = 1
+        state.canLeave = 1
+        update()
+        checkDriving(controls, require: require)
+        hold("Horn", MarlowHorn)
+        hold("Handbrake", MarlowHandbrake)
+        tap("Change the view", MarlowCamera)
+        tap("Radio", MarlowRadio)
+        let door = button("Get out")
+        door.sendActions(for: .touchDown)
+        state.canLeave = 0
+        StubSetState(state)
+        door.sendActions(for: .touchUpInside)
+        require(StubPresses(MarlowEnterExit) == 0, "stale tap exited moving car")
+        state.canLeave = 1
+        update()
+        tap("Get out", MarlowEnterExit)
+
+        state.driving = 0
+        state.canLeave = 0
+        state.canEnter = 1
+        update()
+        let run = button("Sprint")
+        run.sendActions(for: .touchDown)
+        run.sendActions(for: .touchDragExit)
+        require(StubValue(MarlowRun) == 0, "sprint stuck after sliding off")
+        run.sendActions(for: .touchDragEnter)
+        require(StubValue(MarlowRun) > 0, "sprint did not resume on sliding back")
+        state.mapOpen = 1
+        update()
+        require(StubValue(MarlowRun) == 0, "sprint stuck on map")
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        require(controls.hitTest(center, with: nil) == nil, "controls intercept map touches")
+        state.mapOpen = 0
+        update()
+        tap("Get in", MarlowEnterExit)
+        print("UIKit controls OK on \(name)")
+    }
+}
+
+// The command-line Catalyst runner has no motion service. Stand in for a
+// device without tilt sensing so UIKit can run without opening an app window.
+final class CMMotionManager {
+    let isDeviceMotionAvailable = false
+    let isDeviceMotionActive = false
+    let deviceMotion: CMDeviceMotion? = nil
+    var deviceMotionUpdateInterval = 0.0
+    func startDeviceMotionUpdates() {}
+    func stopDeviceMotionUpdates() {}
+}

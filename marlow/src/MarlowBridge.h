@@ -27,6 +27,11 @@ void MarlowDestination(float east,float north);
 void MarlowClearInput(void);
 
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IOS
+void MarlowSampleControls(float dt);
+void MarlowCancelControls(void);
+#endif
 void MarlowInstallControls(void);
 void MarlowRefreshControls(MarlowState state);
 void MarlowRemoveControls(void);

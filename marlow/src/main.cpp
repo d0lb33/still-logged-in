@@ -16,6 +16,10 @@
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
+#if TARGET_OS_IOS
+#include "ios/ControlsBridge.h"
+int MarlowOverMinimap(float x,float y){return hud::overMinimap(x,y);}
+#endif
 #endif
 
 namespace {
@@ -50,6 +54,9 @@ void stopInput(){
 }
 void clear(){
     stopInput();
+#if defined(__APPLE__) && TARGET_OS_IOS
+    MarlowCancelControls();
+#endif
     if(!mobile && sapp_mouse_locked())sapp_lock_mouse(false);
 }
 void init(){
@@ -58,6 +65,9 @@ void init(){
     desc.logger.func=slog_func;
     street::configure(desc);
     sg_setup(desc);
+#if defined(__APPLE__) && TARGET_OS_IOS
+    MarlowDiagnosticsStart();
+#endif
     try {
         if(!game.load())throw std::runtime_error("Invalid city ground");
         roads.load();
@@ -100,6 +110,9 @@ void frame(){
     }
     if(!mapOpen){
         clockTime+=dt;
+#if defined(__APPLE__) && TARGET_OS_IOS
+        MarlowSampleControls(dt);
+#endif
         game.look((held[SAPP_KEYCODE_RIGHT]-held[SAPP_KEYCODE_LEFT])*dt*660,
                   (held[SAPP_KEYCODE_DOWN]-held[SAPP_KEYCODE_UP])*dt*470);
         Controls controls{};
@@ -108,6 +121,7 @@ void frame(){
         controls.steer=held[SAPP_KEYCODE_D]-held[SAPP_KEYCODE_A]+axes[MarlowSteer];
         controls.throttle=std::max(float(held[SAPP_KEYCODE_W]),axes[MarlowThrottle]);
         controls.brake=std::max(float(held[SAPP_KEYCODE_S]),axes[MarlowBrake]);
+        controls.analogWalk=axes[MarlowWalkForward]!=0 || axes[MarlowWalkRight]!=0;
         controls.sprint=held[SAPP_KEYCODE_LEFT_SHIFT]||held[SAPP_KEYCODE_RIGHT_SHIFT]||axes[MarlowRun]>0;
         controls.handbrake=std::max(float(held[SAPP_KEYCODE_SPACE]),axes[MarlowHandbrake]);
         roads.update(game,dt,clockTime);
@@ -130,6 +144,9 @@ void frame(){
             sg_end_pass();
         }else street::draw(game,roads,w,h,clockTime,pass,false,overlay);
     }
+#if defined(__APPLE__) && TARGET_OS_IOS
+    MarlowDiagnosticsFrame();
+#endif
     sg_commit();
     if(smoke && ++smokeFrames==165){
         double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-beginTest).count();
@@ -219,6 +236,9 @@ void cleanup(){
         ambience::stop();hud::release();street::release();
         loaded=false;
     }
+#if defined(__APPLE__) && TARGET_OS_IOS
+    MarlowDiagnosticsStop();
+#endif
     sg_shutdown();
 }
 } // namespace

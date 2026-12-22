@@ -887,18 +887,24 @@ void Drive::clearInput() {
 void Drive::walk(float elapsed,const Controls& controls) {
     const float x=controls.right+camera.rightAxis(), y=controls.forward+camera.forwardAxis();
     const float amount=std::hypot(x,y);
-    camera.fast=controls.sprint && amount>.01f;
+    const bool analog=controls.analogWalk || camera.stickActive;
+    // Match Roam's thumb curve. A short push walks, then the outer 14% blends
+    // into a run. Holding Sprint can reach the same pace with a shorter push.
+    const bool moving=amount>=.05f;
+    const float walkSpeed=1.75f*min(1.f,amount/(analog ? .70f:1.f));
+    const float runBlend=controls.sprint ? 1.f:analog ? smooth(.86f,1.f,amount):0.f;
+    const float speed=moving ? mix(walkSpeed,4.05f,runBlend):0.f;
     const V f=forward(camera.yaw),r=right(f);
-    const float speed=(camera.fast ? 3.8f:1.75f)*(y<-.2f?.7f:1.f)/max(1.f,amount);
-    const V target=(f*y+r*x)*speed;
+    const float reverse=y<-.2f*max(1.f,amount) ? .7f:1.f;
+    const V target=(f*y+r*x)*(speed*reverse/max(.05f,amount));
+    s->pace+=(target-s->pace)*min(1.f,elapsed*(moving ? 7.f:11.f));
     const int steps=int(std::ceil(elapsed*120));
-    const float h=elapsed/steps, ease=1-std::exp(-h*14);
+    const float h=elapsed/steps;
     constexpr float size=.29f;
     const Obstacle parked{car.x,car.y,car.yaw,halfWidth,halfLength};
     V pos{camera.x,camera.y};
     float distance=0;
     for (int step=0;step<steps;step++) {
-        s->pace+=(target-s->pace)*ease;
         V p=pos+s->pace*h;
         for (int pass=0;pass<3;pass++) {
             const float gap=ground.clearance(p.x,p.y);
@@ -911,8 +917,11 @@ void Drive::walk(float elapsed,const Controls& controls) {
             pos=p;
         }
     }
-    s->walkTime=wrap(s->walkTime+distance*pi/(camera.fast?.91f:.65f));
-    s->bob+=((distance/elapsed>.25f ? 1:0)-s->bob)*min(1.f,elapsed*6);
+    const float pace=distance/elapsed;
+    const float stride=.62f+.13f*max(0.f,pace-1.4f);
+    camera.fast=pace>2.6f;
+    s->walkTime=wrap(s->walkTime+distance*pi/stride);
+    s->bob+=((pace>.3f ? 1:0)-s->bob)*min(1.f,elapsed*6);
     camera.x=pos.x; camera.y=pos.y;
     const float high=ground.height(pos.x,pos.y)+1.62f-.027f*s->bob*abs(std::cos(s->walkTime));
     camera.z+=(high-camera.z)*(1-std::exp(-elapsed*15));

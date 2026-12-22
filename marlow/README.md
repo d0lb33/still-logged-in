@@ -8,19 +8,29 @@ The sandbox covers exterior exploration. The apartment and theater interiors, st
 
 | Action | Mac or Windows | iPhone and iPad |
 | --- | --- | --- |
-| Walk or steer | WASD, Shift to run | Drag on the left. Hold the runner to sprint |
+| Walk or steer | WASD, Shift to run | Drag left of center. Push fully to sprint or hold Sprint with a shorter push |
 | Look | Click to capture the mouse, Esc to release, or use arrow keys | Drag on the right |
-| Enter or exit | E beside the car or when stopped | Get in or Exit when available |
-| Accelerate and brake | W and S | Gas and Brake, or drag the left stick up and down |
-| Reverse | Keep holding S after stopping | Keep holding Brake after stopping |
+| Enter or exit | E beside the car or when stopped | Get in by the car, walking icon when stopped |
+| Accelerate and brake | W and S | Right pedals. Slide up for more, down for less, or across to switch |
+| Reverse | Keep holding S after stopping | Keep holding the shorter pedal after stopping |
 | Handbrake, horn | Space, H | Hold the parking brake or horn button |
 | Chase, cabin, bonnet | V | Camera button |
 | Radio | Q | Radio button |
 | Route | M, then click a road. Scroll to zoom | Tap the round map, pinch to zoom, drag to pan and tap a road |
-| Return to the quay | R | Hold reset for 0.85 seconds |
+| Return to the quay | R | Settings → Return to the quay |
 | Full screen | F | Automatic |
 
 Mac also has native **Drive** and **Navigate** menus with destinations and a command to locate the car. The map pauses the simulation. A gold line follows the shortest road route and updates when you take another turn. It clears on approach. The red dot marks the theater and the blue dot marks your parked car.
+
+### iPhone controls and performance logs
+
+The floating stick starts wherever your left thumb lands. A short drag walks. Full travel (52 points) ramps up to 4.05 m/s. Holding **Sprint** lets you reach the same speed without pushing that far. Drag with the other thumb to look.
+
+In the car, slide your left thumb sideways to steer. Gas is the tall pedal on the right. The brake sits just to its left. A touch starts at 58% pressure. Both pedals respond to vertical movement, and you can slide directly between them. Open the gear menu to select slide, tilt or two-button steering and adjust steering speed. Tilt calibrates when you enter the car. Controls release on interruption or when you open the map.
+
+- **Settings → Show measurements** displays FPS, 90th-percentile GPU frame time in milliseconds, render scale, iOS thermal state and Metal memory in MB.
+- **Settings → Share Metal log** exports a CSV snapshot of the current session. The game keeps recording locally while you play. The five latest sessions are available under **Files → On My iPhone → Free Roam → Metal Logs**.
+- The first six columns match the Swift heat test. Filter on `event=sample` for one row per second. Separate rows mark interruptions, thermal changes, exports and memory warnings. Late frames are counted cumulatively using the original 60 fps threshold. The file also records battery, charging, brightness, device model, OS, process footprint, camera mode, speed and in-game street. Heat values are iOS thermal categories. No temperature in degrees is inferred.
 
 ## Apple builds
 
@@ -38,12 +48,12 @@ tools/package.sh
 - Prepare again after asset changes. The cook uses offline Swift/Metal for original ASTC textures and Apple audio tools for source recordings.
 - `tools/apple.sh` regenerates shaders, stages only mobile texture levels for iOS and generates the Xcode project. Use `mac` or `ios` for a single target.
 - The Mac app is locally signed for Apple silicon, macOS 14+. The device build targets arm64 iOS/iPadOS 17+. Sign the IPA before installation. Use the independent bundle identifier `com.stillloggedin.marlow.freeroam` or another ID distinct from the main game and the street prototype.
-- `tools/package.sh` needs both Apple targets. It verifies platform, signature state, content and archive integrity. Outputs are under `build/releases/FreeRoam/`. Add `--all` after building [Windows and Android](platforms/PORTS.md) to include the Windows player and test APK.
+- `tools/package.sh` needs both Apple targets. It verifies platform, signature state, content and archive integrity. Outputs are grouped by build number, currently `build/releases/FreeRoam-03/`. Add `--all` after building [Windows and Android](platforms/PORTS.md) to include the Windows player and test APK.
 - All runtime data is local. A complete build uses several GB of temporary space.
 
 ## Native UI boundary
 
-[The C header](src/MarlowBridge.h) exposes the game state and commands with plain types and C linkage. Swift imports it through the Xcode bridging header. UIKit controls in [AppleControls.mm](src/AppleControls.mm) and the AppKit menus in [MacControls.mm](src/MacControls.mm) are Objective-C++. The artwork, minimap and route overlay draw on the same render surface on each platform.
+[The C header](src/MarlowBridge.h) exposes the game state and commands with plain types and C linkage. [AppleControls.mm](src/AppleControls.mm) mounts the [Swift UIKit overlay](src/ios/FreeRoamControls.swift) and samples the [original Swift driving controls](src/ios/DriveControls.swift) before simulation. Swift calls the engine through [ControlsBridge.h](src/ios/ControlsBridge.h). The [AppKit menus](src/MacControls.mm) use Objective-C++. The artwork, minimap and route overlay draw on the same render surface on each platform.
 
 The host reads a copied MarlowState and invokes MarlowInput for buttons, pedals and axes on the game thread. Send zero on release or cancellation. MarlowLook accepts deltas, MarlowDestination takes world metres east and north, and MarlowClearInput releases held controls on interruption. The engine owns player position, camera, collision and simulation. A host with a separate UI thread should marshal commands onto the game thread and publish snapshots back. No renderer or platform object crosses this interface. The Swift import check is in [BridgeCheck.swift](tests/BridgeCheck.swift).
 
@@ -51,6 +61,8 @@ The host reads a copied MarlowState and invokes MarlowInput for buttons, pedals 
 
 ```sh
 tools/bridge-test.sh
+tools/controls-test.sh
+tools/diagnostics-test.sh --gpu
 tools/test.sh
 tools/test.sh mobile
 tools/tour.sh --full
@@ -58,7 +70,7 @@ tools/tour.sh --full --desktop
 tools/smoke.sh
 ```
 
-The control tests cover driver entry, camera changes, steering, automatic transmission, parking, collisions, exit and walking up to the doors. The short circuit runs at 30, 60 and 120 simulation steps per second. A separate traffic test checks routes and car poses. The capture tests use the production renderer on Mac Metal and write images in build. Each capture run replaces its previous images.
+The offscreen Mac Catalyst test checks the actual UIKit views at six phone sizes and orientations with a mock engine and no tilt sensor. It replays simultaneous steering and pedal gestures and verifies commands across the bridge. The diagnostics test checks sample windows, snapshots, log rotation and, with `--gpu`, timestamps from real Metal command buffers. The C++ control tests cover driver entry, camera changes, steering, automatic transmission, parking, collisions, exit and walking up to the doors. The short circuit runs at 30, 60 and 120 simulation steps per second. A separate traffic test checks routes and car poses. The capture tests use the production renderer on Mac Metal and write images in build. Each capture run replaces its previous images.
 
 The extended tour samples three frames per simulated second over about 2 km. It checks that all 28 detailed blocks appear, the cache stays bounded and all three views work across both orientations. This repeatable tour excludes traffic. To exercise the staged phone assets, copy build/tour into build/mobile after the Apple build and run it there with `--full`. The smoke test launches the real Mac app, enters the car, drives with traffic, switches camera and radio, opens and closes the map, then exits. Mobile settings on macOS do not establish device frame rates, touch feel or thermals.
 

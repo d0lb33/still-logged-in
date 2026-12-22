@@ -581,6 +581,7 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
     if(overlay)overlay();
     sg_end_pass();
 }
+int renderWidth() { return s.scene.w; }
 void release() {
     s.scene.clear(); s.reflection.clear(); s.waves.clear();
     for(auto& g:s.glow)g.clear();

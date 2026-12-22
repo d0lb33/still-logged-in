@@ -17,6 +17,7 @@ struct Controls {
     float right = 0, forward = 0;
     float steer = 0, throttle = 0, brake = 0, handbrake = 0;
     bool sprint = false;
+    bool analogWalk = false; // Full stick runs. A keyboard uses the sprint modifier.
 };
 
 struct Wheel {

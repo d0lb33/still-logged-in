@@ -19,6 +19,7 @@ diff -rq build/content "$mac/Contents/Resources/content"
 python3 - "$mac" "$phone" "$@" <<'PY'
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import plistlib
 from pathlib import Path
 import shutil
 import sys
@@ -29,7 +30,9 @@ mac, phone = map(Path, sys.argv[1:3])
 ports = sys.argv[3:] == ['--all']
 if sys.argv[3:] and not ports:
     sys.exit('Usage: tools/package.sh [--all]')
-out = Path('build/releases/FreeRoam')
+with (phone/'Info.plist').open('rb') as info:
+    build = int(plistlib.load(info)['CFBundleVersion'])
+out = Path(f'build/releases/FreeRoam-{build:02d}')
 out.mkdir(parents=True,exist_ok=True)
 
 def archive(name, entries):
@@ -53,7 +56,7 @@ def archive(name, entries):
 
 with ThreadPoolExecutor(max_workers=3) as pool:
     packages = [
-        pool.submit(archive, 'Marlow-Free-Roam-02-unsigned.ipa', [(phone,'Payload/Marlow.app')]),
+        pool.submit(archive, f'Marlow-Free-Roam-{build:02d}-unsigned.ipa', [(phone,'Payload/Marlow.app')]),
         pool.submit(archive, 'Marlow-Free-Roam-macOS.zip', [(mac,'Marlow.app')]),
     ]
     if ports:

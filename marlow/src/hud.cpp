@@ -266,11 +266,16 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
     b.views[VIEW_chart]=charts[0];b.views[VIEW_localPlan]=charts[1];b.samplers[SMP_sheetSampler]=chartSampler;
     sg_apply_pipeline(pipe);sg_apply_bindings(b);sg_draw(0,int(mesh.size()),1);
 }
+bool overMinimap(float nx,float ny){
+    float x=nx*width,y=ny*height;
+    return std::hypot(x-miniX,y-miniY)<radius+6 ||
+        (small && x>miniX && x<miniX+radius+94 && std::abs(y-miniY)<24);
+}
 bool pointer(float nx,float ny,bool down,bool open, MarlowAction* pressed){
     float x=nx*width,y=ny*height;
     if(!down)return false;
     if(open)return true;
-    if(std::hypot(x-miniX,y-miniY)<radius+6 || (small && x>miniX && x<miniX+radius+94 && std::abs(y-miniY)<24)){
+    if(overMinimap(nx,ny)){
         MarlowInput(MarlowMap,1);
         return true;
     }

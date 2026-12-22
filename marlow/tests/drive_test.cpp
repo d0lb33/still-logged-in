@@ -18,6 +18,51 @@ void state(const Drive& drive,const char* stage) {
     std::printf("%s: car (%.2f,%.2f,%.2f), heading %.3f, %.2f m/s, %.0f rpm, gear %d, eye (%.2f,%.2f,%.2f)\n",
         stage,c.x,c.y,c.z,c.yaw,c.speed,c.rpm,c.gear,drive.camera.x,drive.camera.y,drive.camera.z);
 }
+
+void walking(Drive& g,int hz) {
+    // Measure one second on the unobstructed lane beside the parked car,
+    // after the initial acceleration has settled.
+    auto measure=[&](float forward,bool analog,bool sprint,bool touch=false) {
+        g.spawn(-36,-16,1.57079632679f,false);
+        Controls input;
+        input.forward=forward;
+        input.analogWalk=analog;
+        input.sprint=sprint;
+        if (touch) {
+            g.touch(1,0,.2f,.8f,2);
+            g.touch(1,1,.2f,.6f,2);
+        }
+        auto second=[&] { for(int i=0;i<hz;i++) g.update(1.f/hz,input); };
+        second();
+        const float x=g.camera.x;
+        second();
+        return g.camera.x-x;
+    };
+    auto close=[](float a,float b) { return std::abs(a-b)<.01f; };
+    check(close(measure(.03f,true,true),0),"sprint does not move a resting stick");
+    check(close(measure(.5f,true,false),1.25f),"half stick walks");
+    check(close(measure(.7f,true,false),1.75f),"walking plateau");
+    check(close(measure(.93f,true,false),2.9f),"smooth transition to run");
+    check(close(measure(1,true,false),4.05f) && g.camera.fast,"full stick runs");
+    check(close(measure(.5f,true,true),4.05f),"sprint button at half stick");
+    check(close(measure(-1,true,false),-4.05f*.7f),"slower backward movement");
+    check(close(measure(1,false,false),1.75f),"keyboard walks by default");
+    check(close(measure(1,false,true),4.05f),"keyboard shift sprints");
+    check(close(measure(0,false,false,true),4.05f),"floating stick runs at full throw");
+    g.touch(1,2,.2f,.6f,2);
+    for(int i=0;i<hz;i++) g.update(1.f/hz,{});
+    const float stopped=g.camera.x;
+    g.update(1.f/hz,{});
+    check(!g.camera.fast && close(g.camera.x,stopped),"lifting the thumb stops the runner");
+    g.reset();
+    g.touch(2,0,.2f,.8f,2);
+    g.touch(2,1,.2f,.6f,2);
+    g.update(1.f/hz,{});
+    check(g.canEnter() && g.toggleCar(),"enter with walk stick held");
+    for(int i=0;i<hz;i++) g.update(1.f/hz,{});
+    check(!g.camera.stickActive && !g.camera.fast && close(g.car.speed,0),
+          "walk stick does not leak into throttle");
+}
 }
 
 int main() {
@@ -35,6 +80,8 @@ int main() {
     constexpr float east=1.57079632679f;
     Controls gas, brake, walk;
     gas.throttle=1; brake.brake=1; walk.forward=1;
+    for (int hz : {30,60,120}) walking(g,hz);
+    g.reset();
     state(g,"arrive");
     check(!g.driving && g.canEnter(),"initial car reach");
     run(16,walk);
