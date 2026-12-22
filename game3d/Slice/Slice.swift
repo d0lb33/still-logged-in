@@ -1,0 +1,697 @@
+import Foundation
+import QuartzCore
+import SwiftUI
+import UIKit
+import simd
+
+/// One spoken line, as tools/audio/voices.py wrote it.
+struct Spoken: Decodable {
+    struct Word: Decodable { let text: String, at: Double, to: Double }
+    let who: String, seconds: Double, spoken: Double, words: [Word], mouth: [Float]
+    static let all: [String: Spoken] = {
+        guard let u = Bundle.main.url(forResource: "voices", withExtension: "json"), let d = try? Data(contentsOf: u), let b = try? JSONDecoder().decode([String: Spoken].self, from: d) else { return [:] }
+        return b
+    }()
+}
+
+/// The first fifteen minutes: the car, the Marlow, the booth, the street, the drive, the lookout. It runs the rooms and the city by its own rules.
+/// Nothing here times out. A scene is a plain list of things that happen, on a clock that stops when the game is paused.
+@MainActor final class Slice: ObservableObject, Director {
+    enum Beat: String, Codable, CaseIterable { case car, marlow, booth, street, drive, lookout, after }
+    enum Statement: String, Codable, CaseIterable { case message, right, happy, desk }
+    enum Way { case go, press, play }
+    enum Exhibit: String, CaseIterable, Identifiable { case fall, back, speakers, messages, voicemail; var id: String { rawValue } }
+    struct Saved: Codable {
+        var beat = Beat.car, battery = 6, calls = 0, rang = false, declined = false, crossed = false, dark = false, unlocked = false
+        var heard: Set<String> = [], done: Set<Statement> = [], said: Set<String> = [], caught = false, gone = false, rode = false, t = 0.0
+    }
+    enum Screen: Equatable { case none, jules, maya }
+    enum Line: Equatable { case idle, calling, declined }
+    struct Subtitle: Equatable { var who: String, text: String }
+
+    @Published private(set) var s = Saved()
+    @Published var screen = Screen.none
+    @Published private(set) var line = Line.idle
+    @Published private(set) var subtitle: Subtitle?
+    @Published private(set) var caption: String?
+    @Published private(set) var hint: String?
+    @Published private(set) var ripples = 0
+    @Published private(set) var side = Side.ahead
+    @Published private(set) var window = false                 // it can be wound down
+    @Published private(set) var wound = false
+    @Published private(set) var black = true
+    @Published private(set) var title = false
+    @Published private(set) var incoming = false               // Sam is ringing
+    @Published private(set) var picked = false                 // and has been answered
+    @Published private(set) var choices = false
+    @Published var showing = false                             // the list of things to play him
+    @Published private(set) var t = 0.0
+    @Published private(set) var playing = false
+    @Published private(set) var tries = 0
+    @Published private(set) var digits = ""
+    @Published var menu = false
+
+    let game: Game
+    weak var stage: Stage?
+    let ear: Ear?
+    let maya = Recording.maya
+    private(set) var now = 0.0
+    private var waits: [(id: Int, ready: () -> Bool, go: CheckedContinuation<Void, Error>)] = [], waitID = 0
+    private var scene: Task<Void, Never>?, small: Task<Void, Never>?
+    private let file: URL?
+    private var speech: (line: Spoken, began: Double, from: SIMD2<Float>?)?
+    var log: ((String) -> Void)?
+
+    init(game: Game, file: URL? = Slice.file) {
+        self.game = game
+        self.file = file
+        ear = try? Ear(alone: false)
+        if let file, let d = try? Data(contentsOf: file), let k = try? JSONDecoder().decode(Saved.self, from: d) { s = k }
+        game.director = self
+        game.hud.hasTorch = true
+        t = s.t
+    }
+    static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("voicemail.json")
+    static var started: Bool { FileManager.default.fileExists(atPath: file.path) }
+    static func forget() { try? FileManager.default.removeItem(at: file) }
+    func keep() {
+        s.t = t
+        guard let file else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(s).write(to: file, options: .atomic)
+    }
+    private func set(_ change: (inout Saved) -> Void) { change(&s); keep() }
+
+    // MARK: the clock
+
+    /// Nothing moves behind the pause menu, or behind the city's map.
+    var paused: Bool { menu || roam == nil && !inRooms || stage?.city?.paused == true }
+    private var held = false
+    func update(_ dt: Float) {
+        if paused != held { held = paused; ear?.hold(held); if held { playing = false } }
+        ear?.quiet = !game.settings.sound
+        guard !paused else { return }
+        now += Double(dt)
+        let ready = waits.filter { $0.ready() }.map(\.id)
+        for id in ready { if let i = waits.firstIndex(where: { $0.id == id }) { waits.remove(at: i).go.resume() } }
+        speak()
+        tape(Double(dt))
+        ride(dt)
+        light(dt)
+    }
+    private func until(_ ready: @escaping () -> Bool) async throws {
+        try Task.checkCancellation()
+        waitID += 1; let id = waitID
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { c.resume(throwing: CancellationError()) } else { self.waits.append((id: id, ready: ready, go: c)) }
+            }
+        } onCancel: { Task { @MainActor in self.forget(id) } }
+    }
+    private func forget(_ id: Int) { if let i = waits.firstIndex(where: { $0.id == id }) { waits.remove(at: i).go.resume(throwing: CancellationError()) } }
+    private func wait(_ seconds: Double) async throws { let end = now + seconds; try await until { [unowned self] in self.now >= end } }
+    private func run(_ body: @escaping () async throws -> Void) { scene?.cancel(); scene = Task { try? await body() } }
+    private func aside(_ body: @escaping () async throws -> Void) { small?.cancel(); turn += 1; let mine = turn; small = Task { try? await body(); if turn == mine { small = nil } } }
+    private var turn = 0, noted = 0
+
+    // MARK: talking
+
+    /// Says a line and waits for the end of it. The rest of the world steps back a little.
+    private func say(_ id: String, _ after: Double = 0.35) async throws {
+        guard let l = Spoken.all[id] else { log?("! no line \(id)"); return }
+        log?("  \(l.who): \(l.words.map(\.text).joined(separator: " "))")
+        speech = (l, now, nil)
+        aim()
+        ear?.speak(id, side: pan, loud)
+        game.sound?.hush(l.who == "Jules" ? 0.22 : 0.34)
+        if UIAccessibility.isVoiceOverRunning, !game.settings.sound { UIAccessibility.post(notification: .announcement, argument: l.words.map(\.text).joined(separator: " ")) }
+        do { try await wait(l.spoken) } catch { hushed(); throw error }
+        hushed()
+        try await wait(after)
+    }
+    private func hushed() { speech = nil; subtitle = nil; game.sound?.hush(0) }
+    private func once(_ id: String) async throws { guard !s.said.contains(id) else { return }; set { $0.said.insert(id) }; try await say(id) }
+    private var pan: Float = 0, loud: Float = 1
+    /// Sam is somewhere. Turn your head and he stays there.
+    private func aim() {
+        (pan, loud) = (0, 1)
+        guard speech?.line.who == "Sam", let r = roam else { return }
+        if r.way == .driving { pan = max(-0.75, min(0.75, sin(-1.2 - (r.look2.x)) * 0.8)); return }
+        guard let b = r.bystander else { return }
+        let d = SIMD2(b.at.x, b.at.y) - r.at, l = simd_length(d)
+        pan = sin(atan2(d.x, d.y) - r.yaw) * 0.8; loud = simd_clamp(5.5 / max(3.5, l), 0.25, 1)
+    }
+    private func speak() {
+        guard let p = speech else { return }
+        let u = now - p.began, w = p.line.words.last { $0.at <= u + 0.05 && u < $0.to + 0.45 }, next = w.map { Subtitle(who: p.line.who, text: $0.text) }
+        if subtitle != next { subtitle = next }
+        aim(); ear?.turn(pan, loud)
+    }
+    /// How far Sam's mouth is open, and how round, this instant.
+    private var mouth: (open: Float, round: Float) {
+        guard let p = speech, p.line.who == "Sam" else { return (0, 0) }
+        let i = Int((now - p.began) * 30) * 2
+        return i >= 0 && i + 1 < p.line.mouth.count ? (p.line.mouth[i], p.line.mouth[i + 1]) : (0, 0)
+    }
+    private func note(_ c: String, _ seconds: Double = 3) { caption = c; noted += 1; let mine = noted; Task { try? await wait(seconds); if noted == mine { caption = nil } } }
+    private func advise(_ h: String?) { if hint != h { hint = h } }
+
+    // MARK: where we are
+
+    var roam: Roam? { stage?.city?.roam }
+    var inRooms: Bool { stage?.act == .playing && game.room != "" }
+    /// From the title, or after quitting.
+    func begin() {
+        black = true; screen = .none; title = false; choices = false; showing = false; line = .idle; incoming = false
+        switch s.beat {
+        case .car: stage?.city(for: self)
+        case .marlow: enterRooms(s.dark ? "upstairs" : s.crossed ? "lobby" : "street", s.dark ? "landing" : s.crossed ? "entrance" : "doors")
+        case .booth: enterRooms("upstairs", "booth")
+        default: stage?.city(for: self)
+        }
+    }
+    func end() { scene?.cancel(); small?.cancel(); ear?.pause(); ear?.quieten(); ear?.hangUp(); playing = false; keep() }
+
+    /// The city is open round us.
+    func arrived(in r: Roam) {
+        r.own = s.beat != .after
+        switch s.beat {
+        case .car:
+            r.park(near: SIMD2(3, -4.5)); r.sit(cold: true); run(car)
+        case .marlow, .booth:
+            run(back)
+        case .street:
+            r.park(near: SIMD2(6, -4.5)); r.stand(SIMD2(0, -3.6), facing: .pi); run(street)
+        case .drive:
+            if !s.rode { r.park(near: SIMD2(6, -4.5)) }
+            r.sit(); run(drive)
+        case .lookout: run(lookout)
+        case .after: black = false; advise(nil)
+        }
+    }
+    private func back() async throws { black = false; advise("The Marlow is where her phone is.") }
+    /// Through the glass doors.
+    func goInside() {
+        guard s.declined || s.beat == .after else { return }
+        black = true
+        if s.beat == .car { set { $0.beat = .marlow } }
+        enterRooms("street", "doors")
+    }
+    private func enterRooms(_ room: String, _ spot: String) {
+        screen = .none; advise(nil)
+        for f in ["key.front", "phone"] { game.store.send(.flag(f)) }
+        if s.beat == .after { game.store.send(.unflag("power.off")) } else { game.store.send(.flag("power.off")) }
+        stage?.rooms(for: self, room, spot)
+        run(s.beat == .booth ? booth : s.beat == .after ? visit : marlow)
+    }
+    private func visit() async throws { try await until { [self] in inRooms }; black = false }
+    private func outside() {
+        black = true
+        if s.beat == .booth { set { $0.beat = .street } }
+        stage?.city(for: self)
+    }
+
+    // MARK: 1. The car
+
+    private func car() async throws {
+        if !s.rang {
+            try await wait(1.6)
+            // Black. The line rings; she answers the only way she can.
+            for _ in 0..<2 { ear?.line("line_ringing"); try await wait(4.4) }
+            try await say("vm", 0.2)
+            ear?.line("line_beep"); try await wait(1.9)
+            ear?.line("line_declined", 0); black = false
+            try await wait(2.4)
+            screen = .jules
+            try await wait(1)
+        } else { black = false; screen = .jules }
+        if !s.rang { advise("Call her.") ; try await until { [self] in s.rang }; try await wait(0.8); try await say("j.inside") }
+        if !s.declined { advise(window && !wound ? "Wind the window down, or call again." : "Call again."); try await until { [self] in s.declined }; advise(nil); try await wait(1.4); try await say("j.who"); try await wait(1.6) }
+        screen = .none
+        try await once("j.key")
+        advise("Get out and go to the Marlow’s doors.")
+    }
+    func wind() { wound.toggle(); game.play("car_door_open", volume: 0.18) }
+
+    // MARK: calling her
+
+    var canCall: Bool { line == .idle && !s.dark && [.car, .marlow].contains(s.beat) }
+    /// Four rings and the voicemail. The one after the first is declined.
+    func call() {
+        guard canCall else { return }
+        line = .calling
+        set { $0.battery = max(1, $0.battery - 1); $0.calls += 1 }
+        let declines = s.beat == .car && s.rang && !s.declined
+        aside { [self] in
+            do {
+                try await wait(0.9)
+                for n in 0..<4 {
+                    if declines, n == 2 { ear?.hangUp(); ear?.line("line_declined"); line = .declined; UINotificationFeedbackGenerator().notificationOccurred(.error); set { $0.declined = true }; try await wait(3.2); line = .idle; return }
+                    ear?.line("line_ringing", screen == .none ? 0.35 : 0.8)
+                    if s.beat != .car || n > 0 || s.rang { try await wait(0.7); ring(); try await wait(3.7) } else { try await wait(4.4) }
+                }
+                try await say("vm", 0.1)
+                ear?.line("line_beep"); try await wait(0.9)
+                line = .idle
+                if s.beat == .car { window = true; set { $0.rang = true } }
+                if s.battery <= 1, s.beat == .marlow { advise("One percent. It’s upstairs.") }
+            } catch { line = .idle; ear?.hangUp() }
+        }
+    }
+    func hangUp() { guard line == .calling else { return }; small?.cancel(); hushed(); ear?.hangUp(); line = .idle }
+
+    /// Her phone, from wherever Jules is. Louder and clearer the nearer it gets, and always from the way to go.
+    private func ring() {
+        var name = "ring_0_street", at = SIMD3<Float>(-7.8, 9.95, 8.4), from = SIMD3<Float>(), yaw: Float = 0, v: Float = 1
+        if let r = roam { from = SIMD3<Float>(r.at, 1.6); if r.way == .driving { from = r.car.position; yaw = r.car.yaw + r.look2.x } else { yaw = r.yaw }; v = simd_length(SIMD2<Float>(from.x, from.y)) > 45 ? 0 : wound || r.way == .walking ? 1 : 0.42 }
+        else {
+            from = game.at; yaw = game.yaw
+            if game.room == "lobby" { name = "ring_1_lobby"; at = SIMD3<Float>(6.3, 4.9, 1.4) }
+            else if game.room == "upstairs" { if from.z < 5.2 { name = "ring_2_stairs"; at = SIMD3<Float>(6.2, 6.7, from.z + 3) } else if from.x > 2 { name = "ring_3_landing"; at = SIMD3<Float>(1.35, 6.75, 7.6) } else { name = "ring_4_booth" } }
+        }
+        guard v > 0 else { return }
+        var b = atan2(at.x - from.x, at.y - from.y) - yaw; b -= 2 * .pi * (b / (2 * .pi)).rounded()
+        side = abs(b) < 0.5 ? .ahead : b < 0 ? .left : .right
+        ear?.ring(name, side: max(-1, min(1, sin(b))), v)
+        ripples += 1
+        if game.settings.haptics { UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8) }
+    }
+
+    // MARK: 2. The Marlow
+
+    private func marlow() async throws {
+        try await until { [self] in inRooms }
+        try await wait(0.4)
+        black = false
+        if s.dark { try await gone(); return }
+        game.hud.torch = true
+        advise(s.crossed ? "Light, or a call. Not both." : nil)
+        try await until { [self] in game.room == "lobby" }
+        if !s.crossed {
+            aside { [self] in try await settle() }
+            try await wait(3.4); try await say("j.hello"); try await wait(2.6)
+            set { $0.crossed = true }
+        }
+        advise("Call her, and follow the ring.")
+        try await until { [self] in game.room == "upstairs" }
+        advise(nil)
+        try await wait(5); try await once("j.where")
+        try await until { [self] in game.room == "upstairs" && game.at.z > 6.9 && simd_length(SIMD2<Float>(game.at.x - 5.85, game.at.y - 6.78)) < 1.9 }
+        try await until { [self] in line == .idle }
+        try await gone()
+    }
+    /// One of the doors to the seats is still moving. Nobody says so.
+    private func settle() async throws {
+        let from: Float = 0.62, long = 6.5, began = now
+        while now - began < long { let u = Float((now - began) / long); game.pose("lobby", "stalls_east.r", from * pow(1 - u, 1.7)); try await wait(0.001) }
+        game.pose("lobby", "stalls_east.r", 0, held: false)
+    }
+    /// The last one percent. Then the only light is hers.
+    private func gone() async throws {
+        if !s.dark {
+            screen = .none; advise(nil)
+            game.hud.torch = false; ear?.fx("phone_down_1", 0.6)
+            set { $0.dark = true; $0.battery = 0 }
+            note("[Your phone dies.]")
+            try await wait(1.2); try await say("j.battery"); try await wait(2.2)
+        }
+        game.pose("upstairs", "booth", 0.55, held: false)
+        glowing = 1
+        ear?.fx("phone_buzz", 0.25)
+        try await wait(2.5)
+        advise(nil)
+    }
+    private var glowing: Float = 0, glow: Float = 0
+    private func light(_ dt: Float) {
+        glow += (glowing - glow) * min(1, dt * 1.6)
+        let on = inRooms && (s.dark || s.beat == .booth) && !s.unlocked && screen != .maya
+        game.glow = on && game.room == "upstairs" ? (SIMD3<Float>(-7.8, 9.93, 8.42), 0.34 * (s.beat == .booth ? 1 : glow)) : nil
+        game.ear += ((line == .calling && inRooms ? 1 : 0) - game.ear) * min(1, dt * 5)
+        game.renderer.glare["booth.phone"] = s.unlocked ? 0 : 1.5 * max(glow, s.beat == .booth ? 1 : 0)
+        game.renderer.glare["tv"] = 0
+    }
+
+    // MARK: 3. The booth
+
+    private func booth() async throws {
+        try await until { [self] in inRooms }
+        black = false
+        if !s.unlocked { glowing = 1; try await until { [self] in s.unlocked }; try await wait(0.6); try await once("j.left") }
+        screen = .maya
+        if t < 1 { t = 440 }
+        advise("Drag along the recording. Something happens in it.")
+        try await until { [self] in s.heard.contains("fall") }; try await pauseTape(); try await once("j.slip")
+        try await until { [self] in s.heard.isSuperset(of: ["fall", "back", "speakers"]) || s.heard.isSuperset(of: ["fall", "speakers"]) && (t > 830 || screen != .maya) }
+        if s.heard.contains("back"), !s.said.contains("j.stood") { try await once("j.stood") }
+        advise(nil)
+        let from = now
+        try await until { [self] in now - from > 7 || t > 980 || screen != .maya }
+        try await pauseTape()
+        // It rings in your hand.
+        try await sam()
+        set { $0.beat = .street }
+        try await once("j.rain")
+        advise("Go down to the street.")
+    }
+    private func pauseTape() async throws { playing = false; ear?.pause(); try await wait(0.5) }
+    private func sam() async throws {
+        incoming = true; picked = false; screen = .maya
+        while !picked { ear?.ring("ring_4_booth", side: 0, 0.7); ripples += 1; if game.settings.haptics { UINotificationFeedbackGenerator().notificationOccurred(.warning) }; let to = now + 4; try await until { [self] in picked || now > to } }
+        ear?.hangUp()
+        ear?.fx("rain_line", 0.5)
+        try await wait(0.8); try await say("s.breath", 0.5); try await say("j.sam", 1.2)
+        ear?.line("line_declined", 0.4); note("[He hangs up.]")
+        incoming = false; screen = .none
+        try await wait(1.6)
+    }
+    func answer() { if incoming { picked = true } }
+
+    func press(_ d: String) {
+        guard digits.count < 4, !s.unlocked, !knowing else { return }
+        digits += d
+        ear?.fx("ui_key", 0.3)
+        guard digits.count == 4 else { return }
+        let right = digits == "0928"
+        aside { [self] in
+            try await wait(0.25)
+            if right { open(); return }
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            tries += 1; digits = ""
+            if tries == 1 { knowing = true; try await say("j.pass", 0.6); try await say("j.hers"); knowing = false }
+            else {
+                knowing = true; try await wait(0.8); try await say("j.mine", 0.6)
+                for c in "0928" { digits += String(c); ear?.fx("ui_key", 0.3); try await wait(0.42) }
+                knowing = false; open()
+            }
+        }
+    }
+    @Published private(set) var knowing = false
+    func rub() { if !digits.isEmpty, !knowing { digits.removeLast() } }
+    private func open() { digits = ""; ear?.fx("ui_unlock", 0.4); set { $0.unlocked = true } }
+
+    // MARK: the recording
+
+    /// How far it can be dragged yet.
+    var reach: Double { s.beat == .booth ? 1000 : s.beat == .lookout || s.beat == .after ? maya.length : 0 }
+    var tapeOpen: Bool { reach > 0 }
+    func seek(_ to: Double) { let was = playing; ear?.pause(); playing = false; dragging = was || dragging; t = max(0, min(to, reach)); racing = false }
+    private var dragging = false, racing = false, listened = 0.0
+    func dropped() { if dragging { dragging = false; toggle() } }
+    func toggle() {
+        guard tapeOpen, !ending else { return }
+        if playing { playing = false; ear?.pause() } else { if t >= reach - 0.5 { return }; playing = true; ear?.play(from: t) }
+    }
+    func jump(_ by: Int) {
+        let marks = maya.subtitles.map(\.at).filter { $0 <= reach }
+        if let to = by > 0 ? marks.first(where: { $0 > t + 1 }) : marks.last(where: { $0 < t - 1 }) { seek(max(0, to - 1)); dropped() }
+    }
+    private static let places: [(String, ClosedRange<Double>, Double)] = [("fall", 474...490, 9), ("back", 540...566, 12), ("speakers", 784...801, 11), ("chair", 5819...5827, 4)]
+    private var along: [String: Double] = [:]
+    private func tape(_ dt: Double) {
+        guard playing else { return }
+        if racing { t = min(maya.ring - 9, t + dt * 90); if t >= maya.ring - 9.01 { racing = false; ear?.play(from: t) } }
+        else if game.settings.sound, let e = ear { t = max(t, min(e.now, maya.length)) } else { t = min(maya.length, t + dt) }
+        for (n, r, need) in Self.places where r.contains(t) && !s.heard.contains(n) { along[n, default: 0] += dt; if along[n]! > need { set { $0.heard.insert(n) } } }
+        if t >= reach - 0.05, reach < maya.length { playing = false; ear?.pause() }
+        if s.beat == .lookout, s.heard.contains("chair"), t > 5822, !racing, t < maya.ring - 12 { listened += dt; if listened > 26 { racing = true; ear?.pause() } }
+    }
+
+    // MARK: 4. The street
+
+    static let spot = SIMD3<Float>(-11.4, -28.6, 0.16)
+    private func street() async throws {
+        guard let r = roam else { return }
+        r.bystander = .init(thing: "sam_stand", at: SIMD3<Float>(Self.spot.x, Self.spot.y, r.height(at: Self.spot)), facing: .pi - 0.38)
+        try await wait(0.8)
+        black = false
+        try await wait(1.6)
+        advise("Somebody is standing across the road.")
+        while simd_distance(r.at, SIMD2<Float>(Self.spot.x, Self.spot.y)) > 9 || r.way == .driving {
+            ear?.ring("ring_4_booth", side: 0, 0.55); ripples += 1; side = .ahead
+            if game.settings.haptics { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+            let to = now + 4.2
+            try await until { [self] in now > to || simd_distance(r.at, SIMD2<Float>(Self.spot.x, Self.spot.y)) < 9 && r.way == .walking }
+        }
+        ear?.hangUp(); advise(nil)
+        r.bystander?.thing = r.has("sam_look") ? "sam_look" : "sam_stand"
+        try await wait(0.9)
+        try await say("s.maya", 1.6); try await say("s.jules", 0.9); try await say("s.rang", 0.8); try await say("j.upstairs", 0.9)
+        try await say("s.message", 1.4); try await say("j.soaked", 0.5); try await say("s.walked", 1.1); try await say("j.getin", 0.7)
+        black = true
+        try await wait(0.9)
+        r.bystander = nil
+        set { $0.beat = .drive }
+        r.park(near: SIMD2(-8, -20)); r.sit()
+        try await wait(0.6)
+        run(drive)
+    }
+
+    // MARK: 5. The drive
+
+    private var hill: CityPlace { .named("lookout")! }
+    private func drive() async throws {
+        guard let r = roam, let c = stage?.city else { return }
+        if !s.gone { r.passenger = .init(thing: "sam_seat") }
+        set { $0.rode = true }
+        try await wait(0.7); black = false
+        c.hud.guide.head(for: hill, from: c.position, heading: c.heading)
+        if !s.said.contains("s.lookout") {
+            try await wait(1.6); try await once("s.lookout"); try await wait(0.8); try await once("s.anyway")
+            advise("The lookout is marked. Any road will do.")
+            try await wait(9); advise(nil); try await once("s.quiet"); try await wait(6)
+        }
+        for st in Statement.allCases where !s.done.contains(st) && !s.gone {
+            try await clear(4)
+            try await state(st)
+            set { $0.done.insert(st) }
+            advise(nil)
+            try await wait(st == .desk ? 5 : 9)
+        }
+        if !s.gone {
+            if s.caught {
+                try await until { [self] in atHill }
+                try await clear(1)
+                try await once("s.parked"); try await wait(5)
+                try await say("s.walk", 0.5); try await say("j.walk", 0.6); try await say("s.walk2", 1.2)
+            } else {
+                try await clear(2)
+                try await say("s.early", 0.4); advise("Pull over.")
+                try await until { [self] in s.caught || abs(r.car.speed) < 0.6 }
+                advise(nil); try await say("j.early", 0.4); try await say("s.early2", 0.8)
+            }
+            try await leave()
+        }
+        if !s.caught {
+            try await wait(3); note("[He has left the door open.]"); try await wait(4)
+            screen = .maya; page = .messages; advise("There is something of Thursday’s on her phone.")
+            try await until { [self] in s.heard.contains("seven") }
+            advise(nil); try await wait(0.8); try await once("j.find7"); try await wait(1); try await once("j.three")
+        }
+        if !atHill { advise("Go on up to the lookout."); c.hud.guide.head(for: hill, from: c.position, heading: c.heading); try await until { [self] in atHill } }
+        set { $0.beat = .lookout }
+        run(lookout)
+    }
+    enum Page { case tape, messages }
+    @Published var page = Page.tape
+    private func leave() async throws {
+        guard let r = roam else { return }
+        game.play("car_door_open", volume: 0.9); r.lampGoal = 1
+        try await wait(1.1)
+        r.passenger = nil
+        if s.caught { game.play("car_door_close", volume: 0.9); try await wait(1.2); r.lampGoal = 0 } else { r.windowGoal = 0.7 }
+        set { $0.gone = true }
+    }
+    private var atHill: Bool { guard let r = roam else { return false }; let p = r.way == .driving ? SIMD2<Float>(r.car.position.x, r.car.position.y) : r.at; return simd_distance(p, hill.at) < 38 && (r.way == .walking || abs(r.car.speed) < 1.2) }
+    /// Not while he is being thrown about, or already speaking.
+    private func clear(_ quiet: Double) async throws { let from = now; try await until { [self] in now - max(from, spoke) > quiet && small == nil || now - from > 40 } }
+    private var spoke = 0.0
+
+    private var reply: Way?, exhibit: Exhibit?
+    func choose(_ w: Way) { if w == .play { showing = true } else { reply = w; choices = false } }
+    func show(_ e: Exhibit) { showing = false; exhibit = e; reply = .play; choices = false }
+    var exhibits: [Exhibit] { Exhibit.allCases.filter { $0 != .back || s.heard.contains("back") } }
+    /// He has said something. It stays said until somebody answers.
+    private func ask() async throws -> (Way, Exhibit?) {
+        reply = nil; exhibit = nil; choices = true
+        defer { choices = false }
+        try await until { [self] in reply != nil }
+        spoke = now
+        return (reply!, exhibit)
+    }
+    private func state(_ st: Statement) async throws {
+        let first = ["message": "s.a", "right": "s.b", "happy": "s.c", "desk": "s.d"][st.rawValue]!
+        if st == .desk { try await say("j.d", 0.7) }
+        try await say(first)
+        while true {
+            let (w, e) = try await ask()
+            switch (st, w) {
+            case (.message, .go): try await say("j.a.go", 1.2); try await say("s.a.go1", 0.5); try await say("j.a.wait", 0.5); try await say("s.a.go2", 1); return
+            case (.message, .press): try await say("j.a.press", 0.5); try await say("s.a.press", 1); return
+            case (.right, .go): try await say("j.b.go", 0.9); try await say("s.b.go"); return
+            case (.right, .press): try await say("j.b.press", 0.5); try await say("s.b.press"); return
+            case (.happy, .go): try await say("j.c.go", 0.9); try await say("s.c.go"); return
+            case (.happy, .press): try await say("j.c.press", 0.6); try await say("s.c.press")
+            case (.desk, .go): try await wait(1.2); try await say("s.d.go"); return
+            case (.desk, .press): try await say("j.d.press", 0.7); try await say("s.d.press"); return
+            case (_, .play): if try await played(e!, st) { return }
+            }
+        }
+    }
+    /// Something is held up to him. True when that settles what he said.
+    private func played(_ e: Exhibit, _ st: Statement) async throws -> Bool {
+        switch e {
+        case .voicemail:
+            try await say("vm", 0.8); try await say("s.a.play"); return st == .message
+        case .messages:
+            guard !s.said.contains("j.b.play") else { try await say("s.wrong"); return false }
+            try await say("j.b.play", 1.4); try await say("s.b.play1", 0.8); try await say("s.b.play2", 0.6); try await say("j.b.fair", 1.2); try await say("s.b.play3", 1)
+            set { $0.said.insert("j.b.play"); $0.done.insert(.right) }
+            return st == .right
+        case .fall:
+            try await clip(471, 487)
+            if s.said.contains("s.p912") { try await say("s.a.play"); return false }
+            set { $0.said.insert("s.p912") }
+            try await say("s.p912", 1.4); try await say("s.p912b", 0.5); try await say("j.p912", 0.6); try await say("s.p912c", 1.2)
+            return false
+        case .back:
+            try await clip(539, 553)
+            try await say(s.said.contains("s.p913") ? "s.p913b" : "s.p913", 0.6)
+            if !s.said.contains("s.p913") { set { $0.said.insert("s.p913") }; try await clip(539, 548); try await say("s.p913b") }
+            return false
+        case .speakers:
+            if s.caught { try await say("s.wrong"); return false }
+            try await clip(784.5, 794.5)
+            try await wait(2.6)
+            set { $0.caught = true; $0.done.insert(.happy) }
+            try await say("s.c.seven", 2.2); try await say("s.c.spoon", 1.8); try await say("j.c.knew", 1.2); try await say("s.c.mic", 1); try await say("s.c.time", 0.8)
+            try await say("j.c.police", 0.9); try await say("s.c.no", 1.6); try await say("j.c.who", 0.6); try await say("s.c.three", 0.7); try await say("j.c.mom", 0.6); try await say("s.c.first", 1)
+            return st == .happy
+        }
+    }
+    /// A piece of the recording, out loud in the car.
+    private func clip(_ a: Double, _ b: Double) async throws {
+        ear?.play(from: a, 0.9); game.sound?.hush(0.45)
+        defer { ear?.pause(); subtitle = nil; game.sound?.hush(0) }
+        let began = now
+        while now - began < b - a { let l = maya.line(at: a + now - began).map { Subtitle(who: $0.who, text: $0.text) }; if subtitle != l { subtitle = l }; try await wait(0.05) }
+    }
+
+    /// The conversation has a pedal: how he sits, what he puts up with, and what he says about the places going by.
+    private var hard: Float = 0, soft: Float = 0, stopped: Float = 0, before: Float = 0, upset = 0, saidStop = false
+    private func ride(_ dt: Float) {
+        guard s.beat == .drive || s.beat == .lookout, let r = roam else { return }
+        r.lamp += (r.lampGoal - r.lamp) * min(1, dt * 5); r.window += (r.windowGoal - r.window) * min(1, dt * 2)
+        guard var p = r.passenger else { return }
+        let v = abs(r.car.speed), jolt = abs(r.car.speed - before) / max(dt, 0.001); before = r.car.speed
+        hard = max(0, hard + ((v > 23 || jolt > 9 ? 1.6 : -0.5) * dt)); soft = v > 4 && hard < 0.1 ? soft + dt : 0
+        stopped = v < 0.4 ? stopped + dt : 0
+        r.lampGoal = stopped > 1.2 && r.way == .driving ? 1 : 0
+        // He looks at the road, at the glass, and at Jules when it matters.
+        let mine = speech?.line.who, face: SIMD2<Float> = r.lampGoal > 0 ? SIMD2<Float>(0.75, -0.05) : mine == "Jules" ? SIMD2<Float>(0.6, 0) : mine == "Sam" ? SIMD2<Float>(0.22, -0.04) : now.truncatingRemainder(dividingBy: 17) < 9 ? SIMD2<Float>(-0.8, -0.03) : SIMD2<Float>(0, -0.08)
+        p.yaw += (face.x - p.yaw) * min(1, dt * 1.6); p.pitch += (face.y - p.pitch) * min(1, dt * 1.6); p.jaw = mouth.open * 0.2; p.round = mouth.round
+        r.passenger = p
+        guard speech == nil, small == nil, !choices || stopped > 6 || hard > 2 else { return }
+        if hard > 2.2 { hard = 0; upset += 1; remark(["s.hard1", "s.hard2", "s.hard3"][min(2, upset - 1)]); return }
+        if stopped > 6, !saidStop, !atHill { saidStop = true; remark("s.stop", then: "s.light"); return }
+        if soft > 50, !s.said.contains("s.gentle") { set { $0.said.insert("s.gentle") }; remark("s.gentle"); return }
+        guard !choices, now - spoke > 7 else { return }
+        for (id, at, far) in Self.sights where !s.said.contains(id) && simd_distance(at, SIMD2<Float>(r.car.position.x, r.car.position.y)) < far { set { $0.said.insert(id) }; remark(id); return }
+    }
+    private static let sights: [(String, SIMD2<Float>, Float)] = [("s.tv", SIMD2<Float>(13.4, 103.8), 55), ("s.clock", SIMD2<Float>(20, 71), 45), ("s.garden", SIMD2<Float>(-10, 175), 55), ("s.hospital", SIMD2<Float>(-143, 165), 60), ("s.quay", SIMD2<Float>(-60, -25), 45), ("s.market", SIMD2<Float>(54, 26), 40), ("s.fair", SIMD2<Float>(215, 60), 70)]
+    private func remark(_ id: String, then more: String? = nil) {
+        aside { [self] in
+            defer { spoke = now }
+            try await say(id); if let more { try await wait(1.4); try await say(more) }
+        }
+    }
+    func bumped(_ k: Float) { if s.beat == .drive, k > 0.6, roam?.passenger != nil, speech == nil, small == nil { hard = max(hard, 1); remark("s.hit") } }
+
+    /// Take 7, found by Jules alone.
+    func playSeven() { aside { [self] in
+        ear?.line("take_spoken"); let began = now
+        for (a, b, who, x) in [(0.0, 3.6, "Maya", "For the spare button. Sam, cut everything before the click."), (3.9, 4.4, "", "[Click.]"), (4.8, 6.1, "Maya", "All right, Kit."), (6.4, 8.9, "", "[A spoon skitters across tile. A cat. A snort.]"), (9.0, 11.0, "Maya", "Let’s see who stayed.")] {
+            try await until { self.now - began >= a }; subtitle = .init(who: who, text: x); try await until { self.now - began >= b }; subtitle = nil
+        }
+        set { $0.heard.insert("seven") }
+    } }
+
+    // MARK: 6. The lookout
+
+    private var ending = false
+    private func lookout() async throws {
+        guard let r = roam else { return }
+        r.passenger = nil; black = false
+        try await wait(3)
+        try await once("j.alone")
+        screen = .maya; page = .tape
+        if t < 1000 { t = 1000 }
+        advise("Two hours. The rest of it is nearly flat.")
+        try await until { [self] in s.heard.contains("chair") }
+        advise(nil)
+        try await until { [self] in t >= maya.ring + 0.55 }
+        // Out, in the middle of the ring.
+        ending = true; playing = false; ear?.pause(); screen = .none; black = true
+        game.sound?.hush(1)
+        ear?.hangUp()
+        try await wait(2.6)
+        title = true
+        set { $0.beat = .after }
+        try await wait(6.5)
+        title = false
+        try await wait(1.4)
+        game.sound?.hush(0); ending = false; r.own = false; black = false
+        advise("The city stays open. Drive anywhere.")
+        try await wait(9); advise(nil)
+    }
+
+    // MARK: what the rooms ask
+
+    func told(_ what: String) {
+        switch what {
+        case "stuck door.front": if s.beat != .after { aside { [self] in try await once("j.lift") } }
+        case "enter street": if !black, s.crossed || s.beat == .after { outside() }
+        default: break
+        }
+    }
+    func thinks(_ s: String) {}
+    private static let lines = ["lobby/fire.front": "j.fire", "lobby/fire.paper": "j.fire", "upstairs/jamb": "j.marks"]
+    func offers(_ key: String) -> Bool { key == "upstairs/booth.phone" ? s.beat == .marlow && s.dark || s.beat == .booth : Self.lines[key] != nil && !s.said.contains(Self.lines[key]!) }
+    func touched(_ key: String) -> Bool {
+        if key == "upstairs/booth.phone", offers(key) {
+            if s.beat == .marlow { set { $0.beat = .booth }; ear?.fx("phone_up_1", 0.7); run { [self] in screen = .maya; try await wait(1); try await say("j.name"); try await booth() } } else { screen = .maya }
+            return true
+        }
+        if let l = Self.lines[key], !s.said.contains(l), speech == nil { aside { [self] in try await once(l) }; return true }
+        return false
+    }
+    func refuses(_ door: String) -> (say: String, sound: String?)? {
+        if ["stalls_east", "stalls_west", "door.house"].contains(where: door.hasPrefix) { if speech == nil { aside { [self] in try await say("j.seats") } }; return ("", nil) }
+        if door == "door.stair" || door == "door.front" { return nil }
+        if door.hasPrefix("door.") { return ("", "door_front_stuck") }
+        return nil
+    }
+    func light(_ room: String) -> [String: Float]? { s.beat == .after ? nil : ["beam": 0, "lit": 0] }
+    var still: Bool { screen == .maya || menu || black }
+
+    /// The torch in the rooms: Jules's phone until it dies, then hers.
+    var hasTorch: Bool { inRooms && (s.beat == .marlow && !s.dark || s.unlocked || s.beat == .after) }
+    var canPhone: Bool { s.beat == .car || s.beat == .marlow && !s.dark || s.unlocked }
+    func phone() {
+        if screen != .none { screen = .none; return }
+        if s.beat == .car || s.beat == .marlow { screen = .jules } else { screen = .maya }
+    }
+    /// She has it in her hand, and it is not the time.
+    func tryTape() { if !tapeOpen, speech == nil { aside { [self] in try await say("j.notnow") } } }
+    /// For somebody who has lost the thread.
+    var what: String {
+        switch s.beat {
+        case .car: return s.declined ? "Somebody in the Marlow declined your call. Go to the doors." : s.rang ? "Her phone rang somewhere close. Call again." : "Call Maya."
+        case .marlow: return s.dark ? "The only light is in the booth. Go to it." : "Her phone is ringing somewhere above. Call, and follow it up the stairs."
+        case .booth: return s.unlocked ? "Listen to the recording. Three places in it stand out." : "It’s locked with four numbers. The door frame might help."
+        case .street: return "Sam is across the road from the Marlow."
+        case .drive: return s.gone ? "Go up to the lookout." : "Drive Sam to the lookout. Answer him when you like."
+        case .lookout: return "Listen to the rest of the recording. It is almost flat, but not quite."
+        case .after: return "The first fifteen minutes are over. The city is open."
+        }
+    }
+}

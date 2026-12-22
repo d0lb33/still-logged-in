@@ -1,20 +1,8 @@
 import SwiftUI
 
-struct Recording: Decodable {
-    struct Line: Decodable { let at: Double, to: Double, who: String, text: String }
-    let start: Double, length: Double, ring: Double, subtitles: [Line], wave: [Float]
-    static let maya: Recording = {
-        guard let u = Bundle.main.url(forResource: "recording", withExtension: "json", subdirectory: "sound"), let d = try? Data(contentsOf: u), let r = try? JSONDecoder().decode(Recording.self, from: d) else { fatalError("no recording") }
-        return r
-    }()
-    func clock(_ t: Double) -> String { let s = Int(start + t); return String(format: "%d:%02d:%02d PM", (s / 3600 + 11) % 12 + 1, s / 60 % 60, s % 60) }
-    func line(at t: Double) -> Line? { subtitles.last { $0.at <= t && t < $0.to } }
-}
-
 /// Step 1 of SLICE.md: the first and last minutes of "Voicemail" with a black screen. Nobody is told what to think; what they did and what they say afterwards is kept on the phone.
 @MainActor final class Test: ObservableObject {
     enum Scene: String { case cover, car, lobby, stairs, landing, dead, desk, tape, title, ask, thanks }
-    enum Side: Int, CaseIterable { case left = -1, ahead = 0, right = 1; var word: String { self == .left ? "Left" : self == .right ? "Right" : "Straight on" } }
     struct Said: Equatable { var who = "", text = "" }
 
     @Published private(set) var scene = Scene.cover

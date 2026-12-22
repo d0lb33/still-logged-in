@@ -34,7 +34,28 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     @Published var finished = false
 }
 
+/// A story that runs these rooms by its own rules instead of the pack's. The rooms, doors, walking and light stay the game's.
+@MainActor protocol Director: AnyObject {
+    /// The same words the pack's events use: "enter lobby", "near landing", "stuck door.front".
+    func told(_ what: String)
+    func thinks(_ s: String)
+    /// Is there anything to say about this thing?
+    func offers(_ key: String) -> Bool
+    /// A thing or a door was touched. True: that is all that happens.
+    func touched(_ key: String) -> Bool
+    /// Why a door will not open. nil: it will.
+    func refuses(_ door: String) -> (say: String, sound: String?)?
+    func light(_ room: String) -> [String: Float]?
+    /// Hands are full: nobody walks or touches.
+    var still: Bool { get }
+}
+
 @MainActor final class Game: ObservableObject {
+    weak var director: Director?
+    /// The phone is at Jules's ear, 0 to 1, and its light falls on the floor.
+    var ear: Float = 0
+    /// Something small that lights the room by itself when there is no torch.
+    var glow: (at: V3, power: Float)?
     let pack: Pack, store: CaseStore, world = World(), renderer: Renderer, sound: SoundStage?
     let hud = Hud()
     @Published var settings: Settings { didSet { settings.save(); sound?.on = settings.sound } }
@@ -187,6 +208,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     func tell(_ what: String) {
         if attract { return }
         log?("- " + what)
+        if let director { return director.told(what) }
         for r in pack.events where r.on == what && holds(r.when) {
             if let o = r.once { if store.state.flags.contains(o) { continue }; flag(o) }
             run(what, r.do)
@@ -223,6 +245,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     // MARK: words
 
     func think(_ s: String, first: Bool = false) {
+        if let director { log?("  “\(s)”"); return director.thinks(s) }
         guard hud.thought != s, !thoughts.contains(where: { $0.0 == s }) else { return }
         let t = 2.0 + Float(s.count) * 0.05
         if first { thoughts = [(s, t)]; thoughtLeft = 0 } else { thoughts.append((s, t)) }
@@ -307,6 +330,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     private func targets(_ n: String, _ r: Room) -> [Float] {
         var set: [String: Float] = [:]
         for l in pack.rooms[n]?.levels ?? [] where holds(l.when) { set = l.set }
+        if let d = attract ? nil : director?.light(n) { set.merge(d) { $1 } }
         return r.file.meta.layers.map { set[$0] ?? 1 }
     }
     private func streetTargets() -> [Float] {
@@ -334,7 +358,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         let dt = min(dt0, 0.05)
         clock += dt
         if telling, going == nil { dolly = min(1.6, dolly + dt * 0.075) }
-        let still = attract || hud.phone || hud.paper != nil || hud.calling || hud.finished
+        let still = attract || director?.still == true || hud.phone || hud.paper != nil || hud.calling || hud.finished
         if !left.isEmpty { release(after: 12) }
         travel(dt)
         look(still ? .zero : thumbs.look, dt)
@@ -625,6 +649,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         if pack.behind.contains(where: { $0.key.hasPrefix(r + "/") && $0.value.contains(u.id) }), world.leaves.values.contains(where: { $0.place == r && $0.use == u.id && $0.amount > 0.5 }) { return false }
         if let first = pack.behind["\(r)/\(u.id)"], !first.allSatisfy({ d in world.leaves.values.contains { $0.place == r && $0.use == d && $0.amount > 0.5 } }) { return false }
         // Things nobody has written a line for are not offered.
+        if let director, !world.leaves.values.contains(where: { $0.place == r && $0.use == u.id }) { return director.offers("\(r)/\(u.id)") }
         return pack.things["\(r)/\(u.id)"] != nil || u.record != nil || u.lift || world.leaves.values.contains { $0.place == r && $0.use == u.id }
     }
     private func shift(_ r: String, _ n: String) -> float4x4? {
@@ -638,7 +663,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
 
     /// A tap. Returns what it landed on, for the harness.
     @discardableResult func tap(_ p: SIMD2<Float>) -> String? {
-        if hud.phone || going != nil { return nil }
+        if hud.phone || going != nil || director?.still == true { return nil }
         if hud.paper != nil { closePaper(); return "paper" }
         if hud.lines != nil { advance(); return "lines" }
         if hands != nil { putDown(); return "hands" }
@@ -661,11 +686,12 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         let key = "\(r)/\(u.id)"
         // The front of a cupboard and the cupboard are one thing to a finger.
         if let l = world.leaves.values.filter({ $0.place == r && $0.use == u.id }).min(by: { $0.info.name < $1.info.name }) { use(l); return }
-        if touch(thing: key) { return }
+        if touch(thing: key) || director != nil { return }
         if u.lift, let n = u.node { lift(r, n) }
         if let id = u.record { find(id, early: nil, delay: u.lift ? 1.6 : 0.9) }
     }
     @discardableResult func touch(thing key: String) -> Bool {
+        if let director { return director.touched(key) }
         guard let rules = pack.things[key] else { return false }
         for r in rules where holds(r.when) {
             if let o = r.once { if store.state.flags.contains(o) { continue }; flag(o) }
@@ -677,6 +703,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
 
     /// Why a door will not open, or nil if it will.
     func refusal(_ l: Leaf) -> (say: String, sound: String?)? {
+        if let director { return director.refuses(l.use) ?? l.info.locked.map { ($0, nil) } }
         if let k = pack.locks[l.use] { return holds(k.until) ? nil : (k.say ?? "Locked.", k.sound) }
         return l.info.locked.map { ($0, nil) }
     }
@@ -709,6 +736,14 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         onBump?(0.4)
     }
     private var sticky: [String: Int] = [:]
+    /// Hold a door at some angle by hand, without a sound. Let go of it and it is an ordinary door again.
+    func pose(_ r: String, _ n: String, _ amount: Float, held: Bool = true) {
+        guard let l = world.leaf(r, n) else { return }
+        l.held = held; l.goal = nil; l.speed = 0; l.amount = amount
+        loaded[r]?.set(n, l.matrix)
+    }
+    func reveal(_ r: String, _ node: String, _ on: Bool) { loaded[r]?.show(node, on) }
+    func isIn(_ r: String) -> Bool { loaded[r] != nil && going == nil }
     func release(_ l: Leaf) {
         for k in world.pair(l) { k.freed = true }
         flag("freed.\(l.use)")
@@ -718,7 +753,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     // Doors under a finger.
     private var dragging: (leaf: Leaf, lift: Float)?
     func grab(_ p: SIMD2<Float>) -> Bool {
-        guard !hud.phone, going == nil, hands == nil, hud.lines == nil, hud.paper == nil, !settings.tapDoors, case .leaf(let l)? = pick(p), refusal(l) == nil else { return false }
+        guard !hud.phone, director?.still != true, going == nil, hands == nil, hud.lines == nil, hud.paper == nil, !settings.tapDoors, case .leaf(let l)? = pick(p), refusal(l) == nil else { return false }
         if l.isDoor {   // only by the edge with the handle, so looking around near a door still works
             let (a, b) = l.line
             guard let q = screen(a + (b - a) * 0.88 + V3(0, 0, 1.1)), abs(q.x - p.x) < 0.16, abs(q.y - p.y) < 0.16 else { return false }
@@ -949,10 +984,11 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             s.beam = Beam(at: V4(b.from, 1), a: V4(b.to[0], 1), b: V4(b.to[1], 1), c: V4(b.to[2], 1), d: V4(b.to[3], 1), color: V4(c, b.start ?? 0))
         }
         if torchPower > 0.01 {
-            let f = V3(sin(torchYaw) * cos(torchPitch), cos(torchYaw) * cos(torchPitch), sin(torchPitch)), r = V3(cos(torchYaw), -sin(torchYaw), 0)
+            let tilt = torchPitch + (-1.25 - torchPitch) * ear
+            let f = V3(sin(torchYaw) * cos(tilt), cos(torchYaw) * cos(tilt), sin(tilt)), r = V3(cos(torchYaw), -sin(torchYaw), 0)
             let from = s.eye + r * 0.17 - V3(0, 0, 0.24) + f * 0.08
             let to = simd_normalize(f * 3.2 - r * 0.14 + V3(0, 0, 0.18) + (r * sin(clock * 1.7) + V3(0, 0, cos(clock * 1.3))) * (0.012 + 0.03 * bob) * (settings.steady ? 0 : 1))
-            let power = 10.5 * torchPower
+            let power = 10.5 * torchPower * (1 - 0.72 * ear)
             s.torch = (from, to, power)
             // Where the beam lands, roughly, so the room catches some of it back.
             var d: Float = 0.6
@@ -963,6 +999,9 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
                 d += 0.25
             }
             s.bounce = V4(from + to * max(0.5, d - 0.4), power * 0.13 / (d * d + 1.6) * 1.8)
+        } else if let g = glow, g.power > 0.001 {
+            s.torch = (g.at + V3(0, 0, 0.03), simd_normalize(V3(0.12, 0.1, 1)), g.power * 5)
+            s.bounce = V4(g.at + V3(0, 0, 0.22), g.power)
         }
         return s
     }

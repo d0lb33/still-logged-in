@@ -83,7 +83,7 @@ screen_lit = glow("House screen", (0.90, 0.95, 1.0), 0.8, "beam", dynamic="scree
 house_lamp = glow("House sconce", (1.0, 0.45, 0.13), 5, "lit")
 town_w, town_c = glow("Town lights", (1.0, 0.56, 0.20), 7, "night"), glow("Harbour lights", (0.75, 0.9, 1.0), 5, "night")
 haze_far, haze_near = glow("Far hill", (0.010, 0.0145, 0.023), 1.0, "night"), glow("Near hill", (0.0045, 0.0065, 0.010), 1.0, "night")
-phone_lit = mat("Phone screen", image=ART / "upstairs_phone.png", rough=0.08, dirt=0, stain=0, emit=(1.6, "night"))
+phone_lit = glow("Phone screen", (1, 1, 1), 1.0, "night", dynamic="booth.phone")     # the game paints it: App/Screens.swift, Slice/
 
 
 # ---------------------------------------------------------------- tools

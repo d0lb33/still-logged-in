@@ -12,6 +12,8 @@ import simd
     @Published var stats = ""
     @Published private(set) var game: Game?
     @Published private(set) var city: CityPlay?
+    @Published private(set) var slice: Slice?
+    private var first: Game?                                 // the earlier story, waiting behind this one
     @AppStorage("stats") var showStats = false
     @AppStorage("quality") var quality = Governor.Mode.auto { didSet { governor.mode = quality } }
 
@@ -104,6 +106,7 @@ import simd
     /// The story puts its rooms away, and the city takes their place.
     func enterCity() {
         guard act != .city, let g = game else { return }
+        let story = slice
         g.lowerPhone()
         withAnimation(.easeInOut(duration: 0.6)) { act = .city }
         let r = g.renderer, sound = g.sound, folder = self.folder.deletingLastPathComponent().appendingPathComponent("city")
@@ -118,12 +121,14 @@ import simd
                 guard act == .city else { return }
                 (r.city, r.street, r.rooms) = (city, street, [])
                 let p = CityPlay(roam: roam, renderer: r) { [weak self, weak g] k in
+                    self?.slice?.bumped(k)
                     guard g?.settings.haptics == true else { return }
                     (k > 0.35 ? self?.hard : self?.soft)?.impactOccurred(intensity: CGFloat(min(1, k)))
                 }
                 p.hud.walker = lens
                 governor.forget()
                 withAnimation(.easeInOut(duration: 0.8)) { self.city = p }
+                story?.arrived(in: roam)
             } catch {
                 print("the city would not open:", error)
                 leaveCity()
@@ -138,15 +143,55 @@ import simd
         thumbs = Thumbs()
     }
     func leaveCity() {
+        if slice != nil { leaveSlice(); return }
         closeCity()
         game?.showTitle()
         withAnimation(.easeInOut(duration: 1)) { act = .title }
     }
     /// Through the glass doors: the story, from its beginning or from where it was left.
     func enterMarlow() {
+        if let slice { slice.goInside(); return }
         closeCity()
         thumbs = Thumbs()
         start()
+    }
+
+    // MARK: the fifteen minutes
+
+    func startSlice(again: Bool = false) {
+        guard slice == nil, let g = game else { return }
+        if again { Slice.forget() }
+        do {
+            let store = CaseStore(pack: g.store.pack, file: nil)
+            store.send(.start)
+            let own = try Game(folder: folder, store: store, renderer: g.renderer, sound: g.sound)
+            own.settings = g.settings; own.onBump = g.onBump
+            g.fold()
+            first = g; game = own
+            let s = Slice(game: own)
+            s.stage = self
+            slice = s
+            s.begin()
+        } catch { failure = "The story could not be opened. \(error.localizedDescription)" }
+    }
+    /// The story goes from a room to the street, or from the title to the car.
+    func city(for s: Slice) { if city != nil { s.arrived(in: city!.roam) } else { if act == .city { act = .playing }; enterCity() } }
+    /// And from the street into a room.
+    func rooms(for s: Slice, _ room: String, _ spot: String) {
+        closeCity()
+        s.game.begin(at: room, spot: spot)
+        withAnimation(.easeInOut(duration: 0.5)) { act = .playing }
+    }
+    func leaveSlice() {
+        guard let s = slice else { return }
+        s.end()
+        closeCity()
+        s.game.fold()
+        slice = nil
+        game = first; first = nil
+        if let g = game { g.sound?.onCaption = { [weak g] t in MainActor.assumeIsolated { g?.caption(t) } }; g.settings = s.game.settings }
+        game?.showTitle()
+        withAnimation(.easeInOut(duration: 1)) { act = .title }
     }
 
     private var shortOfMemory: NSObjectProtocol?
@@ -169,6 +214,7 @@ import simd
             game?.sound?.on = false
             game?.keep()
             city?.keep()
+            slice?.keep()
         }
     }
 
@@ -180,6 +226,7 @@ import simd
         last = now
         game.aspect = Float(layer.drawableSize.width / layer.drawableSize.height)
         UIApplication.shared.isIdleTimerDisabled = act == .playing || act == .city
+        slice?.update(dt)
         if act == .city {
             guard let city else { return }
             city.roam.aspect = game.aspect
@@ -200,7 +247,7 @@ import simd
         guard let drawable = layer.nextDrawable(), let c = r.queue.makeCommandBuffer() else { r.slots.signal(); return }
         // Behind the phone the room only needs to breathe.
         var e = governor.effort
-        if city == nil ? game.hud.phone : city!.paused { e.scale = min(e.scale, 0.6) }
+        if slice?.screen == .maya || (city == nil ? game.hud.phone : city!.paused) { e.scale = min(e.scale, 0.6) }
         r.draw(city?.roam.shot() ?? game.shot(), effort: e, to: drawable.texture, commands: c) { [governor] b in governor.finished((b.gpuEndTime - b.gpuStartTime) * 1000) }
         c.present(drawable)
         c.commit()

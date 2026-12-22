@@ -3,7 +3,7 @@ import AVFoundation
 /// Everything the test can make you hear: a place, the ring somewhere in it, the line in your ear, and Maya's recording.
 @MainActor final class Ear {
     private let engine = AVAudioEngine()
-    private let room = AVAudioPlayerNode(), ring = AVAudioPlayerNode(), line = AVAudioPlayerNode(), step = AVAudioPlayerNode(), tape = AVAudioPlayerNode()
+    private let room = AVAudioPlayerNode(), ring = AVAudioPlayerNode(), line = AVAudioPlayerNode(), step = AVAudioPlayerNode(), tape = AVAudioPlayerNode(), voice = AVAudioPlayerNode()
     private let tapeFile: AVAudioFile
     private var kept: [String: AVAudioPCMBuffer] = [:], from: Double = 0, running = false, turn = 0
     private let common = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!, wide = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
@@ -11,19 +11,19 @@ import AVFoundation
     var onStop: (() -> Void)?
 
     static func url(_ name: String) -> URL? {
-        for (folder, kind) in [("sound", "caf"), ("sound", "m4a"), ("audio", "caf"), ("audio", "m4a")] { if let u = Bundle.main.url(forResource: name, withExtension: kind, subdirectory: folder) { return u } }
+        for (folder, kind) in [("audio/voice", "m4a"), ("sound", "caf"), ("sound", "m4a"), ("audio", "caf"), ("audio", "m4a")] { if let u = Bundle.main.url(forResource: name, withExtension: kind, subdirectory: folder) { return u } }
         return nil
     }
-    init() throws {
+    /// In the game the sound of the rooms already holds the phone's audio, so nothing about it is changed.
+    init(alone: Bool = true) throws {
         guard let u = Self.url("recording") else { throw CocoaError(.fileNoSuchFile) }
         tapeFile = try AVAudioFile(forReading: u)
-        for n in [room, ring, line, step, tape] { engine.attach(n) }
+        for n in [room, ring, line, step, tape, voice] { engine.attach(n) }
         engine.connect(room, to: engine.mainMixerNode, format: wide)
-        for n in [ring, line, step] { engine.connect(n, to: engine.mainMixerNode, format: common) }
+        for n in [ring, line, step, voice] { engine.connect(n, to: engine.mainMixerNode, format: common) }
         engine.connect(tape, to: engine.mainMixerNode, format: tapeFile.processingFormat)
         #if !targetEnvironment(macCatalyst)
-        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try AVAudioSession.sharedInstance().setActive(true)
+        if alone { try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default); try AVAudioSession.sharedInstance().setActive(true) }
         #endif
         let c = NotificationCenter.default
         c.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.onStop?() } }
@@ -33,6 +33,8 @@ import AVFoundation
         }
         try engine.start()
     }
+    /// The sound switch in Settings.
+    var quiet = false { didSet { engine.mainMixerNode.outputVolume = quiet ? 0 : 1 } }
     private func wake() { if !engine.isRunning { try? engine.start() } }
 
     private func buffer(_ name: String, _ f: AVAudioFormat) -> AVAudioPCMBuffer? {
@@ -71,6 +73,12 @@ import AVFoundation
     func ring(_ name: String, side: Float, _ v: Float = 1) { hit(ring, name, v, side * 0.85) }
     func line(_ name: String, _ v: Float = 1) { hit(line, name, v) }
     func fx(_ name: String, _ v: Float = 1, side: Float = 0) { hit(step, name, v, side * 0.6) }
+    /// Somebody speaking. side: where they are, -1 left to 1 right; change it while they talk with `turn`.
+    func speak(_ name: String, side: Float = 0, _ v: Float = 1) { hit(voice, name, v, side) }
+    func turn(_ side: Float, _ v: Float) { voice.pan = max(-1, min(1, side)); voice.volume = v }
+    func quieten() { voice.stop() }
+    /// Everything stands still, and goes on from there.
+    func hold(_ on: Bool) { for n in [voice, line, ring] { if on { n.pause() } else if engine.isRunning { n.play() } }; if on { pause() } }
     func hangUp() { line.stop(); ring.stop() }
 
     // The recording.

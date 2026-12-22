@@ -42,29 +42,6 @@ struct Black: View {
     }
 }
 
-/// The ring, for eyes: circles that come from the side it comes from.
-private struct Ripples: View {
-    let count: Int, side: Test.Side, still: Bool
-    @State private var began = Date.distantPast
-    var body: some View {
-        TimelineView(.animation(paused: Date().timeIntervalSince(began) > 3)) { c in
-            let u = c.date.timeIntervalSince(began) / 2.2
-            Canvas { g, s in
-                guard u >= 0, u < 1 else { return }
-                let at = side == .ahead ? CGPoint(x: s.width / 2, y: 0) : CGPoint(x: side == .left ? 0 : s.width, y: s.height * 0.36)
-                for k in 0..<3 {
-                    let v = still ? 0.35 : u - Double(k) * 0.16
-                    guard v > 0, !still || k == 0 else { continue }
-                    let r = 20 + v * 230, a = (1 - (still ? u : v)) * 0.6
-                    g.stroke(Path(ellipseIn: CGRect(x: at.x - r, y: at.y - r, width: r * 2, height: r * 2)), with: .color(amber.opacity(a)), lineWidth: still ? 14 : 2.5)
-                }
-            }
-        }
-        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
-        .onChange(of: count) { began = Date(); UIAccessibility.post(notification: .announcement, argument: side == .ahead ? "Ringing, ahead of you" : side == .left ? "Ringing, to your left" : "Ringing, to your right") }
-    }
-}
-
 private struct Big: ButtonStyle {
     var bright = false
     func makeBody(configuration c: Configuration) -> some View {
@@ -132,7 +109,7 @@ private struct Calling: View {
                 }
                 .disabled(test.busy).opacity(test.busy ? 0.3 : 1)
             } else {
-                HStack(spacing: 12) { ForEach(Test.Side.allCases, id: \.self) { s in Button(s.word) { test.go(s) }.buttonStyle(Big()) } }.disabled(test.busy).opacity(test.busy ? 0.3 : 1)
+                HStack(spacing: 12) { ForEach(Side.allCases, id: \.self) { s in Button(s.word) { test.go(s) }.buttonStyle(Big()) } }.disabled(test.busy).opacity(test.busy ? 0.3 : 1)
             }
             Button(test.calling ? "Hang up" : "Call Maya") { test.ringMaya() }.buttonStyle(Big(bright: true)).disabled(test.busy).opacity(test.busy ? 0.3 : 1)
         }
@@ -173,8 +150,8 @@ private struct Tape: View {
             Spacer(minLength: 0)
             Words(said: test.maya.line(at: test.t).map { .init(who: $0.who, text: $0.text) })
             Text(test.maya.clock(test.t)).font(.system(.title, design: .rounded).monospacedDigit().weight(.semibold)).foregroundStyle(amber)
-            Wave(maya: test.maya, t: test.t).frame(height: 150).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 2).onChanged { g in let o = origin ?? test.t; origin = o; test.drag(to: o - g.translation.width / Wave.scale) }.onEnded { _ in origin = nil; test.drop() })
+            ReelWave(maya: test.maya, t: test.t).frame(height: 150).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 2).onChanged { g in let o = origin ?? test.t; origin = o; test.drag(to: o - g.translation.width / ReelWave.scale) }.onEnded { _ in origin = nil; test.drop() })
             Whole(maya: test.maya, t: test.t) { test.drag(to: $0) } end: { test.drop() }.frame(height: 64)
             HStack { Text("9:04 PM"); Spacer(); Text("11:02 PM") }.font(.caption).foregroundStyle(dim)
             HStack(spacing: 44) {
@@ -190,45 +167,6 @@ private struct Tape: View {
     }
 }
 
-/// The recording close up. It moves under a line that stays where it is.
-private struct Wave: View {
-    static let scale = 7.0
-    let maya: Recording, t: Double
-    var body: some View {
-        Canvas { g, s in
-            let mid = s.width / 2, k = Self.scale / 2, first = Int((t - mid / Self.scale) * 2), last = Int((t + mid / Self.scale) * 2) + 1
-            for i in max(0, first)...min(maya.wave.count - 1, max(0, last)) {
-                let x = mid + (Double(i) - t * 2) * k, h = max(2, Double(maya.wave[i]) * s.height * 0.95)
-                g.fill(Path(roundedRect: CGRect(x: x, y: (s.height - h) / 2, width: k - 1.2, height: h), cornerRadius: 1), with: .color(x < mid ? cream : dim.opacity(0.6)))
-            }
-            g.fill(Path(CGRect(x: mid - 1, y: 0, width: 2, height: s.height)), with: .color(amber))
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// All two hours of it. The loudest moment in each hair's breadth is what shows.
-private struct Whole: View {
-    let maya: Recording, t: Double, move: (Double) -> Void, end: () -> Void
-    @GestureState private var held = false
-    var body: some View {
-        GeometryReader { b in
-            Canvas { g, s in
-                let n = Int(s.width / 2), per = Double(maya.wave.count) / Double(n)
-                for i in 0..<n {
-                    let a = Int(Double(i) * per), v = maya.wave[a..<min(maya.wave.count, max(a + 1, Int(Double(i + 1) * per)))].max() ?? 0, h = max(1.5, Double(v) * s.height)
-                    g.fill(Path(CGRect(x: Double(i) * 2, y: (s.height - h) / 2, width: 1.3, height: h)), with: .color(Double(a) / 2 < t ? cream : dim.opacity(0.7)))
-                }
-                g.fill(Path(CGRect(x: t / maya.length * s.width - 1, y: 0, width: 2, height: s.height)), with: .color(amber))
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { move($0.location.x / b.size.width * maya.length) }.onEnded { _ in end() })
-        }
-        .accessibilityElement().accessibilityLabel("The whole recording").accessibilityValue(maya.clock(t)).accessibilityHint("Swipe up or down for the next thing on it")
-        .accessibilityAdjustableAction { d in NotificationCenter.default.post(name: .nextSound, object: d == .increment ? 1 : -1) }
-    }
-}
-extension Notification.Name { static let nextSound = Notification.Name("next sound") }
 
 private struct Ask: View {
     @ObservedObject var test: Test

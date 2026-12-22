@@ -23,11 +23,13 @@ import UIKit
         g.renderer.glare["phone"] = 2.2
         g.renderer.glare["stream"] = 2.4
         g.renderer.glare["film"] = 2.6 * (0.86 + 0.14 * sin(t * 47) * sin(t * 13.7)) * (sin(t * 1.9) > 0.985 ? 0.4 : 1)
+        if g.director == nil { g.renderer.glare["booth.phone"] = 1.4 }
         guard now > next else { return }
         next = now + 1.5
         let r = g.renderer
         if r.pictures["tv"] == nil, let i = ImageRenderer(content: Broadcast()).cgImage { r.pictures["tv"] = texture(i) }
         if r.pictures["stream"] == nil, let i = ImageRenderer(content: Replay()).cgImage { r.pictures["stream"] = texture(i) }
+        if r.pictures["booth.phone"] == nil, let i = ImageRenderer(content: Missed()).cgImage { r.pictures["booth.phone"] = texture(i) }
         // Anything else a story wants shown comes as a picture in its own pack.
         for name in Set(g.loaded.values.flatMap { $0.paints.compactMap(\.dynamic) }) where r.pictures[name] == nil && !tried.contains(name) {
             tried.insert(name)
@@ -39,6 +41,23 @@ import UIKit
     }
 }
 
+/// Maya's phone on the desk, still asking for her.
+private struct Missed: View {
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color(red: 0.05, green: 0.07, blue: 0.15)
+            Fill(name: "birthday", side: 700).frame(width: 363, height: 750).clipped().opacity(0.45)
+            VStack(spacing: 14) {
+                Text("11:21").font(.system(size: 84, weight: .semibold, design: .rounded)).padding(.top, 90)
+                Spacer()
+                VStack(alignment: .leading, spacing: 4) { Text("Jules").font(.system(size: 44, weight: .bold)); Text("Missed calls").font(.system(size: 26)) }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(22).background(.white.opacity(0.26), in: RoundedRectangle(cornerRadius: 28)).padding(.horizontal, 16)
+                Spacer(); Spacer()
+            }
+        }
+        .foregroundStyle(.white).frame(width: 363, height: 750).clipped()
+    }
+}
 private struct Broadcast: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {

@@ -27,8 +27,8 @@ struct Front: View {
                 case .loading: EmptyView()
                 case .title: Title(stage: stage, game: g, store: g.store).transition(.opacity)
                 case .intro: Intro(game: g, lines: g.store.story.intro) { stage.introDone() }.transition(.opacity)
-                case .city: if let c = stage.city { CityScreen(stage: stage, game: g, city: c).transition(.opacity) } else { CityWait().transition(.opacity) }
-                case .playing: Play(stage: stage, game: g, hud: g.hud, store: g.store).transition(.opacity)
+                case .city: if let c = stage.city { ZStack { CityScreen(stage: stage, game: g, city: c, story: stage.slice != nil && stage.slice?.s.beat != .after); if let s = stage.slice { SliceView(slice: s, city: true) } }.transition(.opacity) } else if stage.slice != nil { Color.black.ignoresSafeArea() } else { CityWait().transition(.opacity) }
+                case .playing: if let s = stage.slice { SliceRooms(slice: s, hud: g.hud).transition(.opacity) } else { Play(stage: stage, game: g, hud: g.hud, store: g.store).transition(.opacity) }
                 }
             }
             if stage.showStats {
@@ -55,8 +55,8 @@ struct Title: View {
             Text(store.story.teaser).font(.system(.body)).foregroundStyle(Ink.cream.opacity(0.85)).padding(.top, 6)
                 .shadow(color: .black, radius: 8)
                 .fixedSize(horizontal: false, vertical: true)
-            Button { stage.start() } label: {
-                Text(store.state.started ? "Continue" : "Begin").font(.system(.title3, weight: .semibold))
+            Button { stage.startSlice() } label: {
+                Text(Slice.started ? "Continue" : "Begin").font(.system(.title3, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: 56).foregroundStyle(Ink.black).background(Ink.cream, in: RoundedRectangle(cornerRadius: 14))
             }
             .padding(.top, 26)
@@ -68,7 +68,8 @@ struct Title: View {
             HStack {
                 Button("Settings") { settings = true }.frame(minHeight: 44)
                 Spacer()
-                if store.state.started { Button("Start over") { sure = true }.frame(minHeight: 44) }
+                Button("The earlier version") { stage.start() }.frame(minHeight: 44)
+                if Slice.started { Spacer(); Button("Start over") { sure = true }.frame(minHeight: 44) }
             }
             .font(.system(.body, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.9)).padding(.top, 10).shadow(color: .black, radius: 6)
         }
@@ -78,7 +79,7 @@ struct Title: View {
         .background(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .center, endPoint: .bottom).ignoresSafeArea())
         .sheet(isPresented: $settings) { SettingsView(stage: stage, game: game) }
         .confirmationDialog("Start over? Everything found so far will be lost.", isPresented: $sure, titleVisibility: .visible) {
-            Button("Start over", role: .destructive) { stage.startOver() }
+            Button("Start over", role: .destructive) { stage.startSlice(again: true) }
         }
     }
 }
@@ -118,7 +119,7 @@ struct Play: View {
     var body: some View {
         GeometryReader { box in
             ZStack {
-                if !hud.phone && hud.lines == nil && hud.paper == nil { dots(box) }
+                if !hud.phone && hud.lines == nil && hud.paper == nil { Dots(hud: hud, box: box) { game.tap($0) } }
                 words
                 if hud.lines == nil && hud.paper == nil && !hud.phone && hud.holding == nil { corners }
                 if let h = hud.holding {
@@ -143,27 +144,6 @@ struct Play: View {
         }
         .onReceive(game.$wanted) { wanted = $0 }
         .sheet(isPresented: $menu) { Pause(stage: stage, game: game, hud: hud, store: store) }
-    }
-
-    private func dots(_ box: GeometryProxy) -> some View {
-        // Dots are placed on the whole screen, notch included.
-        let full = CGSize(width: box.size.width + box.safeAreaInsets.leading + box.safeAreaInsets.trailing, height: box.size.height + box.safeAreaInsets.top + box.safeAreaInsets.bottom)
-        return ForEach(hud.dots) { d in
-            ZStack {
-                Circle().fill(Ink.cream.opacity(d.near ? 0.95 : 0.5)).frame(width: d.near ? 9 : 5, height: d.near ? 9 : 5)
-                if d.near {
-                    Circle().stroke(Ink.cream.opacity(0.45), lineWidth: 1).frame(width: 24, height: 24)
-                    Text(d.label).font(.system(.footnote, weight: .medium)).foregroundStyle(Ink.cream).fixedSize().offset(y: 26)
-                }
-            }
-            .shadow(color: .black.opacity(0.9), radius: 4)
-            .position(x: CGFloat(d.x) * full.width - box.safeAreaInsets.leading, y: CGFloat(d.y) * full.height - box.safeAreaInsets.top)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(d.label)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { game.tap(SIMD2(d.x, d.y)) }
-        }
-        .allowsHitTesting(false)
     }
 
     private var words: some View {
@@ -205,6 +185,32 @@ struct Play: View {
                 .overlay(alignment: .topTrailing) { if dot { Circle().fill(Ink.amber).frame(width: 11, height: 11).offset(x: -3, y: 3) } }
         }
         .accessibilityLabel(name)
+    }
+}
+
+/// What can be touched, as points of light.
+struct Dots: View {
+    @ObservedObject var hud: Hud
+    let box: GeometryProxy, tap: (SIMD2<Float>) -> Void
+    var body: some View {
+        // Dots are placed on the whole screen, notch included.
+        let full = CGSize(width: box.size.width + box.safeAreaInsets.leading + box.safeAreaInsets.trailing, height: box.size.height + box.safeAreaInsets.top + box.safeAreaInsets.bottom)
+        return ForEach(hud.dots) { d in
+            ZStack {
+                Circle().fill(Ink.cream.opacity(d.near ? 0.95 : 0.5)).frame(width: d.near ? 9 : 5, height: d.near ? 9 : 5)
+                if d.near {
+                    Circle().stroke(Ink.cream.opacity(0.45), lineWidth: 1).frame(width: 24, height: 24)
+                    Text(d.label).font(.system(.footnote, weight: .medium)).foregroundStyle(Ink.cream).fixedSize().offset(y: 26)
+                }
+            }
+            .shadow(color: .black.opacity(0.9), radius: 4)
+            .position(x: CGFloat(d.x) * full.width - box.safeAreaInsets.leading, y: CGFloat(d.y) * full.height - box.safeAreaInsets.top)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(d.label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { tap(SIMD2(d.x, d.y)) }
+        }
+        .allowsHitTesting(false)
     }
 }
 

@@ -81,6 +81,7 @@ import simd
 struct CityScreen: View {
     let stage: Stage, game: Game
     @ObservedObject var city: CityPlay
+    var story = false                                        // the fifteen minutes are running: only one's own eyes, and doors when it says so
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         ZStack {
@@ -88,12 +89,12 @@ struct CityScreen: View {
             VStack {
                 HStack {
                     Spacer()
-                    Button { city.menu = true } label: {
+                    Button { if let s = stage.slice { s.menu = true } else { city.menu = true } } label: {
                         Image(systemName: "pause").font(.system(size: 18, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).frame(width: 50, height: 50).background(.black.opacity(0.38), in: Circle())
                     }
                     .accessibilityLabel("Pause")
                 }
-                if city.onFoot {
+                if city.onFoot, !story {
                     HStack {
                         Spacer()
                         Button { city.roam.look() } label: {
@@ -106,7 +107,7 @@ struct CityScreen: View {
                 Spacer()
             }
             .padding(.horizontal, 18).padding(.vertical, 10)
-            if let p = city.found { GeometryReader { box in
+            if let p = city.found, !story { GeometryReader { box in
                 VStack(spacing: 4) {
                     Text(p.name).font(.serif(38, .largeTitle)).foregroundStyle(Ink.cream)
                     Text(p.line).font(.callout).foregroundStyle(Ink.cream.opacity(0.85))
@@ -115,7 +116,7 @@ struct CityScreen: View {
                 .frame(maxWidth: 420).padding(.horizontal, 24).padding(.top, box.size.width > box.size.height ? 18 : 150)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).allowsHitTesting(false)
             }.allowsHitTesting(false).transition(.opacity) }
-            if city.door {
+            if city.door, stage.slice?.s.beat != .street, stage.slice?.s.beat != .drive, stage.slice?.s.beat != .lookout, stage.slice.map({ $0.s.declined || $0.s.beat == .after }) ?? true {
                 Button { stage.enterMarlow() } label: {
                     Text("Go inside").font(.system(.title3, weight: .semibold)).foregroundStyle(Ink.black).padding(.horizontal, 30).frame(minHeight: 54).background(Ink.cream, in: Capsule())
                 }
