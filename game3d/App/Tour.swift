@@ -5,7 +5,9 @@ import simd
 
 /// "-tour FOLDER": the app walks through its own screens and photographs each one, picture and interface together. For checking without a hand on the glass.
 @MainActor final class Tour {
-    private let stage: Stage, game: Game, out: URL, device: MTLDevice, pictures: Screens
+    let stage: Stage
+    var game: Game
+    private let out: URL, device: MTLDevice, pictures: Screens
     private var n = 0
     private let window: UIWindow
 
@@ -25,7 +27,7 @@ import simd
     }
     private func ready() async { for _ in 0..<400 { game.update(1 / 30, Thumbs()); try? await Task.sleep(for: .milliseconds(25)); if !game.hud.loading, !game.busy, game.room != "" { break } }; await pass(2) }
 
-    private func photo<V: View>(_ name: String, _ view: V, _ size: CGSize = CGSize(width: 852, height: 393)) async {
+    func photo<V: View>(_ name: String, _ view: V, _ size: CGSize = CGSize(width: 852, height: 393)) async {
         let k: CGFloat = 2, w = Int(size.width * k), h = Int(size.height * k)
         game.aspect = Float(size.width / size.height)
         if stage.city == nil { game.update(1 / 30, Thumbs()); pictures.refresh(game, CACurrentMediaTime()) } else { stage.city!.roam.aspect = game.aspect }

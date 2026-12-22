@@ -66,7 +66,8 @@ final class Renderer {
     var glare: [String: Float] = [:]
 
     private var sized = (w: 0, h: 0, ow: 0, oh: 0, mirror: Float(0))
-    private var color: MTLTexture!, colorMS: MTLTexture!, depthMS: MTLTexture!
+    private(set) var color: MTLTexture!                          // last frame's picture, before grading: drops on glass look through it
+    private var colorMS: MTLTexture!, depthMS: MTLTexture!
     private(set) var mirror: MTLTexture!, mirrorMS: MTLTexture!, mirrorDepth: MTLTexture!
     private var bloom: [MTLTexture] = [], graded: MTLTexture!, upscaled: MTLTexture!
     let shadow: MTLTexture

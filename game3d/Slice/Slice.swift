@@ -44,6 +44,7 @@ struct Spoken: Decodable {
     @Published private(set) var incoming = false               // Sam is ringing
     @Published private(set) var picked = false                 // and has been answered
     @Published private(set) var choices = false
+    @Published private(set) var standing: Subtitle?           // what he said last. It stays said until it is answered.
     @Published var showing = false                             // the list of things to play him
     @Published private(set) var t = 0.0
     @Published private(set) var playing = false
@@ -71,7 +72,7 @@ struct Spoken: Decodable {
         game.hud.hasTorch = true
         t = s.t
     }
-    static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("voicemail.json")
+    static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(UserDefaults.standard.string(forKey: "storyTour") == nil ? "voicemail.json" : "voicemail-tour.json")
     static var started: Bool { FileManager.default.fileExists(atPath: file.path) }
     static func forget() { try? FileManager.default.removeItem(at: file) }
     func keep() {
@@ -121,6 +122,7 @@ struct Spoken: Decodable {
         guard let l = Spoken.all[id] else { log?("! no line \(id)"); return }
         log?("  \(l.who): \(l.words.map(\.text).joined(separator: " "))")
         speech = (l, now, nil)
+        if l.who == "Sam", s.beat == .drive, let w = l.words.last(where: { !$0.text.isEmpty }) { standing = .init(who: "Sam", text: w.text) }
         aim()
         ear?.speak(id, side: pan, loud)
         game.sound?.hush(l.who == "Jules" ? 0.22 : 0.34)
@@ -323,9 +325,13 @@ struct Spoken: Decodable {
     }
     private var glowing: Float = 0, glow: Float = 0
     private func light(_ dt: Float) {
+        game.torchScale = s.beat == .marlow ? 0.5 : 0.7            // a phone's own little lamp, not a torch
         glow += (glowing - glow) * min(1, dt * 1.6)
         let on = inRooms && (s.dark || s.beat == .booth) && !s.unlocked && screen != .maya
-        game.glow = on && game.room == "upstairs" ? (SIMD3<Float>(-7.8, 9.93, 8.42), 0.34 * (s.beat == .booth ? 1 : glow)) : nil
+        // From the landing it is a cold fan of light through the half-open door; from inside, the ceiling over the desk.
+        let outside = s.beat == .marlow && game.at.x > 1.7
+        game.glowWay = outside ? SIMD3<Float>(4.2, -1.7, -0.5) : SIMD3<Float>(0.12, 0.1, 1)
+        game.glow = on && outside && game.room == "upstairs" ? (SIMD3<Float>(-1.2, 8.3, 8.5), 2.6 * glow * (1 + 0.12 * sin(Float(now) * 2.1))) : on && game.room == "upstairs" ? (SIMD3<Float>(-7.8, 9.93, 8.42), 1.1 * (s.beat == .booth ? 1 : glow)) : nil
         game.ear += ((line == .calling && inRooms ? 1 : 0) - game.ear) * min(1, dt * 5)
         game.renderer.glare["booth.phone"] = s.unlocked ? 0 : 1.5 * max(glow, s.beat == .booth ? 1 : 0)
         game.renderer.glare["tv"] = 0
@@ -336,6 +342,7 @@ struct Spoken: Decodable {
     private func booth() async throws {
         try await until { [self] in inRooms }
         black = false
+        game.pose("upstairs", "booth", 1, held: false)
         if !s.unlocked { glowing = 1; try await until { [self] in s.unlocked }; try await wait(0.6); try await once("j.left") }
         screen = .maya
         if t < 1 { t = 440 }
@@ -418,13 +425,13 @@ struct Spoken: Decodable {
 
     // MARK: 4. The street
 
-    static let spot = SIMD3<Float>(-11.4, -28.6, 0.16)
+    static let spot = SIMD3<Float>(-11.4, -26.2, 0.16)
     private func street() async throws {
         guard let r = roam else { return }
         r.bystander = .init(thing: "sam_stand", at: SIMD3<Float>(Self.spot.x, Self.spot.y, r.height(at: Self.spot)), facing: .pi - 0.38)
-        try await wait(0.8)
+        try await until { r.black < 0.5 }
         black = false
-        try await wait(1.6)
+        try await wait(2.6)
         advise("Somebody is standing across the road.")
         while simd_distance(r.at, SIMD2<Float>(Self.spot.x, Self.spot.y)) > 9 || r.way == .driving {
             ear?.ring("ring_4_booth", side: 0, 0.55); ripples += 1; side = .ahead
@@ -577,7 +584,7 @@ struct Spoken: Decodable {
     }
 
     /// The conversation has a pedal: how he sits, what he puts up with, and what he says about the places going by.
-    private var hard: Float = 0, soft: Float = 0, stopped: Float = 0, before: Float = 0, upset = 0, saidStop = false
+    private var hard: Float = 0, soft: Float = 0, stopped: Float = 0, before: Float = 0, upset = 0, saidStop = false, rolled = false
     private func ride(_ dt: Float) {
         guard s.beat == .drive || s.beat == .lookout, let r = roam else { return }
         r.lamp += (r.lampGoal - r.lamp) * min(1, dt * 5); r.window += (r.windowGoal - r.window) * min(1, dt * 2)
@@ -592,7 +599,8 @@ struct Spoken: Decodable {
         r.passenger = p
         guard speech == nil, small == nil, !choices || stopped > 6 || hard > 2 else { return }
         if hard > 2.2 { hard = 0; upset += 1; remark(["s.hard1", "s.hard2", "s.hard3"][min(2, upset - 1)]); return }
-        if stopped > 6, !saidStop, !atHill { saidStop = true; remark("s.stop", then: "s.light"); return }
+        if v > 5 { rolled = true }
+        if stopped > 6, rolled, !saidStop, !atHill { saidStop = true; remark("s.stop", then: "s.light"); return }
         if soft > 50, !s.said.contains("s.gentle") { set { $0.said.insert("s.gentle") }; remark("s.gentle"); return }
         guard !choices, now - spoke > 7 else { return }
         for (id, at, far) in Self.sights where !s.said.contains(id) && simd_distance(at, SIMD2<Float>(r.car.position.x, r.car.position.y)) < far { set { $0.said.insert(id) }; remark(id); return }
@@ -665,12 +673,12 @@ struct Spoken: Decodable {
         return false
     }
     func refuses(_ door: String) -> (say: String, sound: String?)? {
-        if ["stalls_east", "stalls_west", "door.house"].contains(where: door.hasPrefix) { if speech == nil { aside { [self] in try await say("j.seats") } }; return ("", nil) }
+        if ["door.stalls", "door.house"].contains(where: door.hasPrefix) { if speech == nil { aside { [self] in try await say("j.seats") } }; return ("", nil) }
         if door == "door.stair" || door == "door.front" { return nil }
         if door.hasPrefix("door.") { return ("", "door_front_stuck") }
         return nil
     }
-    func light(_ room: String) -> [String: Float]? { s.beat == .after ? nil : ["beam": 0, "lit": 0] }
+    func light(_ room: String) -> [String: Float]? { s.beat == .after ? nil : room == "street" ? ["neon": 1, "name": 1] : ["beam": 0, "lit": 0] }
     var still: Bool { screen == .maya || menu || black }
 
     /// The torch in the rooms: Jules's phone until it dies, then hers.

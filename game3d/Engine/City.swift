@@ -52,6 +52,8 @@ final class City {
     var ground: Float = 0                    // height of the road under the lens
     /// 0 red, 1 amber, 2 green for one signal.
     var signal: ((CityFile.Signal, Float) -> Int)?
+    /// The water on the car's windows and what the wipers do to it. Nil, and the glass dry, when the library has no Glass in it.
+    let glass: Glass?
     /// Distance at which a block is drawn in full, and at which it is let go.
     var reach: Float = 75, keep: Float = 105
 
@@ -89,6 +91,7 @@ final class City {
         r.usage = [.renderTarget, .shaderRead]
         r.storageMode = .private
         ripple = device.makeTexture(descriptor: r)!
+        glass = Glass(device: device, library: library, hdr: hdr)
         for _ in 0..<3 { memory.append(device.makeBuffer(length: 1 << 20, options: .storageModeShared)!) }
         // the wet street of the approved picture lends its stone, its puddles and its sky
         let old = Shelf(device: device, queue: shelf.queue, folder: street)
@@ -344,6 +347,8 @@ final class City {
         }
         lights = shown.count
         lit = put(shown)
+        let mine = cast.first { $0.body.wiper != nil }, dry = mine.map { sheltered($0.body.m.columns.3.xyz + V3(0, 0, 1.6)) } ?? false
+        glass?.step(c, time: shot.time, view: f.viewProj, eye: eye, me: mine.map { ($0.room, $0.body.m, $0.body.pose) }, rain: dry ? 0 : shot.rain, lights: shown, shown: r.color)
     }
 
     /// Leaves out what cannot be seen from here, nor lit up by the torch.
@@ -380,11 +385,10 @@ final class City {
     }
     private func dress(_ q: Ready, _ r: Renderer, _ e: MTLRenderCommandEncoder) {
         r.bind(q.room, e)
-        var a = q.a.uniforms, b = q.b.uniforms, u = q.u, w = q.body.wiper ?? WiperU()
+        var a = q.a.uniforms, b = q.b.uniforms, u = q.u
         e.setFragmentBytes(&a, length: MemoryLayout<RoomU>.stride, index: 2)
         e.setFragmentBytes(&u, length: MemoryLayout<ThingU>.stride, index: 5)
         e.setFragmentBytes(&b, length: MemoryLayout<RoomU>.stride, index: 7)
-        e.setFragmentBytes(&w, length: MemoryLayout<WiperU>.stride, index: 8)
         e.setFragmentTexture(q.a.probes, index: 9)
         e.setFragmentTexture(q.b.probes, index: 15)
     }
@@ -492,8 +496,11 @@ final class City {
             e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 1500)
         }
         if inCar { rain() }                                    // seen through the glass
+        glass?.ease = effort.drops > 9000 ? 0 : 1              // a warm phone gets the lighter step, from the next picture on
+        glass?.bind(e)
         for q in cast.sorted(by: { simd_distance_squared($0.body.m.columns.3.xyz, shot.eye) > simd_distance_squared($1.body.m.columns.3.xyz, shot.eye) }) {
             dress(q, r, e)
+            Glass.use(glass, e, mine: q.body.wiper != nil)
             e.setRenderPipelineState(states["pane"]!)
             r.geometry(q.room, e, f.viewProj, paint: true, level: Self.level(q.far, 1), base: q.body.m, pose: q.pose) { $0.look == .glass }
         }

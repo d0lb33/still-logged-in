@@ -352,6 +352,22 @@ struct SettingsView: View {
         NavigationStack { SettingsForm(stage: stage, game: game).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } } }.tint(Ink.amber)
     }
 }
+/// Whose work this stands on. The voices' and the face model's licences ask for these words.
+struct Credits: View {
+    var body: some View {
+        List {
+            Section("Voices") { Text("Built with Fish Audio"); Text("Every voice in this game was made by a computer. None belongs to a real person.").font(.callout).foregroundStyle(.secondary) }
+            Section("People") {
+                Text("Faces start from ICT-FaceKit, © 2020 USC Institute for Creative Technologies, used under the MIT License.")
+                Text("Walking comes from the 100STYLE dataset by Ian Mason, Sebastian Starke and Taku Komura, used under CC BY 4.0 and changed for this game.")
+                Text("Bodies start from the Blender Foundation’s Human Base Meshes, CC0.")
+            }
+            Section("Surfaces") { Text("Many surfaces come from Poly Haven, CC0.") }
+        }
+        .navigationTitle("Credits").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 struct SettingsForm: View {
     @ObservedObject var stage: Stage
     @ObservedObject var game: Game
@@ -374,6 +390,7 @@ struct SettingsForm: View {
                 Picker("Picture", selection: $stage.quality) { ForEach(Governor.Mode.allCases, id: \.self) { Text($0.rawValue) } }
                 Toggle("Show measurements", isOn: $stage.showStats)
             } footer: { Text("Automatic lowers the picture a little when the phone warms up. Coolest runs at 30 frames a second.") }
+            Section { NavigationLink("Credits") { Credits() } } footer: { Text("Built with Fish Audio") }
         }
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
     }

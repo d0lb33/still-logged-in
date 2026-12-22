@@ -1,0 +1,1252 @@
+{
+"sounds": {
+"belt_off": {
+"about": "A seat belt let go",
+"file": "foley/belt_off_1.caf",
+"files": [
+"foley/belt_off_1.caf",
+"foley/belt_off_2.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.693,
+"stream": false
+},
+"belt_on": {
+"about": "A seat belt",
+"file": "foley/belt_on_1.caf",
+"files": [
+"foley/belt_on_1.caf",
+"foley/belt_on_2.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.003,
+"stream": false
+},
+"breath_jules_in": {
+"about": "Jules breathes in",
+"file": "foley/breath_jules_in_1.caf",
+"files": [
+"foley/breath_jules_in_1.caf",
+"foley/breath_jules_in_2.caf",
+"foley/breath_jules_in_3.caf",
+"foley/breath_jules_in_4.caf",
+"foley/breath_jules_in_5.caf"
+],
+"gain": -19,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.199,
+"stream": false
+},
+"breath_jules_out": {
+"about": "Jules breathes out",
+"file": "foley/breath_jules_out_1.caf",
+"files": [
+"foley/breath_jules_out_1.caf",
+"foley/breath_jules_out_2.caf",
+"foley/breath_jules_out_3.caf",
+"foley/breath_jules_out_4.caf",
+"foley/breath_jules_out_5.caf"
+],
+"gain": -18,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.698,
+"stream": false
+},
+"breath_jules_shaky": {
+"about": "Jules, on the stairs",
+"file": "foley/breath_jules_shaky_1.caf",
+"files": [
+"foley/breath_jules_shaky_1.caf",
+"foley/breath_jules_shaky_2.caf",
+"foley/breath_jules_shaky_3.caf",
+"foley/breath_jules_shaky_4.caf"
+],
+"gain": -16,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 2.774,
+"stream": false
+},
+"breath_sam_in": {
+"about": "Sam breathes in, before a line",
+"file": "foley/breath_sam_in_1.caf",
+"files": [
+"foley/breath_sam_in_1.caf",
+"foley/breath_sam_in_2.caf",
+"foley/breath_sam_in_3.caf",
+"foley/breath_sam_in_4.caf",
+"foley/breath_sam_in_5.caf"
+],
+"gain": -18,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.207,
+"stream": false
+},
+"breath_sam_nose": {
+"about": "Sam, through his nose",
+"file": "foley/breath_sam_nose_1.caf",
+"files": [
+"foley/breath_sam_nose_1.caf",
+"foley/breath_sam_nose_2.caf",
+"foley/breath_sam_nose_3.caf",
+"foley/breath_sam_nose_4.caf"
+],
+"gain": -20,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.379,
+"stream": false
+},
+"breath_sam_out": {
+"about": "Sam breathes out",
+"file": "foley/breath_sam_out_1.caf",
+"files": [
+"foley/breath_sam_out_1.caf",
+"foley/breath_sam_out_2.caf",
+"foley/breath_sam_out_3.caf",
+"foley/breath_sam_out_4.caf",
+"foley/breath_sam_out_5.caf"
+],
+"gain": -17,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.765,
+"stream": false
+},
+"breath_sam_shaky": {
+"about": "Sam, not quite holding it",
+"file": "foley/breath_sam_shaky_1.caf",
+"files": [
+"foley/breath_sam_shaky_1.caf",
+"foley/breath_sam_shaky_2.caf",
+"foley/breath_sam_shaky_3.caf",
+"foley/breath_sam_shaky_4.caf"
+],
+"gain": -15,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 2.582,
+"stream": false
+},
+"breath_sam_sniff": {
+"about": "Sam sniffs",
+"file": "foley/breath_sam_sniff_1.caf",
+"files": [
+"foley/breath_sam_sniff_1.caf",
+"foley/breath_sam_sniff_2.caf",
+"foley/breath_sam_sniff_3.caf"
+],
+"gain": -17,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.357,
+"stream": false
+},
+"car_outside": {
+"about": "What an open window lets in: 13 s loop",
+"caption": "[Rain, close, through the open window.]",
+"file": "foley/car_outside.caf",
+"files": [
+"foley/car_outside.caf"
+],
+"gain": -8,
+"kind": "foley",
+"loop": true,
+"near": 1.2,
+"seconds": 13.0,
+"stream": false
+},
+"car_wipe_back": {
+"about": "The blades come back, 0.58 s",
+"file": "foley/car_wipe_back_1.caf",
+"files": [
+"foley/car_wipe_back_1.caf",
+"foley/car_wipe_back_2.caf",
+"foley/car_wipe_back_3.caf",
+"foley/car_wipe_back_4.caf",
+"foley/car_wipe_back_5.caf"
+],
+"gain": -9,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.745,
+"stream": false
+},
+"car_wipe_dry_back": {
+"about": "The same, coming back, with a squeak",
+"file": "foley/car_wipe_dry_back_1.caf",
+"files": [
+"foley/car_wipe_dry_back_1.caf",
+"foley/car_wipe_dry_back_2.caf",
+"foley/car_wipe_dry_back_3.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.745,
+"stream": false
+},
+"car_wipe_dry_out": {
+"about": "The same, on glass that is nearly dry",
+"file": "foley/car_wipe_dry_out_1.caf",
+"files": [
+"foley/car_wipe_dry_out_1.caf",
+"foley/car_wipe_dry_out_2.caf",
+"foley/car_wipe_dry_out_3.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.739,
+"stream": false
+},
+"car_wipe_out": {
+"about": "The blades go up: one stroke on wet glass, 0.58 s",
+"file": "foley/car_wipe_out_1.caf",
+"files": [
+"foley/car_wipe_out_1.caf",
+"foley/car_wipe_out_2.caf",
+"foley/car_wipe_out_3.caf",
+"foley/car_wipe_out_4.caf",
+"foley/car_wipe_out_5.caf"
+],
+"gain": -9,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.74,
+"stream": false
+},
+"car_wipe_start": {
+"about": "The stalk, and the blades unsticking",
+"file": "foley/car_wipe_start_1.caf",
+"files": [
+"foley/car_wipe_start_1.caf",
+"foley/car_wipe_start_2.caf"
+],
+"gain": -11,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.501,
+"stream": false
+},
+"cloth_jules": {
+"about": "Jules moves: a cotton jacket, in the car",
+"file": "foley/cloth_jules_1.caf",
+"files": [
+"foley/cloth_jules_1.caf",
+"foley/cloth_jules_2.caf",
+"foley/cloth_jules_3.caf",
+"foley/cloth_jules_4.caf",
+"foley/cloth_jules_5.caf",
+"foley/cloth_jules_6.caf",
+"foley/cloth_jules_7.caf"
+],
+"gain": -16,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.677,
+"stream": false
+},
+"cloth_sam": {
+"about": "Sam moves: a soaked wool coat, in the car",
+"file": "foley/cloth_sam_1.caf",
+"files": [
+"foley/cloth_sam_1.caf",
+"foley/cloth_sam_2.caf",
+"foley/cloth_sam_3.caf",
+"foley/cloth_sam_4.caf",
+"foley/cloth_sam_5.caf",
+"foley/cloth_sam_6.caf",
+"foley/cloth_sam_7.caf"
+],
+"gain": -14,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.083,
+"stream": false
+},
+"door_palm": {
+"about": "A palm on a wooden door",
+"file": "foley/door_palm_1.caf",
+"files": [
+"foley/door_palm_1.caf",
+"foley/door_palm_2.caf",
+"foley/door_palm_3.caf",
+"foley/door_palm_4.caf"
+],
+"gain": -9,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.226,
+"stream": false
+},
+"door_shoulder": {
+"about": "Lift and push: a shoulder to swollen wood",
+"file": "foley/door_shoulder_1.caf",
+"files": [
+"foley/door_shoulder_1.caf",
+"foley/door_shoulder_2.caf",
+"foley/door_shoulder_3.caf",
+"foley/door_shoulder_4.caf"
+],
+"gain": -5,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.715,
+"stream": false
+},
+"glasses_off": {
+"about": "Glasses taken off and folded",
+"file": "foley/glasses_off_1.caf",
+"files": [
+"foley/glasses_off_1.caf",
+"foley/glasses_off_2.caf",
+"foley/glasses_off_3.caf"
+],
+"gain": -13,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.839,
+"stream": false
+},
+"glasses_on": {
+"about": "Glasses put back on",
+"file": "foley/glasses_on_1.caf",
+"files": [
+"foley/glasses_on_1.caf",
+"foley/glasses_on_2.caf",
+"foley/glasses_on_3.caf"
+],
+"gain": -14,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.714,
+"stream": false
+},
+"glasses_wipe": {
+"about": "Glasses wiped on a wet shirt",
+"file": "foley/glasses_wipe_1.caf",
+"files": [
+"foley/glasses_wipe_1.caf",
+"foley/glasses_wipe_2.caf",
+"foley/glasses_wipe_3.caf"
+],
+"gain": -15,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.645,
+"stream": false
+},
+"hand_knee": {
+"about": "Sam's hands on his wet knees",
+"file": "foley/hand_knee_1.caf",
+"files": [
+"foley/hand_knee_1.caf",
+"foley/hand_knee_2.caf",
+"foley/hand_knee_3.caf",
+"foley/hand_knee_4.caf"
+],
+"gain": -15,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.952,
+"stream": false
+},
+"hand_wheel": {
+"about": "Jules's hands on the wheel",
+"file": "foley/hand_wheel_1.caf",
+"files": [
+"foley/hand_wheel_1.caf",
+"foley/hand_wheel_2.caf",
+"foley/hand_wheel_3.caf",
+"foley/hand_wheel_4.caf",
+"foley/hand_wheel_5.caf"
+],
+"gain": -16,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.652,
+"stream": false
+},
+"key_miss": {
+"about": "A key on the plate, then in",
+"file": "foley/key_miss_1.caf",
+"files": [
+"foley/key_miss_1.caf",
+"foley/key_miss_2.caf",
+"foley/key_miss_3.caf"
+],
+"gain": -9,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.66,
+"stream": false
+},
+"key_pocket": {
+"about": "One key on a ring, found by feel",
+"file": "foley/key_pocket_1.caf",
+"files": [
+"foley/key_pocket_1.caf",
+"foley/key_pocket_2.caf",
+"foley/key_pocket_3.caf",
+"foley/key_pocket_4.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.86,
+"stream": false
+},
+"pass_door_close": {
+"about": "The passenger door shuts",
+"caption": "[The passenger door shuts.]",
+"file": "foley/pass_door_close_1.caf",
+"files": [
+"foley/pass_door_close_1.caf",
+"foley/pass_door_close_2.caf"
+],
+"gain": -3,
+"kind": "foley",
+"loop": false,
+"near": 2,
+"seconds": 0.465,
+"stream": false
+},
+"pass_door_open": {
+"about": "The passenger door opens",
+"file": "foley/pass_door_open_1.caf",
+"files": [
+"foley/pass_door_open_1.caf",
+"foley/pass_door_open_2.caf"
+],
+"gain": -5,
+"kind": "foley",
+"loop": false,
+"near": 1.5,
+"seconds": 1.228,
+"stream": false
+},
+"pass_door_soft": {
+"about": "The passenger door is pushed to, gently",
+"file": "foley/pass_door_soft_1.caf",
+"files": [
+"foley/pass_door_soft_1.caf",
+"foley/pass_door_soft_2.caf"
+],
+"gain": -7,
+"kind": "foley",
+"loop": false,
+"near": 1.5,
+"seconds": 0.445,
+"stream": false
+},
+"phone_lap": {
+"about": "A phone put down in a lap",
+"file": "foley/phone_lap_1.caf",
+"files": [
+"foley/phone_lap_1.caf",
+"foley/phone_lap_2.caf",
+"foley/phone_lap_3.caf"
+],
+"gain": -12,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.314,
+"stream": false
+},
+"phone_shift": {
+"about": "A phone turned over in the hand",
+"file": "foley/phone_shift_1.caf",
+"files": [
+"foley/phone_shift_1.caf",
+"foley/phone_shift_2.caf",
+"foley/phone_shift_3.caf",
+"foley/phone_shift_4.caf",
+"foley/phone_shift_5.caf",
+"foley/phone_shift_6.caf"
+],
+"gain": -13,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.45,
+"stream": false
+},
+"phone_thumb": {
+"about": "A thumb on glass",
+"file": "foley/phone_thumb_1.caf",
+"files": [
+"foley/phone_thumb_1.caf",
+"foley/phone_thumb_2.caf",
+"foley/phone_thumb_3.caf",
+"foley/phone_thumb_4.caf",
+"foley/phone_thumb_5.caf",
+"foley/phone_thumb_6.caf"
+],
+"gain": -17,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.147,
+"stream": false
+},
+"roof_run": {
+"about": "Water runs off the roof",
+"file": "foley/roof_run_1.caf",
+"files": [
+"foley/roof_run_1.caf",
+"foley/roof_run_2.caf",
+"foley/roof_run_3.caf",
+"foley/roof_run_4.caf",
+"foley/roof_run_5.caf"
+],
+"gain": -15,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 2.446,
+"stream": false
+},
+"roof_slide": {
+"about": "Braking: the water on the roof comes down the windscreen",
+"file": "foley/roof_slide_1.caf",
+"files": [
+"foley/roof_slide_1.caf",
+"foley/roof_slide_2.caf",
+"foley/roof_slide_3.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.204,
+"stream": false
+},
+"run_asphalt": {
+"about": "Running on wet asphalt",
+"file": "foley/run_asphalt_1.caf",
+"files": [
+"foley/run_asphalt_1.caf",
+"foley/run_asphalt_2.caf",
+"foley/run_asphalt_3.caf",
+"foley/run_asphalt_4.caf",
+"foley/run_asphalt_5.caf",
+"foley/run_asphalt_6.caf",
+"foley/run_asphalt_7.caf",
+"foley/run_asphalt_8.caf"
+],
+"gain": -3,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.434,
+"stream": false
+},
+"run_pavement": {
+"about": "Running on wet pavement",
+"file": "foley/run_pavement_1.caf",
+"files": [
+"foley/run_pavement_1.caf",
+"foley/run_pavement_2.caf",
+"foley/run_pavement_3.caf",
+"foley/run_pavement_4.caf",
+"foley/run_pavement_5.caf",
+"foley/run_pavement_6.caf",
+"foley/run_pavement_7.caf",
+"foley/run_pavement_8.caf"
+],
+"gain": -3,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.4,
+"stream": false
+},
+"score_booth": {
+"about": "The booth, after the third place in the recording: one phrase, 21 s",
+"file": "score/score_booth.m4a",
+"files": [
+"score/score_booth.m4a"
+],
+"frames": 926100,
+"gain": 0,
+"kind": "music",
+"loop": false,
+"near": 1.5,
+"seconds": 21.0,
+"start": 0,
+"stream": true
+},
+"score_car": {
+"about": "The car: breath on a string and two notes, 64 s loop",
+"file": "score/score_car.m4a",
+"files": [
+"score/score_car.m4a"
+],
+"frames": 2822400,
+"gain": 0,
+"kind": "music",
+"loop": true,
+"near": 1.5,
+"seconds": 64.0,
+"start": 22050,
+"stream": true
+},
+"score_drive_broken": {
+"about": "The drive after “That’s take seven”: 96 s, stem 4 of 4",
+"file": "score/score_drive_broken.m4a",
+"files": [
+"score/score_drive_broken.m4a"
+],
+"frames": 4233600,
+"gain": 0,
+"kind": "music",
+"loop": true,
+"near": 1.5,
+"seconds": 96.0,
+"start": 22050,
+"stream": true
+},
+"score_drive_calm": {
+"about": "The drive when he forgets to be careful: 96 s, stem 2 of 4",
+"file": "score/score_drive_calm.m4a",
+"files": [
+"score/score_drive_calm.m4a"
+],
+"frames": 4233600,
+"gain": 0,
+"kind": "music",
+"loop": true,
+"near": 1.5,
+"seconds": 96.0,
+"start": 22050,
+"stream": true
+},
+"score_drive_floor": {
+"about": "The drive, always: 96 s, stem 1 of 4",
+"file": "score/score_drive_floor.m4a",
+"files": [
+"score/score_drive_floor.m4a"
+],
+"frames": 4233600,
+"gain": 0,
+"kind": "music",
+"loop": true,
+"near": 1.5,
+"seconds": 96.0,
+"start": 22050,
+"stream": true
+},
+"score_drive_pressed": {
+"about": "The drive when he is pressed, or driven hard: 96 s, stem 3 of 4",
+"file": "score/score_drive_pressed.m4a",
+"files": [
+"score/score_drive_pressed.m4a"
+],
+"frames": 4233600,
+"gain": 0,
+"kind": "music",
+"loop": true,
+"near": 1.5,
+"seconds": 96.0,
+"start": 22050,
+"stream": true
+},
+"score_end": {
+"about": "The end of the first fifteen minutes, 60 s. She stops the tape",
+"file": "score/score_end.m4a",
+"files": [
+"score/score_end.m4a"
+],
+"frames": 2734200,
+"gain": 0,
+"kind": "music",
+"loop": false,
+"near": 1.5,
+"seconds": 62.0,
+"start": 0,
+"stream": true
+},
+"score_ring_1": {
+"about": "Under each ring on the stairs: F down to E, one for each floor",
+"file": "score/score_ring_1.caf",
+"files": [
+"score/score_ring_1.caf"
+],
+"gain": -12,
+"kind": "music",
+"loop": false,
+"near": 1.5,
+"seconds": 6.409,
+"stream": false
+},
+"score_ring_2": {
+"about": "Under each ring on the stairs: F down to E, one for each floor",
+"file": "score/score_ring_2.caf",
+"files": [
+"score/score_ring_2.caf"
+],
+"gain": -12,
+"kind": "music",
+"loop": false,
+"near": 1.5,
+"seconds": 6.403,
+"stream": false
+},
+"score_ring_3": {
+"about": "Under each ring on the stairs: F down to E, one for each floor",
+"file": "score/score_ring_3.caf",
+"files": [
+"score/score_ring_3.caf"
+],
+"gain": -12,
+"kind": "music",
+"loop": false,
+"near": 1.5,
+"seconds": 6.404,
+"stream": false
+},
+"score_ring_4": {
+"about": "Under each ring on the stairs: F down to E, one for each floor",
+"file": "score/score_ring_4.caf",
+"files": [
+"score/score_ring_4.caf"
+],
+"gain": -12,
+"kind": "music",
+"loop": false,
+"near": 1.5,
+"seconds": 6.405,
+"stream": false
+},
+"score_stairs_1": {
+"about": "The stairs, always: a held A, 48 s, stem 1 of 3",
+"file": "score/score_stairs_1.m4a",
+"files": [
+"score/score_stairs_1.m4a"
+],
+"frames": 2116800,
+"gain": 0,
+"kind": "music",
+"loop": true,
+"near": 1.5,
+"seconds": 48.0,
+"start": 22050,
+"stream": true
+},
+"score_stairs_2": {
+"about": "The stairs from the second flight, 48 s, stem 2 of 3",
+"file": "score/score_stairs_2.m4a",
+"files": [
+"score/score_stairs_2.m4a"
+],
+"frames": 2116800,
+"gain": 0,
+"kind": "music",
+"loop": true,
+"near": 1.5,
+"seconds": 48.0,
+"start": 22050,
+"stream": true
+},
+"score_stairs_3": {
+"about": "The stairs near the top, 48 s, stem 3 of 3",
+"file": "score/score_stairs_3.m4a",
+"files": [
+"score/score_stairs_3.m4a"
+],
+"frames": 2116800,
+"gain": 0,
+"kind": "music",
+"loop": true,
+"near": 1.5,
+"seconds": 48.0,
+"start": 22050,
+"stream": true
+},
+"score_title": {
+"about": "The title, 13 s. Starts at nothing",
+"file": "score/score_title.m4a",
+"files": [
+"score/score_title.m4a"
+],
+"frames": 573300,
+"gain": 0,
+"kind": "music",
+"loop": false,
+"near": 1.5,
+"seconds": 13.0,
+"start": 0,
+"stream": true
+},
+"scuff_boards": {
+"about": "Turning or stopping on boards",
+"file": "foley/scuff_boards_1.caf",
+"files": [
+"foley/scuff_boards_1.caf",
+"foley/scuff_boards_2.caf",
+"foley/scuff_boards_3.caf",
+"foley/scuff_boards_4.caf"
+],
+"gain": -12,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.407,
+"stream": false
+},
+"scuff_carpet": {
+"about": "Turning or stopping on carpet",
+"file": "foley/scuff_carpet_1.caf",
+"files": [
+"foley/scuff_carpet_1.caf",
+"foley/scuff_carpet_2.caf",
+"foley/scuff_carpet_3.caf",
+"foley/scuff_carpet_4.caf"
+],
+"gain": -12,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.442,
+"stream": false
+},
+"scuff_metal": {
+"about": "Turning or stopping on metal",
+"file": "foley/scuff_metal_1.caf",
+"files": [
+"foley/scuff_metal_1.caf",
+"foley/scuff_metal_2.caf",
+"foley/scuff_metal_3.caf",
+"foley/scuff_metal_4.caf"
+],
+"gain": -12,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.498,
+"stream": false
+},
+"scuff_pavement": {
+"about": "Turning or stopping on pavement",
+"file": "foley/scuff_pavement_1.caf",
+"files": [
+"foley/scuff_pavement_1.caf",
+"foley/scuff_pavement_2.caf",
+"foley/scuff_pavement_3.caf",
+"foley/scuff_pavement_4.caf"
+],
+"gain": -12,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.371,
+"stream": false
+},
+"scuff_terrazzo": {
+"about": "Turning or stopping on terrazzo",
+"file": "foley/scuff_terrazzo_1.caf",
+"files": [
+"foley/scuff_terrazzo_1.caf",
+"foley/scuff_terrazzo_2.caf",
+"foley/scuff_terrazzo_3.caf",
+"foley/scuff_terrazzo_4.caf"
+],
+"gain": -12,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.411,
+"stream": false
+},
+"seat_shift": {
+"about": "Weight moving on the passenger seat",
+"file": "foley/seat_shift_1.caf",
+"files": [
+"foley/seat_shift_1.caf",
+"foley/seat_shift_2.caf",
+"foley/seat_shift_3.caf",
+"foley/seat_shift_4.caf",
+"foley/seat_shift_5.caf",
+"foley/seat_shift_6.caf"
+],
+"gain": -13,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 1.14,
+"stream": false
+},
+"step_asphalt_dry": {
+"about": "Dry asphalt, under a bridge or an awning",
+"file": "foley/step_asphalt_dry_1.caf",
+"files": [
+"foley/step_asphalt_dry_1.caf",
+"foley/step_asphalt_dry_2.caf",
+"foley/step_asphalt_dry_3.caf",
+"foley/step_asphalt_dry_4.caf",
+"foley/step_asphalt_dry_5.caf",
+"foley/step_asphalt_dry_6.caf",
+"foley/step_asphalt_dry_7.caf",
+"foley/step_asphalt_dry_8.caf"
+],
+"gain": -10,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.255,
+"stream": false
+},
+"step_concrete": {
+"about": "Concrete steps",
+"file": "foley/step_concrete_1.caf",
+"files": [
+"foley/step_concrete_1.caf",
+"foley/step_concrete_2.caf",
+"foley/step_concrete_3.caf",
+"foley/step_concrete_4.caf",
+"foley/step_concrete_5.caf",
+"foley/step_concrete_6.caf",
+"foley/step_concrete_7.caf",
+"foley/step_concrete_8.caf"
+],
+"gain": -8,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.276,
+"stream": false
+},
+"step_concrete_wet": {
+"about": "Concrete steps, soaked",
+"file": "foley/step_concrete_wet_1.caf",
+"files": [
+"foley/step_concrete_wet_1.caf",
+"foley/step_concrete_wet_2.caf",
+"foley/step_concrete_wet_3.caf",
+"foley/step_concrete_wet_4.caf",
+"foley/step_concrete_wet_5.caf",
+"foley/step_concrete_wet_6.caf",
+"foley/step_concrete_wet_7.caf",
+"foley/step_concrete_wet_8.caf"
+],
+"gain": -8,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.475,
+"stream": false
+},
+"step_grass": {
+"about": "Grass",
+"file": "foley/step_grass_1.caf",
+"files": [
+"foley/step_grass_1.caf",
+"foley/step_grass_2.caf",
+"foley/step_grass_3.caf",
+"foley/step_grass_4.caf",
+"foley/step_grass_5.caf",
+"foley/step_grass_6.caf",
+"foley/step_grass_7.caf",
+"foley/step_grass_8.caf"
+],
+"gain": -10,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.31,
+"stream": false
+},
+"step_grass_wet": {
+"about": "Grass, soaked",
+"file": "foley/step_grass_wet_1.caf",
+"files": [
+"foley/step_grass_wet_1.caf",
+"foley/step_grass_wet_2.caf",
+"foley/step_grass_wet_3.caf",
+"foley/step_grass_wet_4.caf",
+"foley/step_grass_wet_5.caf",
+"foley/step_grass_wet_6.caf",
+"foley/step_grass_wet_7.caf",
+"foley/step_grass_wet_8.caf"
+],
+"gain": -10,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.452,
+"stream": false
+},
+"step_gravel": {
+"about": "Gravel",
+"file": "foley/step_gravel_1.caf",
+"files": [
+"foley/step_gravel_1.caf",
+"foley/step_gravel_2.caf",
+"foley/step_gravel_3.caf",
+"foley/step_gravel_4.caf",
+"foley/step_gravel_5.caf",
+"foley/step_gravel_6.caf",
+"foley/step_gravel_7.caf",
+"foley/step_gravel_8.caf"
+],
+"gain": -7,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.279,
+"stream": false
+},
+"step_gravel_wet": {
+"about": "Gravel, soaked",
+"file": "foley/step_gravel_wet_1.caf",
+"files": [
+"foley/step_gravel_wet_1.caf",
+"foley/step_gravel_wet_2.caf",
+"foley/step_gravel_wet_3.caf",
+"foley/step_gravel_wet_4.caf",
+"foley/step_gravel_wet_5.caf",
+"foley/step_gravel_wet_6.caf",
+"foley/step_gravel_wet_7.caf",
+"foley/step_gravel_wet_8.caf"
+],
+"gain": -7,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.464,
+"stream": false
+},
+"step_mud": {
+"about": "Mud",
+"file": "foley/step_mud_1.caf",
+"files": [
+"foley/step_mud_1.caf",
+"foley/step_mud_2.caf",
+"foley/step_mud_3.caf",
+"foley/step_mud_4.caf",
+"foley/step_mud_5.caf",
+"foley/step_mud_6.caf",
+"foley/step_mud_7.caf",
+"foley/step_mud_8.caf"
+],
+"gain": -9,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.43,
+"stream": false
+},
+"step_pavement_dry": {
+"about": "Dry pavement",
+"file": "foley/step_pavement_dry_1.caf",
+"files": [
+"foley/step_pavement_dry_1.caf",
+"foley/step_pavement_dry_2.caf",
+"foley/step_pavement_dry_3.caf",
+"foley/step_pavement_dry_4.caf",
+"foley/step_pavement_dry_5.caf",
+"foley/step_pavement_dry_6.caf",
+"foley/step_pavement_dry_7.caf",
+"foley/step_pavement_dry_8.caf"
+],
+"gain": -9,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.261,
+"stream": false
+},
+"step_puddle": {
+"about": "A foot in a puddle",
+"file": "foley/step_puddle_1.caf",
+"files": [
+"foley/step_puddle_1.caf",
+"foley/step_puddle_2.caf",
+"foley/step_puddle_3.caf",
+"foley/step_puddle_4.caf",
+"foley/step_puddle_5.caf",
+"foley/step_puddle_6.caf",
+"foley/step_puddle_7.caf",
+"foley/step_puddle_8.caf"
+],
+"gain": -5,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.771,
+"stream": false
+},
+"step_sand": {
+"about": "Wet sand",
+"file": "foley/step_sand_1.caf",
+"files": [
+"foley/step_sand_1.caf",
+"foley/step_sand_2.caf",
+"foley/step_sand_3.caf",
+"foley/step_sand_4.caf",
+"foley/step_sand_5.caf",
+"foley/step_sand_6.caf",
+"foley/step_sand_7.caf",
+"foley/step_sand_8.caf"
+],
+"gain": -10,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.274,
+"stream": false
+},
+"step_setts": {
+"about": "Wet stone setts",
+"file": "foley/step_setts_1.caf",
+"files": [
+"foley/step_setts_1.caf",
+"foley/step_setts_2.caf",
+"foley/step_setts_3.caf",
+"foley/step_setts_4.caf",
+"foley/step_setts_5.caf",
+"foley/step_setts_6.caf",
+"foley/step_setts_7.caf",
+"foley/step_setts_8.caf"
+],
+"gain": -7,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.47,
+"stream": false
+},
+"step_setts_dry": {
+"about": "Dry stone setts",
+"file": "foley/step_setts_dry_1.caf",
+"files": [
+"foley/step_setts_dry_1.caf",
+"foley/step_setts_dry_2.caf",
+"foley/step_setts_dry_3.caf",
+"foley/step_setts_dry_4.caf",
+"foley/step_setts_dry_5.caf",
+"foley/step_setts_dry_6.caf",
+"foley/step_setts_dry_7.caf",
+"foley/step_setts_dry_8.caf"
+],
+"gain": -9,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.271,
+"stream": false
+},
+"step_setts_wet": {
+"about": "Wet stone setts, shoe full of rain",
+"file": "foley/step_setts_wet_1.caf",
+"files": [
+"foley/step_setts_wet_1.caf",
+"foley/step_setts_wet_2.caf",
+"foley/step_setts_wet_3.caf",
+"foley/step_setts_wet_4.caf",
+"foley/step_setts_wet_5.caf",
+"foley/step_setts_wet_6.caf",
+"foley/step_setts_wet_7.caf",
+"foley/step_setts_wet_8.caf"
+],
+"gain": -7,
+"kind": "step",
+"loop": false,
+"near": 1.2,
+"seconds": 0.496,
+"stream": false
+},
+"swallow": {
+"about": "Somebody swallows",
+"file": "foley/swallow_1.caf",
+"files": [
+"foley/swallow_1.caf",
+"foley/swallow_2.caf",
+"foley/swallow_3.caf"
+],
+"gain": -20,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.298,
+"stream": false
+},
+"wet_sleeve": {
+"about": "A wet sleeve wiped or wrung",
+"file": "foley/wet_sleeve_1.caf",
+"files": [
+"foley/wet_sleeve_1.caf",
+"foley/wet_sleeve_2.caf",
+"foley/wet_sleeve_3.caf",
+"foley/wet_sleeve_4.caf"
+],
+"gain": -13,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 0.976,
+"stream": false
+},
+"window_down": {
+"about": "The window motor, down, 2.1 s",
+"file": "foley/window_down.caf",
+"files": [
+"foley/window_down.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 2.167,
+"stream": false
+},
+"window_up": {
+"about": "The window motor, up, 2.1 s, and the glass seating",
+"file": "foley/window_up.caf",
+"files": [
+"foley/window_up.caf"
+],
+"gain": -10,
+"kind": "foley",
+"loop": false,
+"near": 1.2,
+"seconds": 2.167,
+"stream": false
+}
+}
+}

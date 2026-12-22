@@ -194,3 +194,254 @@ LONG = {
     "music_confession": C(confession, -36, "Under the confession, nearly nothing, 4 min loop"),
     "music_ending": C(ending, -19, "The ending, F major, 2 min", False, 4.0),
 }
+
+
+# ================================================================ the first fifteen minutes
+# Maya's figure is the tune the other way up: E F A, then nothing, for as long as she would have held up one finger.
+# The town's tune falls (A F E). On the stairs the last step of it, F down to E, is played by her phone: E is the note
+# it rings on. Written by `python3 score.py slice [names]` into audio/score; build.py does not touch these.
+
+BODY = ((98, 0.16, 1.5), (176, 0.13, 1.9), (228, 0.12, 1.6), (305, 0.15, 1.2), (415, 0.16, 1.5), (620, 0.2, 1.0), (1150, 0.3, 0.75), (2300, 0.32, 0.8))
+
+
+def body(f):
+    """The wooden box: a dozen resonances and nothing much above four thousand."""
+    return (0.32 + sum(g * hump(c, w)(f) for c, w, g in BODY)) * lp(4600, 1.5)(f) * L.hp(62, 1.5)(f)
+
+
+def wander(n, rate, amount):
+    k = max(4, int(n / L.SR * rate) + 3)
+    return np.interp(np.linspace(0, 1, n), np.linspace(0, 1, k), L.rng.normal(0, amount, k))
+
+
+def line_(points, t, glide=0.10):
+    """[(seconds, note)] as one continuous pitch, sliding between notes."""
+    y = np.full(len(t), float(points[0][1]))
+    for (_, a), (at, b) in zip(points, points[1:]):
+        y += (b - a) * 0.5 * (1 + np.tanh((t - at) / glide))
+    return y
+
+
+def bow(points, sec, force, tone=0.4, air=0.5, vib=8, glide=0.10, players=1):
+    """A bowed string with the hair in it. points: a note, or [(s, note)]. force: [(s, 0...1)]; low is all air, high is all string."""
+    t = T(sec); n = len(t); points = [(0, points)] if np.isscalar(points) else points
+    e = np.interp(t, [p[0] for p in force], [p[1] for p in force]); k = N(0.05); e = np.convolve(np.pad(e, k, "edge"), np.hanning(k) / np.hanning(k).sum(), "same")[k:-k]
+    out = np.zeros((2, n))
+    for q in range(players):
+        rate = U(4.6, 5.5); depth = vib * np.clip((t - 0.5) / 1.6, 0, 1) * (0.55 + 0.45 * e) * (1 + wander(n, 0.6, 0.25))
+        note = line_(points, t, glide) + (wander(n, 1.1, 5.0) + wander(n, 9, 1.8) + depth * np.sin(L.TAU * rate * t + U(0, 6))) / 100 + (U(-0.05, 0.05) if players > 1 else 0)
+        f = L.S.hz(note); step = f / L.SR * (1 + 0.004 * min(1, 220 / L.S.hz(points[0][1])) * L.low(L.rng.standard_normal(n), 60)); ph = np.cumsum(step) + U(0, 1); p = ph % 1
+        saw = L.S.saw(ph, step)
+        # The hair lets go once a turn, and that is where most of the noise is.
+        slip = L.high(L.rng.standard_normal(n), 900, 1) * (0.25 + 2.2 * np.exp(-((p - 0.5) % 1) * 9))
+        hair = L.band(L.rng.standard_normal(n), 1100, 6200, 1)
+        soft_, hard = L.low(saw, 420 + 900 * tone, 1), L.low(saw, 1500 + 3600 * tone, 2)
+        press = np.clip(e * (1 + wander(n, 7, 0.12) + wander(n, 1.7, 0.10)), 0, 1.2)
+        y = (soft_ * (1 - 0.6 * press) + hard * 0.75 * press) * press ** 0.8 + air * (0.055 * slip * press ** 0.6 + 0.045 * hair * np.sqrt(np.clip(e, 0, 1)) * (1.25 - 0.6 * press))
+        x = 0.5 if players == 1 else q / (players - 1); out += y * np.array([[np.cos((0.2 + 0.6 * x) * np.pi / 2)], [np.sin((0.2 + 0.6 * x) * np.pi / 2)]])
+    pad = np.zeros((2, 4096)); out = shape(np.concatenate([out, pad], 1), body)[:, :n] / np.sqrt(players)
+    return out * np.minimum(1, np.minimum(t, sec - t) * 60) * 0.9
+
+
+def swell(sec, top=0.6, up=0.35, down=0.4, low_=0.0):
+    return [(0, low_), (sec * up, top), (sec * (1 - down), top * 0.85), (sec, low_)]
+
+
+def reedy(points, sec, force, air=0.6, glide=0.05):
+    """A low clarinet, close enough to hear the spit. The breath starts before the note does."""
+    t = T(sec); n = len(t); points = [(0, points)] if np.isscalar(points) else points
+    e = np.interp(t, [p[0] for p in force], [p[1] for p in force]); note = line_(points, t, glide) + (wander(n, 1.4, 3) + 3.5 * np.clip((t - 1.2) / 2, 0, 1) * np.sin(L.TAU * 4.7 * t)) / 100
+    ph = L.TAU * np.cumsum(L.S.hz(note)) / L.SR; tone = np.clip(e - 0.12, 0, 1) / 0.88; f0 = L.S.hz(points[0][1]); y = np.zeros(n)
+    for k, a in ((1, 1.0), (2, 0.05), (3, 0.42), (4, 0.04), (5, 0.20), (6, 0.03), (7, 0.11), (9, 0.05), (11, 0.02)):
+        if k * f0 < 7000: y += a * np.sin(k * ph + 0.3 * k) * tone ** (0.8 + 0.22 * k)
+    w = L.rng.standard_normal(n); tube = L.band(w, f0 * 1.6, f0 * 4.5, 1) + 0.6 * L.band(w, 1800, 5200, 1)
+    y = y * (1 + 0.05 * wander(n, 11, 1)) + air * 0.10 * tube * np.sqrt(np.clip(e, 0, 1)) * (1 + 0.3 * np.sin(ph))
+    return y * np.minimum(1, np.minimum(t, sec - t) * 40) * 0.6
+
+
+def kettle(note, sec, sing=0.45):
+    """The thing she held up one finger for. Steam first; it finds its note late, and overshoots."""
+    t = T(sec); n = len(t); u = np.clip(t / sec, 0, 1); f = L.S.hz(note) * 2 ** ((-5 * np.exp(-u * 7) + 0.18 * np.sin(L.TAU * 6.1 * t) * u + wander(n, 5, 0.10)) / 12)
+    e = np.clip((u - 0.12) / sing, 0, 1) ** 2; ph = L.TAU * np.cumsum(f) / L.SR
+    y = e * (np.sin(ph) + 0.22 * np.sin(2.004 * ph) + 0.5 * np.sin(ph * 1.187 + 1) * (0.5 + 0.5 * np.sin(L.TAU * 0.9 * t)) * 0.4) * (1 + 0.25 * wander(n, 24, 1))
+    steam = L.band(L.rng.standard_normal(n), 1400, 7000, 1) * np.clip(u / 0.25, 0, 1) * 0.35
+    return (y + steam) * np.minimum(1, np.minimum(t * 3, (sec - t) * 2.2)) * 0.5
+
+
+def rigging(note, sec=1.4):
+    """A halyard on a mast, tuned by ear and by luck."""
+    f = L.S.hz(note); return L.unit(L.strike(sec, [(f * q * U(0.997, 1.003), 1.1 / q ** 0.6, a) for q, a in ((1, 1), (2.76, 0.42), (5.4, 0.16), (8.9, 0.05))], 0.45, 0.35))
+
+
+def breath_in(sec=0.7, g=1.0):
+    t = T(sec); return L.band(L.noise(sec), 500, 3600, 1) * np.sin(np.pi * np.clip(t / sec, 0, 1)) ** 1.6 * (t / sec) ** 0.7 * g
+
+
+def reel_off():
+    """Her thumb on the button: the key goes down, the tape slows, the room is gone."""
+    return L.lay(0.7, (0, L.click(0.05, 700, 4200, 9, 0.008, 0.5), 0.5), (0.055, L.unit(L.strike(0.2, L.loose_modes(240, 1500, 9, 0.03, 0.5), 1.0, 0.4)), 0.7), (0.16, L.click(0.04, 900, 5000, 7, 0.006), 0.18))
+
+
+def mixed(sec, loop=True): return L.S.Mix(sec, loop)
+
+
+def slice_car():
+    """Almost nothing. Someone breathing on a string, and two notes that might be the building."""
+    m = mixed(64); p = mixed(64)
+    for at, note, long, g, pan in ((0, 57, 17, 0.5, -0.2), (13, 64, 15, 0.34, 0.3), (31, 57, 18, 0.5, -0.1), (44, 62, 14, 0.3, 0.25), (52, 45, 17, 0.4, 0)): m.add(bow(note, long, swell(long, 0.30, 0.5, 0.45), 0.15, 1.1, 3), at, g, pan, 0.8, "cinema")
+    play(p, [(22, 76, 0.13, 8), (24.6, 77, 0.10, 8), (51, 69, 0.11, 9)], 0.8, 0.8)
+    return together(p, m, -3, wow=10, hiss=-70)
+
+
+def stairs_layer(n):
+    """Three of these, one for each flight. They share a clock and an A; none of them says major or minor."""
+    m = mixed(48); air = L.ring_noise(48, lambda f: bp(180, 1500, 1)(f) / (f / 300) ** 0.5) * L.drift(48, 0.3, 0.3, 1)
+    if n == 0:
+        for at, note, long in ((0, 45, 18), (12, 57, 16), (24, 45, 18), (36, 57, 17)): m.add(bow(note, long, swell(long, 0.42, 0.45, 0.45), 0.12, 0.9, 2), at, 0.7, U(-0.25, 0.25), 0.7, "hall")
+        return m.render() + 0.012 * norm(air)
+    if n == 1:
+        for at, note, long in ((3, 57, 15), (9, 62, 15), (21, 57, 14), (27, 62, 16), (39, 50, 14)): m.add(bow(note, long, swell(long, 0.40, 0.5, 0.4), 0.2, 1.0, 3), at, 0.6, U(-0.5, 0.5), 0.8, "hall")
+        return m.render()
+    for at, note, long in ((0, 81, 13), (8.5, 81.12, 12), (18, 81, 14), (28, 80.9, 13), (37, 81, 14)): m.add(bow(note, long, swell(long, 0.32, 0.5, 0.45), 0.3, 1.3, 1), at, 0.34, U(-0.5, 0.5), 1.0, "hall")
+    for at, long in ((6, 9), (30, 10)): m.add(bow(69, long, [(0, 0)] + [(long * k / 60, (0.30 if k % 2 else 0.12) * np.sin(np.pi * k / 60)) for k in range(1, 60)] + [(long, 0)], 0.35, 1.2, 0), at, 0.4, 0.2, 0.9, "hall")
+    return m.render()
+
+
+def ring_answer(k):
+    """Played with each ring: F, leaning, then down to the E the phone is on. Nearer each floor, and the last has the whole tune in it."""
+    note, tone, far, wet = ((53, 0.10, 520, 1.0), (53, 0.16, 900, 0.8), (65, 0.22, 1900, 0.6), (65, 0.30, 5200, 0.35))[k]; m = L.S.Mix(6.4)
+    m.add(bow([(0, note), (0.85, note - 1)], 5.6, [(0, 0), (0.5, 0.42), (1.3, 0.5), (3, 0.3), (5.6, 0)], tone, 0.9, 4, 0.16), 0.0, 0.8, 0, wet, "hall")
+    if k > 1: m.add(bow([(0, note + 7.0), (0.95, note + 6)], 5.0, [(0, 0), (0.9, 0.2), (2, 0.24), (5, 0)], 0.2, 1.1, 3, 0.2), 0.1, 0.4, 0.2, wet, "hall")
+    if k == 3: play(m, [(1.15, 76, 0.16, 5)], 0.7, 0.5)
+    x = m.render().mean(0); return L.low(x, far, 1)
+
+
+def slice_booth():
+    """One phrase, late. The tune, and then the note it has been avoiding."""
+    p, s = mixed(21, False), mixed(21, False)
+    play(p, [(0.4, 69, 0.30, 7), (1.75, 65, 0.24, 7), (3.3, 64, 0.27, 8), (9.2, 62, 0.34, 9), (9.22, 50, 0.24, 9), (9.2, 38, 0.30, 9)], 1.0, 0.4, late=0.008)
+    s.add(breath_in(0.8), 5.6, 0.05, 0.2, 0.3, "booth"); s.add(reedy([(0, 64), (2.75, 62)], 6.6, [(0, 0.05), (0.5, 0.35), (2.4, 0.5), (3.4, 0.46), (6.6, 0)], 0.9), 6.4, 0.34, 0.25, 0.5, "cinema")
+    s.add(bow(45, 9, swell(9, 0.34, 0.4, 0.5), 0.15, 0.9, 3), 9.0, 0.5, -0.2, 0.7, "cinema")
+    return together(p, s, 5, wow=7, loop=False, top=6500, hiss=-68)
+
+
+# The drive: ninety-six seconds, four chords, four stems on one clock. Any of them can be heard with any other.
+BARS = [(38, 45, (57, 60, 64)), (34, 41, (57, 62, 65)), (43, 50, (58, 62, 65)), (45, 52, (57, 62, 64))]
+LONG96 = 96
+
+
+def drive_floor():
+    m = mixed(LONG96)
+    for i, (lo, mid, top) in enumerate(BARS):
+        o = i * 24
+        m.add(bow(lo + 12, 16, swell(16, 0.5, 0.3, 0.4), 0.2, 0.8, 4), o - 1.5, 0.72, -0.15, 0.55, "cinema"); m.add(bow(mid + 12, 15, swell(15, 0.42, 0.4, 0.4), 0.22, 0.9, 5), o + 4, 0.5, 0.25, 0.6, "cinema")
+        m.add(bow(lo + 12, 13, swell(13, 0.44, 0.35, 0.45), 0.2, 0.8, 4), o + 12.5, 0.62, -0.1, 0.55, "cinema"); m.add(bow(top[i % 3], 12, swell(12, 0.34, 0.5, 0.4), 0.2, 1.1, 5), o + 11, 0.36, 0.4, 0.7, "cinema")
+        m.add(L.S.bass(lo, 6), o + 0.05, 0.16, 0, 0.1, "booth")
+    return worn(m.render(), 7, True, 5200, -66)
+
+
+def drive_calm():
+    p, s = mixed(LONG96), mixed(LONG96)
+    play(p, [(2.0, 64, 0.30, 9), (3.3, 65, 0.28, 9), (5.2, 69, 0.36, 10), (13.5, 72, 0.26, 9), (15.6, 69, 0.22, 9), (0.0, 50, 0.24, 11),
+             (24.0, 46, 0.24, 11), (27.0, 62, 0.24, 9), (28.4, 65, 0.27, 9), (31.0, 69, 0.30, 10), (33.1, 67, 0.22, 9), (40.0, 65, 0.20, 9),
+             (48.0, 55, 0.22, 11), (51.4, 70, 0.28, 9), (53.0, 69, 0.24, 9), (55.4, 65, 0.24, 10), (63.0, 62, 0.20, 9),
+             (72.0, 57, 0.24, 11), (75.2, 64, 0.28, 9), (76.6, 65, 0.26, 9), (79.0, 69, 0.32, 10), (86.4, 64, 0.20, 10)], 0.95, 0.4)
+    for at, pts, long, g in ((17.2, [(0, 69), (1.6, 67), (3.0, 65)], 6.0, 0.24), (56.6, [(0, 62), (1.4, 65), (3.2, 64)], 6.6, 0.24), (81.6, [(0, 62), (2.2, 61)], 5.0, 0.20)):
+        s.add(breath_in(0.7), at - 0.75, 0.028, 0.3, 0.3, "booth"); s.add(reedy(pts, long, [(0, 0.05), (0.45, 0.42), (long * 0.6, 0.45), (long, 0)], 0.8), at, g, 0.3, 0.6, "cinema")
+    # Things she recorded, far back, that happen to be in tune.
+    for at, note in ((9.1, 74), (10.0, 74), (10.6, 69), (36.4, 74), (37.3, 77), (66.2, 74), (67.4, 69), (68.0, 74), (90.0, 69)): s.add(rigging(note), at, 0.030 * U(0.7, 1.1), -0.45, 0.8, "valley")
+    return together(p, s, 9, wow=8, hiss=-66)
+
+
+def drive_pressed():
+    """Held breath: a semitone that will not move over, and a string damped with the flat of the hand."""
+    m = mixed(LONG96); beat = 0.75
+    for i, (lo, mid, top) in enumerate(BARS):
+        o = i * 24
+        for at, a, b, long in ((0.5, 64, 65, 9.5), (13 + i % 2, 65, 64, 7.0 + i)):
+            trem = [(0, 0)] + [(k * long / 180, (0.52 if k % 2 else 0.24) * np.sin(np.pi * k / 180) ** 0.7) for k in range(1, 180)] + [(long, 0)]
+            m.add(bow(a, long, trem, 0.75, 1.3, 0), o + at, 0.20, -0.35, 0.45, "cinema"); m.add(bow(b, long, swell(long, 0.36, 0.55, 0.3), 0.6, 1.2, 0), o + at, 0.20, 0.35, 0.45, "cinema")
+        for k in range(32):
+            if k % 8 in (2, 5, 7) or (i, k) in ((1, 16), (3, 24)): continue
+            note = lo + 12 + (12 if k % 8 == 3 else 0); x = L.S.pizz(note, 0.45, 0.8) * np.exp(-T(0.45) * 14); x += 0.6 * L.unit(L.strike(0.45, L.loose_modes(180, 900, 8, 0.03, 0.4), 1.6, 0.6)); m.add(x, o + k * beat + L.rng.normal(0, 0.008), 0.10 * (1.0 if k % 8 == 0 else U(0.5, 0.75)), 0.1, 0.18, "booth")
+    return worn(m.render(), 5, True, 5600, -72)
+
+
+def drive_broken():
+    """What is left of the tune when he has said it. The bow stops in the middle of notes; the tape does not hold."""
+    s, p = mixed(LONG96), mixed(LONG96)
+    cut = lambda long, g=0.42: [(0, 0), (0.5, g * 0.7), (long * 0.55, g), (long - 0.25, g * 0.8), (long - 0.08, 0.05), (long, 0)]
+    for at, pts, long, g in ((1.5, [(0, 81)], 4.2, 0.5), (6.6, [(0, 77)], 3.1, 0.46), (11.8, [(0, 76)], 7.5, 0.5), (25.0, [(0, 81), (2.8, 77)], 5.4, 0.46), (33.4, [(0, 74)], 6.2, 0.42),
+                             (49.5, [(0, 82)], 3.0, 0.42), (54.2, [(0, 77), (3.4, 76)], 7.8, 0.46), (73.5, [(0, 81)], 3.4, 0.5), (78.0, [(0, 76)], 9.5, 0.44)):
+        s.add(bow(pts, long, cut(long), 0.35, 1.5, 9, 0.22), at, g, U(-0.25, 0.25), 0.9, "hall")
+    s.add(kettle(81, 11), 40.0, 0.050, 0.4, 0.9, "hall"); s.add(kettle(76, 9), 87.5, 0.040, -0.4, 0.9, "hall")
+    play(p, [(16.5, 52, 0.16, 11), (31.8, 53, 0.15, 11), (62.0, 50, 0.16, 11), (66.5, 64, 0.13, 9), (88.0, 52, 0.17, 12)], 0.8, 0.7)
+    x = worn(s.render(), 12, True, 4600, -62); y = p.render(); return x + y * L.db(L.loudness(x) - 4 - L.loudness(y))
+
+
+def slice_title():
+    """After the black. It comes up from nothing, so that nobody jumps twice."""
+    p, s = mixed(13, False), mixed(13, False)
+    s.add(bow(50, 12, [(0, 0), (3.2, 0.5), (7, 0.55), (12, 0)], 0.25, 0.8, 5), 0, 0.7, -0.2, 0.7, "cinema"); s.add(bow(57, 11.4, [(0, 0), (4, 0.4), (7, 0.5), (11.4, 0)], 0.25, 0.8, 6), 0.4, 0.5, 0.25, 0.7, "cinema"); s.add(bow([(0, 65), (4.4, 64)], 9.8, [(0, 0), (3.2, 0.34), (6, 0.42), (9.8, 0)], 0.3, 1.0, 7, 0.2), 2.2, 0.40, 0.1, 0.8, "cinema")
+    play(p, [(1.3, 64, 0.36, 9), (2.35, 65, 0.36, 9), (3.75, 69, 0.46, 9), (3.78, 38, 0.36, 9), (6.8, 76, 0.24, 6)], 1.0, 0.45, late=0.006)
+    return together(p, s, 3, wow=6, loop=False, top=6500, hiss=-70)
+
+
+def slice_end():
+    """A minute for the names. Her figure is allowed to go up, twice. Then she stops the tape."""
+    p, s = mixed(62, False), mixed(62, False); b = 1.02
+    rows = [(41, 57, 60), (40, 55, 60), (38, 57, 60), (34, 58, 62), (41, 60, 64), (43, 58, 65), (36, 55, 62), (41, 57, 64)]
+    left = []
+    for i, (lo, a, c) in enumerate(rows):
+        o = i * 6 + 1; left += [(o, lo, 0.34, 9), (o + 1, a, 0.20), (o + 2, c, 0.19), (o + 3, lo + 12, 0.22, 8), (o + 4, c, 0.17)] + ([(o + 5, a, 0.15)] if i % 2 == 0 else [])
+    play(p, left, 0.6, 0.32, b)
+    play(p, [(1, 64, 0.38), (2, 65, 0.38), (3.5, 69, 0.48), (9, 67, 0.36), (10.5, 64, 0.34), (13, 64, 0.38), (14, 65, 0.4), (15.5, 72, 0.5), (20, 70, 0.4), (21.5, 65, 0.36), (25, 72, 0.46), (26.5, 69, 0.4), (28, 67, 0.4), (32, 70, 0.4), (33.5, 67, 0.36), (37, 65, 0.36), (39, 62, 0.32), (43, 64, 0.38), (44, 65, 0.38), (45.6, 69, 0.42, 9), (49.5, 76, 0.24, 7)], 1.0, 0.36, b)
+    for at, pts, long, g in ((12.4, [(0, 57), (4.8, 55), (9.6, 53)], 14.5, 0.5), (25.4, [(0, 60), (6, 62), (9, 65), (12.2, 64)], 18, 0.62), (43, [(0, 57), (6, 53)], 13, 0.5)): s.add(bow([(q * b, v) for q, v in pts], long * b, swell(long * b, 0.62, 0.3, 0.35), 0.4, 0.7, 11), at * b, g, -0.2, 0.55, "cinema")
+    for i, (lo, *_ ) in enumerate(rows[2:]): s.add(bow(lo + 12, 7.4 * b, swell(7.4 * b, 0.42, 0.3, 0.4), 0.2, 0.7, 4), ((i + 2) * 6 + 0.6) * b, 0.45, 0.2, 0.5, "cinema")
+    s.add(breath_in(0.7), 30.2 * b, 0.07, 0.3, 0.3, "booth"); s.add(reedy([(q * b, v) for q, v in ((0, 72), (3, 70), (4.5, 69), (7.5, 67))], 11 * b, [(0, 0.05), (0.5, 0.45), (7, 0.5), (11 * b, 0)], 0.7), 31 * b, 0.30, 0.35, 0.5, "cinema")
+    s.add(kettle(76, 7.5, 0.5), 51.5, 0.055, 0.25, 0.4, "kitchen")
+    x = together(p, s, 4, wow=5, loop=False, top=7500, hiss=-60); at = N(59.15); x[:, at:] = 0; x[:, at - 300:at] *= np.linspace(1, 0, 300); k = reel_off(); x[:, at - 200:at - 200 + len(k)] += k * 0.10 * np.abs(x).max(); return x
+
+
+Q = lambda make, lufs, about, loop=True, tail=1.5: dict(make=make, lufs=lufs, about=about, loop=loop, group="music", kbps=144, tail=tail)
+SLICE = {
+    "score_car": Q(slice_car, -39, "The car: breath on a string and two notes, 64 s loop"),
+    "score_stairs_1": Q(lambda: stairs_layer(0), -37, "The stairs, always: a held A, 48 s, stem 1 of 3"),
+    "score_stairs_2": Q(lambda: stairs_layer(1), -38, "The stairs from the second flight, 48 s, stem 2 of 3"),
+    "score_stairs_3": Q(lambda: stairs_layer(2), -42, "The stairs near the top, 48 s, stem 3 of 3"),
+    "score_booth": Q(slice_booth, -29, "The booth, after the third place in the recording: one phrase, 21 s", False, 4.0),
+    "score_drive_floor": Q(drive_floor, -33, "The drive, always: 96 s, stem 1 of 4"),
+    "score_drive_calm": Q(drive_calm, -31, "The drive when he forgets to be careful: 96 s, stem 2 of 4"),
+    "score_drive_pressed": Q(drive_pressed, -34, "The drive when he is pressed, or driven hard: 96 s, stem 3 of 4"),
+    "score_drive_broken": Q(drive_broken, -34, "The drive after “That’s take seven”: 96 s, stem 4 of 4"),
+    "score_title": Q(slice_title, -25, "The title, 13 s. Starts at nothing", False, 4.0),
+    "score_end": Q(slice_end, -21, "The end of the first fifteen minutes, 60 s. She stops the tape", False, 0.02),
+}
+ANSWERS = dict(make=ring_answer, takes=4, level=-24, group="music", gain=-12, near=1.5, about="Under each ring on the stairs: F down to E, one for each floor")
+
+
+def slice_make(name):
+    """Stems of one cue have one length and one start, to the sample."""
+    import foley
+    s = SLICE[name]; L.seed("slice/" + name); x = s["make"](); path = L.AUDIO / "score" / f"{name}.m4a"
+    if s["loop"]:
+        x = L.master_loop(x, s["lufs"]); n = x.shape[1]; pre = 22050; L.write(path, np.concatenate([x[:, -pre:], x, x[:, :pre]], 1), s["kbps"]); info = dict(start=pre, frames=n, seconds=round(n / L.SR, 3))
+    else:
+        x = L.master_piece(x, s["lufs"], tail=s["tail"]); L.write(path, x, s["kbps"]); info = dict(start=0, frames=x.shape[1], seconds=round(x.shape[1] / L.SR, 3))
+    return name, dict(file=f"score/{name}.m4a", files=[f"score/{name}.m4a"], kind="music", gain=0, loop=s["loop"], stream=True, near=1.5, about=s["about"], **info)
+
+
+def main():
+    import fnmatch, multiprocessing as mp, sys
+    import foley
+    asked = sys.argv[2:] or ["*"]; want = [n for n in SLICE if any(fnmatch.fnmatch(n, a) for a in asked)]
+    with mp.Pool(11) as pool: made = dict(pool.map(slice_make, want, 1))
+    for k in range(4):
+        if not any(fnmatch.fnmatch("score_ring", a) for a in asked): break
+        L.seed(f"slice/ring/{k}"); x = L.master_shot(ring_answer(k), -24, fade=0.6, trim=-70); L.write(L.AUDIO / "score" / f"score_ring_{k + 1}.caf", x)
+        made[f"score_ring_{k + 1}"] = dict(file=f"score/score_ring_{k + 1}.caf", files=[f"score/score_ring_{k + 1}.caf"], kind="music", gain=-12, loop=False, stream=False, near=1.5, about=ANSWERS["about"], seconds=round(len(x) / L.SR, 3))
+    foley.book(made); print(len(made), "cues")
+
+
+if __name__ == "__main__":
+    main()

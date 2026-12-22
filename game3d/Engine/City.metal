@@ -347,50 +347,114 @@ fragment half4 thingGlowFragment(In in [[stage_in]], constant Frame &f [[buffer(
     c += m.color.rgb / max(max3(m.color.r, m.color.g, m.color.b), 0.01) * 0.014;
     return half4(half3(fog(c, in.world, r, f)), 1);
 }
-struct Wiper { float4 at[2]; float4 swept; };                                // pivots and reach; the blades' angle now, how long since they passed
-fragment half4 thingGlassFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]], constant CityU &u [[buffer(6)]], constant RoomU &rb [[buffer(7)]], constant Wiper &w [[buffer(8)]],
-                                  texture2d<half> open_ [[texture(0)]], texturecube_array<half> probes [[texture(9)]], texture2d_array<half> air [[texture(14)]], texturecube_array<half> probes2 [[texture(15)]]) {
+struct GlassSheet { float4 o; float4 u; float4 v; float4 n; };               // lower left corner; ways along and up, w = 1 / metres; out
+struct GlassU {                                                              // mirrors Glass.GlassU
+    GlassSheet sheet[6];
+    float4 blade[2];                                                         // on the windscreen: heel and tip in millimetres
+    float4 moved;                                                            // how far each has turned since the last picture, radians
+    float4 info;                                                             // sheets (less than none: no water at all), is there a picture of the scene, mist, 1 = the lighter step
+    float4 lamp[10]; float4 glow[10];                                        // the brightest things about, as flares
+};
+// What the eye finds this way: the picture itself where it shows it, the nearest reflection where it does not.
+static float3 glassSeen(float3 p, float3 d, float lod, constant Frame &f, constant GlassU &g, constant ThingU &q, constant RoomU &r, constant RoomU &rb, texturecube_array<half> a, texturecube_array<half> b, texture2d<half> scene) {
+    float4 c = f.viewProj * float4(d, 0);
+    float2 uv = float2(c.x, -c.y) / max(c.w, 1e-3) * 0.5 + 0.5, e = smoothstep(0.0, 0.08, uv) * smoothstep(1.0, 0.92, uv);
+    float k = c.w > 0.05 && g.info.y > 0.5 ? e.x * e.y : 0.0;
+    float3 o = 0;
+    if (k < 1) o = around(p, d, 0.05, q, r, rb, a, b) * 0.8;
+    if (k > 0) o = mix(o, float3(scene.sample(smooth, uv, level(lod)).rgb), k);
+    return o;
+}
+fragment half4 thingGlassFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Node &node [[buffer(3)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]], constant CityU &u [[buffer(6)]], constant RoomU &rb [[buffer(7)]], constant GlassU &g [[buffer(9)]],
+                                  texture2d<half> open_ [[texture(0)]], texturecube_array<half> probes [[texture(9)]], texture2d_array<half> air [[texture(14)]], texturecube_array<half> probes2 [[texture(15)]],
+                                  array<texture2d<half>, 7> water [[texture(32)]], texture2d<half> scene [[texture(39)]], texture2d<half> grime [[texture(40)]]) {
     float3 v = normalize(f.eye.xyz - in.world), n = normalize(in.n);
     if (dot(n, v) < 0) n = -n;
     float nv = saturate(dot(n, v)), fr = 0.04 + 0.96 * pow(1 - nv, 5.0);
-    float shut = saturate(float(open_.sample(sheet, in.l).g) * 1.8);
-    float2 tilt = 0;
-    float wet = 0, dim = 0;
-    float dist = distance(in.world, f.eye.xyz);
-    if (m.more.y > 0 && dist < 9) {
-        float3 flat = normalize(cross(dfdx(in.home), dfdy(in.home)));        // the pane's own way of facing, whichever way the car is turned
-        float2 g = abs(flat.z) > 0.8 ? in.home.xy : abs(flat.x) > abs(flat.y) ? in.home.yz : in.home.xz;
-        float fresh = 1;                                                     // how much rain has gathered since the blade went by
-        if (in.home.y < 0) for (int k = 0; k < 2; k++) {
-            float2 d = (in.home.xz - w.at[k].xy) * float2(1, 1.32);              // the glass leans back
-            float reach = length(d);
-            if (reach < w.at[k].z && reach > 0.07) {
-                float a = atan2(d.x * w.at[k].w, d.y);                       // from upright, the way the blade goes
-                if (a > min(w.swept.x, w.swept.y) && a < max(w.swept.x, w.swept.y)) fresh = min(fresh, saturate((f.eye.w - (a - w.swept.x) / (w.swept.y - w.swept.x) * w.swept.w - w.swept.z) * 0.6));
+    float shut = saturate(float(open_.sample(sheet, in.l).g) * 1.8), dist = distance(in.world, f.eye.xyz);
+    float3 flat = normalize(cross(dfdx(in.home), dfdy(in.home)));            // the pane's own way of facing, whichever way the car is turned
+    float2 px = float2(length(dfdx(in.home)), length(dfdy(in.home))) * 1000;  // millimetres to a pixel
+
+    // the water here: which sheet this is, and where on it
+    float4 w = 0;
+    float3 x = 0, y = 0;
+    float2 mm = 0;
+    int which = -1;
+    if (m.more.y > 0 && dist < 30 && g.info.x >= 0) {
+        for (int k = 0; k < int(g.info.x); k++) {
+            float3 d = in.home - g.sheet[k].o.xyz;
+            float2 e = float2(dot(d, g.sheet[k].u.xyz) * g.sheet[k].u.w, dot(d, g.sheet[k].v.xyz) * g.sheet[k].v.w);
+            if (abs(dot(d, g.sheet[k].n.xyz)) < 0.09 && all(e > -0.03) && all(e < 1.03) && abs(dot(flat, g.sheet[k].n.xyz)) > 0.7) {
+                which = k; x = g.sheet[k].u.xyz; y = g.sheet[k].v.xyz;
+                mm = e * 1000 / float2(g.sheet[k].u.w, g.sheet[k].v.w);
+                float per = float(water[k].get_width()) * g.sheet[k].u.w * 0.001;
+                w = float4(water[k].sample(smooth, float2(e.x, 1 - e.y), level(max(0.0, log2(max(px.x, px.y) * per) + 0.85))));      // the eye looks at the road: a little soft
+                break;
             }
         }
-        for (int l = 0; l < 3; l++) {
-            float s = l == 0 ? 34.0 : l == 1 ? 75.0 : 170.0;
-            float2 z = g * float2(s, s * 0.85), cell = floor(z), h = hash22(cell + l * 91.0);
-            if (h.x > (l == 0 ? 0.24 : 0.46) * fresh) continue;
-            float2 d = (z - cell - 0.5 - 0.3 * (hash22(cell + 7.0) - 0.5)) / (0.16 + 0.24 * h.y);
-            float r2 = dot(d, d);
-            if (r2 < 1) { tilt = d; wet = 1 - r2 * 0.35; }
+        if (which < 0) {                                    // somebody else's car
+            float3 up = abs(flat.z) > 0.8 ? float3(0, 1, 0) : float3(0, 0, 1);
+            y = normalize(up - flat * dot(up, flat)); x = cross(y, flat);
+            mm = float2(dot(in.home, x), dot(in.home, y)) * 1000;
+            w = float4(water[6].sample(tiled, float2(mm.x, -mm.y) / 600.0));
         }
-        float lane = floor(g.x * 9.0), hh = hash1(uint(int(lane) + 5000)), run = fract(g.y * 0.7 + f.eye.w * (0.12 + 0.2 * hh) + hh * 7);
-        float x = (fract(g.x * 9.0) - 0.5 - 0.22 * sin(g.y * 14 + hh * 20)) * 12;
-        if (hh > 0.4) { float k = exp(-x * x) * smoothstep(0.0, 0.05, run) * smoothstep(0.4, 0.05, run) * fresh; if (k > wet) { tilt = float2(x * 0.7, 0); wet = k; } }
-        dim = 0.10 * fresh;
+        x = normalize((node.m * float4(x, 0)).xyz + 1e-6); y = normalize((node.m * float4(y, 0)).xyz + 1e-6);
     }
-    float3 side = normalize(cross(float3(0, 0, 1), n) + 1e-4);
-    float3 c = around(in.world, reflect(-v, n), 0.03, q, r, rb, probes, probes2) * fr * shut * 1.4;
-    if (wet > 0) {                                                           // each drop is a small lens that turns the street upside down
-        float3 look = normalize(-v - side * tilt.x * 0.9 - float3(0, 0, 1) * tilt.y * 0.9);
-        c += around(in.world, look, 0.12, q, r, rb, probes, probes2) * wet * 0.55;
+    float cover = saturate(w.a), film = saturate(w.b) * (1 - cover);
+    float2 s = w.xy / max(cover, 0.06);
+    float3 c = around(in.world, reflect(-v, n), 0.03, q, r, rb, probes, probes2) * fr * shut * 1.4 * (1 - cover * 0.7);
+    float veil = fr * 0.6 + (1 - m.color.g) * 0.9;
+
+    if (cover > 0.01) {                                                      // a lens: the street upside down in it, and every lamp a point
+        float3 d = normalize(-v - (x * s.x + y * s.y) * 0.85);
+        float bent = max(length(dfdx(d)), length(dfdy(d)));
+        float lod = clamp(log2(bent * f.ahead.w * 0.25 * f.size.y), 1.0, 5.5);
+        float3 b = glassSeen(in.world, d, lod, f, g, q, r, rb, probes, probes2, scene);
+        float fine = max(0.028, bent * 0.8);
+        for (int k = 0; k < (g.info.w > 0.5 ? 5 : 10); k++) {
+            float3 l = g.lamp[k].xyz - in.world;
+            float far = length(l), a = length(cross(l / far, d));
+            if (g.glow[k].w > 0 && dot(l, d) > 0 && a < fine * 2) b += g.glow[k].rgb * 7.0 * exp(-far * 0.012) * exp(-a * a / (fine * fine) * 2.0) * min(1.0, 0.045 / fine);
+        }
+        c += b * cover * (0.80 - 0.35 * dot(s, s));                          // dark where it is steepest
+        veil = mix(veil, 1.0, cover * 0.93);
     }
-    c += airAt(in.world, -v, u, air, u.info.w) * dim * 0.05;
-    float veil = saturate(fr * 0.6 + (1 - m.color.g) * 0.9 + wet * 0.35 + dim * 0.4);
-    return half4(half3(fog(c, in.world, r, f)), half(veil));
+    if (dist < 1.8) {                                                        // from the seat
+        if (film > 0.02 && which == 0 && g.info.w < 0.5) {                                     // the film the rubber leaves is grooved: lamps smear along the blade
+            float2 arm = mm - g.blade[0].xy;
+            float held = 1;
+            for (int k = 0; k < 2; k++) {
+                float2 to = mm - g.blade[k].xy, ab = g.blade[k].zw - g.blade[k].xy;
+                if (dot(to, to) < dot(ab, ab) * 1.01) arm = to;
+                float at = saturate(dot(to, ab) / dot(ab, ab));              // the last picture still shows the blade where it was
+                held *= smoothstep(12.0, 26.0, length(to - ab * at) - at * length(ab) * g.moved[k]);
+            }
+            float3 way = x * normalize(arm).x + y * normalize(arm).y;
+            float3 sum = 0;
+            float all_ = 0;
+            for (int k = -3; k <= 3; k++) {
+                float a = float(k) * 0.024, e = exp(-a * a * 330.0);
+                float4 h = f.viewProj * float4(normalize(-v + way * a), 0);
+                sum += e * float3(scene.sample(smooth, float2(h.x, -h.y) / max(h.w, 1e-3) * 0.5 + 0.5, level(k == 0 ? 1.5 : 2.5)).rgb);
+                all_ += e;
+            }
+            float k = film * held * 0.62 * g.info.y;                                 // for as long as it holds together the world swims in it
+            c = c * (1 - k) + sum / all_ * k * 1.06;
+            veil = mix(veil, 1.0, k);
+        }
+        float2 uv = in.position.xy * f.size.zw;
+        float3 haze = g.info.y > 0.5 ? float3(scene.sample(smooth, uv, level(6.0)).rgb) : airAt(in.world, -v, u, air, u.info.w) * 0.3;
+        float2 dirt = float2(grime.sample(tiled, mm / float2(1000, -500)).rg);
+        c += haze * (dirt.r * 0.05 + dirt.g * 0.07) * m.more.y;
+        if (which >= 0) {                                                    // breath on the inside, where the heater does not reach
+            float2 all_ = 1000 / float2(g.sheet[which].u.w, g.sheet[which].v.w), e = min(mm, all_ - mm);
+            float edge = min(e.x * (which == 0 ? 0.55 : 1.0), which == 0 ? all_.y - mm.y : e.y) + 26 * sin(mm.x * 0.021 + 1.3 * sin(mm.y * 0.017)) * sin(mm.y * 0.026 + 0.7);
+            float mist = g.info.z * smoothstep(105.0, 0.0, edge);
+            c = mix(c, c * 0.6 + haze * 0.75 + float3(0.0012, 0.0014, 0.0017), mist * 0.55);
+            veil += mist * 0.42 * (1 - veil);
+        }
+    } else c += airAt(in.world, -v, u, air, u.info.w) * (0.004 + 0.02 * film);
+    return half4(half3(fog(c, in.world, r, f)), half(saturate(veil)));
 }
 
 // ---------------------------------------------------------------- marks on the ground: a car's shadow, the pool of its lamps, the red of its brakes

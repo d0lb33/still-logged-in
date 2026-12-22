@@ -65,6 +65,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     var room = ""
     private(set) var clock: Float = 0
     private var stride_: Float = 0, bob: Float = 0, lean = SIMD2<Float>(), pace: Float = 0, foot = false
+    var torchScale: Float = 1, glowWay = V3(0.12, 0.1, 1)
     private var torchYaw: Float = 0, torchPitch: Float = 0, torchPower: Float = 0
     var zoom: Float = 1, zoomGoal: Float = 1
     private var turning: (yaw: Float, pitch: Float, left: Float)?
@@ -988,7 +989,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             let f = V3(sin(torchYaw) * cos(tilt), cos(torchYaw) * cos(tilt), sin(tilt)), r = V3(cos(torchYaw), -sin(torchYaw), 0)
             let from = s.eye + r * 0.17 - V3(0, 0, 0.24) + f * 0.08
             let to = simd_normalize(f * 3.2 - r * 0.14 + V3(0, 0, 0.18) + (r * sin(clock * 1.7) + V3(0, 0, cos(clock * 1.3))) * (0.012 + 0.03 * bob) * (settings.steady ? 0 : 1))
-            let power = 10.5 * torchPower * (1 - 0.72 * ear)
+            let power = 10.5 * torchScale * torchPower * (1 - 0.72 * ear)
             s.torch = (from, to, power)
             // Where the beam lands, roughly, so the room catches some of it back.
             var d: Float = 0.6
@@ -1000,7 +1001,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             }
             s.bounce = V4(from + to * max(0.5, d - 0.4), power * 0.13 / (d * d + 1.6) * 1.8)
         } else if let g = glow, g.power > 0.001 {
-            s.torch = (g.at + V3(0, 0, 0.03), simd_normalize(V3(0.12, 0.1, 1)), g.power * 5)
+            s.torch = (g.at + V3(0, 0, 0.03), simd_normalize(glowWay), g.power * 5)
             s.bounce = V4(g.at + V3(0, 0, 0.22), g.power)
         }
         return s

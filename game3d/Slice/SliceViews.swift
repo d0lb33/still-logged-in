@@ -34,11 +34,11 @@ struct SliceView: View {
         VStack(spacing: 8) {
             Spacer()
             if let c = slice.caption { Text(c).font(.footnote).foregroundStyle(Ink.cream.opacity(0.85)).padding(.horizontal, 10).padding(.vertical, 4).background(.black.opacity(0.5), in: Capsule()) }
-            if let q = slice.subtitle, slice.screen != .maya { Said(q: q) }
+            if let q = slice.subtitle ?? (slice.choices && !slice.showing ? slice.standing : nil), slice.screen != .maya { Said(q: q) }
             else if let h = slice.hint, slice.screen != .maya { Text(h).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.9)).shadow(color: .black, radius: 4).shadow(color: .black.opacity(0.8), radius: 10) }
         }
         .multilineTextAlignment(.center).frame(maxWidth: 520).padding(.horizontal, wide ? 150 : 28)
-        .padding(.bottom, slice.choices ? (wide ? 74 : 196) : city ? (wide ? 26 : 168) : 84)
+        .padding(.bottom, slice.choices ? (wide ? 142 : 400) : city ? (wide ? 26 : 168) : 84)
         .frame(maxWidth: .infinity)
         .offset(x: slice.screen == .jules && wide ? -130 : 0).padding(.bottom, slice.screen == .jules && !wide ? 330 : 0)
         .allowsHitTesting(false)
@@ -48,7 +48,7 @@ struct SliceView: View {
         VStack {
             HStack {
                 Spacer()
-                if !city { key("pause", "Pause") { slice.menu = true } }
+                if city { if slice.canPhone { key("iphone.gen1", "Phone") { slice.phone() }.padding(.trailing, wide ? 60 : 0).padding(.top, wide ? 0 : slice.s.beat == .after ? 122 : 62) } } else { key("pause", "Pause") { slice.menu = true } }
             }
             Spacer()
             HStack(alignment: .bottom, spacing: 12) {
@@ -57,7 +57,7 @@ struct SliceView: View {
                 if slice.line == .calling, slice.screen == .none {
                     key("phone.down.fill", "Hang up", Color(red: 0.72, green: 0.16, blue: 0.14)) { slice.hangUp() }
                 } else if slice.canCall, slice.s.beat == .marlow { key("phone.fill", "Call Maya", Color(red: 0.16, green: 0.46, blue: 0.25)) { slice.call() } }
-                if slice.canPhone { key("iphone.gen1", "Phone") { slice.phone() } }
+                if slice.canPhone, !city { key("iphone.gen1", "Phone") { slice.phone() } }
             }
             .padding(.bottom, city ? (wide ? 150 : 214) : 0)
         }
@@ -74,8 +74,8 @@ struct SliceView: View {
             Reply("Press") { slice.choose(.press) }
             Reply("Play it to him") { slice.choose(.play) }
         }
-        return Group { if wide { HStack(spacing: 10) { row } } else { VStack(spacing: 8) { row }.frame(width: 210) } }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, wide ? 10 : 22).transition(.opacity)
+        return Group { if wide { HStack(spacing: 8) { row }.frame(maxWidth: 456) } else { VStack(spacing: 8) { row }.frame(width: 210) } }      // clear of the wheel and of the pedals
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, wide ? 84 : 226).padding(.trailing, 6).transition(.opacity)
     }
 }
 
@@ -84,7 +84,7 @@ private struct Reply: View {
     init(_ t: String, _ g: @escaping () -> Void) { (text, go) = (t, g) }
     var body: some View {
         Button(action: go) {
-            Text(text).font(.system(.body, weight: .semibold)).foregroundStyle(Ink.cream).padding(.horizontal, 20).frame(maxWidth: 210, minHeight: 50)
+            Text(text).font(.system(.body, weight: .semibold)).foregroundStyle(Ink.cream).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 50)
                 .background(.black.opacity(0.62), in: Capsule()).overlay(Capsule().stroke(Ink.cream.opacity(0.4)))
         }
     }
@@ -196,12 +196,12 @@ private struct MayaPhone: View {
     let wide: Bool
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-            if slice.incoming { ringing } else if !slice.s.unlocked { Lock(slice: slice, wide: wide) } else if slice.page == .tape { Tape(slice: slice) } else { Notes(slice: slice) }
+            Color.black.opacity(slice.s.unlocked || slice.incoming ? 0.80 : 1).ignoresSafeArea()      // the room, or the city, stays there behind it
+            if slice.incoming { ringing } else if !slice.s.unlocked { Lock(slice: slice, wide: wide) } else if slice.page == .tape { Tape(slice: slice, wide: wide) } else { Notes(slice: slice) }
         }
         .foregroundStyle(Ink.text)
         .overlay(alignment: .topTrailing) {
-            if !slice.incoming { Button { slice.screen = .none } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 50, height: 50) }.accessibilityLabel("Put the phone down").padding(.trailing, 10) }
+            if !slice.incoming { Button { slice.screen = .none } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.cream).frame(width: 50, height: 50) }.accessibilityLabel("Put the phone down").padding(.trailing, 10) }
         }
         .accessibilityAction(.escape) { if !slice.incoming { slice.screen = .none } }
     }
@@ -223,19 +223,28 @@ private struct MayaPhone: View {
 private struct Lock: View {
     @ObservedObject var slice: Slice
     let wide: Bool
-    @State private var asking = false
+    @State private var asking = UserDefaults.standard.bool(forKey: "pad")
     var body: some View {
         ZStack {
-            GeometryReader { b in Fill(name: "birthday", side: 1200).frame(width: b.size.width, height: b.size.height).clipped().overlay(Color.black.opacity(asking ? 0.66 : 0.24)) }.ignoresSafeArea()
+            GeometryReader { b in
+                ZStack {
+                    if wide { Fill(name: "birthday", side: 400).frame(width: b.size.width, height: b.size.height).clipped().blur(radius: 40).overlay(Color.black.opacity(0.62)) }
+                    Fill(name: "birthday", side: 1200).frame(width: wide ? min(430, b.size.width) : b.size.width, height: wide ? 640 : b.size.height, alignment: .top).frame(height: b.size.height, alignment: .top).clipped()
+                }
+                .frame(width: b.size.width, height: b.size.height).overlay(Color.black.opacity(asking ? 0.66 : 0.16))
+            }.ignoresSafeArea()
             if asking { pad } else {
                 VStack(spacing: 10) {
                     Text("11:21").font(.system(size: 74, weight: .semibold, design: .rounded)).padding(.top, wide ? 4 : 60)
                     Spacer()
-                    notice("Jules 🐦", "\(max(4, 3 + slice.s.calls)) missed calls", "now")
-                    notice("Missed call", "No name", "11:00 PM")
+                    let two = Group {
+                        notice("Jules 🐦", "\(max(4, 3 + slice.s.calls)) missed calls", "now")
+                        notice("Missed call", "No name", "11:00 PM")
+                    }
+                    if wide { HStack(spacing: 10) { two } } else { two }
                     Text("Tap to unlock").font(.footnote).foregroundStyle(.white.opacity(0.85)).padding(.vertical, 14)
                 }
-                .padding(.horizontal, 22).frame(maxWidth: 420)
+                .padding(.horizontal, 22).frame(maxWidth: wide ? 640 : 420)
                 .contentShape(Rectangle()).onTapGesture { withAnimation { asking = true } }.accessibilityAction(named: "Unlock") { asking = true }
             }
         }
@@ -266,33 +275,38 @@ private struct Lock: View {
 
 private struct Tape: View {
     @ObservedObject var slice: Slice
+    let wide: Bool
     var body: some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 3) {
+        VStack(spacing: wide ? 8 : 14) {
+            VStack(spacing: 2) {
                 Text("The last reel").font(.system(.headline))
                 Text("1:58:11  •  Ended by incoming call").font(.footnote).foregroundStyle(Ink.dim)
             }
-            Spacer(minLength: 0)
+            if !wide { Spacer(minLength: 0) }
             Text(slice.maya.clock(slice.t)).font(.system(.title, design: .monospaced, weight: .medium)).monospacedDigit()
-            ReelWave(maya: slice.maya, t: slice.t).frame(maxHeight: 150)
+            ReelWave(maya: slice.maya, t: slice.t).frame(minHeight: 60, maxHeight: wide ? .infinity : 150)
             Group {
                 if let q = slice.subtitle { Said(q: q) } else if let l = slice.maya.line(at: slice.t), slice.playing { Said(q: .init(who: l.who, text: l.text)) } else if let h = slice.hint { Text(h).font(.callout).foregroundStyle(Ink.cream) } else { Color.clear }
             }
-            .multilineTextAlignment(.center).frame(minHeight: 56)
-            Spacer(minLength: 0)
-            Whole(maya: slice.maya, t: slice.t, move: { slice.seek($0) }, end: { slice.dropped() }).frame(height: 54)
+            .multilineTextAlignment(.center).frame(height: wide ? 44 : 60)
+            if !wide { Spacer(minLength: 0) }
+            Whole(maya: slice.maya, t: slice.t, move: { slice.seek($0) }, end: { slice.dropped() }).frame(height: wide ? 46 : 54)
                 .overlay(alignment: .trailing) { if slice.reach < slice.maya.length, slice.tapeOpen { GeometryReader { b in Rectangle().fill(.black.opacity(0.35)).frame(width: b.size.width * (1 - slice.reach / slice.maya.length)).frame(maxWidth: .infinity, alignment: .trailing) }.allowsHitTesting(false) } }
-            HStack(spacing: 34) {
-                Button { slice.jump(-1) } label: { Image(systemName: "backward.end.fill").frame(width: 50, height: 50) }.accessibilityLabel("The sound before")
-                Button { slice.tapeOpen ? slice.toggle() : slice.tryTape() } label: { Image(systemName: slice.playing ? "pause.fill" : "play.fill").font(.system(size: 28)).foregroundStyle(.black).frame(width: 70, height: 70).background(Ink.amber, in: Circle()) }.accessibilityLabel(slice.playing ? "Pause" : "Play")
-                Button { slice.jump(1) } label: { Image(systemName: "forward.end.fill").frame(width: 50, height: 50) }.accessibilityLabel("The next sound")
+            ZStack {
+                HStack(spacing: 34) {
+                    Button { slice.jump(-1) } label: { Image(systemName: "backward.end.fill").frame(width: 50, height: 50) }.accessibilityLabel("The sound before")
+                    Button { slice.tapeOpen ? slice.toggle() : slice.tryTape() } label: { Image(systemName: slice.playing ? "pause.fill" : "play.fill").font(.system(size: 26)).foregroundStyle(.black).frame(width: wide ? 60 : 70, height: wide ? 60 : 70).background(Ink.amber, in: Circle()) }.accessibilityLabel(slice.playing ? "Pause" : "Play")
+                    Button { slice.jump(1) } label: { Image(systemName: "forward.end.fill").frame(width: 50, height: 50) }.accessibilityLabel("The next sound")
+                }
+                .font(.system(size: 20))
+                if wide { messages.frame(maxWidth: .infinity, alignment: .trailing) }
             }
-            .font(.system(size: 20))
-            Button("Messages") { slice.page = .messages }.font(.system(.footnote, weight: .semibold)).foregroundStyle(Ink.amber).frame(minHeight: 44)
+            if !wide { messages }
         }
-        .padding(.horizontal, 22).padding(.vertical, 12).frame(maxWidth: 620)
+        .padding(.horizontal, 22).padding(.vertical, wide ? 6 : 12).frame(maxWidth: 640)
         .onReceive(NotificationCenter.default.publisher(for: .nextSound)) { slice.jump($0.object as? Int ?? 1) }
     }
+    private var messages: some View { Button("Messages") { slice.page = .messages }.font(.system(.footnote, weight: .semibold)).foregroundStyle(Ink.amber).frame(minHeight: 44) }
 }
 
 /// The parts of her phone that matter tonight.

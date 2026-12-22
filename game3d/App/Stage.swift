@@ -70,6 +70,10 @@ import simd
                     link?.invalidate()
                     await Tour(stage: self, game: g, device: device, folder: folder).runCity()
                 }
+                if let folder = UserDefaults.standard.string(forKey: "storyTour") {
+                    link?.invalidate()
+                    await Tour(stage: self, game: g, device: device, folder: folder).runStory()
+                }
                 if UserDefaults.standard.bool(forKey: "city") { enterCity() } else if let debug {
                     store.send(.start)
                     for q in story.story.questions.prefix(UserDefaults.standard.integer(forKey: "solved")) {

@@ -108,9 +108,12 @@ def taps(x, *echo):
 def wet(x, kind, k, tail=1.2): y = np.pad(x, (0, int(tail * SR))); return y * (1 - k) + k * signal.fftconvolve(y, S.room(kind)[0])[:len(y)]
 
 
+OPUS = next((f for f in ("/opt/homebrew/bin/ffmpeg", "ffmpeg") if Path(f).exists() or f == "ffmpeg"))      # the other one here cannot write opus
+
+
 def codec(x, rate="8k"):
     """Through a real speech codec and back, the way a phone does it."""
-    e = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "pipe:0", "-ar", "8000", "-c:a", "libopus", "-b:a", rate, "-application", "voip", "-f", "ogg", "pipe:1"], input=np.asarray(x, np.float32).tobytes(), capture_output=True, check=True).stdout
+    e = subprocess.run([OPUS, "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "pipe:0", "-ar", "8000", "-c:a", "libopus", "-b:a", rate, "-application", "voip", "-f", "ogg", "pipe:1"], input=np.asarray(x, np.float32).tobytes(), capture_output=True, check=True).stdout
     y = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], input=e, capture_output=True, check=True).stdout, np.float32); return np.pad(y, (0, max(0, len(x) - len(y))))[:len(x)]
 
 

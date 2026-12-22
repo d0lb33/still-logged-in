@@ -52,6 +52,7 @@ import simd
         hud.nearCar = roam.nearCar
         hud.car = roam.way == .walking ? SIMD2(roam.car.position.x, roam.car.position.y) : nil
         let w = hud.tick(dt, position: position, heading: heading, speed: roam.car.speed)
+        hud.drive.fixedView = roam.own
         roam.hands = .init(steer: w.steer, throttle: w.throttle, brake: w.brake, handbrake: w.handbrake, walk: thumbs.walk, look: roam.way == .driving ? w.look : thumbs.look)
         roam.update(dt)
         if onFoot != (roam.way == .walking) { onFoot = roam.way == .walking }
@@ -120,7 +121,7 @@ struct CityScreen: View {
                 Button { stage.enterMarlow() } label: {
                     Text("Go inside").font(.system(.title3, weight: .semibold)).foregroundStyle(Ink.black).padding(.horizontal, 30).frame(minHeight: 54).background(Ink.cream, in: Capsule())
                 }
-                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 24).transition(.opacity)
+                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, story ? 72 : 24).transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: still ? 0 : 0.5), value: city.found)

@@ -2,7 +2,7 @@
 # tools/tour.sh [city]   the app photographs its own screens, onto one page: build/live/tour.png
 cd "$(dirname "$0")/.."
 rm -rf build/tour
-build/derived-mac/Build/Products/Release-maccatalyst/StillLoggedIn.app/Contents/MacOS/StillLoggedIn -newCity YES $([ "$1" = city ] && echo -cityTour || echo -tour) "$PWD/build/tour" > build/tour.log 2>&1
+build/derived-mac/Build/Products/Release-maccatalyst/StillLoggedIn.app/Contents/MacOS/StillLoggedIn -newCity YES $([ "$1" = city ] && echo -cityTour || { [ "$1" = story ] && echo -storyTour || echo -tour; }) "$PWD/build/tour" "${@:2}" > build/tour.log 2>&1
 /opt/miniconda3/bin/python3 - <<'P'
 import glob
 from PIL import Image, ImageDraw
