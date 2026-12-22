@@ -242,7 +242,8 @@ extension Tour {
             if UserDefaults.standard.bool(forKey: "sights") {                         // -sights YES: the horn, then past every place he has something to say about
                 await until("quiet", 60) { s.quiet }; r.horn = true; await pass(0.4); r.horn = false; await until("he says so", 6) { s.subtitle?.who == "Sam" }; print("horn:", s.subtitle?.text ?? "nothing"); await snap("horn")
                 let talked = clock + 420                                            // everything else he has to say first
-                while clock < talked, s.s.done.count < 3 || !s.quiet { if s.choices { s.choose(.go) }; if s.hint?.hasPrefix("There is something") == true, !s.s.heard.contains("seven") { s.playSeven(); await pass(14) }; await tick() }
+                var asked = 0
+                while clock < talked, s.s.done.count < Slice.Statement.allCases.count || !s.quiet { if s.choices { asked += 1; if asked == 3 { s.choose(.play); await pass(0.4); s.show(.speakers) } else { s.choose(asked == 4 ? .press : .go) } }; await tick() }
                 print("talked out:", s.s.done.count, "quiet", s.quiet, "beat", s.s.beat)
                 for (id, p, far, name) in Slice.sights {
                     var seen = false
