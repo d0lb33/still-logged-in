@@ -22,6 +22,7 @@ import simd
         roam.rig.view = o["view"] == "cabin" ? .cabin : o["view"] == "bonnet" ? .bonnet : .chase
         roam.begin()
         if let p = pair("from") { roam.travel(to: p) }
+        if let p = pair("stand") { roam.stand(p, facing: Float(o["turn"] ?? "0")!) }
         let to = pair("to")
         var path = to.map { way(roam.plan, SIMD2(roam.car.position.x, roam.car.position.y), $0) } ?? []
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
@@ -72,7 +73,7 @@ import simd
                     shot.eye = p + SIMD3(cos(along) * far, sin(along) * far, high); shot.yaw = atan2(p.x - shot.eye.x, p.y - shot.eye.y); shot.pitch = atan2(aim - high, far); shot.roll = 0; shot.fov = 45
                 }
                 // folk=1: a portrait of one passer-by after another; cars=1: of the vehicles
-                if o["folk"] != nil { let q = roam.traffic.walkers.sorted { ($0.figure, $0.id) < ($1.figure, $1.id) }; if !q.isEmpty { let w = q[(n * 2) % q.count]; portrait(w.at, w.heading + 0.5, 2.9, 1.45, 0.95); print("  figure", w.figure, w.state, w.speed) } }
+                if o["folk"] != nil { let q = roam.traffic.walkers.sorted { ($0.figure, $0.id) < ($1.figure, $1.id) }; if !q.isEmpty { let w = q[(n * 2) % q.count]; portrait(w.at, w.heading + 0.5, 2.9, 1.45, 0.95); print("  figure", w.figure, w.state, w.speed, "heading", w.heading) } }
                 if o["cars"] != nil { let q = roam.traffic.autos.sorted { ($0.kind.rawValue, $0.id) < ($1.kind.rawValue, $1.id) }; if !q.isEmpty { let c = q[n % q.count]; portrait(SIMD3(c.at.x, c.at.y, c.z), atan2(c.ahead.y, c.ahead.x) + (n % 2 == 0 ? 0.6 : 2.5), 6.4, 1.5, 0.7); print("  ", c.kind) } }
                 if let e = o["eye"]?.split(separator: ",").compactMap({ Float($0) }), e.count > 4 { shot.eye = SIMD3(e[0], e[1], e[2]); shot.yaw = e[3]; shot.pitch = e[4]; shot.roll = 0 }
                 if o["folk"] != nil || o["cars"] != nil || o["eye"] != nil { roam.city.inCar = false }

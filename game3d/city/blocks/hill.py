@@ -167,17 +167,19 @@ for i in range(len(q) - 1):
         s.add("Hill signs", [(xa, q[i + 1][0], q[i + 1][1]), (xb, q[i + 1][0], q[i + 1][1]), (xb, q[i][0], q[i][1]), (xa, q[i][0], q[i][1])], ((0, 1, 2, 3),), uv=((uu[0], vv(a1)), (uu[1], vv(a1)), (uu[1], vv(a0)), (uu[0], vv(a0))))
 # where the water comes out: a wall under the promenade with three arches
 y0 = slope_y(TOP - 0.55) - 0.25; holes = [(CX + d - 0.85, CX + d + 0.85, 7.35, 8.15, 0.45) for d in (-2.2, 0, 2.2)]
-s.wall("Dam stone", CX - 6.7, CX + 6.7, 6.6, TOP, holes, y0)
+s.wall("Dam stone", CX - 4.05, CX + 4.05, 6.6, TOP, holes, y0)              # only between the stairs: they climb past it to the promenade
 for a, c, z0, z1, e in holes:
     s.reveal("Dam stone", F._outline(a, c, z0, z1 + e, e), y0, y0 + 1.1); s.box("Paint dark", a, c, y0 + 1.1, y0 + 1.15, z0, z1 + e, "klrtb")
     s.arch("Dressed stone", F._over(a, c, z1 + e, e), 0.22, y0 - 0.05, y0 + 0.02)
-s.box("Dressed stone", CX - 6.7, CX + 6.7, y0 - 0.07, 269.3, TOP - 0.13, TOP + 0.005, "bk")
+s.box("Dressed stone", CX - 4.05, CX + 4.05, y0 - 0.07, 269.3, TOP - 0.13, TOP + 0.005, "bk")
 for d in (-1, 1):                                                   # stairs beside the water
     for off, w in ((3.8, 0.62), (6.55, 0.62)):
         x = CX + d * off; p = line([(x, y0 + 0.25), (x, 257.4)], 1.0); climb(s, p, 1.0, w, "Dam stone", over=0.07, ch=0.14, deep=1.6)
         pier(s, x, 257.0, height(x, 257.0) + G, 0.86, 1.45, ball=True)
     p = line([(CX + d * 5.17, 256.6), (CX + d * 5.17, 269.2)], 0.25); print("stairs", H.steps(s, p, 2.15, rise=0.165))
-    s.box("Dressed stone", CX + d * 5.17 - 1.05, CX + d * 5.17 + 1.05, 267.4, 269.3, TOP - 0.3, TOP + 0.02, "bk")
+    for y in np.arange(266.6, 269.7, 0.62):                          # the last few paces are flags laid to the slope
+        x = CX + d * 5.17; za, zb = (height(x, e) + G + 0.03 for e in (y, y + 0.605)); xa, xb = x - 1.07, x + 1.07
+        s.quad("Dressed stone", (xa, y, za), (xb, y, za), (xb, y + 0.605, zb), (xa, y + 0.605, zb)); s.quad("Dressed stone", (xa, y, za - 0.3), (xb, y, za - 0.3), (xb, y, za), (xa, y, za))
 works(s.flush("Dam"))
 s = Soup(6)
 para = [ell(0.945, t) for t in np.arange(192, 349, 1.6)]
@@ -191,18 +193,18 @@ for i, p in enumerate(pieces):
     if i != 1:
         for q in p[6:-6:7]:
             pier(s, *q, TOP, 0.52, 1.02)
-# the basin
-pool = [(CX + 5.4 * math.cos(a), 257.0 + 5.2 * math.sin(a)) for a in np.linspace(math.pi * 1.02, math.pi * 1.98, 15)]
+# the basin: no wider than the water, for the stairs come down on either side of it
+pool = [(CX + 3.55 * math.cos(a), 257.0 + 4.6 * math.sin(a)) for a in np.linspace(math.pi * 1.02, math.pi * 1.98, 15)]
 climb(s, pool, 0.55, 0.46, "Dam stone", over=0.08, ch=0.13)
 z = 0.78; s.add("Reservoir water", [(x, y, z) for x, y in pool] + [(CX, 257.6, z)], [(i, i + 1, len(pool), -1) for i in range(len(pool) - 1)])
 s.add("Reservoir water", [(CX - 3.5, 256.9, z), (CX + 3.5, 256.9, z), (CX + 3.5, 258.6, z), (CX - 3.5, 258.6, z)], ((0, 1, 2, 3),))
 for d in (-1, 1):                                                   # floods let into the basin's edge
-    x, y = CX + d * 2.6, 253.0
+    x, y = CX + d * 2.0, 253.2
     s.box("Iron", x - 0.16, x + 0.16, y - 0.12, y + 0.12, 0.8, 1.06, "b")
     light("spot", (x, y + 0.3, 1.15), (0.80, 0.93, 1.0), 900, "night", 0.12, aim=(CX + d * 1.0, 264.5, 5.6), angle=74, blend=0.9, name="Flood")
 glow("Cold flood", (0.80, 0.93, 1.0), 12, "night")
 for d in (-1, 1):
-    x, y = CX + d * 2.6, 253.12; s.add("Cold flood", [(x - 0.12, y + 0.004, 0.84), (x + 0.12, y + 0.004, 0.84), (x + 0.12, y + 0.004, 1.02), (x - 0.12, y + 0.004, 1.02)], ((1, 0, 3, 2),))
+    x, y = CX + d * 2.0, 253.32; s.add("Cold flood", [(x - 0.12, y + 0.004, 0.84), (x + 0.12, y + 0.004, 0.84), (x + 0.12, y + 0.004, 1.02), (x - 0.12, y + 0.004, 1.02)], ((1, 0, 3, 2),))
 
 # ---------------------------------------------------------------- the valve tower
 TX, TY = CX, 283.0

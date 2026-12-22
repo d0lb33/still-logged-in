@@ -36,6 +36,7 @@ struct Body {
 }
 
 /// Somebody on the pavement.
+/// yaw: anticlockwise, for a figure that is modelled looking along -Y.
 struct Folk { var figure: Int, at: V3, yaw: Float, walked: Float, still: Float, time: Float }
 private struct FolkU { var at: V4, frame: V4, lamp: SIMD4<UInt32> }
 private struct Person { let buffer: MTLBuffer, points: Int, triangles: Int, stride: Float, look: Int, mesh: Int, lite: [(MTLBuffer, Int)] }

@@ -487,8 +487,9 @@ W.far_shore(-440, -85, seed=8, lights=52)
 for pts in (((-190, -24.05), (-186, -24.05)), ((-166, -24.05), (-158, -24.05)), ((-126, -24.05), (-121, -24.05)), ((-100, -24.05), (-90, -24.05))):
     S.puddle_leaves(list(pts), int(pts[0][0]) % 7)
 sound("ferry_sign", (CX, FY - 1.3, 9), "loop_neon", 0.45); sound("ferry_sea", (CX - 6, -58, -1), "loop_harbour", 0.9); sound("ferry_light", (LX, LY - 3, -1), "loop_harbour", 0.6)
-import city as _city  # noqa: E402
-_city._probes()
+# the engine takes six round pictures a block at most: three along the road, then the hall, the terrace and the pontoon
+for px, half in ((-184.0, 26.0), (-134.0, 26.0), (-84.0, 26.0)):
+    probe((px, -19.5, 1.5), (px - half, -43.5, 0.0), (px + half, 4.5, 14.0))
 probe((CX, -32.7, 1.75), (HX0, BY, G), (HX1, FY, 3.4)); probe((CX, -40.2, 1.8), (CX - 20, -56, G), (CX + 20, BY, 14)); probe((CX - 8, -67.6, 1.8), (CX - 30, -80, G), (CX + 14, -56, 12))
 done("Ferry")
 W.report()

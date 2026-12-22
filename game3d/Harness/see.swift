@@ -31,7 +31,7 @@ struct Block {
         func buffer(_ a: [UInt32]) -> MTLBuffer { a.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: max(16, $0.count), options: .storageModeShared)! } }
         var blocks: [Block] = [], base = 0
         for b in plan.blocks where city.file.tiles.contains(b.name) {
-            let r = try Room(b.name, sort: .tile, shelf: city.shelf, maker: renderer.maker)
+            guard let r = try? Room(b.name, sort: .tile, shelf: city.shelf, maker: renderer.maker) else { print("block", b.name, "would not open; left out"); continue }
             let n = r.file.parts.count, all = r.file.parts.reduce(0) { $0 + $1.count }
             let idx = (r.mesh.contents() + r.vertices * 28).bindMemory(to: UInt32.self, capacity: all)
             var list: [UInt32] = [], part: [UInt32] = [], wall: [UInt32] = [], lo = V3(repeating: .infinity), hi = -lo

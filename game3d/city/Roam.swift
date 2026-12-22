@@ -8,7 +8,7 @@ final class Roam {
     /// What the hands do: at the wheel, or on foot.
     struct Hands { var steer: Float = 0, throttle: Float = 0, brake: Float = 0, handbrake: Float = 0, walk = P2(), look = P2() }
     struct Options { var steady = false, look: Float = 1, bright: Float = 1 }
-    private struct Saved: Codable { var car: [Float], yaw: Float, at: [Float], turn: Float, way: Way, view: Int, visited: [String] }
+    private struct Saved: Codable { var car: [Float], yaw: Float, at: [Float], turn: Float, way: Way, view: Int, visited: [String], shoulder: Bool? }
 
     let plan: CityPlan, ground: CityGround, city: City, renderer: Renderer
     let car: Car, rig = Rig(), traffic: Traffic
@@ -24,6 +24,10 @@ final class Roam {
     private(set) var at = P2(), yaw: Float = 0
     private var pitch: Float = 0, pace = P2(), high: Float = 0, stride: Float = 0, foot = false, bob: Float = 0
     static let eyeHeight: Float = 1.60
+    /// On foot you see Jules from behind, or look out of their eyes.
+    private(set) var shoulder = true
+    private static let arm: Float = 2.7, me2 = 1                       // how far back the eye is; which figure stands in for Jules
+    private var arm: Float = 2.7, front: Float = 0, walked: Float = 0, rest: Float = 1
 
     // from one to the other
     private struct Lens { var eye = V3(), yaw: Float = 0, pitch: Float = 0, roll: Float = 0, fov: Float = 60 }
@@ -78,7 +82,10 @@ final class Roam {
 
     private static var voices: (of: SoundStage, car: CarVoice, traffic: PassingCars)?
     /// Behind the car, from the bonnet, from the seat.
-    func look() { rig.view = Rig.View(rawValue: rig.view.rawValue + 1) ?? .chase; rig.reset() }
+    func look() {
+        if way == .walking { shoulder.toggle(); arm = shoulder ? 0.4 : Self.arm; return }
+        rig.view = Rig.View(rawValue: rig.view.rawValue + 1) ?? .chase; rig.reset()
+    }
     /// The city is being put away.
     func close() { closed = true; hall = nil; sound = nil }
     private var closed = false
@@ -99,20 +106,23 @@ final class Roam {
             visited = Set(s.visited)
             rig.view = Rig.View(rawValue: s.view) ?? .chase
             car.put(V3(s.car[0], s.car[1], s.car[2]), yaw: s.yaw, on: ground)
-            at = P2(s.at[0], s.at[1]); yaw = s.turn; way = s.way
+            at = P2(s.at[0], s.at[1]); yaw = s.turn; way = s.way; shoulder = s.shoulder ?? true
         } else {
+            // On foot at the lookout, with all of the city below and the car behind.
             park(near: P2(-95.9, 389.3))
-            way = .driving
+            at = P2(-86, 362.5); yaw = atan2(P2(0, 0).x - at.x, -at.y)
+            way = .walking
         }
         arrive()
     }
     func keep() -> Data? {
         let p = car.position
-        return try? JSONEncoder().encode(Saved(car: [p.x, p.y, p.z], yaw: car.yaw, at: [at.x, at.y], turn: yaw, way: way, view: rig.view.rawValue, visited: visited.sorted()))
+        return try? JSONEncoder().encode(Saved(car: [p.x, p.y, p.z], yaw: car.yaw, at: [at.x, at.y], turn: yaw, way: way, view: rig.view.rawValue, visited: visited.sorted(), shoulder: shoulder))
     }
     private func arrive() {
         car.occupied = way == .driving
         if way == .driving { voice?.running = true; rig.reset() } else { high = ground.height(at) }
+        front = yaw; arm = Self.arm
         blend = 1; door = 0; black = 1; blackGoal = 0; last = V3(repeating: .nan)
         aim(0.001)
         city.stream(lens.eye)
@@ -149,6 +159,8 @@ final class Roam {
         park(near: p)
         arrive()
     }
+    /// On foot at a place, the car left where it is.
+    func stand(_ p: P2, facing: Float) { way = .walking; at = p; yaw = facing; arrive() }
     func fade(_ dark: Bool) { blackGoal = dark ? 1 : 0 }
 
     // MARK: getting in and out
@@ -178,7 +190,7 @@ final class Roam {
         for x in [Float(1.42), -1.42] { for y in [Float(0.2), 0.9, -0.6] where out == nil { let q = car.matrix * V4(x, y, 0, 1), p = P2(q.x, q.y); if ground.clear(p).distance > 0.34 { out = p } } }
         at = out ?? seatDoor
         high = ground.height(at)
-        yaw = car.yaw; pitch = -0.02; pace = .zero
+        yaw = car.yaw; pitch = shoulder ? -0.10 : -0.02; pace = .zero; front = yaw; rest = 1; arm = Self.arm
         way = .walking
         car.occupied = false
         horn = false
@@ -189,6 +201,7 @@ final class Roam {
     // MARK: each frame
 
     private var lens = Lens()
+    private static func wrap(_ a: Float) -> Float { a - 2 * .pi * ((a + .pi) / (2 * .pi)).rounded(.down) }
     private func ahead(_ l: Lens) -> V3 { V3(sin(l.yaw) * cos(l.pitch), cos(l.yaw) * cos(l.pitch), sin(l.pitch)) }
     private var mine: Solid { Solid(id: -1, at: car.position, yaw: car.yaw, half: car.spec.body / 2, velocity: car.velocity, spin: car.yawRate, mass: car.spec.mass) }
 
@@ -287,12 +300,12 @@ final class Roam {
 
     private func walk(_ dt: Float) {
         let s = options.look
-        yaw += hands.look.x * s; pitch = simd_clamp(pitch + hands.look.y * s, -1.35, 1.35)
+        yaw += hands.look.x * s; pitch = simd_clamp(pitch + hands.look.y * s, shoulder ? -0.75 : -1.35, shoulder ? 0.85 : 1.35)
         let stick = simd_length(hands.walk) > 1 ? simd_normalize(hands.walk) : hands.walk, l = simd_length(stick)
         // Half way is a walk. All the way is a run.
         let speed: Float = l < 0.05 ? 0 : 1.75 * min(1, l / 0.7) + 2.3 * simd_smoothstep(0.86, 1.0, l)
         let f = P2(sin(yaw), cos(yaw)), r = P2(cos(yaw), -sin(yaw))
-        let want = l < 0.05 ? P2() : (f * stick.y + r * stick.x) / l * speed * (stick.y < -0.2 ? 0.7 : 1)
+        let want = l < 0.05 ? P2() : (f * stick.y + r * stick.x) / l * speed * (stick.y < -0.2 && !shoulder ? 0.7 : 1)
         pace += (want - pace) * min(1, dt * (l < 0.05 ? 11 : 7))
         guard blend > 0.6 else { return }
         var p = at
@@ -320,6 +333,10 @@ final class Roam {
         high += (h - high) * min(1, dt * 12)
         if abs(h - high) > 0.6 { high = h }
         stride += gone
+        // The body turns to where it is going; the eye may look elsewhere.
+        if simd_length(pace) > 0.25 { front += Self.wrap(atan2(pace.x, pace.y) - front) * min(1, dt * 9) }
+        walked += gone
+        rest = simd_clamp(rest + (gone / dt > 0.2 ? -dt : dt) * 4, 0, 1)
         let v = gone / dt, long: Float = 0.62 + 0.13 * max(0, v - 1.4)
         bob += ((v > 0.3 ? 1 : 0) - bob) * min(1, dt * 6)
         if stride > long {
@@ -340,6 +357,16 @@ final class Roam {
         return a < b ? p + v * (x < 0 ? -a : a) : p + u * (y < 0 ? -b : b)
     }
 
+    private func along(_ far: Float) -> [Float] { (1...max(1, Int(far / 0.25))).map { Float($0) * 0.25 } }
+    /// How far a lens can go this way before a wall. A post does not count.
+    private func room(_ from: V3, _ way: V3, _ long: Float) -> Float {
+        var t: Float = 0, hit: Float?
+        while t < long {
+            t = min(long, t + 0.1)
+            if ground.clear(P2(from.x + way.x * t, from.y + way.y * t)).distance < 0.16 { if hit == nil { hit = t }; if t - hit! > 0.4 || t >= long { return max(0, hit! - 0.12) } } else { hit = nil }
+        }
+        return long
+    }
     private func aim(_ dt: Float) {
         let tall = aspect < 1
         var l = Lens()
@@ -353,6 +380,19 @@ final class Roam {
             l.eye = V3(at.x + cos(yaw) * sin(t) * 0.018 * k, at.y - sin(yaw) * sin(t) * 0.018 * k, high + Self.eyeHeight - abs(cos(t)) * 0.03 * k)
             l.yaw = yaw; l.pitch = pitch; l.fov = tall ? 60 : 58
             l.roll = sin(t) * 0.0035 * k
+            if shoulder {
+                // Over the right shoulder, drawn in where a wall or a car stands behind.
+                let up = V3(at.x, at.y, high + 1.46), to = ahead(l), side = V3(cos(yaw), -sin(yaw), 0)
+                let over = min(0.42, room(up, side, 0.7) - 0.2), hub = up + side * max(0, over)
+                var free = room(hub, -simd_normalize(V3(to.x, to.y, 0)), Self.arm + (tall ? 0.7 : 0))
+                for s in [mine] + traffic.autos.filter({ simd_distance_squared($0.at, at) < 80 }).map({ traffic.solid($0) }) {
+                    for q in along(free) where off(P2(hub.x - to.x * q, hub.y - to.y * q), s, 0.2) != P2(hub.x - to.x * q, hub.y - to.y * q) && hub.z - to.z * q < s.at.z + s.half.z + 0.4 { free = min(free, max(0.35, q - 0.15)); break }
+                }
+                arm += (free - arm) * min(1, dt * (free < arm ? 30 : 2.5))
+                l.eye = hub - to * arm
+                l.eye.z = max(l.eye.z, ground.height(P2(l.eye.x, l.eye.y)) + 0.3)
+                l.roll = 0; l.fov = tall ? 62 : 55
+            }
         }
         if blend < 1 {
             let k = blend * blend * (3 - 2 * blend)
@@ -491,7 +531,12 @@ final class Roam {
         city.wind = V4(moved, 1)
 for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed > 0.15 ? 0 : 1)) + (w.speed > 0.15 ? -dt : dt) * 3.5)) }
         if still.count > 200 { still = still.filter { k, _ in traffic.walkers.contains { $0.id == k } } }
-        city.folk = traffic.walkers.map { w in Folk(figure: w.figure, at: w.at, yaw: w.yaw, walked: w.walked, still: still[w.id] ?? 0, time: clock + Float(w.id % 97) * 1.7) }
+        city.folk = traffic.walkers.map { w in Folk(figure: w.figure, at: w.at, yaw: .pi - w.yaw, walked: w.walked, still: still[w.id] ?? 0, time: clock + Float(w.id % 97) * 1.7) } + (me.map { [$0] } ?? [])
+    }
+    /// Jules, whenever they are out of the car and the eye is far enough back to see them.
+    private var me: Folk? {
+        let seen = way == .walking && shoulder && simd_distance(P2(lens.eye.x, lens.eye.y), at) > 0.62 && (blend >= 1 || blend > 0.35)
+        return seen ? Folk(figure: Self.me2, at: V3(at.x, at.y, high), yaw: .pi - front, walked: walked, still: rest, time: clock) : nil
     }
     private var still: [Int: Float] = [:]
     static let sweep: Float = -.pi / 2, dial: Float = -.pi * 1.5

@@ -8,6 +8,7 @@ import simd
     @Published var map = false
     @Published var menu = false
     @Published private(set) var door = false                 // at the Marlow, and it opens
+    @Published private(set) var onFoot = false
     @Published private(set) var found: CityPlace?            // just reached for the first time
     @Published private(set) var visited: Set<String>
     private var foundLeft: Float = 0, saveIn: Float = 5, quiet = false
@@ -52,6 +53,7 @@ import simd
         let w = hud.tick(dt, position: position, heading: heading, speed: roam.car.speed)
         roam.hands = .init(steer: w.steer, throttle: w.throttle, brake: w.brake, handbrake: w.handbrake, walk: thumbs.walk, look: roam.way == .driving ? w.look : thumbs.look)
         roam.update(dt)
+        if onFoot != (roam.way == .walking) { onFoot = roam.way == .walking }
         if door != roam.atTheMarlow { door = roam.atTheMarlow }
         if foundLeft > 0 { foundLeft -= dt; if foundLeft <= 0 { found = nil } }
         saveIn -= dt
@@ -89,6 +91,16 @@ struct CityScreen: View {
                         Image(systemName: "pause").font(.system(size: 18, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).frame(width: 50, height: 50).background(.black.opacity(0.38), in: Circle())
                     }
                     .accessibilityLabel("Pause")
+                }
+                if city.onFoot {
+                    HStack {
+                        Spacer()
+                        Button { city.roam.look() } label: {
+                            Image(systemName: "video").font(.system(size: 17, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).frame(width: 50, height: 50).background(.black.opacity(0.38), in: Circle())
+                        }
+                        .accessibilityLabel("Change the view").accessibilityHint("From behind, or through your own eyes")
+                    }
+                    .padding(.top, 8).transition(.opacity)
                 }
                 Spacer()
             }
