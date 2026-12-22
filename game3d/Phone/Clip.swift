@@ -13,10 +13,13 @@ import SwiftUI
     private var timer: Timer?
     private weak var store: CaseStore?
 
+    /// How loud evidence plays, 0 to 1. The game's own volume setting can set this.
+    static var volume: Float = 1
+
     static func exists(_ id: String) -> Bool { url(id) != nil }
     private static func url(_ id: String) -> URL? {
-        // Only the records that own a recording. A picture or a sound effect may share a record's name.
-        ["mp3", "m4a", "wav"].lazy.compactMap { PhoneFiles.url(id, $0) }.first
+        // Only the story's own. One of the game's effects may share a record's name.
+        PhoneFiles.story(id, "mp3")
     }
 
     init(_ id: String, store: CaseStore) {
@@ -28,7 +31,7 @@ import SwiftUI
             player.delegate = self
             self.player = player
             length = player.duration
-        } else if let bars = store.story.waves[id] { length = Double(bars.count) / 10 }
+        } else if let bars = store.story.waves?[id] { length = Double(bars.count) / 10 }
     }
 
     func toggle() { playing ? pause() : play() }
@@ -36,6 +39,7 @@ import SwiftUI
     func play() {
         guard let player, !playing else { return }
         if time > length - 0.05 { player.currentTime = 0 }
+        player.volume = Self.volume
         player.play()
         playing = true
         store?.events.send(.listening(true))
@@ -69,19 +73,10 @@ import SwiftUI
         }
     }
 
-    // MARK: What is heard when
-
-    /// The moment each described sound begins in the real clip, read off the recorded waveform. Words are the record's own.
-    static let marks: [String: [(at: Double, words: String)]] = [
-        "take": [(0.2, "A spoon skitters across tile."), (1.1, "A cat meows twice."), (3.1, "Maya snorts.")],
-        "ovation": [(0.2, "A metallic clatter."), (1.2, "Two high little mews."), (3.0, "A snort.")],
-        "rain": [(0.0, "Rain gets loud."), (1.0, "Shattering glass."), (1.9, "In the alley, a horn plays the first five notes of Happy Birthday.")],
-        "van": [(0.0, "Rain."), (1.0, "Glass goes."), (1.9, "Five notes of Happy Birthday.")],
-    ]
     /// The words being heard now.
     var lit: [String] {
         guard playing || (time > 0 && time < length) else { return [] }
-        return (Self.marks[id] ?? []).last { $0.at <= time }.map { [$0.words] } ?? []
+        return (store?.pack.phone.marks[id] ?? []).last { $0.at <= time }.map { [$0.words] } ?? []
     }
 }
 
@@ -99,13 +94,13 @@ struct Wave: View {
         GeometryReader { box in
             let done = clip.length > 0 ? clip.time / clip.length : 0
             Canvas { g, size in
-                let step = size.width / CGFloat(bars.count), w = max(1.6, step * 0.52)
+                let edge: CGFloat = 4, step = (size.width - edge * 2) / CGFloat(bars.count), w = max(1.6, step * 0.52)
                 for (i, v) in bars.enumerated() {
-                    let h = max(w, size.height * 0.92 * v / 100), x = step * (CGFloat(i) + 0.5)
+                    let h = max(w, size.height * 0.92 * v / 100), x = edge + step * (CGFloat(i) + 0.5)
                     let bar = CGRect(x: x - w / 2, y: (size.height - h) / 2, width: w, height: h)
                     g.fill(Path(roundedRect: bar, cornerRadius: w / 2), with: .color(Double(i) / Double(bars.count) < done ? tint : rest))
                 }
-                let x = min(size.width - 1, max(1, size.width * done))
+                let x = edge + (size.width - edge * 2) * done
                 g.fill(Path(CGRect(x: x - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(tint))
                 g.fill(Path(ellipseIn: CGRect(x: x - 4, y: -4, width: 8, height: 8)), with: .color(tint))
             }

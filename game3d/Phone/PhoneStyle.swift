@@ -11,7 +11,7 @@ enum Ink {
     static let black = hex(0x070609), plum = hex(0x171119), raised = hex(0x241B26), line = hex(0xF3E3C6, 0.13)
     static let cream = hex(0xEFE1C6), soft = hex(0xB9ABA6), amber = hex(0xE3A857), rust = hex(0xE08A68)
     /// Dark brown writing on paper.
-    static let pen = hex(0x2A1C16), faded = hex(0x5A4536)
+    static let pen = hex(0x1F130E), faded = hex(0x463328)
     // Inside the phone.
     static let text = hex(0xECEAEF), dim = hex(0x9C99A5), rule = hex(0xFFFFFF, 0.10), panel = hex(0x1B1A1F)
 }
@@ -47,9 +47,9 @@ enum Art {
 
     /// A picture no larger than it needs to be. The first look decodes it, after that it is instant.
     static func image(_ name: String, max side: CGFloat = 1600) -> UIImage {
-        let key = "\(name)@\(Int(side))" as NSString
+        let key = "\(PhoneFiles.pack?.lastPathComponent ?? "")/\(name)@\(Int(side))" as NSString
         if let hit = cache.object(forKey: key) { return hit }
-        guard let url = PhoneFiles.url(name, "heic") ?? PhoneFiles.url(name, "png"),
+        guard !name.isEmpty, let url = PhoneFiles.url(name, "heic") ?? PhoneFiles.url(name, "png"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true,
@@ -62,9 +62,10 @@ enum Art {
     }
 
     /// Decode what the first screens need before they are asked for.
-    static func warm() {
+    static func warm(_ pack: StoryPack) {
+        let first: [(String, CGFloat)] = [(pack.phone.wallpaper.image, 1600), ("felt", 2000)] + pack.story.people.compactMap(\.avatar).map { ($0, 240) }
         Task.detached(priority: .utility) {
-            for (name, side) in [("booth", 1600), ("felt", 2000), ("maya", 240), ("ruth", 240), ("sam", 240), ("kit", 240)] as [(String, CGFloat)] {
+            for (name, side) in first {
                 _ = image(name, max: side)
             }
         }
@@ -93,10 +94,10 @@ struct Fill: View {
 
 /// One of the four photo booth frames, 1 to 4.
 struct Flash: View {
-    let number: Int
+    let image: String, number: Int
     var body: some View {
         GeometryReader { box in
-            Image(uiImage: Art.image("strip", max: 1536)).resizable()
+            Image(uiImage: Art.image(image, max: 1536)).resizable()
                 .frame(width: box.size.width * 2, height: box.size.height * 2)
                 .offset(x: number % 2 == 0 ? -box.size.width : 0, y: number > 2 ? -box.size.height : 0)
         }
@@ -261,7 +262,7 @@ extension EnvironmentValues {
     var phoneShort: Bool { get { self[ShortKey.self] } set { self[ShortKey.self] = newValue } }
 }
 
-/// The pin at the top of every record. The same amber pin in all six apps, because it belongs to Jules, not to Maya.
+/// The pin at the top of every record. The same amber pin in all six apps, because it belongs to the player, not to the phone's owner.
 struct PinButton: View {
     @ObservedObject var store: CaseStore
     let id: String
@@ -334,6 +335,9 @@ struct Mark: View {
 }
 
 extension CaseStore {
+    /// Whose phone this is.
+    var phoneName: String { (story.person(story.owner)?.first ?? "") + "’s phone" }
+
     /// How a list describes a record to VoiceOver.
     func spoken(_ item: Story.Item, _ lead: String) -> String {
         [lead, item.time, isRead(item.id) ? nil : "unread", isPinned(item.id) ? "pinned" : nil].compactMap { $0 }.joined(separator: ", ")
@@ -387,18 +391,13 @@ struct Prose: View {
     @ViewBuilder private func block(_ lines: [String]) -> some View {
         let rows = lines.map(Self.cells)
         if rows.contains(where: { $0.count > 2 && !($0[1].count > 3) }) {
-            Grid(alignment: .leading, horizontalSpacing: 13, verticalSpacing: 7) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { i, cell in
-                            Text(verbatim: cell).foregroundStyle(i == 0 || i == row.count - 1 ? color : quiet)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
+            ViewThatFits(in: .horizontal) {
+                table(rows)
+                // Too narrow or too large for columns: one row to a line.
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in line(row.joined(separator: "  ")).font(font.monospacedDigit()) }
                 }
             }
-            .font(font.monospacedDigit())
-            .minimumScaleFactor(0.8)
         } else {
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
@@ -415,6 +414,23 @@ struct Prose: View {
         }
     }
 
+    private func table(_ rows: [[String]]) -> some View {
+        let most = rows.map(\.count).max() ?? 1
+        return Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { i, cell in
+                        Text(verbatim: cell).foregroundStyle(i == 0 || i == row.count - 1 ? color : quiet)
+                            .gridCellColumns(i == row.count - 1 ? most - row.count + 1 : 1)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .font(font.monospacedDigit())
+        .fixedSize(horizontal: true, vertical: true)
+    }
+
     @ViewBuilder private func labelled(_ row: [String]) -> some View {
         let label = row.dropLast().joined(separator: "  "), words = row.last!
         if label.count > 9 {
@@ -426,7 +442,7 @@ struct Prose: View {
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(verbatim: label).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(accent)
-                    .frame(minWidth: 58, alignment: .leading)
+                    .frame(minWidth: label.count < 3 ? 18 : 58, alignment: .leading)
                 line(words).font(font)
             }
             .accessibilityElement(children: .combine)

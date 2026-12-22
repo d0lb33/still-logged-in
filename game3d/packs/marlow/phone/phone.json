@@ -1,0 +1,82 @@
+{
+  "wallpaper": { "image": "booth", "x": 0.42, "y": 0.5 },
+  "portrait": { "record": "cat", "image": "home", "x": 0.45, "y": 0.12 },
+  "clock": ["11:08", "11:16", "11:23", "11:31", "11:38", "11:44", "11:51"],
+  "late": "11:58",
+  "battery": [41, 38, 34, 30, 27, 23, 19],
+  "marks": {
+    "take": [{ "at": 0.2, "words": "A spoon skitters across tile." }, { "at": 1.1, "words": "A cat meows twice." }, { "at": 3.1, "words": "Maya snorts." }],
+    "ovation": [{ "at": 0.2, "words": "A metallic clatter." }, { "at": 1.2, "words": "Two high little mews." }, { "at": 3.0, "words": "A snort." }],
+    "rain": [{ "at": 0.0, "words": "Rain gets loud." }, { "at": 1.0, "words": "Shattering glass." }, { "at": 1.9, "words": "In the alley, a horn plays the first five notes of Happy Birthday." }],
+    "van": [{ "at": 0.0, "words": "Rain." }, { "at": 1.0, "words": "Glass goes." }, { "at": 1.9, "words": "Five notes of Happy Birthday." }]
+  },
+  "paper": { "rota": "ledger" },
+  "shape": { "print": 1.5 },
+  "refusal": "I’m not writing as her.",
+  "sideFound": "All three found. The list says where the tin is.",
+  "accuse": {
+    "title": "Who killed Maya?",
+    "ask": "One visitor. Three people with access. Choose whose story you want to test.",
+    "clock": "Set the four pictures to local time. The glass broke at {fall}. The stairs take a minute each way."
+  },
+  "sync": {
+    "title": "Two clocks",
+    "ask": "The window shatters, then the alarm plays. Slide the booth recording until both events line up with the van.",
+    "still": { "record": "van", "name": "Van camera" },
+    "moving": { "record": "rain", "name": "Booth mic" },
+    "start": 4, "low": -4, "high": 6, "step": 0.2,
+    "hint": "Watch where the tall bars stop.",
+    "set": "The crash and the end of the alarm line up. Lock the time.",
+    "error": "The first crash still echoes twice. Check where the sound first jumps on each track.",
+    "foot": "Drag the lower track, or listen. When it’s right, the two crashes become one."
+  },
+  "access": {
+    "log": "door",
+    "route": {
+      "title": "The stairwell",
+      "ask": "Trace the visitor’s trip. Mark the two taps that put someone upstairs with Maya at 9:12:16.",
+      "answer": ["9:09:41", "9:14:02"],
+      "hint": "Find one pass that went in before the glass broke and came out afterward.",
+      "slips": [{ "contains": "6:", "line": "The suite was cleared at seven. The earlier visits were over by then." }],
+      "error": "Trace one card both ways. Maya’s own card never came back down.",
+      "foot": "Lobby reader. One minute each way on the stairs. The suite was empty at 7 PM."
+    },
+    "keys": {
+      "title": "The cash office",
+      "ask": "Pass 24 was locked inside. These keys went out at 6 PM. Give each one to whoever held it at 9:09.",
+      "record": "handover", "words": ["moon", "sun"],
+      "hint": "Match the handovers to staff jobs. Leave a key with its original holder if it never moved.",
+      "errors": ["Only two keys moved. Which one stayed with its original holder?",
+        "Follow the moon to the sound desk. Who works there tonight?",
+        "Maya handed off the sun at seven. Who runs the house?"],
+      "symbols": ["star.fill", "moon.fill", "sun.max.fill"]
+    }
+  },
+  "splice": {
+    "title": "The cutting room",
+    "ask": "One line of the broadcast is missing from the birthday tape. Pull it out to put the original back.",
+    "after": "The words you said at five have never changed.",
+    "image": "locket", "x": 0.5, "y": 0.62, "old": "at home",
+    "hint": "On your birthday, Mom asked about something you wore around your neck.",
+    "errors": ["", "That little hiccup is there both times.", "Mom calls you her brave bird on both tapes."]
+  },
+  "photo": {
+    "image": "strip", "label": "Four photographs of Kit and Sam in the lobby photo booth",
+    "faces": {
+      "title": "The last strip",
+      "ask": "Who’s in every frame? Hold a finger on the print to look closer. Choose two faces.",
+      "answer": ["sam", "kit"],
+      "hint": "Look past the props. Match the red eyeliner and hoop earrings on the left, the wire frames on the right.",
+      "error": "One face doesn’t fit. Compare the eyeliner and glasses in the first flash.",
+      "look": "All four show short hair, hoops and red eyeliner on the left, round glasses and a beard on the right. In the last two they kiss."
+    },
+    "frames": {
+      "title": "Four flashes",
+      "ask": "Which two pictures give away the secret between them?",
+      "answer": ["3", "4"],
+      "hint": "They start out posing as work friends. Watch what happens when they turn.",
+      "error": "They could explain that as a joke at work. Which two frames show them kissing?",
+      "told": { "record": "strip", "contains": "two flashes", "ask": "Which two pictures would Kit have wanted to keep private?" }
+    }
+  }
+}

@@ -1,0 +1,337 @@
+{
+  "id": "marlow",
+  "title": "The Last Showing",
+  "version": "1.0",
+  "engine": 1,
+  "start": { "room": "kitchen", "spot": "wake" },
+  "title3d": { "room": "street", "spot": "arrive" },
+  "opening": [{ "room": "house", "spot": "enter" }, { "room": "alley", "spot": "back" }, { "room": "kitchen", "spot": "door" }],
+
+  "rooms": {
+    "kitchen": { "name": "Maya’s kitchen", "sound": "kitchen", "ahead": ["quay", "street"],
+      "levels": [{ "set": { "film": 0 } }, { "when": ["flag film.on"], "set": { "lit": 0.15 } }, { "when": ["flag film.dark"], "set": { "lit": 0.02, "film": 0 } }] },
+    "street": { "name": "Harbour Street", "sound": "street", "baked": "street",
+      "levels": [{ "set": {} }, { "when": ["flag power.off"], "set": { "neon": 0.0, "house": 0.0, "name": 0.0 } }, { "when": ["flag march"], "set": { "neon": 0.0, "house": 0.0, "name": 0.0 } }] },
+    "quay": { "name": "The harbour side", "sound": "street", "ahead": ["lobby", "alley"],
+      "levels": [{ "set": { "eye": 1.35 } }, { "when": ["flag power.off"], "set": { "sign": 0, "eye": 1.5 } }] },
+    "alley": { "name": "The alley", "sound": "alley", "ahead": ["lobby"] },
+    "lobby": { "name": "The Marlow, lobby", "sound": "lobby",
+      "levels": [{ "set": { "eye": 1.6 } }, { "when": ["flag power.off"], "set": { "lit": 0, "eye": 1.7 } }] },
+    "offices": { "name": "The offices", "sound": "offices",
+      "levels": [{ "set": {} }, { "when": ["flag power.off"], "set": { "lit": 0 } }] },
+    "passage": { "name": "Behind the lobby", "sound": "passage",
+      "levels": [{ "set": {} }, { "when": ["flag power.off"], "set": { "lit": 0 } }] },
+    "upstairs": { "name": "Projection", "sound": "stairs",
+      "beam": { "from": [0, 11.655, 8.792], "to": [[-0.239, 12.758, 8.692], [0.239, 12.758, 8.692], [-0.239, 12.758, 8.466], [0.239, 12.758, 8.466]], "color": [5, 5.6, 6.2], "layer": "beam" },
+      "levels": [{ "set": {} }, { "when": ["flag power.off"], "set": { "lit": 0 } }, { "when": ["flag booth.lights"], "set": { "lit": 1 } }] },
+    "house": { "name": "The auditorium", "sound": "house",
+      "beam": { "from": [0, 11.655, 8.792], "to": [[-5.5, 37, 6.5], [5.5, 37, 6.5], [-5.5, 37, 1.3], [5.5, 37, 1.3]], "start": 0.05, "color": [9, 5.6, 3.3], "layer": "screen" },
+      "levels": [{ "set": {} }, { "when": ["flag power.off"], "set": { "lit": 0 } }] }
+  },
+
+  "joins": [
+    { "a": "street", "b": "quay" },
+    { "a": "street", "b": "alley" },
+    { "a": "street", "b": "lobby", "door": "door.front", "glass": true },
+    { "a": "lobby", "b": "offices", "door": "door.cash" },
+    { "a": "lobby", "b": "offices", "door": "door.manager" },
+    { "a": "lobby", "b": "passage", "door": "door.stalls.west" },
+    { "a": "lobby", "b": "passage", "door": "door.stalls.east" },
+    { "a": "lobby", "b": "upstairs", "door": "door.stair" },
+    { "a": "passage", "b": "house", "door": "door.house.west" },
+    { "a": "passage", "b": "house", "door": "door.house.east" },
+    { "a": "passage", "b": "alley", "door": "door.side" }
+  ],
+
+  "hums": { "booth.hum": "loop_neon", "hum": "loop_neon", "canvas_rain": "loop_canvas", "drip_bin": "loop_drip", "clock": "loop_clock", "harbour.lap": "loop_harbour", "harbour.halyard": "loop_halyard", "harbour.bell": "loop_bell", "rain.window": "loop_rain_glass", "rain.door": "loop_rain_door", "radiator.tick": "loop_pipe", "pipe.tick": "loop_pipe", "lamp.flicker": "loop_dying_lamp" },
+
+  "locks": {
+    "door.front": { "until": ["flag key.front", "solved>=2"], "say": "Not yet. First I want to see where she fell.", "sound": "door_front_stuck" },
+    "door.front0": { "until": ["flag never"], "say": "Bolted, top and bottom. The middle pair is the one with the key.", "sound": "door_front_stuck" },
+    "door.front2": { "until": ["flag never"], "say": "Bolted, top and bottom. The middle pair is the one with the key.", "sound": "door_front_stuck" },
+    "door.manager": { "until": ["solved>=3"], "say": "Mom’s office. Not until I have to.", "sound": "door_front_stuck" },
+    "door.stair": { "until": ["solved>=3"], "say": "I want to know who went up these stairs before I do.", "sound": "door_card_dead" },
+    "door.side": { "until": ["flag side.open"], "say": "Shut from the inside.", "sound": "door_chain_rattle" }
+  },
+
+  "things": {
+    "kitchen/phone": [
+      { "once": "phone", "do": [{ "stop": "kitchen.phone" }, { "flag": "phone" }, { "lift": "phone" }, { "think": "Maya’s old phone. She never could throw anything away." }, { "wait": 2.2 }, { "phone": 1 }] },
+      { "do": [{ "phone": 1 }] }
+    ],
+    "kitchen/spoon": [
+      { "once": "spoon.down", "do": [{ "sound": "spoon_skitter", "at": "spoon" }, { "move": "spoon", "by": [0.30, -0.42, -0.90], "over": 0.55 }, { "wait": 1.4 }, { "sound": "cat_mews", "at": "cat" }, { "think": "The spoon. Then Olive, twice." }, { "wait": 2.4 }, { "think": "I’ve heard exactly that tonight." }, { "find": "take", "delay": 1.6 }] },
+      { "do": [{ "find": "take" }] }
+    ],
+    "kitchen/cat": [
+      { "when": ["ending"], "do": [{ "sound": "cat_mew", "at": "cat" }, { "think": "Two o’clock, Olive. I know. I’m coming." }] },
+      { "once": "cat.met", "do": [{ "sound": "cat_mews", "at": "cat" }, { "think": "Olive. Twice, always. Once for the food and once for the insult." }] },
+      { "do": [{ "sound": "cat_mew", "at": "cat" }] }
+    ],
+    "kitchen/tin": [{ "do": [{ "think": "Cat food. Olive is watching it more closely than I am." }] }],
+    "kitchen/bowl": [{ "do": [{ "think": "Soup, gone cold. I was going to heat it up again." }] }],
+    "kitchen/dish": [{ "do": [{ "think": "Clean. Olive would like it known that it’s clean." }] }],
+    "kitchen/keys": [{ "do": [{ "lift": "keys" }, { "think": "Her house keys. She gave me the spares and kept the good set." }] }],
+    "kitchen/key.front": [
+      { "when": ["!flag key.front"], "do": [{ "sound": "keys", "at": "key.front" }, { "lift": "key.front" }, { "flag": "key.front" }, { "think": "“Front. Sticks. Lift and push.” Her handwriting." }] }
+    ],
+    "kitchen/kettle": [{ "do": [{ "think": "Still a little warm. That was me." }] }],
+    "kitchen/pot": [{ "do": [{ "think": "Mom’s soup. The kind you can drink from a mug." }] }],
+    "kitchen/tin.blue": [
+      { "when": ["available bird"], "do": [{ "lift": "tin.blue" }, { "find": "bird", "delay": 1.8 }] },
+      { "when": ["solved>=3"], "do": [{ "lift": "tin.blue" }, { "find": "bird", "delay": 1.8 }] },
+      { "do": [{ "think": "The good tin. She said not to look in it before my birthday." }] }
+    ],
+    "kitchen/tin.night": [
+      { "when": ["solved>=3"], "do": [{ "find": "tincan", "delay": 1.8 }] },
+      { "do": [{ "think": "Biscuits, it says. It’s too heavy to be biscuits. Not tonight." }] }
+    ],
+    "kitchen/mug": [{ "do": [{ "think": "A mug, put out for me." }] }],
+    "kitchen/fridge.pictures": [{ "do": [{ "think": "Everything I ever drew. She even kept the bad horse." }] }],
+    "kitchen/film.shelf": [{ "do": [{ "think": "She kept every reel the Marlow threw away." }] }],
+    "kitchen/place": [{ "do": [{ "think": "A place laid for breakfast. One plate." }] }],
+    "kitchen/splicer": [{ "do": [{ "think": "She was still cutting something. There’s a trim caught in the block." }] }],
+    "kitchen/cardigan": [{ "do": [{ "think": "It still smells of machine oil and oranges." }] }],
+    "kitchen/coat": [{ "do": [{ "think": "My coat. Still wet from the walk here." }] }],
+    "kitchen/towel": [{ "do": [{ "think": "Olive’s towel. Nobody else is to use Olive’s towel." }] }],
+    "kitchen/clock": [
+      { "when": ["ending"], "do": [{ "think": "I’ve stopped checking it." }] },
+      { "do": [{ "think": "She hated that clock. She said it sounded like waiting." }] }
+    ],
+    "kitchen/lamp": [{ "do": [{ "sound": "switch_light", "at": "lamp" }, { "think": "Leave it on. I don’t want to come back to the dark." }] }],
+    "kitchen/door.hall": [
+      { "when": ["!flag phone"], "do": [{ "think": "Something’s buzzing on the counter." }] },
+      { "when": ["solved=0"], "do": [{ "think": "Not yet. There’s something wrong with that ovation. I want to hear it again." }] },
+      { "when": ["!flag key.front"], "do": [{ "think": "I’ll need her key to the Marlow. It hangs right here, by the door." }] },
+      { "do": [{ "sound": "door_office_open", "at": "door.hall" }, { "go": "quay", "spot": "home", "over": 1.0 }] }
+    ],
+
+    "quay/home": [
+      { "when": ["confession"], "do": [{ "think": "Not home. Not until I’ve asked her." }] },
+      { "do": [{ "sound": "door_office_open", "at": "home" }, { "go": "kitchen", "spot": "door", "over": 1.0 }] }
+    ],
+    "quay/notice": [{ "do": [{ "think": "Nobody reads a notice until it’s too late." }] }],
+    "quay/rail": [{ "do": [{ "think": "We used to race the ferry from here. The ferry always won." }] }],
+
+    "street/poster": [{ "do": [{ "think": "“The Last Showing.” She drew the lettering herself." }] }],
+    "street/marquee": [{ "do": [{ "think": "FINAL SHOW. Nobody’s been up the ladder to take it down." }] }],
+
+    "alley/van": [
+      { "when": ["solved=0"], "do": [{ "think": "Somebody’s going to be very angry about that window." }] },
+      { "do": [{ "sound": "horn_birthday", "at": "van.horn" }, { "think": "Five notes. It’s been doing that all night." }, { "find": "van", "delay": 3.4 }] }
+    ],
+    "alley/van.horn": [{ "do": [{ "sound": "horn_birthday", "at": "van.horn" }, { "find": "van", "early": "Happy Birthday, up to the fifth note.", "delay": 3.4 }] }],
+    "alley/van.camera": [{ "do": [{ "think": "Canvas over the lens. It heard everything and saw nothing." }, { "find": "van", "early": "A camera, with canvas over it.", "delay": 2.4 }] }],
+    "alley/van.box": [{ "do": [{ "think": "A cake, on its side. Somebody’s waiting for that." }] }],
+    "alley/awning": [{ "do": [{ "sound": "loop_canvas", "volume": 0 }, { "think": "It took one second to come down. It’s been up there since before I was born." }] }],
+    "alley/balcony": [{ "do": [{ "think": "Our box at the opera. That’s what Dad called it." }, { "dread": 0.35, "over": 4 }] }],
+    "alley/exit.scars": [
+      { "when": ["solved>=4"], "do": [{ "find": "incident" }] },
+      { "do": [{ "think": "The paint’s worn through to bright metal, all in one line." }] }
+    ],
+    "alley/tape": [{ "do": [{ "sound": "tape_flap", "at": "tape" }, { "think": "They took everything but the tape." }] }],
+    "alley/marker.1": [{ "do": [{ "think": "A number for something that isn’t here any more." }] }],
+    "alley/marker.2": [{ "do": [{ "think": "I don’t want to know what two was." }] }],
+    "alley/sheet": [{ "do": [{ "think": "Folded square. Someone took the trouble to fold it square." }] }],
+    "alley/cup": [{ "do": [{ "lift": "cup" }, { "think": "Somebody’s coffee. They were here long enough to need one." }] }],
+    "alley/seats": [{ "do": [{ "think": "Row M. They were already throwing it out." }] }],
+    "alley/gate": [{ "do": [{ "sound": "door_chain_rattle", "at": "gate" }, { "think": "Chained. The street’s the only way in or out of here." }] }],
+    "alley/poster": [{ "do": [{ "think": "An old season. The paper’s nearly turned to plaster." }] }],
+
+    "lobby/reader": [
+      { "when": ["solved>=2"], "do": [{ "sound": "door_card_dead", "at": "reader" }, { "think": "It keeps count. In and out, by the second." }, { "find": "door", "delay": 1.6 }] },
+      { "do": [{ "sound": "door_card_dead", "at": "reader" }, { "think": "The booth’s card reader." }] }
+    ],
+    "lobby/bell": [{ "do": [{ "think": "I’m not ringing it. Not in here. Not tonight." }] }],
+    "lobby/counter": [{ "do": [{ "find": "regulars" }] }],
+    "lobby/tv": [{ "do": [{ "think": "Nobody turned it off." }, { "find": "broadcast", "early": "The news, with the sound down. The Marlow, eighteen years on.", "delay": 1.8 }] }],
+    "lobby/fire.front": [{ "do": [{ "think": "The front of the building, the morning after. The doors are all open. Now they are." }] }],
+    "lobby/fire.paper": [{ "do": [{ "think": "USHER, 17, DIES. It was her first shift." }] }],
+    "lobby/patch": [{ "do": [{ "think": "A picture hung here until lately. The nail’s still in." }] }],
+    "lobby/mirror": [
+      { "when": ["solved>=4"], "do": [{ "think": "You can see the side exit in it. If you’re sitting in the box office. If you’re looking." }, { "dread": 0.4, "over": 3 }] },
+      { "do": [{ "think": "The little mirror. I’m small in it. I was always small in it." }] }
+    ],
+    "lobby/sound.buttons": [{ "do": [{ "think": "Green to talk, red to play. Sam labels things for people he doesn’t trust." }] }],
+    "lobby/sounddesk": [{ "do": [{ "think": "Sam’s desk. The faders are all still up." }] }],
+    "lobby/booth": [
+      { "when": ["solved>=4"], "do": [{ "think": "Four for a dollar. The green button’s inside." }] },
+      { "do": [{ "think": "OUT OF ORDER, says the slip. Kit’s handwriting." }] }
+    ],
+    "lobby/booth.button": [
+      { "when": ["solved<4"], "do": [{ "sound": "booth_mechanism", "at": "booth.button" }, { "think": "It grinds, and gives up." }] },
+      { "when": ["!found jam"], "do": [{ "sound": "booth_mechanism", "at": "booth.button" }, { "wait": 1.6 }, { "think": "Paper jam. It prints a report instead of a picture." }, { "find": "jam", "delay": 1.8 }] },
+      { "when": ["solved<5"], "do": [{ "sound": "booth_mechanism", "at": "booth.button" }, { "think": "It’s still holding on to something in there." }] },
+      { "when": ["!found print"], "do": [{ "sound": "booth_mechanism", "at": "booth.button" }, { "wait": 1.2 }, { "sound": "booth_flash", "at": "booth.button" }, { "wait": 1.2 }, { "sound": "print_drop", "at": "booth.chute" }, { "flag": "strip.down" }, { "think": "Something’s come down the chute." }] },
+      { "do": [{ "sound": "booth_mechanism", "at": "booth.button" }, { "think": "Empty now." }] }
+    ],
+    "lobby/booth.chute": [
+      { "when": ["flag strip.down"], "do": [{ "find": "print", "delay": 1.0 }] },
+      { "when": ["found jam"], "do": [{ "think": "Nothing in the chute. The green button might shake it loose." }] },
+      { "do": [{ "think": "The print chute. There’s a corner of paper stuck right up inside." }] }
+    ],
+
+    "offices/pass24": [{ "do": [{ "find": "handover", "early": "Sam’s pass. Twenty-four.", "delay": 1.8 }, { "lift": "pass24" }] }],
+    "offices/nails": [{ "do": [{ "think": "A nail for everything, and everything on its nail." }] }],
+    "offices/wetring": [
+      { "when": ["solved>=1"], "do": [{ "think": "A water stain, right under twenty-four. Somebody hung it up wet." }] },
+      { "do": [{ "think": "A water stain." }] }
+    ],
+    "offices/register": [{ "do": [{ "think": "Cashed up to the penny. On the last night." }] }],
+    "offices/adder": [{ "do": [{ "think": "The roll’s still in it. The last night, added up." }] }],
+    "offices/cardmachine": [{ "do": [{ "think": "It gets its time from the bank. Mom never trusted it." }] }],
+    "offices/clock": [{ "do": [{ "think": "It’s later than I thought." }] }],
+    "offices/pay": [{ "do": [{ "think": "The last pay envelopes. Maya’s hasn’t been opened." }] }],
+    "offices/stapler": [{ "do": [{ "think": "DO NOT REMOVE. Mom’s stapler." }] }],
+    "offices/blinds": [{ "do": [{ "think": "You can see the alley from here. If the blinds are open." }] }],
+    "offices/payroll": [{ "do": [{ "sound": "page_turn", "at": "payroll" }, { "find": "rota", "early": "The payroll book. Every shift anyone ever worked.", "delay": 1.4 }] }],
+    "offices/desklamp": [{ "do": [{ "sound": "switch_light", "at": "desklamp" }, { "think": "The green lamp. I did my homework under it." }] }],
+    "offices/recorder": [
+      { "when": ["solved>=4"], "do": [{ "find": "ruthTape", "delay": 1.0 }] },
+      { "do": [{ "think": "A cassette recorder, with nothing in it." }] }
+    ],
+    "offices/tape": [{ "do": [{ "find": "ruthTape", "early": "“Coast Radio, 2018.” Mom kept the tape.", "delay": 1.8 }, { "lift": "tape" }] }],
+    "offices/photo.facedown": [{ "do": [{ "think": "Face down. I know which one it is without looking." }] }],
+    "offices/flower": [{ "do": [{ "think": "From a wedding. Hers, I suppose." }] }],
+    "offices/chair": [{ "do": [{ "think": "The chair I was told to sit in." }] }],
+    "offices/licences": [{ "do": [{ "think": "Licensed for public performance, provided all exits are kept clear." }] }],
+    "offices/seatplan": [
+      { "when": ["solved>=3"], "do": [{ "think": "Every seat in the house. I can find B14 without looking for it." }] },
+      { "do": [{ "think": "Every seat in the house, drawn by hand." }] }
+    ],
+    "offices/coatstand": [{ "do": [{ "think": "One of the usher’s caps. They haven’t worn them for years." }] }],
+    "offices/sunhook": [{ "do": [{ "think": "An empty hook. The sun key goes here." }] }],
+
+    "passage/bars": [
+      { "when": ["solved>=4", "!found incident"], "do": [{ "sound": "door_chain_rattle", "at": "bars", "volume": 0.4 }, { "think": "The scars go all the way round both bars. A chain did that." }, { "find": "incident", "delay": 2.2 }] },
+      { "when": ["!flag side.open", "solved>=4"], "do": [{ "sound": "door_bar_push", "at": "bars" }, { "flag": "side.open" }, { "turn": "alley/exit.l", "to": 1 }, { "think": "It opens. All you ever had to do was push." }] },
+      { "when": ["!flag side.open"], "do": [{ "think": "The side exit. I don’t like standing here." }, { "dread": 0.45, "over": 3 }] },
+      { "do": [{ "think": "All you ever had to do was push." }] }
+    ],
+    "passage/plaque": [{ "do": [{ "think": "Somebody’s polished her name today." }] }],
+    "passage/flowers": [{ "do": [{ "think": "Fresh ones. Somebody’s kept that up for eighteen years." }] }],
+    "passage/tealights": [{ "do": [{ "think": "Burnt right down. They must have lit them before the show." }] }],
+    "passage/notice": [
+      { "when": ["solved>=4"], "do": [{ "think": "“This door stays unlocked whenever anyone is in the building.” They wrote that afterwards." }] },
+      { "do": [{ "think": "“This door stays unlocked.” Everything in here was written afterwards." }] }
+    ],
+    "passage/scorch": [{ "do": [{ "think": "You can feel where it stops, under the paint." }] }],
+    "passage/bulkhead": [{ "do": [{ "think": "That lamp’s been dying since I was ten." }] }],
+    "passage/hosereel": [{ "do": [{ "think": "They test it every month now. Every single month." }] }],
+    "passage/hoserack": [{ "do": [{ "think": "The old canvas one. It’s never been wet." }] }],
+    "passage/chairs": [{ "do": [{ "think": "Spare chairs, for the nights we sold out." }] }],
+    "passage/ladder": [{ "do": [{ "think": "The marquee ladder. Maya never let anyone else hold it." }] }],
+    "passage/ropes": [{ "do": [{ "think": "Rope posts. I used to be a tiger in there." }] }],
+    "passage/mirror": [{ "do": [{ "think": "The box office. You can see it from here, and it can see you." }] }],
+
+    "upstairs/latch": [{ "do": [{ "think": "The firemen taped the latch back. 9:26, it says on the tape." }] }],
+    "upstairs/hoist": [{ "do": [{ "think": "The hoist went in 1982. Nobody ever took the notice down." }] }],
+    "upstairs/well": [{ "do": [{ "think": "A long way down for three floors." }] }],
+    "upstairs/mopsink": [{ "do": [{ "think": "The tap’s never stopped dripping. Not in my lifetime." }] }],
+    "upstairs/posters": [{ "do": [{ "think": "Forty years of posters. She was going to give them all away." }] }],
+    "upstairs/window": [{ "do": [{ "think": "The whole house from up here, and one seat kept empty." }, { "find": "room", "delay": 2.6 }] }],
+    "upstairs/projector": [{ "do": [{ "find": "film" }, { "think": "It’s still running. White light, and nothing in the gate." }] }],
+    "upstairs/gate": [{ "do": [{ "think": "Nothing in the gate. She meant to leave the screen blank." }] }],
+    "upstairs/projector2": [{ "do": [{ "think": "Projector two. It’s had a sheet over it since Dad left." }] }],
+    "upstairs/splicer": [{ "do": [{ "think": "You overlap them by one frame. She could do it in the dark." }] }],
+    "upstairs/loupe": [{ "do": [{ "lift": "booth.loupe" }, { "think": "Her loupe. There’s a print of her thumb on it." }] }],
+    "upstairs/radio": [{ "do": [{ "think": "Tuned between two stations. She liked the noise." }] }],
+    "upstairs/recorder": [{ "do": [{ "find": "five", "early": "A tape in it. “Home, 2008.”", "delay": 1.0 }] }],
+    "upstairs/mug": [{ "do": [{ "think": "Half full." }] }],
+    "upstairs/lamp": [{ "do": [{ "sound": "switch_light", "at": "lamp" }, { "think": "I’ll leave it how she left it." }] }],
+    "upstairs/trims": [{ "do": [{ "think": "Every bit she ever cut out. She said you never know." }] }],
+    "upstairs/corkboard": [{ "do": [{ "think": "She pinned up everything she was afraid of forgetting." }] }],
+    "upstairs/booth.buttons": [{ "do": [{ "think": "Green to talk, red to play. The same as the lobby’s." }] }],
+    "upstairs/booth.intercom": [{ "do": [{ "think": "The house telephone. Dead." }] }],
+    "upstairs/shirt": [{ "do": [{ "think": "Her green shirt, on the back of the chair." }] }],
+    "upstairs/cans": [{ "do": [{ "think": "Every one of them has a name on it in her writing." }] }],
+    "upstairs/switchboard": [
+      { "when": ["flag power.off", "!flag booth.lights"], "do": [{ "sound": "breaker", "at": "switchboard" }, { "wait": 0.7 }, { "flag": "booth.lights" }, { "light": "upstairs", "over": 0.5, "flicker": 0.9 }, { "think": "That’s only this floor. The rest is staying off." }] },
+      { "when": ["flag booth.lights"], "do": [{ "sound": "breaker", "at": "switchboard" }, { "unflag": "booth.lights" }, { "light": "upstairs", "over": 0.15 }] },
+      { "do": [{ "think": "Dad’s wiring. Every fuse has a nickname." }] }
+    ],
+    "upstairs/streamcam": [{ "do": [{ "think": "The camera Sam put up for the stream. It only ever looked at the stage." }] }],
+    "upstairs/booth.phone": [{ "do": [{ "find": "rain", "quiet": true }, { "think": "She left this one recording. The room, with nobody talking in it." }] }],
+    "upstairs/seats": [{ "do": [{ "think": "Two seats out of row M. We used to watch from up here." }] }],
+    "upstairs/evidence": [{ "do": [{ "think": "They bagged something, and then left the bag." }] }],
+    "upstairs/sash": [{ "do": [{ "think": "Rain. That’s all it was, on the recording. Rain, and then not." }] }],
+    "upstairs/jamb": [{ "do": [{ "think": "This is how tall we were." }] }],
+    "upstairs/policetape": [{ "do": [{ "think": "I’m going under it." }] }],
+    "upstairs/door.balcony": [
+      { "once": "balcony.note", "do": [{ "find": "plan", "delay": 0.8 }, { "think": "There’s a note taped to it, for whoever comes next." }] }
+    ],
+    "upstairs/rail": [{ "do": [{ "dread": 0.8, "over": 2 }, { "think": "It’s bent outwards." }, { "wait": 3.5 }, { "dread": 0.35, "over": 6 }] }],
+    "upstairs/rope": [{ "do": [{ "think": "The old hoist rope. Cut in 1982 and never taken down." }] }],
+
+    "house/lectern": [{ "do": [{ "find": "speech", "early": "Her notes for the speech. I can’t read them yet." }] }],
+    "house/lightboard": [{ "do": [{ "think": "Kit’s board. She can make this room do anything." }] }],
+    "house/keytray": [{ "do": [{ "find": "handover", "early": "Everybody’s keys, signed for." }] }],
+    "house/b14": [
+      { "when": ["solved>=3"], "do": [{ "sound": "seat_creak", "at": "b14" }, { "find": "bird", "delay": 1.4 }] },
+      { "do": [{ "think": "B14. Mom’s bought it for every premiere since the fire." }] }
+    ]
+  },
+
+  "behind": {
+    "kitchen/tin.night": ["linen", "towels"], "kitchen/towels": ["linen"],
+    "kitchen/tin.blue": ["cupboard.tin"],
+    "kitchen/milk": ["fridge"], "kitchen/mug": ["fridge", "milk"]
+  },
+
+  "events": [
+    { "on": "enter kitchen", "when": ["!flag began"], "once": "began", "do": [
+      { "loop": "loop_phone_buzz", "id": "kitchen.phone", "at": "kitchen/phone", "volume": 0.9 }, { "wait": 1.0 },
+      { "card": "Last call", "sub": "Friday, October 2. 11:08 PM" }, { "wait": 4.6 }, { "think": "Something’s buzzing." }] },
+    { "on": "enter kitchen", "when": ["!flag phone", "flag began"], "do": [{ "loop": "loop_phone_buzz", "id": "kitchen.phone", "at": "kitchen/phone", "volume": 0.9 }] },
+    { "on": "load kitchen", "when": ["flag spoon.down"], "do": [{ "move": "kitchen/spoon", "by": [0.30, -0.42, -0.90] }] },
+    { "on": "load kitchen", "when": ["flag key.front"], "do": [{ "hide": "kitchen/key.front" }] },
+    { "on": "put key.front", "do": [{ "hide": "kitchen/key.front" }, { "sound": "keys", "volume": 0.5 }] },
+    { "on": "phone down", "when": ["solved=0", "!found take"], "once": "nudge.spoon", "do": [{ "wait": 1.5 }, { "sound": "cat_mew", "at": "kitchen/cat" }, { "think": "The ovation. There’s a noise before she speaks. It sounded like this room." }] },
+
+    { "on": "deduced 1", "do": [{ "music": "none" }, { "lower": 1 }, { "wait": 1.4 }, { "think": "That wasn’t tonight. That was Thursday, in this kitchen." }, { "wait": 4.5 }, { "think": "So I don’t know when she died. Nobody does." }, { "wait": 4.0 }, { "think": "Her key to the Marlow is by the door." }] },
+
+    { "on": "enter quay", "once": "impact", "do": [{ "wait": 0.8 }, { "card": "Impact", "sub": "The Marlow, 11:31 PM" }, { "flag": "torch" }, { "wait": 5.0 }, { "think": "The lights are still on. Nobody knew who should turn them off." }] },
+    { "on": "enter alley", "once": "alley.in", "do": [{ "torch": 1 }, { "dread": 0.3, "over": 5 }, { "wait": 1.0 }, { "think": "Down here. This is where they found her." }] },
+    { "on": "near fall", "once": "alley.fall", "do": [{ "dread": 0.55, "over": 3 }, { "think": "It’s just wet stones." }, { "wait": 5 }, { "dread": 0.25, "over": 6 }] },
+
+    { "on": "deduced 2", "do": [{ "music": "none" }, { "lower": 1 }, { "wait": 1.4 }, { "think": "She asked somebody to stop." }, { "wait": 3.4 }, { "think": "There was somebody up there with her." }, { "wait": 4.2 }, { "card": "Upstairs", "sub": "" }, { "wait": 2.0 }, { "think": "The front doors stick. Lift and push." }] },
+    { "on": "stuck door.front", "do": [{ "think": "It sticks. Lift, and push." }] },
+    { "on": "enter lobby", "once": "lobby.in", "do": [{ "dread": 0.2, "over": 6 }, { "wait": 1.2 }, { "think": "Popcorn and floor polish. It smells exactly the same." }] },
+
+    { "on": "deduced 3", "do": [{ "music": "none" }, { "lower": 1 }, { "wait": 1.4 }, { "think": "It was somebody with a key to the cash office." }, { "wait": 4.0 }, { "think": "One of us." }, { "wait": 3.4 }, { "card": "The Marlow", "sub": "" }, { "wait": 1.5 }, { "sound": "steps_approach", "at": [6.6, 8.0, 5.0], "volume": 0.35 }, { "dread": 0.5, "over": 3 }, { "wait": 3.0 }, { "think": "The stairs are through that door." }] },
+    { "on": "near landing", "when": ["solved>=3", "!flag power.off"], "once": "lights.died", "do": [
+      { "sound": "lights_die" }, { "light": "upstairs", "over": 0.3, "flicker": 2.2 }, { "light": "lobby", "over": 0.3 }, { "wait": 2.1 }, { "flag": "power.off" }, { "dread": 0.8, "over": 0.6 }, { "building": 1 },
+      { "wait": 1.6 }, { "torch": 1 }, { "sound": "torch_on" }, { "think": "It’s only the lights. It’s an old building." }, { "wait": 6 }, { "dread": 0.45, "over": 8 }] },
+    { "on": "near booth", "once": "booth.in", "do": [{ "think": "Her chair’s still pushed back." }] },
+    { "on": "enter lobby", "when": ["flag power.off", "!found broadcast"], "once": "tv.on", "do": [{ "wait": 0.8 }, { "think": "Everything’s off but the television." }] },
+    { "on": "enter house", "when": ["flag power.off", "!confession"], "once": "house.in", "do": [{ "wait": 1.4 }, { "think": "The projector’s still going. Nobody’s watching." }] },
+    { "on": "near b14", "when": ["solved>=3", "!confession"], "once": "b14.moved", "do": [{ "wait": 0.5 }, { "sound": "seat_b14", "at": "house/b14" }, { "dread": 0.7, "over": 0.3 }, { "wait": 1.4 }, { "think": "The spring’s gone. It’s always done that." }, { "wait": 3 }, { "dread": 0.4, "over": 6 }] },
+
+    { "on": "deduced 4", "do": [{ "music": "none" }, { "lower": 1 }, { "wait": 1.4 }, { "think": "It was a necklace. The whole time, it was a necklace." }, { "wait": 4.4 }, { "card": "Six minutes", "sub": "" }, { "wait": 2.0 }, { "think": "Then who chained that door?" }] },
+    { "on": "enter passage", "once": "passage.in", "do": [{ "dread": 0.6, "over": 2 }, { "wait": 1.0 }, { "think": "They never repainted in here." }] },
+
+    { "on": "deduced 5", "do": [{ "music": "none" }, { "lower": 1 }, { "wait": 1.6 }, { "think": "Mom." }, { "wait": 4.0 }, { "card": "After hours", "sub": "" }, { "wait": 1.4 }, { "sound": "booth_flash", "at": [7.15, 2.55, 1.2], "volume": 0.7 }, { "wait": 2.2 }, { "think": "That was the photo booth." }] },
+
+    { "on": "deduced 6", "do": [{ "music": "none" }, { "wait": 1.0 }, { "think": "I have to say a name now." }] },
+    { "on": "accused right", "do": [{ "lower": 1 }, { "wait": 1.4 }, { "card": "The empty seat", "sub": "" }, { "hush": 0.5 }, { "dread": 0.6, "over": 4 }, { "building": 0 }, { "wait": 4.2 }, { "think": "I know where she’ll be. She’s bought that seat for every premiere." }] },
+    { "on": "load house", "when": ["confession"], "do": [{ "show": "house/guest" }, { "turn": "house/b14.seat", "to": 1 }] },
+    { "on": "load house", "when": ["!confession"], "do": [{ "hide": "house/guest" }] },
+    { "on": "accused right", "do": [{ "wait": 1.5 }, { "show": "house/guest" }, { "turn": "house/b14.seat", "to": 1 }] },
+    { "on": "accused right", "when": ["room house"], "do": [{ "wait": 0.6 }, { "go": "house", "spot": "enter", "over": 0.5 }] },
+    { "on": "enter house", "when": ["confession"], "do": [{ "hush": 1 }, { "music": "music_confession", "over": 8 }, { "wait": 1.4 }, { "sound": "rings", "at": "house/b14", "volume": 0.7 }, { "think": "Somebody’s sitting in it." }] },
+    { "on": "near finale", "when": ["confession"], "do": [{ "face": "house/b14", "over": 1.4 }, { "wait": 1.2 }, { "scene": "confession" }] },
+    { "on": "near finale.west", "when": ["confession"], "do": [{ "face": "house/b14", "over": 1.4 }, { "wait": 1.2 }, { "scene": "confession" }] },
+    { "on": "near finale.east", "when": ["confession"], "do": [{ "face": "house/b14", "over": 1.4 }, { "wait": 1.2 }, { "scene": "confession" }] },
+    { "on": "confession 2", "do": [{ "sound": "ring_down", "at": "house/b14" }] },
+    { "on": "confession 5", "do": [{ "sound": "rings", "at": "house/b14" }] },
+    { "on": "confession 7", "do": [{ "sound": "ring_down", "at": "house/b14" }] },
+    { "on": "confession over", "do": [{ "black": 1, "over": 2.5, "hold": 3.4 }, { "music": "none", "over": 4 }, { "dread": 0, "over": 1 }, { "go": "kitchen", "spot": "wake", "over": 0.2 }] },
+    { "on": "enter kitchen", "when": ["ring"], "do": [{ "hush": 0 }, { "dread": 0 }, { "wait": 1.0 }, { "card": "Right beside you", "sub": "" }, { "wait": 4.4 }, { "loop": "loop_phone_buzz", "id": "kitchen.phone", "at": "kitchen/phone", "volume": 0.9 }, { "face": "kitchen/phone", "over": 1.4 }, { "wait": 1.6 }, { "scene": "ring" }] },
+    { "on": "ring over", "do": [{ "call": 1 }] },
+    { "on": "answered", "do": [{ "stop": "kitchen.phone" }, { "music": "music_ending", "over": 6 }, { "wait": 0.8 }, { "scene": "call" }] },
+    { "on": "ending 0 2", "do": [{ "black": 1, "over": 1.6, "hold": 1.6 }, { "flag": "march" }, { "go": "street", "spot": "arrive", "over": 0.6 }] },
+    { "on": "ending 1 3", "do": [{ "black": 1, "over": 1.6, "hold": 1.6 }, { "flag": "film.on" }, { "sound": "projector_start", "volume": 0.6 }, { "loop": "loop_projector", "id": "film", "at": "kitchen/splicer", "volume": 0.6 }, { "go": "kitchen", "spot": "film", "over": 0.6 }] },
+    { "on": "ending 1 4", "do": [{ "unflag": "film.on" }, { "flag": "film.dark" }, { "light": "kitchen", "over": 0.2 }, { "stop": "film" }, { "sound": "projector_stop", "volume": 0.7 }] },
+    { "on": "ending over", "do": [{ "unflag": "film.dark" }, { "music": "music_theme", "over": 4 }] }
+  ]
+}

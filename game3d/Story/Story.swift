@@ -1,6 +1,6 @@
 import Foundation
 
-/// The first story exactly as `tools/story.mjs` exported it. Text is never written here.
+/// The text of one story, exactly as its pack holds it. Text is never written here. `StoryPack` loads it.
 struct Story: Codable, Equatable {
     enum App: String, Codable, CaseIterable, Identifiable {
         case messages, photos, mail, notes, feed, audio
@@ -66,30 +66,21 @@ struct Story: Codable, Equatable {
     var suspicion = [String: [String]](), receipt = Receipt(), casework = Casework()
     var leads = [String: Lead](), bios = [String: Bio](), nightShift = NightShift()
     var splice = [Splice](), staff = [Staff](), keys = [Key](), faces = [Face](), poses = [String]()
-    var waves = [String: [Double]]()
+    // From the pack's other files. `StoryPack` fills these in.
+    var waves: [String: [Double]]?
+    var evidence: Evidence?
 
-    static func load(_ url: URL) throws -> Story { try JSONDecoder().decode(Story.self, from: Data(contentsOf: url)) }
-
-    /// The story in the app. A build without it cannot run at all, so say so plainly.
-    static let main: Story = {
-        guard let url = PhoneFiles.url("story", "json") else { fatalError("story.json is not in the app") }
-        do { return try load(url) } catch { fatalError("story.json could not be read: \(error)") }
-    }()
-
+    /// What has to be found by walking up to it, and how to point the way there.
+    struct Evidence: Codable, Equatable {
+        /// Records that are not on the phone until `CaseStore.find(record:)` says they were found.
+        var worldFirst = [String]()
+        /// For each, up to three hints: the place, then the thing, then plainly.
+        var hints: [String: [String]]?
+    }
     func item(_ id: String) -> Item? { items.first { $0.id == id } }
     func person(_ id: String?) -> Person? { id.flatMap { id in people.first { $0.id == id } } }
     /// A person's name, or the sender exactly as written.
     func byline(_ from: String?) -> String { person(from)?.name ?? from ?? "" }
-}
-
-/// Finds a bundled file whether the folder was added as a group or as a folder reference.
-enum PhoneFiles {
-    static func url(_ name: String, _ ext: String) -> URL? {
-        for folder in [nil, "PhoneAssets", "Story"] as [String?] {
-            if let url = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: folder) { return url }
-        }
-        return nil
-    }
 }
 
 extension Story.Receipt {

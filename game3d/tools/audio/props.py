@@ -546,7 +546,7 @@ SHOTS = {
     "paper": D(paper, "Loose sheet handled", None, 4, -21, 1),
     "page_turn": D(page, "Payroll book page turned", None, 4, -19, 1),
     "ring_down": D(ring_down, "One ring slid off a finger and put on wood", "[A ring, set down on wood.]", 4, -14, 1.5),
-    "rings": D(rings, "Four rings, one at a time, 17 s", "[Rings, taken off one at a time.]", 1, -13, 2.0),
+    "rings": D(rings, "Four rings, one at a time, 15 s", "[Rings, taken off one at a time.]", 1, -13, 2.0),
     "steps_approach": D(approach, "Rain-soaked footsteps come closer, and stop", "[Wet footsteps come closer. They stop.]", 1, -10, 3.0),
     "cat_mews": D(cat_mews, "Olive: two high mews", "[Two high little mews.]", 1, -12, 1.5),
     "cat_mew": D(lambda k: mew(U(0.4, 0.6), U(520, 640), U(820, 980)), "Olive: one mew", "[Olive mews.]", 3, -13, 1.5),

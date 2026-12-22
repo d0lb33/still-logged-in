@@ -383,9 +383,9 @@ LONG = {
     "bed_stairs": B(stairs, -34, "A narrow shaft, water in the pipes", "[Water in the pipes.]"),
     "bed_booth": B(booth, -26, "Projector running: gate, fan, lamp", "[A projector runs.]"),
     "bed_balcony": B(balcony, -25, "Rain and height, wind, canvas moving below", "[Wind and rain. Canvas flaps, a long way down.]"),
-    "dread_pressure": B(pressure, -29, "Dread 1: low bands leaning on each other", None, "layer", 112),
-    "dread_bowed": B(bowed, -31, "Dread 2: bowed steel that never finds a note", None, "layer", 112),
-    "dread_nerve": B(nerve, -35, "Dread 3: a thin trembling wire", None, "layer", 112),
+    "dread_pressure": B(pressure, -32, "Dread 1: low bands leaning on each other", None, "layer", 112),
+    "dread_bowed": B(bowed, -34, "Dread 2: bowed steel that never finds a note", None, "layer", 112),
+    "dread_nerve": B(nerve, -38, "Dread 3: a thin trembling wire", None, "layer", 112),
 }
 
 
@@ -428,17 +428,79 @@ def tv(k):
     return norm(snow) * 0.5 + 0.35 * norm(mono(hum(s, 120, 10, 0.8, 0.2)))
 
 
+def harbour(k):
+    """Water working under the quay: a slow heave, slaps against stone, air let go."""
+    s = 16
+    heave = L.drift(s, 0.45, 0, 1)
+    low_ = norm(mono(L.ring_noise(s, lambda f: bp(90, 700, 1)(f)))) * (0.25 + heave**2)
+    slap = L.scatter(s, 1.6, bank(lambda: L.unit(L.shape(L.noise(0.35) * L.ease(0.35, (0, 0), (0.03, 1), (0.35, 0)), bp(180, 1500, 1))), 16), lambda: U(0.3, 1), density=heave, ch=1)
+    air = L.scatter(s, 9, bank(lambda: L.bubble(U(260, 900), U(0.015, 0.05), U(0.1, 0.4)), 30), soft, density=heave, ch=1)
+    return 0.7 * low_ + 0.5 * norm(mono(slap)) + 0.3 * norm(mono(air))
+
+
+def halyard(k):
+    """A rope knocking on a hollow mast. The wind keeps the time, badly."""
+    s = 14
+    m = L.S.Mix(s, True)
+    at = 0.3
+    while at < s - 0.5:
+        hit = L.strike(0.7, L.bar(U(840, 860), 7, 0.32, 3600, 0.35), 0.35, 0.4)
+        m.add(L.unit(hit) * U(0.25, 1), at)
+        at += U(0.34, 0.5) if U(0, 1) < 0.62 else U(0.9, 2.1)
+    return mono(m.render())
+
+
+def bell(k):
+    """The channel buoy. Four clappers, no hurry."""
+    s = 27
+    m = L.S.Mix(s, True)
+    for at in (0.8, 4.9, 6.1, 11.4, 16.2, 17.1, 22.6):
+        f = [(418, 3.4, 1), (421.5, 3.0, 0.5), (836, 2.4, 0.5), (1003, 1.9, 0.6), (1250, 1.3, 0.4), (1672, 0.8, 0.25), (2230, 0.4, 0.14)]
+        m.add(L.unit(L.strike(4.0, f, 0.8, 0.2)) * U(0.4, 1), at)
+    return mono(m.render())
+
+
+def pipe(k):
+    """An old heating pipe cooling: a tick, two more, a long nothing, now and then a knock far along it."""
+    s = 17
+    m = L.S.Mix(s, True)
+    for at, big in ((0.6, 0), (0.95, 0), (1.9, 0), (5.2, 0), (5.38, 0), (8.8, 1), (9.6, 0), (12.1, 0), (12.9, 0), (13.15, 0), (15.7, 0)):
+        f = [(q * U(0.98, 1.02), t, g) for q, t, g in (((310, 0.30, 1), (742, 0.2, 0.6), (1390, 0.09, 0.3)) if big else ((1180, 0.05, 0.6), (2460, 0.03, 1), (4100, 0.014, 0.5)))]
+        m.add(L.unit(L.strike(0.8 if big else 0.25, f, 0.6 if big else 0.25, 0.4)) * U(0.3, 1), at)
+    return mono(m.render())
+
+
+def dying_lamp(k):
+    """A fluorescent tube that keeps trying: the choke hums, the starter ticks, the tube catches and drops."""
+    s = 13
+    buzz = mono(hum(s, 119.75, 16, 0.6, 0.5))
+    t = np.arange(buzz.size) / buzz.size * s
+    on = np.full(buzz.size, 0.35)
+    m = L.S.Mix(s, True)
+    for at, held in ((0.5, 1.9), (2.9, 0.12), (3.2, 0.2), (3.7, 2.6), (7.4, 0.1), (7.6, 0.15), (8.1, 3.4), (12.2, 0.1)):
+        on[(t >= at) & (t < at + held)] = 1.0
+        m.add(L.unit(L.strike(0.1, [(2900, 0.012, 1), (5200, 0.007, 0.7), (1500, 0.02, 0.4)], 0.2, 0.4)) * U(0.4, 1), at)
+    w = 441
+    on = np.convolve(np.pad(on, w, mode="wrap"), np.ones(w) / w, "same")[w:-w]
+    return norm(buzz) * on * 0.7 + 0.35 * mono(m.render()).reshape(buzz.shape)
+
+
 E = lambda make, about, caption=None, gain=-14, near=1.5: dict(make=make, about=about, caption=caption, gain=gain, near=near, group="emitter", loop=True)
 LOOPS = {
     "loop_projector": E(lambda k: norm(running(8)) * 0.8 + 0.4 * norm(mono(L.ring_noise(8, lambda f: bp(140, 1500, 1)(f) / (f / 300) ** 0.5))), "Projector running, one source, for standing beside it", "[A projector runs.]", -12, 2.0),
-    "loop_neon": E(lambda k: mono(hum(8, 119.75, 18, 0.7, 0.45)), "Neon transformer, close", "[Neon hums.]", -24, 1.2),
+    "loop_neon": E(lambda k: mono(hum(8, 119.75, 18, 0.7, 0.45)), "Neon transformer, close", "[Neon hums.]", -21, 1.2),
     "loop_fridge": E(lambda k: mono(fridge(10)), "The fridge, if you put your ear to it", None, -24, 1.0),
-    "loop_clock": E(lambda k: clock(8), "Wall clock", None, -26, 1.0),
+    "loop_clock": E(lambda k: clock(8), "Wall clock", None, -20, 1.0),
     "loop_rain_glass": E(lambda k: mono(on_glass(12, 160)), "Rain on one window", None, -20, 1.5),
     "loop_rain_door": E(lambda k: mono(on_ground(12, 1100, 0.9, 0.55)), "Rain through an open door", "[Rain, through the open door.]", -16, 2.0),
     "loop_drip": E(drip, "Drip into a metal bin", "[A drip in a metal bin.]", -16, 1.5),
     "loop_canvas": E(canvas, "The torn awning flapping", None, -16, 2.0),
-    "loop_tv": E(tv, "Lobby television after the programme", None, -26, 1.2),
+    "loop_harbour": E(harbour, "Water under the quay", None, -17, 2.5),
+    "loop_halyard": E(halyard, "A rope knocking on a mast", None, -24, 3.0),
+    "loop_bell": E(bell, "A channel buoy, a long way out", "[A buoy bell, far out.]", -22, 9.0),
+    "loop_pipe": E(pipe, "A heating pipe ticking as it cools", None, -26, 1.5),
+    "loop_dying_lamp": E(dying_lamp, "A fluorescent tube that keeps failing", "[A failing lamp ticks and buzzes.]", -22, 1.5),
+    "loop_tv": E(tv, "Lobby television after the programme", None, -17, 1.5),
     "loop_phone_buzz": E(buzzing, "Phone rattling against a tin until it is answered", "[A phone rattles against a tin.]", -10, 1.5),
     "loop_horn": E(horn_alarm, "The van's five notes, again and again", "[A van horn plays five notes of Happy Birthday.]", -7, 3.0),
     "loop_purr": E(props.purr_loop, "Olive purring", "[Olive purrs.]", -21, 0.8),

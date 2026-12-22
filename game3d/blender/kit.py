@@ -39,20 +39,39 @@ def zone(name, layers=("night", "lit"), exposure=0.3, kelvin_=4100, air=(0.01, 0
 
 
 # ---------------------------------------------------------------- materials the game can draw exactly as Blender does
-def mat(name, scan=None, tile=1.0, color=(1, 1, 1), rough=(0.0, 1.0), metal=0.0, normal=1.0, coat=0.0, sheen=0.0, mirror=0.0,
+def average(path):
+    """Mean linear colour of a picture, remembered beside the scans."""
+    book = SCANS / "average.json"
+    known = json.loads(book.read_text()) if book.exists() else {}
+    k = str(Path(path).relative_to(SCANS))
+    if k not in known:
+        i = bpy.data.images.load(str(path), check_existing=False)
+        i.scale(64, 64)
+        a = np.empty(64 * 64 * 4, np.float32)
+        i.pixels.foreach_get(a)
+        bpy.data.images.remove(i)
+        a = a.reshape(-1, 4)[:, :3]
+        known[k] = [float(v) for v in np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4).mean(0)]
+        book.write_text(json.dumps(known, indent=1))
+    return known[k]
+
+
+def mat(name, scan=None, tile=1.0, color=None, rough=(0.0, 1.0), metal=0.0, normal=1.0, coat=0.0, sheen=0.0, mirror=0.0,
         dirt=0.35, wear=0.0, stain=0.15, stain_scale=0.8, low=0.0, turn=0, grain=False, image=None, emit=None, cutout=False, gain=1.0):
     """A surface.
     scan      a folder in scans/ (color, rough, normal). None: plain colour.
     tile      how many metres one repeat of the scan covers.
-    color     multiplies the scan. rough=(lo, hi) remaps the scan's roughness; a single number sets it.
+    color     what the finished surface averages to, linear (soot 0.02, walnut 0.10, brick 0.2, cream paint 0.55). None keeps the scan's own.
+    rough     (lo, hi) remaps the scan's roughness; a single number sets it.
     coat      lacquer or varnish over the top. sheen: cloth. mirror: polished floor that shows a live reflection (0..1).
     dirt      dark in the corners. wear: bright along edges. stain: broad unevenness. low: scuffs near the ground.
     turn      quarter turns of the scan. grain=True lays the scan along the longest side of each part.
     image     a picture file whose own UVs are used (see panel). emit=(power, layer) makes it glow with its colour or picture."""
+    if name in MATS:
+        return bpy.data.materials[name]
     g = Graph(name)
     uv = g.node("UVMap", uv_map="Tile").outputs[0]
     lo, hi = rough if isinstance(rough, (tuple, list)) else (rough, rough)
-    base, r = color, lo if not scan else None
     files = {}
     if scan:
         d = SCANS / scan
@@ -61,6 +80,10 @@ def mat(name, scan=None, tile=1.0, color=(1, 1, 1), rough=(0.0, 1.0), metal=0.0,
                 files[k] = str(d / (k + ".jpg"))
     if image:
         files["color"] = str(image)
+    if scan and color and "color" in files:
+        color = tuple(min(6.0, c / max(m, 0.004)) for c, m in zip(color, average(files["color"])))
+    color = color or (1, 1, 1)
+    base = color
 
     def tex(k):
         n = g.node("TexImage", {"Vector": uv})
@@ -117,6 +140,8 @@ def mat(name, scan=None, tile=1.0, color=(1, 1, 1), rough=(0.0, 1.0), metal=0.0,
 
 def glow(name, color, power, layer="lit", dynamic=None):
     """A thing that shines: a bulb, a tube, a lit screen. dynamic names a picture the game paints there (tv, screen, booth)."""
+    if name in MATS:
+        return bpy.data.materials[name]
     m = lib.lamp(name, color, power)
     m["layer"] = layer
     MATS[name] = dict(name=name, kind="glow", color=[c * power for c in color], layer=layer, dynamic=dynamic)
@@ -125,6 +150,8 @@ def glow(name, color, power, layer="lit", dynamic=None):
 
 def glass(name, tint=(0.95, 0.97, 0.96), dirt=0.15, rough=0.03, rain=False):
     """Thin glass: see through it, with reflections on top. rain=True lets the game run water down it."""
+    if name in MATS:
+        return bpy.data.materials[name]
     g = Graph(name)
     f = g.node("Fresnel", {0: 1.5}).outputs[0]
     clear = g.node("BsdfTransparent", {0: tint}).outputs[0]
@@ -178,7 +205,30 @@ def light(kind, loc, color, watts, layer, size=0.1, aim=None, angle=60, blend=0.
     if aim is not None:
         o.rotation_euler = (Vector(aim) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
     o["layer"] = layer
+    o.visible_glossy = False   # the lamp you model is what shows in a polished surface, not this
     return o
+
+
+def behind(x, y, z, out, w, h, lamps, depth=2.4):
+    """What the far side of a door sees. The room next door is baked by itself, so without this the back of every
+    shared door comes out black. (x, y, z): middle of the opening, on the floor. out: "-x", "+x", "-y", "+y", away from
+    this room. lamps: [(kelvin or colour, watts, layer)]. The box only exists for the bake."""
+    n = {"-x": (-1, 0), "+x": (1, 0), "-y": (0, -1), "+y": (0, 1)}[out]
+    s = (-n[1], n[0])
+    m = bpy.data.materials.get("Backdrop wall")
+    if m is None:
+        m = bpy.data.materials.new("Backdrop wall")
+        m.use_nodes = True
+        b = m.node_tree.nodes["Principled BSDF"]
+        b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value = (0.38, 0.28, 0.20, 1), 0.9
+    p = lambda a, b, c: (x + n[0] * a + s[0] * b, y + n[1] * a + s[1] * b, z + c)
+    q, a0, t = w / 2 + 0.35, 0.05, h + 0.35
+    v = [p(a, b, c) for a in (a0, depth) for b in (-q, q) for c in (-0.02, t)]
+    o = lib.mesh(v, [(0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5), (4, 5, 7, 6)], m, "Backdrop")
+    o.name = "Backdrop behind"
+    o.data.uv_layers.new(name="Tile")
+    for color, watts, layer in lamps:
+        light("area", p(depth * 0.72, 0, h * 0.86), color, watts, layer, 0.9, aim=p(0, 0, h * 0.42), size_y=0.7)
 
 
 def sky(color, power=1.0):
@@ -297,7 +347,7 @@ def _tile(o, d):
             q = p[k][:, (u, v)]
             swap = info.get("turn", 0) % 2 == 1
             if info.get("grain"):
-                swap ^= size[u] > size[v]   # scans of timber run up the picture
+                swap ^= size[u] < size[v]   # scans of timber run up the picture
             uv[k] = (q[:, ::-1] if swap else q) / t
     lay = d.uv_layers.get("Tile") or d.uv_layers.new(name="Tile")
     lay.data.foreach_set("uv", uv.ravel())

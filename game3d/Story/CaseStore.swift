@@ -5,6 +5,8 @@ import Foundation
 enum CaseEvent: Equatable {
     /// A record was opened, by hand or by touching the real thing. `first` is true the first time only.
     case opened(String, first: Bool)
+    /// Evidence in a room was picked up for the first time and is now filed on the phone.
+    case found(String)
     case pinned(String), unpinned(String)
     /// The right two records were connected. `reconstruct` says a hands-on step comes before the reveal.
     case connected(question: Int, reconstruct: Bool)
@@ -37,7 +39,8 @@ enum CaseEvent: Equatable {
 }
 
 @MainActor final class CaseStore: ObservableObject {
-    let story: Story
+    let pack: StoryPack
+    var story: Story { pack.story }
     @Published private(set) var state: Casebook
     /// Everything that happens, for the game to stage.
     let events = PassthroughSubject<CaseEvent, Never>()
@@ -45,38 +48,65 @@ enum CaseEvent: Equatable {
     /// Set when a save could not be written. Play goes on; it tries again at the next change.
     @Published private(set) var saveError: String?
 
-    private let file: URL?
+    let file: URL?
     private var later: DispatchWorkItem?
 
+    /// Opens a pack and its save. One pack is open at a time.
+    convenience init(pack: StoryPack) { self.init(pack: pack, file: Self.saveFile(pack.id)) }
+
     /// `file: nil` keeps the case in memory only, for tests and previews.
-    init(story: Story = .main, file: URL? = CaseStore.defaultFile) {
-        self.story = story
+    init(pack: StoryPack, file: URL?) {
+        self.pack = pack
         self.file = file
-        state = Self.load(story, file)
-        if state.started, let q = state.question(in: story), q.reconstruction == nil { place.screen = .home }
+        PhoneFiles.pack = pack.url
+        state = Self.load(pack, file)
+        if state.started, state.revealing == nil { place.screen = .home }
     }
 
-    nonisolated static var defaultFile: URL {
-        URL.applicationSupportDirectory.appending(path: "Still Logged In/the-last-showing.json")
+    /// Every pack keeps its own save.
+    nonisolated static func saveFile(_ pack: String) -> URL {
+        URL.applicationSupportDirectory.appending(path: "Saves/\(pack).json")
     }
     private static func spare(_ file: URL) -> URL { file.deletingPathExtension().appendingPathExtension("backup.json") }
 
-    private static func load(_ story: Story, _ file: URL?) -> Casebook {
+    private static func load(_ pack: StoryPack, _ file: URL?) -> Casebook {
         guard let file else { return Casebook() }
-        let save = Casebook.restore(story, try? Data(contentsOf: file))
-        return save.started ? save : Casebook.restore(story, try? Data(contentsOf: spare(file)))
+        func read(_ url: URL) -> Casebook {
+            guard let data = try? Data(contentsOf: url) else { return Casebook() }
+            // A save from another version is replayed against this one. A save from another story is not touched.
+            if let owner = (try? JSONDecoder().decode(Owner.self, from: data))?.pack, owner != pack.id { return Casebook() }
+            return Casebook.restore(pack.story, data)
+        }
+        let save = read(file)
+        return save.started ? save : read(spare(file))
+    }
+
+    private struct Owner: Codable { var pack: String?, packVersion: String? }
+    /// The case, with the pack it belongs to written beside it.
+    private struct Save: Encodable {
+        let owner: Owner, state: Casebook
+        func encode(to encoder: Encoder) throws {
+            try state.encode(to: encoder)
+            try owner.encode(to: encoder)
+        }
     }
 
     // MARK: Asking
 
     var solved: Int { state.solved }
-    var chapter: Int { state.chapter }
+    var chapter: Int { state.chapter(in: story) }
     var question: Story.Question? { state.question(in: story) }
     /// True once the record has reached the phone. A place should give a thought, not the record, until then.
     func isAvailable(_ id: String) -> Bool { state.isAvailable(id, in: story) }
     func isRead(_ id: String) -> Bool { state.readIds.contains(id) }
     func isPinned(_ id: String) -> Bool { state.pins.contains(id) }
-    var available: [Story.Item] { story.items.filter { $0.unlock <= state.solved } }
+    var available: [Story.Item] { story.items.filter { isAvailable($0.id) } }
+    /// Evidence the player still has to walk to before the current question can be answered. Never show these ids or titles.
+    var missing: [String] { state.missing(in: story) }
+    /// The hints for right now, vaguest first. `state.hints` of them have been given; `send(.hint)` gives the next.
+    var guidance: [String] { state.guidance(in: story) }
+    /// The last hint given, for "Where next?".
+    var hint: String? { state.hints > 0 ? guidance[min(state.hints, guidance.count) - 1] : nil }
     var unread: [Story.Item] { available.filter { !isRead($0.id) } }
     /// All six deductions are made and nobody has been named yet.
     var canAccuse: Bool {
@@ -93,6 +123,19 @@ enum CaseEvent: Equatable {
         let first = !isRead(id)
         send(.read(id))
         events.send(.opened(id, first: first))
+        return true
+    }
+
+    /// Call when the player touches the real thing. Files it in its app, marks it read and says so.
+    /// False, with nothing changed, if the story has not got that far: give a thought instead.
+    /// Safe to call every time, and for records that were on the phone all along. It does not raise the phone.
+    @discardableResult func find(record id: String) -> Bool {
+        let new = story.worldFirst.contains(id) && !state.found.contains(id)
+        guard new else { return open(record: id) }
+        send(.find(id))
+        guard state.found.contains(id) else { return false }
+        events.send(.found(id))
+        events.send(.opened(id, first: true))
         return true
     }
 
@@ -120,17 +163,30 @@ enum CaseEvent: Equatable {
             if new.failed { events.send(.missed(question: old.solved)) }
             else { events.send(.connected(question: old.solved, reconstruct: new.reconstructing)) }
         case .continue:
-            events.send(.deduced(question: old.solved, chapter: new.chapter))
-            let ids = story.items.filter { $0.unlock == new.solved }.map(\.id)
+            events.send(.deduced(question: old.solved, chapter: new.chapter(in: story)))
+            let ids = arriving(after: old.solved)
             if !ids.isEmpty {
+                // The phone lights up on the counter, or in the hand.
                 place.fresh = ids
                 place.records = [:]
+                place.screen = .locked
+                cue("notify")
                 events.send(.arrived(ids))
             }
         case .theory(let id): events.send(.theory(id))
         case .finish(let index): events.send(.ended(index))
         default: break
         }
+    }
+
+    /// What reaches the phone by itself once a question is answered. Things in rooms are not counted.
+    func arriving(after question: Int) -> [String] {
+        story.items.filter { $0.unlock == question + 1 && isAvailable($0.id, after: question + 1) }.map(\.id)
+    }
+    private func isAvailable(_ id: String, after solved: Int) -> Bool {
+        var s = state
+        s.solved = solved
+        return s.isAvailable(id, in: story)
     }
 
     enum Verdict: Equatable { case clockWrong, wrong(String), right }
@@ -178,7 +234,7 @@ enum CaseEvent: Equatable {
                 saveError = nil
                 return
             }
-            let data = try JSONEncoder().encode(state)
+            let data = try JSONEncoder().encode(Save(owner: .init(pack: pack.id, packVersion: pack.version), state: state))
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: file, options: .atomic)
             try data.write(to: Self.spare(file), options: .atomic)
@@ -191,13 +247,13 @@ enum CaseEvent: Equatable {
 
 // MARK: - The phone's own clock and battery
 
-extension Casebook {
-    /// The night moves with the case, never with the wall clock. It stays the same Friday to the end.
-    private static let minutes = [8, 16, 23, 31, 38, 44, 51]
+extension CaseStore {
+    private func now<T>(_ list: [T]) -> T? { list.isEmpty ? nil : list[min(solved, list.count - 1)] }
+    /// The night moves with the case, never with the wall clock.
     var phoneClock: String {
-        let late = ending != nil || checkpoint.map { $0.scene != .accuse } ?? false
-        return String(format: "11:%02d", late ? 58 : Self.minutes[min(solved, 6)])
+        let late = state.ending != nil || state.checkpoint.map { $0.scene != .accuse } ?? false
+        return (late ? pack.phone.late : nil) ?? now(pack.phone.clock) ?? story.clock
     }
-    /// An old phone, off its charger.
-    var battery: Int { [41, 38, 34, 30, 27, 23, 19][min(solved, 6)] }
+    /// Somebody's old phone, off its charger.
+    var battery: Int { now(pack.phone.battery) ?? 50 }
 }

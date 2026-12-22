@@ -32,11 +32,14 @@ struct Casebook: Equatable {
     var place = ""
     /// Where the player stands and which way they face, in whatever order the game likes.
     var spot = [Float]()
+    /// Evidence picked up in the rooms. Only records the pack lists as `worldFirst` are ever in here.
+    var found = Set<String>()
 
-    /// 1 to 8, as in DESIGN.md. Six deductions, then the empty seat, then the kitchen.
-    var chapter: Int {
-        if ending != nil || checkpoint?.scene == .ring || checkpoint?.scene == .call { return 8 }
-        return min(solved, 6) + 1
+    /// One for each deduction, then the accusation, then going home. 1 to 8 for a story with six deductions.
+    func chapter(in story: Story) -> Int {
+        let n = story.questions.count
+        if ending != nil || checkpoint?.scene == .ring || checkpoint?.scene == .call { return n + 2 }
+        return min(solved, n) + 1
     }
 }
 
@@ -49,6 +52,14 @@ enum CaseAction: Equatable {
     // The world.
     case flag(String), unflag(String)
     case stand(place: String, spot: [Float])
+    /// The real thing was touched. Files a `worldFirst` record on the phone, read.
+    case find(String)
+}
+
+extension Story {
+    var worldFirst: [String] { evidence?.worldFirst ?? [] }
+    /// Suspicion is asked for once, half way through the deductions.
+    var halfway: Int { questions.count / 2 }
 }
 
 extension Story.Question {
@@ -73,8 +84,33 @@ extension Story.Question {
 }
 
 extension Casebook {
-    func isAvailable(_ id: String, in story: Story) -> Bool {
+    /// Unlocked by the story, whether or not anybody has found it yet.
+    private func isUnlocked(_ id: String, in story: Story) -> Bool {
         story.items.contains { $0.id == id && $0.unlock <= solved }
+    }
+    /// On the phone: unlocked, and found first if it is something in a room.
+    func isAvailable(_ id: String, in story: Story) -> Bool {
+        isUnlocked(id, in: story) && (found.contains(id) || !story.worldFirst.contains(id))
+    }
+
+    /// What the player still has to walk to before this question can be answered, by the shortest way through.
+    func missing(in story: Story) -> [String] {
+        let ways = (question(in: story)?.solutions ?? []).map { $0.filter { !isAvailable($0, in: story) } }
+        return ways.min { $0.count < $1.count } ?? []
+    }
+
+    /// Hints for now: towards the evidence in the rooms while some is missing, then the story's own about the pair.
+    func guidance(in story: Story) -> [String] {
+        if let id = missing(in: story).first, let way = story.evidence?.hints?[id], !way.isEmpty { return way }
+        return question(in: story)?.hints ?? []
+    }
+
+    /// What to say about a wrong pair. If the other half is still out in a room, it adds where to look.
+    func correction(in story: Story) -> (keep: [String], reason: String)? {
+        guard failed, let q = question(in: story) else { return nil }
+        let said = q.correction(selected, in: story)
+        guard let id = missing(in: story).first, let way = story.evidence?.hints?[id]?.first else { return said }
+        return (said.keep, said.reason + " " + way)
     }
 
     /// The question being worked on. Nil while a deduction is waiting to be acknowledged, and after the last one.
@@ -97,7 +133,7 @@ extension Casebook {
         case .start:
             s.started = true
         case .theory(let id):
-            guard active != nil, solved == 3, theory == nil, id == "open" || story.suspects.contains(id) else { return self }
+            guard active != nil, solved == story.halfway, theory == nil, id == "open" || story.suspects.contains(id) else { return self }
             s.theory = id
         case .project:
             s.projected = true
@@ -126,7 +162,7 @@ extension Casebook {
             s.selected = []
             s.failed = false
         case .hint:
-            guard let q = active, hints < q.hints.count else { return self }
+            guard active != nil, hints < guidance(in: story).count else { return self }
             s.hints += 1
         case .check:
             guard let q = active, selected.count == q.required else { return self }
@@ -161,6 +197,15 @@ extension Casebook {
             guard spot.allSatisfy(\.isFinite) else { return self }
             s.place = place
             s.spot = spot
+        case .find(let id):
+            guard isUnlocked(id, in: story) else { return self }
+            // Something that was on the phone all along is simply read.
+            guard story.worldFirst.contains(id) else { return step(story, .read(id)) }
+            let old = missing(in: story)
+            s.found.insert(id)
+            if !readIds.contains(id) { s.readIds.append(id) }
+            // The hints were pointing here. Start again with whatever is next.
+            if old != s.missing(in: story) { s.hints = 0 }
         }
         return s
     }
@@ -171,10 +216,10 @@ extension Casebook {
 extension Casebook: Codable {
     private enum Key: String, CodingKey {
         case checkpoint, started, theory, projected, reconstructing, solved, proofs, readIds, pins, selected, hints
-        case failed, revealing, ending, flags, place, spot
+        case failed, revealing, ending, flags, place, spot, found
     }
 
-    /// Empty answers are written as null, not left out: a save without `theory` is how the first release is recognised.
+    /// Empty answers are written as null, so a save shows every field it knows about.
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
         try c.encode(checkpoint, forKey: .checkpoint)
@@ -194,6 +239,7 @@ extension Casebook: Codable {
         try c.encode(flags.sorted(), forKey: .flags)
         try c.encode(place, forKey: .place)
         try c.encode(spot, forKey: .spot)
+        try c.encode(found.sorted(), forKey: .found)
     }
 
     /// Reads the raw fields only. Use `restore` to load a save, because it also checks them against the story.
@@ -216,6 +262,7 @@ extension Casebook: Codable {
         flags = Set(try c.decodeIfPresent([String].self, forKey: .flags) ?? [])
         place = try c.decodeIfPresent(String.self, forKey: .place) ?? ""
         spot = try c.decodeIfPresent([Float].self, forKey: .spot) ?? []
+        found = Set(try c.decodeIfPresent([String].self, forKey: .found) ?? [])
     }
 
     /// Replays only the still-valid chain. A removed clue must never strand the next case, and a damaged field
@@ -234,6 +281,11 @@ extension Casebook: Codable {
             if numbers.count == spot.count, numbers.allSatisfy(\.isFinite) { state.spot = numbers }
         }
 
+        // Anything read, pinned or proved was in the player's hand, even if that version of the pack kept it elsewhere.
+        func ids(_ value: Any?) -> [String] { (value as? [Any] ?? []).compactMap { $0 as? String } }
+        let held = ids(save["found"]) + ids(save["readIds"]) + ids(save["pins"]) + (save["proofs"] as? [Any] ?? []).flatMap(ids) + ids(save["revealing"])
+        state.found = Set(held).intersection(story.worldFirst)
+
         func visible(_ value: Any?) -> [String] {
             var out = [String]()
             for case let id as String in value as? [Any] ?? [] where !out.contains(id) && state.isAvailable(id, in: story) {
@@ -242,24 +294,20 @@ extension Casebook: Codable {
             return out
         }
         for proof in save["proofs"] as? [Any] ?? [] {
-            var valid = visible(proof)
-            // The first release accepted either witness instead of the actual strip.
-            // Preserve a completed deduction on those saves only.
-            if story.id == "the-last-showing", save["theory"] == nil, state.solved == 5, valid.count == 2,
-               valid.contains("jam"), valid.contains("strip") || valid.contains("samStrip") {
-                valid = visible(["print", "jam"])
-            }
+            let valid = visible(proof)
             guard story.questions.indices.contains(state.solved), story.questions[state.solved].proves(valid) else { break }
             state.proofs.append(valid)
             state.solved += 1
         }
-        if state.solved >= 3, let theory = save["theory"] as? String, theory == "open" || story.suspects.contains(theory) {
+        if state.solved >= story.halfway, let theory = save["theory"] as? String, theory == "open" || story.suspects.contains(theory) {
             state.theory = theory
         }
+        state.found = state.found.filter { state.isUnlocked($0, in: story) }
         state.pins = visible(save["pins"])
         for id in visible(save["readIds"]) + state.pins + state.proofs.flatMap({ $0 }) where !state.readIds.contains(id) {
             state.readIds.append(id)
         }
+        for id in state.found.sorted() where !state.readIds.contains(id) { state.readIds.append(id) }
         guard whole(save["solved"]) == state.solved else { return state }
 
         if story.questions.indices.contains(state.solved) {
@@ -270,7 +318,7 @@ extension Casebook: Codable {
                 state.reconstructing = q.reconstruction != nil && flag(save["reconstructing"])
             } else {
                 state.selected = Array(visible(save["selected"]).filter(state.pins.contains).prefix(q.required))
-                state.hints = max(0, min(whole(save["hints"]) ?? 0, q.hints.count))
+                state.hints = max(0, min(whole(save["hints"]) ?? 0, state.guidance(in: story).count))
                 state.failed = flag(save["failed"]) && state.selected.count == q.required && !q.proves(state.selected)
             }
         }

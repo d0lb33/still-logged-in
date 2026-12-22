@@ -12,6 +12,7 @@ import sys
 import lab as L
 
 PRE = 22050
+LIFT = 4   # one-shots against the beds, all together, in dB
 
 
 def registry():
@@ -71,7 +72,7 @@ def main():
     sounds = {}
     for name, s in reg.items():
         long = "lufs" in s
-        e = dict(file=names(name, s)[0], files=names(name, s), kind=s["group"], gain=s.get("gain", 0), loop=bool(s.get("loop", long)), stream=long, near=s.get("near", 1.5), about=s["about"])
+        e = dict(file=names(name, s)[0], files=names(name, s), kind=s["group"], gain=s.get("gain", 0) + (0 if long else LIFT), loop=bool(s.get("loop", long)), stream=long, near=s.get("near", 1.5), about=s["about"])
         if s.get("caption"):
             e["caption"] = s["caption"]
         if name in made:

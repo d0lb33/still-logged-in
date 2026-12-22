@@ -7,54 +7,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "blender"))
 from kit import *  # noqa: E402,F403
 from kit import _under  # noqa: E402
 
-zone("lobby", layers=("night", "lit", "booth"), exposure=0.35, kelvin_=3700, air=(0.012, 0.009, 0.007), haze=0.004)
+zone("lobby", layers=("night", "lit", "booth"), exposure=0.35, kelvin_=3500, air=(0.012, 0.009, 0.007), haze=0.004)
 rng = random.Random(26)
 F, H = 0.16, 3.76          # floor and ceiling
 WEST, EAST, SOUTH, NORTH = -4.4, 7.8, 0.9, 11.0
 
+import deco  # noqa: E402
+from deco import *  # noqa: E402,F403
+
+deco.dress(globals())
 # ---------------------------------------------------------------- surfaces
-terrazzo = mat("Terrazzo", "terrazzo_tiles", 2.2, (0.62, 0.55, 0.48), (0.10, 0.42), normal=0.25, coat=0.35, mirror=1.0, dirt=0.5, stain=0.22)
-black_t = mat("Black terrazzo", "terrazzo_tiles", 1.6, (0.055, 0.05, 0.05), (0.10, 0.42), normal=0.25, coat=0.35, mirror=1.0, dirt=0.3)
-red_t = mat("Oxblood terrazzo", "terrazzo_tiles", 1.6, (0.27, 0.045, 0.035), (0.10, 0.42), normal=0.25, coat=0.35, mirror=1.0, dirt=0.3)
-carpet = mat("Fan carpet", "own_carpet", 1.7, (0.62, 0.55, 0.55), 0.95, normal=1.0, sheen=0.35, stain=0.3, stain_scale=1.4)
-walnut = mat("Walnut", "walnut_veneer", 1.5, (0.50, 0.34, 0.25), (0.28, 0.62), normal=0.5, coat=0.45, grain=True, dirt=0.5, wear=0.5, low=0.45)
-burr = mat("Cherry", "lacquered_cherry_wood", 1.3, (0.40, 0.19, 0.12), (0.22, 0.5), normal=0.4, coat=0.6, grain=True, dirt=0.45, wear=0.4, low=0.35)
-ebony = mat("Ebonised", "walnut_veneer", 1.2, (0.055, 0.042, 0.038), (0.18, 0.5), normal=0.3, coat=0.6, dirt=0.3, wear=0.9, low=0.3)
-plaster = mat("Cream plaster", "painted_plaster_wall", 2.4, (0.60, 0.49, 0.36), (0.6, 0.95), normal=0.7, dirt=0.5, stain=0.28, stain_scale=0.6)
-ceiling = mat("Ceiling plaster", "painted_plaster_wall", 3.0, (0.52, 0.43, 0.32), (0.7, 1.0), normal=0.5, dirt=0.4, stain=0.3, stain_scale=0.5)
-gilt = mat("Gilt", None, 1, (0.62, 0.38, 0.13), 0.36, metal=1.0, dirt=0.6, wear=0.4, stain=0.3, stain_scale=3)
-brass = mat("Brass", "metal_plate", 0.6, (0.93, 0.62, 0.27), (0.14, 0.44), metal=1.0, normal=0.12, dirt=0.55, wear=0.5, stain=0.25, stain_scale=4)
-bronze = mat("Dark bronze", "metal_plate", 0.6, (0.32, 0.19, 0.10), (0.24, 0.55), metal=1.0, normal=0.15, dirt=0.5, wear=1.3, stain=0.25, stain_scale=4)
-steel = mat("Steel", "metal_plate", 0.5, (0.72, 0.71, 0.70), (0.2, 0.5), metal=1.0, normal=0.15, dirt=0.4)
-velvet = mat("Curtain velvet", "own_velvet", 0.5, (0.42, 0.018, 0.024), 0.9, normal=0.6, sheen=1.0, dirt=0.75, stain=0.2)
-marble = mat("Counter marble", "marble_01", 1.4, (0.26, 0.24, 0.22), (0.08, 0.3), normal=0.2, coat=0.3, dirt=0.35)
-plastic = mat("Black plastic", None, 1, (0.018, 0.018, 0.019), 0.42, dirt=0.3, stain=0.2, stain_scale=8)
-rubber = mat("Cable", None, 1, (0.012, 0.012, 0.012), 0.6, dirt=0.2, stain=0)
-gaffer = mat("Gaffer tape", None, 1, (0.022, 0.021, 0.02), 0.8, dirt=0.3, stain=0.3, stain_scale=12)
-paper = mat("Paper", None, 1, (0.72, 0.68, 0.58), 0.9, dirt=0.3, stain=0.12, stain_scale=5)
-enamel = mat("Booth enamel", "painted_concrete", 1.5, (0.36, 0.045, 0.035), (0.2, 0.5), normal=0.12, coat=0.5, dirt=0.4, wear=0.7, low=0.4)
-cream = mat("Booth cream", "painted_concrete", 1.5, (0.72, 0.62, 0.45), (0.25, 0.5), normal=0.12, coat=0.4, dirt=0.45, wear=0.3, low=0.4)
-teal = mat("Booth curtain", "own_velvet", 0.4, (0.022, 0.12, 0.115), 0.92, normal=0.6, sheen=0.8, dirt=0.7)
-leather = mat("Red leather", "leather_red_02", 0.7, (0.55, 0.42, 0.4), (0.3, 0.7), normal=0.9, dirt=0.5, wear=0.6)
-wire = mat("Chain", None, 1, (0.35, 0.33, 0.3), 0.4, metal=1.0, stain=0.3, stain_scale=20)
-faded = mat("Unfaded paint", "painted_plaster_wall", 2.4, (0.80, 0.68, 0.51), (0.7, 0.95), normal=0.6, dirt=0.1, stain=0.1)
-pane = glass("Door glass", dirt=0.35, rain=True)
-case_glass = glass("Case glass", dirt=0.25)
-pic_glass = glass("Picture glass", dirt=0.2)
-alabaster = glow("Alabaster", (1.0, 0.55, 0.22), 4.2, "lit")
-sconce = glow("Sconce glass", (1.0, 0.52, 0.2), 5.0, "lit")
-cove = glow("Cove tube", (1.0, 0.50, 0.19), 9.0, "lit")
-exit_red = glow("Exit sign", (1.0, 0.05, 0.02), 5.0, "night")
-booth_white = glow("Booth panel", (1.0, 0.86, 0.66), 3.0, "booth")
+enamel = mat("Booth enamel", None, 1, (0.30, 0.018, 0.013), 0.28, coat=0.7, dirt=0.45, wear=0.5, low=0.45, stain=0.22, stain_scale=2.5)
+cream = mat("Booth cream", None, 1, (0.62, 0.48, 0.28), 0.32, coat=0.5, dirt=0.45, wear=0.2, low=0.4, stain=0.18, stain_scale=2.5)
+teal = mat("Booth curtain", "own_velvet", 0.4, (0.010, 0.060, 0.055), 0.92, normal=0.6, sheen=0.3, dirt=0.7)
+faded = mat("Unfaded paint", "walnut_veneer", 1.5, (0.26, 0.12, 0.055), (0.3, 0.6), normal=0.4, coat=0.4, dirt=0.1, stain=0.1)
+booth_white = glow("Booth panel", (1.0, 0.70, 0.42), 2.4, "booth")
 screen = glow("Sound desk screen", (0.45, 0.62, 1.0), 0.9, "night", dynamic="stream")
 tv_screen = glow("Television", (0.5, 0.62, 0.8), 0.7, "night", dynamic="tv")
 led_g, led_r = glow("Green light", (0.1, 1.0, 0.25), 6, "night"), glow("Red light", (1.0, 0.04, 0.02), 8, "night")
-FUT = "/System/Library/Fonts/Supplemental/Futura.ttc"
-pic = lambda n, name=None, **k: mat(name or n, image=ART / (n + ".png"), rough=k.pop("rough", 0.6), dirt=0.0, stain=0.1, **k)
 
-
-def quad(pts, m, name="Floor"):
-    return mesh(pts, [tuple(range(len(pts)))], m, name)
 
 
 # ---------------------------------------------------------------- floor: terrazzo with a sunburst, divided by brass
@@ -82,77 +53,14 @@ for sx in (-1, 1):
         box(sx * 2.6 + e * (RUN / 2 + 0.018), 8.05, F, 0.036, 5.9, 0.007, brass, 0.002, "Carpet bar")
 
 # ---------------------------------------------------------------- walls
-def wall(x0, y0, x1, y1, gaps=(), dado=2.35, name="Wall", top=H):
-    """Panelled wall from one point to another, room on its left hand. gaps: (from, to, head height) along it."""
-    a, b = Vector((x0, y0, 0)), Vector((x1, y1, 0))
-    L = (b - a).length
-    d = (b - a) / L
-    n = Vector((-d.y, d.x, 0))
-    rot = math.atan2(d.y, d.x)
-
-    def bit(s0, s1, z0, z1, out, thick, m, bevel=0.004, nm="Panel"):
-        if s1 - s0 < 0.02 or z1 - z0 < 0.005:
-            return
-        c = a + d * ((s0 + s1) / 2) + n * (out + thick / 2)
-        return box(c.x, c.y, z0, s1 - s0, thick, z1 - z0, m, bevel, nm, rot=(0, 0, rot))
-    edges = [0.0]
-    for g0, g1, _ in gaps:
-        edges += [g0, g1]
-    edges.append(L)
-    for g0, g1, head in gaps:
-        bit(g0, g1, F + head, top, -0.06, 0.06, plaster, 0, "Over door")
-    for s0, s1 in zip(edges[::2], edges[1::2]):
-        if s1 - s0 < 0.03:
-            continue
-        bit(s0, s1, F, top, -0.06, 0.06, plaster, 0, name)
-        bit(s0, s1, F, F + 0.17, 0, 0.032, ebony, 0.008, "Skirting")
-        bit(s0, s1, F + 0.17, F + 0.185, 0, 0.026, brass, 0.004, "Skirting bead")
-        count = max(1, round((s1 - s0) / 0.92))
-        w = (s1 - s0) / count
-        for k in range(count):
-            p0, p1 = s0 + k * w, s0 + (k + 1) * w
-            bit(p0, p1, F + 0.185, F + dado, 0, 0.018, walnut, 0, "Panel ground")
-            for lo, hi in ((0.26, 0.86), (0.95, dado - 0.10)):
-                bit(p0 + 0.075, p1 - 0.075, F + lo, F + hi, 0.018, 0.011, burr, 0.0075, "Raised panel")
-                for zz in (lo - 0.012, hi):
-                    bit(p0 + 0.063, p1 - 0.063, F + zz, F + zz + 0.012, 0.018, 0.016, ebony, 0.004, "Bead")
-                for pp in (p0 + 0.063, p1 - 0.075):
-                    bit(pp, pp + 0.012, F + lo, F + hi, 0.018, 0.016, ebony, 0.004, "Bead")
-        for i, (zz, hh, o) in enumerate(((dado, 0.028, 0.045), (dado + 0.034, 0.012, 0.036), (dado + 0.052, 0.012, 0.028))):
-            bit(s0, s1, F + zz, F + zz + hh, 0, o, brass if i else ebony, 0.005, "Rail")
-        for i, (zz, o) in enumerate(((3.18, 0.035), (3.225, 0.06), (3.27, 0.09))):   # stepped cornice, light hidden above
-            bit(s0, s1, F + zz, F + zz + 0.04, 0, o, gilt if i == 1 else plaster, 0.006, "Cornice")
-    return a, d, n
-
-
-def pilaster(x, y, face, tall=3.2):
-    """Fluted ebony and brass, with a stepped brass capital."""
-    r = {"-y": 0, "+x": math.pi / 2, "+y": math.pi, "-x": -math.pi / 2}[face]
-    e = put(None, "Pilaster", (x, y, 0), (0, 0, r))
-    ps = [box(0, -0.035, F, 0.30, 0.07, tall, ebony, 0.012, "Shaft")]
-    for i in range(5):
-        ps.append(tube([(-0.1 + i * 0.05, -0.072, F + 0.34), (-0.1 + i * 0.05, -0.072, F + tall - 0.42)], 0.014, brass, "Flute", res=3))
-    ps.append(box(0, -0.05, F, 0.34, 0.10, 0.26, ebony, 0.012, "Base"))
-    for k in range(4):
-        ps.append(box(0, -0.045 - k * 0.008, F + tall - 0.36 + k * 0.085, 0.26 + k * 0.045, 0.09 + k * 0.016, 0.07, gilt if k % 2 == 0 else ebony, 0.008, "Capital"))
-    for p in ps:
-        p.parent = e
-
-
-def door_pair(x, y, z, w, h, make, name, open_, use_id, label, sound_, stiff=0.0, locked=None):
-    for sx in (-1, 1):
-        leaf = make(x + sx * w / 2, y, z, w - 0.006, h, sx)
-        door(f"{name}.{'l' if sx < 0 else 'r'}", leaf, (x + sx * w, y, z), -sx * open_, (-sx * w, 0), use_id, label, locked, sound_, stiff, f"{name}.{'r' if sx < 0 else 'l'}")
-
-
 # South: the glass doors to the street. North: into the passage. West: the offices. East: stairs and booth.
-wall(-3.42, SOUTH, WEST, SOUTH)
-wall(EAST, SOUTH, 3.42, SOUTH)
-wall(WEST, SOUTH, WEST, NORTH, [(3.1 - 0.52, 3.1 + 0.52, 2.2), (7.3 - 0.52, 7.3 + 0.52, 2.2)])
+wall(WEST, SOUTH, -3.42, SOUTH)
+wall(3.42, SOUTH, EAST, SOUTH)
+wall(WEST, NORTH, WEST, SOUTH, [(2.8 - 0.52, 2.8 + 0.52, 2.2), (7.0 - 0.52, 7.0 + 0.52, 2.2)])
 wall(EAST, NORTH, WEST, NORTH, [(EAST - 2.6 - 0.98, EAST - 2.6 + 0.98, 2.45), (EAST + 2.6 - 0.98, EAST + 2.6 + 0.98, 2.45)])
 wall(5.4, 6.0, 5.4, NORTH)                       # side of the stairwell
 wall(EAST, 6.0, 5.4, 6.0, [(1.2 - 0.52, 1.2 + 0.52, 2.2)])
-wall(EAST, 6.0, EAST, SOUTH)
+wall(EAST, SOUTH, EAST, 6.0)
 for y in (1.35, 6.1, 10.72):
     pilaster(WEST, y, "+x")
 for x in (-0.95, 0.95, -4.12, 4.35):
@@ -161,36 +69,12 @@ pilaster(5.4, 8.5, "-x")
 pilaster(EAST, 5.2, "-x")
 
 
-def wall_light(x, y, face, z=2.02):
-    r = {"-y": 0, "+x": math.pi / 2, "+y": math.pi, "-x": -math.pi / 2}[face]
-    e = put(None, "Fan light", (x, y, F + z), (0, 0, r))
-    ps = []
-    for k in range(7):                          # folded glass fan, each leaf set back from the last
-        a = math.radians(-54 + k * 18)
-        w = 0.062
-        c = lambda s, q, o: (math.sin(a) * s + math.cos(a) * q, o, math.cos(a) * s - math.sin(a) * q)
-        long, o = 0.30 - 0.016 * abs(k - 3), -0.085 - 0.008 * abs(k - 3)
-        v = [c(0.02, -0.014, o), c(0.02, 0.014, o), c(long * 0.86, w / 2, o - 0.02), c(long, 0, o - 0.03), c(long * 0.86, -w / 2, o - 0.02)]
-        v += [(p[0], p[1] + 0.008, p[2]) for p in v]
-        ps.append(mesh(v, [(0, 1, 2, 3, 4), (9, 8, 7, 6, 5)] + [(i, 5 + i, 5 + (i + 1) % 5, (i + 1) % 5) for i in range(5)], sconce, "Fan leaf"))
-        ps.append(tube([c(0.0, 0, o - 0.006), c(long * 1.03, 0, o - 0.036)], 0.0035, brass, "Fan rib", res=2))
-    ps.append(lathe([(0.0001, -0.30), (0.012, -0.28), (0.02, -0.2), (0.034, -0.08), (0.055, -0.01), (0.06, 0.02), (0.045, 0.035), (0.0001, 0.036)], brass, "Fan stem", 24, loc=(0, -0.075, 0)))
-    ps.append(box(0, -0.02, -0.16, 0.09, 0.04, 0.28, brass, 0.01, "Back plate"))
-    for p in ps:
-        p.parent = e
-    n = Matrix.Rotation(r, 3, "Z") @ Vector((0, -0.2, 0.14))
-    light("point", (x + n.x, y + n.y, F + z + n.z), 2350, 7, "lit", 0.09)
-
-
 for a in ((WEST, 6.1, "+x"), (WEST, 1.35, "+x"), (5.4, 8.5, "-x"), (EAST, 5.2, "-x"), (-4.12, NORTH, "-y"), (4.35, NORTH, "-y")):
     n = {"+x": (0.072, 0), "-x": (-0.072, 0), "-y": (0, -0.072)}[a[2]]
     wall_light(a[0] + n[0], a[1] + n[1], a[2])
 
 # ---------------------------------------------------------------- ceiling: three steps down round a long tray, light in the steps
 quad([(WEST, SOUTH - 0.2, H), (WEST, NORTH, H), (EAST, NORTH, H), (EAST, SOUTH - 0.2, H)], ceiling, "Ceiling")
-def ring(x0, y0, x1, y1, z0, z1, wide, m, name):
-    for (cx, cy, w, d) in (((x0 + x1) / 2, y0 + wide / 2, x1 - x0, wide), ((x0 + x1) / 2, y1 - wide / 2, x1 - x0, wide), (x0 + wide / 2, (y0 + y1) / 2, wide, y1 - y0 - 2 * wide), (x1 - wide / 2, (y0 + y1) / 2, wide, y1 - y0 - 2 * wide)):
-        box(cx, cy, z0, w, d, z1 - z0, m, 0.006, name)
 ring(WEST, SOUTH - 0.2, EAST, NORTH, F + 3.31, F + 3.35, 0.62, ceiling, "Tray")
 ring(WEST + 0.6, SOUTH + 0.4, EAST - 0.6, NORTH - 0.6, F + 3.35, F + 3.385, 0.03, gilt, "Tray lip")
 ring(WEST + 0.95, SOUTH + 0.75, EAST - 0.95, NORTH - 0.95, H - 0.09, H, 0.22, ceiling, "Tray 2")
@@ -205,57 +89,12 @@ for r in (0.40, 0.46):
     lathe([(r - 0.018, H - 0.02), (r, H - 0.034), (r + 0.018, H - 0.02), (r + 0.018, H)], gilt, "Ceiling ring", 64, loc=(0.9, 5.9, 0))
 
 
-def chandelier(x, y, big=1.0, drop=0.42):
-    """Tiers of alabaster in brass hoops, the way the old photographs show them."""
-    z = H - drop
-    tube([(x, y, z), (x, y, H - 0.03)], 0.011, brass, "Rod", res=3)
-    lathe([(0.0001, -0.05), (0.05, -0.045), (0.085, -0.02), (0.09, 0.0)], brass, "Rose", 32, loc=(x, y, H - 0.004))
-    for r, z0, h in ((0.40, -0.10, 0.13), (0.29, -0.23, 0.12), (0.18, -0.35, 0.115), (0.085, -0.45, 0.095)):
-        r *= big
-        lathe([(r * 0.86, z0), (r * 0.97, z0 + 0.012), (r, z0 + 0.03), (r, z0 + h - 0.012), (r * 0.96, z0 + h - 0.012)], alabaster, "Tier", 48, loc=(x, y, z))
-        for q in (0.0, h - 0.004):
-            lathe([(r * 0.99, z0 + q - 0.008), (r + 0.012, z0 + q - 0.007), (r + 0.014, z0 + q + 0.007), (r * 0.99, z0 + q + 0.008)], brass, "Hoop", 48, loc=(x, y, z))
-        for a in range(0, 360, 45):
-            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
-            tube([(x + c * (r + 0.008), y + s * (r + 0.008), z + z0), (x + c * (r + 0.008), y + s * (r + 0.008), z + z0 + h)], 0.0035, brass, "Strap", res=1)
-    lathe([(0.0001, -0.50), (0.012, -0.49), (0.022, -0.47), (0.03, -0.45)], brass, "Finial", 20, loc=(x, y, z))
-    light("point", (x, y, z - 0.62 * big), 2450, 55 * big, "lit", 0.16)
-
-
 chandelier(0.9, 5.9, 1.35, 0.42)
-for x, y in ((-2.3, 3.0), (2.6, 3.0), (-2.6, 8.9), (3.2, 8.6)):
-    chandelier(x, y, 0.85, 0.38)
+for x, y, on in ((-2.3, 3.0, 0), (2.6, 3.0, 1), (-2.6, 8.9, 1), (3.2, 8.6, 0)):   # two have gone and nobody will be replacing them
+    chandelier(x, y, 0.85, 0.38, on)
 
 # ---------------------------------------------------------------- front doors, the inside of the pair seen from the street
 D = 0.75
-def street_leaf(x, y, z, w, h, sx):
-    ps = []
-    hinge_side = sx
-    ps.append(box(x - w / 2 + 0.065, y, z + 0.012, 0.13, 0.05, h - 0.02, burr, 0.006, "Stile"))
-    ps.append(box(x + w / 2 - 0.065, y, z + 0.012, 0.13, 0.05, h - 0.02, burr, 0.006, "Stile"))
-    ps.append(box(x, y, z + 0.012, w - 0.258, 0.05, 0.40, burr, 0.006, "Bottom rail"))
-    ps.append(box(x, y, z + h - 0.158, w - 0.258, 0.05, 0.15, burr, 0.006, "Top rail"))
-    ps.append(box(x, y, z + 0.41, w - 0.25, 0.008, h - 0.565, pane, 0, "Pane"))
-    for f in (-1, 1):
-        for zz in (0.412, h - 0.172):
-            ps.append(box(x, y + f * 0.018, z + zz, w - 0.258, 0.018, 0.014, brass, 0.004, "Bead"))
-        for q in (-1, 1):
-            ps.append(box(x + q * (w / 2 - 0.137), y + f * 0.018, z + 0.412, 0.014, 0.018, h - 0.57, brass, 0.004, "Bead"))
-        ps.append(box(x, y + f * 0.0275, z + 0.03, w - 0.05, 0.004, 0.25, brass, 0.0015, "Kick plate"))
-        for q in (-1, 1):
-            for u in (0.05, 0.255):
-                ps.append(lathe([(0.0001, 0.003), (0.004, 0.0025), (0.006, 0)], brass, "Screw", 10, loc=(x + q * (w / 2 - 0.045), y + f * 0.0295, z + u), rot=(-f * math.pi / 2, 0, 0)))
-    # push bar inside, long pull outside
-    for q in (-1, 1):
-        ps.append(tube([(x + q * (w / 2 - 0.08), y + 0.02, z + 1.02), (x + q * (w / 2 - 0.08), y + 0.075, z + 1.02)], 0.013, brass, "Bar arm", res=4))
-    ps.append(tube([(x - w / 2 + 0.05, y + 0.075, z + 1.02), (x + w / 2 - 0.05, y + 0.075, z + 1.02)], 0.0165, brass, "Push bar", res=6))
-    hx = x - hinge_side * (w / 2 - 0.065)
-    ps.append(tube([(hx, y - 0.02, z + 0.86), (hx, y - 0.085, z + 0.88), (hx, y - 0.10, z + 0.93), (hx, y - 0.10, z + 1.27), (hx, y - 0.085, z + 1.32), (hx, y - 0.02, z + 1.34)], 0.014, brass, "Pull", res=5))
-    for zz in (0.18, h - 0.3):
-        ps.append(tube([(x + hinge_side * w / 2, y + 0.028, z + zz), (x + hinge_side * w / 2, y + 0.028, z + zz + 0.11)], 0.009, brass, "Hinge", res=4))
-    return ps
-
-
 for i, mid in enumerate((-2.12, 0.0, 2.12)):
     door_pair(mid, D, F, 0.962, 2.3, street_leaf, f"front{i}", 96, "door.front" if i == 1 else f"door.front{i}", "Front doors", "door.front", 0.35 if i == 1 else 0, None if i == 1 else "Bolted top and bottom.")
     box(mid, D, F + 2.4, 1.9, 0.01, 0.46, pane, 0, "Transom")
@@ -271,80 +110,12 @@ box(0, D - 0.0, F, 6.4, 0.16, 0.014, brass, 0.005, "Threshold")
 for sx in (-1, 1):
     box(sx * 3.34, D + 0.02, F, 0.18, 0.34, 2.96, ebony, 0.01, "Jamb")
 # coir mat let into the floor, gritty and wet from three hundred pairs of shoes
-coir = mat("Coir mat", "hessian_230", 0.35, (0.16, 0.11, 0.07), 0.98, normal=1.0, stain=0.5, stain_scale=2.0)
+coir = mat("Coir mat", "hessian_230", 0.35, (0.085, 0.052, 0.028), 0.98, normal=1.0, stain=0.5, stain_scale=2.0)
 box(0, 1.55, F - 0.002, 4.6, 1.0, 0.009, coir, 0.003, "Mat")
 ring(-2.33, 1.03, 2.33, 2.07, F, F + 0.007, 0.03, brass, "Mat frame")
 
 
-def drape(x0, x1, y, z0, z1, depth, folds, m, name, gather_=None, seed=1):
-    """Hanging cloth. gather_=(height, x, pull): tied back toward x at that height."""
-    r = random.Random(seed)
-    N, M = folds * 14, 46
-    ph = [r.uniform(0, 6.28) for _ in range(6)]
-    v = []
-    for j in range(M + 1):
-        t = j / M
-        zz = z1 + (z0 - z1) * t
-        for i in range(N + 1):
-            u = i / N
-            x = x0 + (x1 - x0) * u
-            w = depth
-            if gather_:
-                gh, gx, pull = gather_
-                k = math.exp(-((zz - gh) / 0.34) ** 2) if zz > gh else 0.42 + 0.58 * math.exp(-((zz - gh) / 0.5) ** 2)
-                k *= pull
-                x = x + (gx - x) * k
-                w = depth * (1 - 0.45 * k)
-            a = u * folds * 2 * math.pi + 0.5 * math.sin(t * 2.1 + ph[0]) + 0.6 * math.sin(u * 9 + ph[1])
-            yy = w * (math.sin(a) + 0.22 * math.sin(2 * a + ph[2] + t)) * (0.55 + 0.45 * min(1, t * 3)) + 0.012 * math.sin(u * 23 + t * 5 + ph[3])
-            v.append((x + 0.35 * w * math.cos(a), y + yy, zz + (0.012 * math.sin(a + 1) if j == M else 0)))
-    W = N + 1
-    f = [(j * W + i, j * W + i + 1, (j + 1) * W + i + 1, (j + 1) * W + i) for j in range(M) for i in range(N)]
-    o = mesh(v, f, m, name, smooth=180)
-    s = o.modifiers.new("Thick", "SOLIDIFY")
-    s.thickness = 0.004
-    return o
-
-
-def tieback(x, y, z, side):
-    pts = [(x + side * 0.16 * math.cos(a), y - 0.10 * math.sin(a) - 0.01, z - 0.05 * math.sin(a)) for a in np.linspace(0, math.pi, 22)]
-    for d in (0, 0.017):
-        tube([(p[0], p[1] - d * 0.3, p[2] - d) for p in pts], 0.011, gilt, "Cord", res=3)
-    lathe([(0.0001, 0.0), (0.016, -0.004), (0.024, -0.02), (0.02, -0.035), (0.026, -0.045), (0.03, -0.17), (0.024, -0.175), (0.0001, -0.17)], gilt, "Tassel", 18, loc=(x - side * 0.05, y - 0.115, z - 0.05))
-
-
 # ---------------------------------------------------------------- doors to the passage: padded, with portholes, between curtains
-def porthole_leaf(x, y, z, w, h, sx):
-    R, cz = 0.17, z + 1.52
-    N = 40
-    ps = []
-    outer = [(-w / 2, 0.008), (w / 2, 0.008), (w / 2, h - 0.01), (-w / 2, h - 0.01)]
-    for f, off in ((-1, -0.024), (1, 0.024)):      # each face is a plate with a round hole
-        ringv = [(x + R * math.cos(a), y + off, cz + R * math.sin(a)) for a in np.linspace(0, 2 * math.pi, N, endpoint=False)]
-        rim = []
-        for a in np.linspace(0, 2 * math.pi, N, endpoint=False):
-            c, s = math.cos(a), math.sin(a)
-            k = min((w / 2) / max(abs(c), 1e-6), ((z + h - 0.01 - cz) if s > 0 else (cz - z - 0.008)) / max(abs(s), 1e-6))
-            rim.append((x + c * k, y + off, cz + s * k))
-        q = [(i, (i + 1) % N, N + (i + 1) % N, N + i) for i in range(N)]
-        corners = []
-        o = mesh(ringv + rim, q if f > 0 else [t[::-1] for t in q], leather, "Padding")
-        ps.append(o)
-        for u, zz in [(cx_, cz_) for cx_ in np.arange(-w / 2 + 0.11, w / 2 - 0.05, 0.145) for cz_ in np.arange(0.42, h - 0.1, 0.16)]:
-            if math.hypot(u, z + zz - cz) < R + 0.05:
-                continue
-            ps.append(lathe([(0.0001, 0.006), (0.006, 0.005), (0.0095, 0.0)], brass, "Stud", 10, loc=(x + u, y + off * 1.02, z + zz), rot=(-f * math.pi / 2, 0, 0)))
-        ps.append(lathe([(R - 0.012, 0.0), (R - 0.01, 0.012), (R + 0.012, 0.016), (R + 0.034, 0.006), (R + 0.036, 0.0)], brass, "Porthole", 48, loc=(x, y + off, cz), rot=(-f * math.pi / 2, 0, 0)))
-        ps.append(box(x, y + off * 1.12, z + 0.015, w - 0.02, 0.004, 0.30, brass, 0.0015, "Kick plate"))
-        ps.append(box(x - sx * (w / 2 - 0.085), y + off * 1.12, z + 0.95, 0.085, 0.004, 0.32, brass, 0.002, "Push plate"))
-    ps.append(lathe([(R, -0.022), (R, 0.022)], ebony, "Porthole lining", 48, loc=(x, y, cz), rot=(math.pi / 2, 0, 0)))
-    ps.append(lathe([(0.0001, 0.002), (R, 0.002)], pane, "Porthole glass", 40, loc=(x, y, cz), rot=(math.pi / 2, 0, 0)))
-    for q in (-1, 1):
-        ps.append(box(x + q * (w / 2 - 0.004), y, z + 0.008, 0.008, 0.048, h - 0.018, ebony, 0.002, "Edge"))
-    ps.append(box(x, y, z + h - 0.014, w, 0.048, 0.006, ebony, 0.001, "Edge"))
-    return ps
-
-
 for sx, tag in ((-1, "west"), (1, "east")):
     cx = sx * 2.6
     door_pair(cx, 11.1, F, 0.92, 2.36, porthole_leaf, "stalls_" + tag, -88, "door.stalls." + tag, "Auditorium doors", "door.swing")
@@ -352,59 +123,25 @@ for sx, tag in ((-1, "west"), (1, "east")):
         box(cx + q * 0.98, 11.08, F, 0.12, 0.26, 2.52, ebony, 0.012, "Jamb")
         box(cx + q * 0.98, 10.945, F, 0.05, 0.02, 2.52, brass, 0.006, "Jamb strip")
     box(cx, 11.08, F + 2.38, 2.08, 0.26, 0.14, ebony, 0.012, "Head")
-    panel(cx, 10.945, F + 2.56, 0.86, 0.186, pic("sign_stalls", "Auditorium sign", rough=0.35), name="Auditorium sign")
-    box(cx, 10.955, F + 2.545, 0.90, 0.016, 0.216, brass, 0.004, "Sign frame")
+    panel(cx, 10.945, F + 2.90, 0.86, 0.186, pic("sign_stalls", "Auditorium sign", rough=0.35), name="Auditorium sign")
+    box(cx, 10.955, F + 2.885, 0.90, 0.016, 0.216, brass, 0.004, "Sign frame")
     tube([(cx - 1.38, 10.78, F + 2.82), (cx + 1.38, 10.78, F + 2.82)], 0.021, brass, "Curtain pole", res=6)
     for q in (-1, 1):
         lathe([(0.0001, 0), (0.022, 0.006), (0.034, 0.03), (0.022, 0.055), (0.0001, 0.06)], brass, "Pole end", 24, loc=(cx + q * 1.38, 10.78, F + 2.82), rot=(0, q * math.pi / 2, 0))
         gx = cx + q * 1.22
-        drape(cx + q * 0.10, cx + q * 1.32, 10.78, F + 0.02, F + 2.80, 0.042, 9, velvet, "Curtain", (F + 1.12, gx, 0.86), seed=3 + q + sx)
+        drape(cx + q * 0.36, cx + q * 1.34, 10.78, F + 0.02, F + 2.80, 0.042, 9, velvet, "Curtain", (F + 1.12, gx, 0.86), seed=3 + q + sx)
         tieback(gx, 10.72, F + 1.13, -q)
         for k in range(10):
-            lathe([(0.026, -0.004), (0.031, 0), (0.026, 0.004)], brass, "Ring", 16, loc=(cx + q * (0.13 + k * 0.128), 10.78, F + 2.82), rot=(0, math.pi / 2, 0))
+            lathe([(0.026, -0.004), (0.031, 0), (0.026, 0.004)], brass, "Ring", 16, loc=(cx + q * (0.38 + k * 0.104), 10.78, F + 2.82), rot=(0, math.pi / 2, 0))
 
 # ---------------------------------------------------------------- offices and stair door
-def flush_leaf(x, y, z, w, h, along, knob_side, m=burr):
-    """A solid door in a wall. along: unit (x, y) of the leaf from the hinge. Faces both ways."""
-    ps = []
-    r = math.atan2(along[1], along[0])
-    e = Matrix.Translation((x, y, z)) @ Matrix.Rotation(r, 4, "Z")
-    def add(o):
-        o.matrix_world = e @ o.matrix_world
-        ps.append(o)
-    C.view_layer.update()
-    parts_ = [box(w / 2, 0, 0.008, w, 0.044, h - 0.012, m, 0.004, "Leaf")]
-    for f in (-1, 1):
-        for lo, hi in ((0.16, 0.78), (0.92, h - 0.16)):
-            parts_.append(box(w / 2, f * 0.022, lo, w - 0.26, 0.012, hi - lo, m, 0.006, "Leaf panel"))
-            for zz in (lo - 0.014, hi + 0.002):
-                parts_.append(box(w / 2, f * 0.023, zz, w - 0.23, 0.016, 0.012, ebony, 0.004, "Bead"))
-            for xx in (0.121, w - 0.121):
-                parts_.append(box(xx, f * 0.023, lo - 0.014, 0.012, 0.016, hi - lo + 0.028, ebony, 0.004, "Bead"))
-        parts_.append(box(w - 0.065, f * 0.024, 0.93, 0.05, 0.006, 0.22, brass, 0.002, "Lock plate"))
-        parts_.append(lathe([(0.0001, 0.062), (0.018, 0.06), (0.026, 0.05), (0.027, 0.04), (0.018, 0.028), (0.0095, 0.02), (0.0095, 0.0), (0.021, 0.0)], brass, "Knob", 28, loc=(w - 0.065, f * 0.026, 1.07), rot=(-f * math.pi / 2, 0, 0)))
-        parts_.append(box(w - 0.065, f * 0.0285, 0.965, 0.005, 0.002, 0.016, plastic, 0.0005, "Keyhole"))
-    C.view_layer.update()
-    for o in parts_:
-        add(o)
-    return ps
-
-
-def frame(cx, cy, w, h, across):
-    """Ebony architrave with a brass line round an opening."""
-    for q in (-1, 1):
-        px, py = (cx, cy + q * (w / 2 + 0.05)) if across == "y" else (cx + q * (w / 2 + 0.05), cy)
-        box(px, py, F, 0.15 if across == "y" else 0.11, 0.11 if across == "y" else 0.15, h + 0.1, ebony, 0.01, "Architrave")
-    box(cx, cy, F + h, 0.15 if across == "y" else w + 0.21, w + 0.21 if across == "y" else 0.15, 0.11, ebony, 0.01, "Architrave")
-
-
 for name, y, label, art in (("manager", 4.0, "House manager", "sign_manager"), ("cash", 8.2, "Cash office", "sign_cash")):
     frame(-4.44, y, 0.94, 2.1, "y")
     door("office_" + name, flush_leaf(-4.47, y + 0.46, F, 0.92, 2.09, (0, -1), 1), (-4.47, y + 0.46, F), -92, (0, -0.92), "door." + name, label, None, "door.office")
     panel(WEST + 0.034, y - 0.78, F + 1.62, 0.36, 0.12, pic(art, label + " sign", rough=0.35), "+x", label + " sign")
     box(WEST + 0.03, y - 0.78, F + 1.61, 0.008, 0.38, 0.14, brass, 0.002, "Sign plate")
 frame(6.6, 6.04, 0.94, 2.1, "x")
-fire_door = mat("Stair door", "painted_concrete", 1.6, (0.12, 0.028, 0.024), (0.3, 0.6), normal=0.15, coat=0.25, dirt=0.4, wear=0.8, low=0.5)
+fire_door = mat("Stair door", None, 1, (0.10, 0.012, 0.010), 0.38, coat=0.3, dirt=0.45, wear=0.8, low=0.5, stain=0.25, stain_scale=2)
 door("stair", flush_leaf(7.06, 6.07, F, 0.92, 2.09, (-1, 0), 1, fire_door), (7.06, 6.07, F), 80, (-0.92, 0), "door.stair", "Projection stairs", None, "door.office", 0.2)
 panel(6.6, 5.985, F + 2.3, 0.62, 0.254, pic("sign_projection", "Projection sign", rough=0.35), name="Projection sign")
 box(6.6, 5.993, F + 2.285, 0.65, 0.012, 0.284, brass, 0.003, "Sign plate")
@@ -473,7 +210,7 @@ lathe([(0.0001, 0.0), (0.042, 0.0), (0.045, 0.004), (0.043, 0.012), (0.02, 0.014
 lathe([(0.039, 0.016), (0.0395, 0.018), (0.036, 0.034), (0.024, 0.047), (0.008, 0.052), (0.006, 0.058), (0.0065, 0.062), (0.0001, 0.064)], brass, "Bell", 40, loc=bell)
 use("bell", (bell[0], bell[1], bell[2] + 0.03), 0.12, "Bell")
 lathe([(0.0001, 0.0), (0.075, 0.0), (0.08, 0.008), (0.06, 0.018), (0.016, 0.03), (0.011, 0.06), (0.011, 0.30), (0.02, 0.31)], brass, "Lamp stand", 40, loc=(DX - 0.95, DY - 0.18, F + 1.004))
-shade = glow("Green shade", (0.55, 1.0, 0.45), 0.16, "lit")
+shade = glow("Green shade", (0.22, 1.0, 0.10), 0.13, "lit")
 sh = [( -0.13, 0.0), (0.13, 0.0)]
 prof = [(0.075 * math.cos(a), 0.05 * math.sin(a)) for a in np.linspace(0, math.pi, 18)]
 v = [(x, -y_ if False else y_, zz) for x in np.linspace(-0.14, 0.14, 2) for y_, zz in prof]
@@ -592,7 +329,7 @@ use("mirror", (MX, NORTH - 0.18, MZ), 0.42, "Convex mirror", 2.6)
 
 # ---------------------------------------------------------------- Sam's sound desk, against the stairwell
 SX, SY = 4.88, 7.15
-scan_ply = mat("Birch ply", "plywood" if (SCANS / "plywood").exists() else "kitchen_wood", 1.2, (0.55, 0.42, 0.28), (0.45, 0.8), normal=0.4, dirt=0.4, wear=0.3, low=0.2)
+scan_ply = mat("Birch ply", "kitchen_wood", 1.2, (0.42, 0.27, 0.13), (0.45, 0.8), normal=0.4, dirt=0.4, wear=0.3, low=0.2)
 box(SX, SY, F + 0.72, 0.72, 1.62, 0.028, scan_ply, 0.004, "Trestle top")
 for y in (SY - 0.62, SY + 0.62):
     for q in (-1, 1):
@@ -700,7 +437,7 @@ drape_back = drape(-0.36, 0.36, 0, F + 0.4, F + T_ - 0.06, 0.018, 9, teal, "Boot
 drape_back.rotation_euler, drape_back.location = (0, 0, math.pi / 2), (BX - L_ / 2 + 0.095, BY, 0)
 # lit header, side sign, the chute where the strips drop
 box(BX, y1 + 0.005, F + T_ + 0.05, L_ - 0.1, 0.09, 0.40, cream, 0.02, "Header box", 4)
-head_art = mat("Booth header", image=ART / "sign_booth.png", rough=0.4, dirt=0, stain=0, emit=(1.5, "booth"))
+head_art = mat("Booth header", image=ART / "sign_booth.png", rough=0.4, dirt=0, stain=0, emit=(1.0, "booth"))
 panel(BX, y1 + 0.052, F + T_ + 0.09, 1.16, 0.325, head_art, "+y", "Booth header")
 for k in range(26):
     lathe([(0.0001, 0.018), (0.009, 0.014), (0.0115, 0.006), (0.008, 0.0)], glow("Booth bulb", (1.0, 0.62, 0.25), 9.0, "booth") if k == 0 else bpy.data.materials["Booth bulb"], "Booth bulb", 12, loc=(BX - 0.88 + k * 0.0704, y1 + 0.052, F + T_ + 0.435 if False else F + T_ + 0.068), rot=(-math.pi / 2, 0, 0)) if abs(k - 12.5) < 13 else None
@@ -715,7 +452,7 @@ use("booth", (BX - 0.35, BY, F + 1.1), (1.1, 0.8, 1.6), "Photo booth", 1.9)
 mous = [(x, 0.012 * math.sin(abs(x) * 52) + 0.010 * math.cos(x * 30)) for x in np.linspace(-0.055, 0.055, 18)]
 pv = [(x, q + 0.012, 0) for x, q in mous] + [(x, q - 0.012 * (1 - (abs(x) / 0.06) ** 2), 0) for x, q in mous]
 mesh(pv, [(i, 18 + i, 19 + i, i + 1) for i in range(17)], gaffer, "Paper moustache", loc=(sitx + 0.27, BY + 0.14, F + 0.1125), rot=(0, 0, 0.7))
-light("point", (BX, y1 + 0.35, F + T_ + 0.25), 2700, 4, "booth", 0.12)
+light("point", (BX, y1 + 0.35, F + T_ + 0.25), 2500, 6, "booth", 0.12)
 sound("booth", (BX + 0.6, BY, F + 1.0), "booth.hum", 0.35)
 
 # ---------------------------------------------------------------- what the night left behind
@@ -735,7 +472,7 @@ for a, b in zip(rp, rp[1:]):
     pts = [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, F + 0.88 - 0.34 * (1 - (2 * t - 1) ** 2)) for t in np.linspace(0.02, 0.98, 30)]
     tube(pts, 0.017, velvet, "Rope", res=5)
 # closing-night board on an easel
-ez = put(None, "Easel", (3.95, 3.95, F), (0, 0, -2.45))
+ez = put(None, "Easel", (-3.35, 2.35, F), (0, 0, 0.75))
 for q in (-1, 1):
     tube([(q * 0.30, -0.02, 0), (q * 0.05, 0.10, 1.62)], 0.015, ebony, "Easel leg", res=3).parent = ez
 tube([(0, 0.62, 0), (0, 0.10, 1.58)], 0.015, ebony, "Easel leg", res=3).parent = ez
@@ -775,9 +512,16 @@ light("area", (0, SOUTH + 0.16, F + 3.09), (1.0, 0.06, 0.03), 5.0, "night", 0.3,
 place("korean_fire_extinguisher_01", (5.24, 10.72, F), 1.2, 1.0, wet=0.2)
 
 # ---------------------------------------------------------------- light from outside, for when the power goes
-sky((0.10, 0.17, 0.30), 0.05)
-light("area", (0, -0.9, F + 2.1), (0.45, 0.62, 1.0), 16, "night", 6.0, aim=(0, 3.5, F), size_y=1.6)
-light("spot", (-3.2, -6.5, 3.4), 2300, 160, "night", 0.1, aim=(1.4, 4.4, F), angle=52, blend=0.4)
+sky((0.10, 0.17, 0.30), 0.16)
+light("area", (0, -0.9, F + 2.1), (0.45, 0.62, 1.0), 95, "night", 6.0, aim=(0, 3.5, F), size_y=1.6)
+light("spot", (-3.2, -6.5, 3.4), 2300, 900, "night", 0.1, aim=(1.4, 4.4, F), angle=52, blend=0.4)
+
+# ---------------------------------------------------------------- the rooms behind the doors, for the doors' backs
+for x in (-2.6, 2.6):
+    behind(x, NORTH, F, "+y", 1.84, 2.2, [(2600, 9, "lit"), ((0.48, 0.62, 1.0), 0.5, "night")], 1.55)
+behind(-4.47, 4.0, F, "-x", 0.92, 2.1, [(2500, 3.5, "lit"), ((0.48, 0.62, 1.0), 1.6, "night")])
+behind(-4.47, 8.2, F, "-x", 0.92, 2.1, [(2600, 8, "lit"), ((0.48, 0.62, 1.0), 0.7, "night")])
+behind(6.6, 6.07, F, "+y", 0.92, 2.1, [(2600, 7, "lit"), ((0.48, 0.62, 1.0), 0.4, "night")])
 
 # ---------------------------------------------------------------- where the player can go, and how reflections are taken
 walk("lobby", [(WEST, D - 0.4, F), (EAST, D - 0.4, F), (EAST, 6.0, F), (5.4, 6.0, F), (5.4, NORTH + 0.2, F), (WEST, NORTH + 0.2, F)], "terrazzo")
@@ -797,5 +541,6 @@ shot("stairs", (2.2, 4.4, F + 1.55), (7.0, 4.6, F + 1.2), 22)
 shot("wall", (0.35, 9.35, F + 1.5), (0.05, NORTH, F + 1.4), 24)
 shot("counter", (-1.4, 4.4, F + 1.5), (-4.0, 6.8, F + 1.05), 26)
 shot("sam", (3.7, 6.1, F + 1.5), (5.0, 7.4, F + 0.8), 28)
+shot("photobooth", (4.9, 5.4, F + 1.5), (6.7, 2.7, F + 1.2), 24)
 shot("dark", (-0.2, 1.35, F + 1.58), (0.9, 8.0, F + 1.45), 20, layers={"lit": 0})
 finish()

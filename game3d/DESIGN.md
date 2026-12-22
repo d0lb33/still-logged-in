@@ -27,8 +27,29 @@ iPhone only. Swift, SwiftUI and our own Metal engine, grown from `benchmark/`. N
 
 Wrong accusations use `rebuttals`. The night shift optional case (`stars`, `nightshift`, `tincan`) stays: the biscuit tin is behind the towels in the kitchen's linen cupboard.
 
-## Records and rooms
-Every record stays readable on the phone at its canon unlock. Rooms add a second, physical way in: touching the thing opens the record, marks it read and offers "Pin". Physical-first records: `diet` (bowl), `mom` (phone buzz), `take` (spoon), `rain` (Maya's recording phone on the booth desk), `van` (van), `door` (card reader), `handover` (key tray), `plan` (balcony door), `bird` (seat B14, tin above the stove), `broadcast` (lobby television), `incident` (side exit), `rota` (payroll book), `print` and `jam` (photo booth), `speech` (lectern), `tincan` (linen cupboard), `regulars` (concession counter), `film` and `room` (booth). A place never opens a record before its `unlock`; touching it early gives a thought instead.
+## Done means
+The first story can be played from the first buzz of the phone to either ending, in the 3D rooms, on an iPhone, with nothing missing and nothing that can trap the player. An automatic play-through walks the real collision map, uses the real doors and objects, makes every deduction, takes both endings, quits and resumes at every step, and tries things in the wrong order.
+
+## Evidence is in the rooms
+The phone is one witness. The building is the other. Every deduction needs at least one thing the player found by walking up to it, and that evidence is not on the phone until it has been found (then it is filed there, so it can be reread).
+
+| Found in the world | Where |
+|---|---|
+| `take` | the spoon on the kitchen tiles |
+| `van` | the cake van in the alley |
+| `door` | the card reader by the stairs |
+| `handover` | pass 24 on its nail, or the key tray |
+| `broadcast` | the television nobody turned off |
+| `five` | the cassette recorder in the booth |
+| `incident` | the side exit |
+| `rota`, `ruthTape` | the ledger and the tape in the manager's office |
+| `print`, `jam` | the photo booth |
+| `plan`, `film`, `room`, `speech`, `bird`, `regulars`, `tincan` | balcony door, projector, booth desk, lectern, seat B14, snack counter, linen cupboard |
+
+`ovation`, `rain`, the messages, mail, notes and feed stay on the phone. A place never gives a record before its `unlock`: touched early it gives a thought, and the player is not told that they missed something. Rooms also hold small things that are nobody's record (a wet ring under a pass, a pale patch where a picture hung, chalk heights on a jamb). Noticing them earns a line from Jules and warms the hints. If the player is lost for a while, "Where next?" points to a place, then to a thing, then says it plainly.
+
+## Stories are packs
+The app is an engine plus story packs. Nothing about the Marlow is written into the engine. A pack is one folder: `pack.json` (id, title, version, engine version it needs, rooms, how rooms join, what each touchable thing does, beats), `story.json` (the text), `rooms/`, `materials/`, `audio/`, `phone/`. The game opens a pack from any folder it is given, so later ones can be downloaded instead of shipped. Saves are kept per pack and name the pack version. Rooms made for one pack may be reused by another. For now the first pack ships inside the app; downloading is not built.
 
 ## The world
 Metres, Z up, one shared coordinate system for the theatre. The front faces -Y. Zones load two or three at a time and meet at doors.

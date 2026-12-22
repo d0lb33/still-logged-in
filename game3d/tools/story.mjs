@@ -1,6 +1,7 @@
-// Copies the first story out of the TypeScript source into Story/story.json, word for word.
-//   node game3d/tools/story.mjs          writes story.json
-//   node game3d/tools/story.mjs --art    also refreshes the pictures, clips and fonts in Phone/PhoneAssets
+// Copies the first story out of the TypeScript source into its pack, word for word.
+//   node game3d/tools/story.mjs          writes packs/marlow/story.json and phone/waveforms.json
+//   node game3d/tools/story.mjs --art    also copies its pictures and clips, and the phone's own fonts
+// pack.json, evidence.json and phone/phone.json are written by hand and never touched here.
 // Nothing here is story text. If a line needs changing, change it in src/ and run this again.
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -10,6 +11,7 @@ import { tsImport } from 'tsx/esm/api'
 
 const game = join(dirname(fileURLToPath(import.meta.url)), '..')
 const root = join(game, '..')
+const pack = join(game, 'packs/marlow')
 const load = (path) => tsImport(join(root, path), import.meta.url)
 const read = (path) => readFileSync(join(root, path), 'utf8')
 
@@ -89,14 +91,16 @@ const out = {
   keys: literal('src/game/Records.tsx', 'tags').map(({ id, answer }) => ({ id, answer })),
   faces: literal('src/game/Records.tsx', 'faces').map(([id, name, look]) => ({ id, name, look })),
   poses: literal('src/game/Records.tsx', 'poses'),
-  waves: Object.fromEntries(clips.map((id) => [id, waves[id]])),
 }
-writeFileSync(join(game, 'Story/story.json'), JSON.stringify(out, null, 1) + '\n')
+mkdirSync(join(pack, 'phone'), { recursive: true })
+writeFileSync(join(pack, 'story.json'), JSON.stringify(out, null, 1) + '\n')
+writeFileSync(join(pack, 'phone/waveforms.json'), JSON.stringify(Object.fromEntries(clips.map((id) => [id, waves[id]]))) + '\n')
 console.log(out.items.length + ' records, ' + out.questions.length + ' questions')
 
 if (process.argv.includes('--art')) {
-  const to = join(game, 'Phone/PhoneAssets')
-  mkdirSync(to, { recursive: true })
+  const to = join(pack, 'phone')
+  const shared = join(game, 'Phone/PhoneAssets')
+  mkdirSync(shared, { recursive: true })
   const used = new Set(['booth', 'marquee', 'house', 'curtain', 'locket', 'birthday'])
   for (const item of story.items) if (item.image) used.add(item.image)
   for (const person of story.people) if (person.avatar) used.add(person.avatar)
@@ -108,8 +112,8 @@ if (process.argv.includes('--art')) {
   }
   for (const id of clips) copyFileSync(join(root, 'assets', id + '.mp3'), join(to, id + '.mp3'))
   const fonts = join(root, 'node_modules/@expo-google-fonts/instrument-serif')
-  copyFileSync(join(fonts, '400Regular/InstrumentSerif_400Regular.ttf'), join(to, 'InstrumentSerif-Regular.ttf'))
-  copyFileSync(join(fonts, '400Regular_Italic/InstrumentSerif_400Regular_Italic.ttf'), join(to, 'InstrumentSerif-Italic.ttf'))
-  copyFileSync(join(fonts, 'LICENSE_FONT'), join(to, 'InstrumentSerif-LICENSE.txt'))
+  copyFileSync(join(fonts, '400Regular/InstrumentSerif_400Regular.ttf'), join(shared, 'InstrumentSerif-Regular.ttf'))
+  copyFileSync(join(fonts, '400Regular_Italic/InstrumentSerif_400Regular_Italic.ttf'), join(shared, 'InstrumentSerif-Italic.ttf'))
+  copyFileSync(join(fonts, 'LICENSE_FONT'), join(shared, 'InstrumentSerif-LICENSE.txt'))
   console.log(used.size + ' pictures, ' + clips.length + ' clips')
 }

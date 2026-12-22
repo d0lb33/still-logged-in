@@ -18,7 +18,7 @@ def floor(kind):
     if kind == "carpet":
         return L.plate(66, 0.7, 8, 0.075, 130, 1.1), 7, 0.85, 0.12, (500, 3200), 0.34
     if kind == "boards":
-        return L.plate(82, 0.34, 30, 0.2, 260, 0.55), 2.0, 0.8, 0.5, (900, 5200), 0.15
+        return L.plate(82, 0.34, 30, 0.2, 260, 0.55), 2.0, 0.75, 0.8, (900, 5200), 0.17
     if kind == "metal":
         return L.plate(128, 0.27, 46, 0.62, 900, 0.32), 1.1, 0.75, 0.6, (1800, 8000), 0.13
     return L.plate(210, 0.9, 24, 0.055, 900, 0.45), 0.9, 0.35, 1.0, (2400, 9000), 0.1
@@ -73,9 +73,9 @@ def step(kind, wet, k):
             L.put(out, L.click(0.05, 2600, 8000, 6, 0.012), U(0.01, 0.1), U(0.02, 0.09))
     if wet:
         size = 1.25 if kind in ("asphalt", "carpet") else 1.0
-        L.put(out, L.unit(L.squelch(0.3, [(0, 0), (0.02, 0.8), (0.07, 0.35), (gap + 0.03, 1), (0.3, 0)], size)), 0.004, 0.42 if kind != "carpet" else 0.3)
+        L.put(out, L.unit(L.squelch(0.3, [(0, 0), (0.02, 0.8), (0.07, 0.35), (gap + 0.03, 1), (0.3, 0)], size)), 0.004, 0.3 if kind != "carpet" else 0.24)
         # The sole peeling off again.
-        L.put(out, L.unit(L.squelch(0.13, [(0, 0), (0.08, 1), (0.13, 0)], 0.8, 40)), gap + U(0.17, 0.21), 0.2)
+        L.put(out, L.unit(L.squelch(0.13, [(0, 0), (0.08, 1), (0.13, 0)], 0.8, 40)), gap + U(0.17, 0.21), 0.14)
         if kind in ("terrazzo", "tile") and k in (1, 4, 5):
             f = U(820, 1250)
             L.put(out, rubber(U(0.05, 0.1), f, f * U(1.1, 1.35)), gap + U(0.05, 0.09), 0.17)
@@ -83,7 +83,7 @@ def step(kind, wet, k):
 
 
 NAMES = dict(asphalt="Wet asphalt", pavement="Wet pavement", terrazzo="Lobby terrazzo", carpet="Carpet", boards="Wooden boards", metal="Metal stair", tile="Kitchen tile")
-GAINS = dict(asphalt=-15, pavement=-15, terrazzo=-15, carpet=-21, boards=-15, metal=-14, tile=-17)
+GAINS = dict(asphalt=-10, pavement=-10, terrazzo=-12, carpet=-17, boards=-12, metal=-12, tile=-14)
 
 SHOTS = {
     f"step_{f}{'_wet' if w else ''}": dict(make=lambda k, f=f, w=w: step(f, w, k), takes=6, gain=GAINS[f], near=1.5, group="step", about=NAMES[f] + (", shoe full of rain" if w else ""), level=-20)
