@@ -1,0 +1,97 @@
+{
+ "name": "Otto",
+ "age": 64,
+ "example": "Nobody in the game: the example in people/guide/face.md, and the test that a new face needs only a file like this one.",
+ "head": {
+  "eyes": {
+   "colour": "grey",
+   "lower": 0.5
+  },
+  "wear": {
+   "glasses": false,
+   "collar": "body"
+  },
+  "shape": {
+   "blend": 7,
+   "uneven": 58,
+   "measures": {
+    "nose_wide": 2.0,
+    "nose_long": 2.5,
+    "nose_out": 2.0,
+    "bridge": 1.5,
+    "mouth_wide": 1.5,
+    "upper_lip": -1.5,
+    "lower_lip": -1.0,
+    "jaw_wide": 2.0,
+    "cheek_wide": -1.0,
+    "chin_wide": 1.5,
+    "brow_up": -1.5
+   }
+  },
+  "skin": {
+   "skin": [0.47, 0.285, 0.195],
+   "red": 0.6,
+   "age": 0.95,
+   "freckle": 0.3,
+   "seed": 41,
+   "blotch": 1.0,
+   "tired": 0.6,
+   "sallow": 0.7,
+   "pores": 0.9,
+   "lines": 0.75,
+   "lips": [0.9, 0.68, 0.68],
+   "cracks": 0.6,
+   "lip_soft": 0.6,
+   "hidden": 6,
+   "thin_nose": 0.7,
+   "stubble": 0.15
+  },
+  "hair": {
+   "style": "locks",
+   "colour": [0.8, 0.77, 0.72],
+   "gloss": 0.35,
+   "seed": 8,
+   "line": [
+    [0, 12, 24, 34, 44, 54, 62, 68, 73, 84, 87, 104, 109, 120, 140, 160, 180],
+    [72, 73, 70, 60, 48, 34, 22, 8, -4, -6, 18, 20, -4, -34, -48, -52, -54]
+   ],
+   "part": -20,
+   "part_wide": 3,
+   "part_full": 2,
+   "part_wander": 0.5,
+   "top": 70,
+   "side": 30,
+   "back": 34,
+   "volume": 7,
+   "wave": 2.5,
+   "length": 45,
+   "ragged": 0.7,
+   "down": 1200,
+   "roots": 0.35,
+   "root_colour": [0.42, 0.38, 0.34],
+   "line_rough": 4,
+   "clump": 0.35,
+   "loose_wide": 0.8,
+   "loose_full": 0.5
+  },
+  "beard": {
+   "stubble": true
+  },
+  "brows": {
+   "count": 800,
+   "mess": 0.5,
+   "rise": -0.5,
+   "wide": 1.1,
+   "long": 1.3,
+   "sparse": 0.6
+  },
+  "lashes": {
+   "upper": 100,
+   "lower": 40
+  },
+  "rest": {
+   "eyeBlink": 0.16,
+   "browDown": 0.12
+  }
+ }
+}

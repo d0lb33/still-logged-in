@@ -1,0 +1,50 @@
+{
+ "name": "Sam",
+ "head": {
+  "eyes": {
+   "colour": "dark"
+  },
+  "wear": {
+   "glasses": true,
+   "collar": "body"
+  },
+  "shape": {
+   "blend": 4,
+   "uneven": 31,
+   "measures": {
+    "nose_wide": 7.5,
+    "nose_long": -1.0,
+    "nose_out": -1.5,
+    "bridge": -2.0,
+    "mouth_wide": 3.0,
+    "upper_lip": 3.2,
+    "lower_lip": 3.0,
+    "jaw_wide": 3,
+    "cheek_wide": 2,
+    "chin_wide": 1,
+    "brow_up": 1.0,
+    "philtrum": -0.5
+   }
+  },
+  "skin": {
+   "skin": [0.16, 0.087, 0.056],
+   "red": 0.22,
+   "age": 0.22,
+   "stubble": 0.0,
+   "freckle": 0.1,
+   "dark": 0.35,
+   "seed": 22
+  },
+  "hair": {
+   "style": "coils",
+   "line": [
+    [0, 12, 24, 34, 44, 50, 54, 58, 64, 70, 73, 84, 87, 104, 109, 120, 140, 160, 180],
+    [58, 58, 60, 60, 56, 40, 26, 16, 14, 12, 8, 6, 18, 22, 0, -30, -48, -54, -56]
+   ],
+   "seed": 6
+  },
+  "beard": {
+   "full": true
+  }
+ }
+}

@@ -426,7 +426,7 @@ final class City {
             e.setRenderPipelineState(states["glow" + tag]!)
             r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { $0.look == .glow }
         }
-        if !mirrored, let beside, cast.contains(where: { $0.body.wiper != nil }) { beside.solids(e); common(e) }
+        if !mirrored, let beside, cast.contains(where: { $0.body.wiper != nil }) { beside.solids(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
         let near = order.compactMap { n, _ in tiles[n] }
         if !crowd.isEmpty, var a = near.first?.uniforms {
             var flag: UInt32 = mirrored ? 1 : 0
@@ -459,6 +459,7 @@ final class City {
             e.setFragmentBytes(&u, length: MemoryLayout<RoomU>.stride, index: 2)
             for (n, _) in order where tiles[n] == nil {
                 guard let q = far[n], !Renderer.outside(q.lo, q.hi, m) else { continue }
+                if mirrored, simd_length(simd_max(simd_max(q.lo - eye, eye - q.hi), .zero)) > 200 { continue }          // nobody finds a street that far off in a puddle
                 e.setVertexBuffer(q.mesh, offset: 0, index: 0)
                 e.setFragmentTexture(q.picture, index: 0)
                 e.drawIndexedPrimitives(type: .triangle, indexCount: q.indices, indexType: .uint32, indexBuffer: q.mesh, indexBufferOffset: q.vertices * 16)
@@ -522,7 +523,7 @@ final class City {
             e.setRenderPipelineState(states["pane"]!)
             r.geometry(q.room, e, f.viewProj, paint: true, level: Self.level(q.far, 1), base: q.body.m, pose: q.pose) { $0.look == .glass }
         }
-        if let beside, cast.contains(where: { $0.body.wiper != nil }) { beside.clear(e); common(e) }
+        if let beside, cast.contains(where: { $0.body.wiper != nil }) { beside.clear(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
         if !inCar { rain() }
     }
 }
