@@ -1,0 +1,150 @@
+{
+ "name": "Jules",
+ "age": 23,
+ "head": {
+  "eyes": {
+   "colour": "hazel",
+   "lower": 1.1
+  },
+  "hair": {
+   "colour": [0.095, 0.043, 0.02],
+   "gloss": 0.3,
+   "style": "locks",
+   "line": [
+    [0, 12, 24, 34, 44, 54, 62, 68, 73, 84, 87, 104, 109, 120, 140, 160, 180],
+    [64, 65, 64, 60, 50, 36, 22, 8, -8, -8, 20, 22, -2, -34, -50, -56, -58]
+   ],
+   "part": 14.0,
+   "top": 212,
+   "side": 158,
+   "back": 236,
+   "volume": 5.6,
+   "wave": 3.0,
+   "ragged": 0.6,
+   "length": 62.0,
+   "seed": 12,
+   "part_wide": 0.6,
+   "part_full": 6,
+   "down": 1700,
+   "roots": 0.95,
+   "root_colour": [0.04, 0.024, 0.016],
+   "root": {
+    "brow": 0.033,
+    "lash": 0.04
+   },
+   "tip": {
+    "brow": 0.007
+   },
+   "line_rough": 2.4,
+   "loose_wide": 0.6,
+   "loose_full": 1.5,
+   "clump": 0.8,
+   "part_wander": 0.3
+  },
+  "wear": {
+   "glasses": false,
+   "collar": "body"
+  },
+  "shape": {
+   "blend": 1,
+   "uneven": 33,
+   "measures": {
+    "nose_wide": -1.0,
+    "nose_long": 0.5,
+    "nose_out": -0.5,
+    "bridge": 0.5,
+    "mouth_wide": 0.5,
+    "upper_lip": 0.8,
+    "lower_lip": 1.2,
+    "jaw_wide": -3,
+    "cheek_wide": 0.0,
+    "chin_wide": -1.0,
+    "brow_up": -0.5,
+    "eye_wide": 0.8,
+    "eye_open": 0.4
+   }
+  },
+  "skin": {
+   "skin": [0.455, 0.3, 0.208],
+   "red": 0.5,
+   "age": 0.17,
+   "stubble": 0.0,
+   "freckle": 0.55,
+   "dark": 0.0,
+   "seed": 21,
+   "blotch": 0.7,
+   "tired": 0.75,
+   "sallow": 0.8,
+   "pores": 0.55,
+   "lines": 0.95,
+   "lips": [0.95, 0.63, 0.64],
+   "cracks": 0.45,
+   "lip_soft": 0.7,
+   "thin_nose": 0.5,
+   "hidden": 6,
+   "smile_line": 0.4
+  },
+  "brows": {
+   "count": 1050,
+   "mess": 0.2,
+   "rise": 0.8,
+   "wide": 0.88,
+   "long": 1.0,
+   "sparse": 0.7
+  },
+  "lashes": {
+   "upper": 130,
+   "lower": 46,
+   "lower_long": 3.0,
+   "inner": 0.23
+  },
+  "rest": {
+   "eyeBlink": 0.2,
+   "eyeLookDown": 0.16,
+   "browDown": 0.1,
+   "mouthPress": 0.1
+  },
+  "picture": {
+   "melanin": 0.88,
+   "redness": 0.35,
+   "rough": 0.26,
+   "tip": 1.6e-05,
+   "brow": 0.9
+  }
+ },
+ "body": {
+  "walk": {
+   "Rushed": 0.6,
+   "Neutral": 0.25,
+   "Depressed": 0.15
+  },
+  "stand": {
+   "Neutral": 0.6,
+   "Depressed": 0.4
+  },
+  "stoop": {
+   "mid": 0,
+   "chest": -2,
+   "neck": -9,
+   "head": -3
+  },
+  "pockets": {
+   "L": {
+    "wrist": [0.152, -0.146, 1.026],
+    "elbow": [0.9, 1.0, -0.1]
+   },
+   "R": {
+    "wrist": [0.142, -0.158, 0.992],
+    "elbow": [0.45, 1.0, -0.2]
+   }
+  },
+  "weight": {
+   "on": "L",
+   "shift": 0.03,
+   "hip": 3.5,
+   "foot": 0.045,
+   "toes": 9,
+   "shoulder": 4.0
+  }
+ }
+}

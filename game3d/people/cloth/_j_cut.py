@@ -47,14 +47,14 @@ def jacket():
     return P, S
 
 
-HOODL = 0.0
+HOODL = 0.0; HANG = (0.075, 0.055)          # the hood starts this far behind and above the back, clear of it
 def parka():
     """A fishtail parka: long, roomy, drawn in at the waist by a cord, a two-piece hood."""
     global HOODL
     nb, nf = (0.090, 0.0), (0.088, 0.0); sb, sf = (0.232, -0.048), (0.230, -0.054); ua, hem = -0.300, -0.800; EXT = 0.030
     fh = bez(sf, (0.196, -0.130), (0.194, -0.270), (0.300, ua)); bh = bez(sb, (0.212, -0.125), (0.208, -0.262), (0.298, ua))
     front = dict(open=np.array([(-EXT, hem), (-EXT, -0.092)]), lap=np.array([(-EXT, -0.092), (0, -0.090)]), neck=bez((0, -0.090), (0.042, -0.090), (0.080, -0.058), nf), shoulder=np.array([nf, sf]), hole=fh, side=bez((0.300, ua), (0.284, -0.50), (0.304, hem)), hem=bez((0.304, hem), (0.14, hem - 0.004), (-EXT, hem)))
-    back = dict(neckL=bez((0, -0.020), (0.047, -0.020), (0.078, -0.014), nb), shoulderL=np.array([nb, sb]), holeL=bh, sideL=bez((0.298, ua), (0.284, -0.50), (0.302, hem)), hem=join(bez((0.302, hem), (0.20, hem - 0.050), (0.075, hem - 0.075)), bez((0.075, hem - 0.075), (0.030, hem - 0.060), (0.0, hem + 0.055)), bez((0.0, hem + 0.055), (-0.030, hem - 0.060), (-0.075, hem - 0.075)), bez((-0.075, hem - 0.075), (-0.20, hem - 0.050), (-0.302, hem))))
+    back = dict(neckL=bez((0, -0.020), (0.047, -0.020), (0.078, -0.014), nb), shoulderL=np.array([nb, sb]), holeL=bh, sideL=bez((0.298, ua), (0.284, -0.50), (0.302, hem)), hem=join(bez((0.302, hem), (0.22, hem - 0.046), (0.120, hem - 0.066)), bez((0.120, hem - 0.066), (0.012, hem - 0.086), (0.0, hem + 0.030)), bez((0.0, hem + 0.030), (-0.012, hem - 0.086), (-0.120, hem - 0.066)), bez((-0.120, hem - 0.066), (-0.22, hem - 0.046), (-0.302, hem))))
     for k in ("side", "hole", "shoulder", "neck"): back[k + "R"] = back[k + "L"][::-1] * [-1, 1]
     order = ["hem", "sideR", "holeR", "shoulderR", "neckR", "neckL", "shoulderL", "holeL", "sideL"]; deep = 0.128; cap = lambda w, a, b: bez((0, 0), (w * a, 0.004), (w * b, -deep), (w, -deep)); half = lambda L, a, b: brentq(lambda w: long(cap(w, a, b)) - L * 1.010, 0.10, 0.45)
     wf, wb = half(long(fh), 0.62, 0.46), half(long(bh), 0.68, 0.50); end = -0.618; cw = 0.140; capb, capf = cap(wb, 0.68, 0.50), cap(wf, 0.62, 0.46) * [-1, 1]
@@ -176,7 +176,7 @@ def hang(c):
                 X[m] = at + (r * np.cos(a) - 0.03 * ramp(t, 0.14, 0))[:, None] * out + (r * np.sin(a))[:, None] * fwd
         def hood(q, vv, s, x0):                            # stood up round the head and then thrown back
             L = HOODL; a = np.clip(q, 0, L) / L * np.pi * 0.93; over = ramp(vv, 0.20, 0.33); rr = 0.090 + 0.035 * np.sin(np.pi * np.clip(vv / 0.34, 0, 1)); x = s * (rr * np.sin(a) * (1 - over) + x0 * ramp(vv + np.maximum(-q, 0), 0.02, 0.10)); y = 0.010 + rr * 0.95 * np.cos(a) + np.maximum(-q, 0); z = np.minimum(vv, 0.28 + 0.3 * (vv - 0.28)); base = HPS - 0.004 - 0.028 * (1 - np.cos(a)); th = 2.65 * ramp(vv, 0.0, 0.09); dy = y - 0.085
-            return np.stack([x, 0.085 + dy * np.cos(th) + z * np.sin(th) + 0.02 * ramp(vv, 0, 0.09), base + 0.03 * ramp(vv, 0, 0.09) - dy * np.sin(th) + z * np.cos(th)], 1)
+            return np.stack([x, 0.085 + dy * np.cos(th) + z * np.sin(th) + HANG[0] * ramp(vv, 0, 0.09), base + HANG[1] * ramp(vv, 0, 0.09) - dy * np.sin(th) + z * np.cos(th)], 1)
         for n, s in (("L", 1), ("R", -1)): m = c.of("hood" + n); X[m] = hood(-u[m] * s, v[m], s, 0.062)
         m = c.of("hoodM"); top = c.P["hoodR"]["top"][::-1]; l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(top, axis=0), axis=1))]; q, vv = (np.interp(v[m], l, top[:, k]) for k in (0, 1)); Y = hood(q, vv, 1, 0.062); X[m] = np.c_[-u[m] * 0.9, Y[:, 1:]]
     elif c.name == "shirt":

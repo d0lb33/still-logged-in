@@ -12,6 +12,7 @@ struct JulesU {                                                                /
     float4 pixel;                                                              // one pixel at a metre; samples
     float4 near;                                                               // which reflection of the first block, of the second, how much of the second
     float4 going;                                                              // metres a second, over the ground
+    float4 leg[2][2];                                                          // left, right: how far that boot stands from where the picture has it, and its turn; where it turns about, how far the knee comes forward
     float4 bone[9][3];
 };
 struct JulesPart { uint points, material, mirror, first; float4 size; float4 hair; };       // metres across its picture; root and tip radius
@@ -32,7 +33,15 @@ static float3 julesUnfold(short2 q) {
     return n;
 }
 static float3 julesTurn(float3 p, float yaw) { float c = cos(yaw), s = sin(yaw); return float3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }
-static void julesClothAt(uint i, uint count, constant JulesU &q, const device JulesPoint *v, thread float3 &p, thread float3 &n) {
+// The leg of the jeans, and a little of the coat's skirt, go with a boot that keeps its place on the ground. on: how much of the left and of the right leg a point is.
+static void julesLeg(thread float3 &p, thread float3 &n, float2 on, constant JulesU &q) {
+    for (int k = 0; k < 2; k++) {
+        float w = on[k]; if (w <= 0) continue;
+        float4 o = q.leg[k][0], a = q.leg[k][1]; float t = o.w * w * w, c = cos(t), s = sin(t); float2 r = p.xy - a.xy, f = float2(sin(o.w * 0.5), -cos(o.w * 0.5));
+        p.xy += float2(c * r.x - s * r.y, s * r.x + c * r.y) - r + f * a.z * 4 * w * (1 - w); p += o.xyz * w; n.xy = float2(c * n.x - s * n.y, s * n.x + c * n.y);
+    }
+}
+static void julesClothAt(uint i, uint count, constant JulesU &q, const device JulesPoint *v, const device JulesLook *look, thread float3 &p, thread float3 &n) {
     p = 0; n = 0;
     for (int k = 0; k < 8; k++) {
         float w = q.share[k >> 2][k & 3];
@@ -40,7 +49,8 @@ static void julesClothAt(uint i, uint count, constant JulesU &q, const device Ju
         JulesPoint x = v[q.frame[k >> 2][k & 3] * count + i];
         p += w * float3(short3(x.p)); n += w * julesUnfold(short2(x.n));
     }
-    p = julesTurn(p * JULES_STEP, q.at.w) + q.at.xyz; n = normalize(julesTurn(n, q.at.w));
+    p *= JULES_STEP; JulesLook l = look[i]; if (l.g[1] + l.g[2] > 0) julesLeg(p, n, float2(l.g[1], l.g[2]) / 255.0, q);
+    p = julesTurn(p, q.at.w) + q.at.xyz; n = normalize(julesTurn(n, q.at.w));
 }
 static float3 julesBone(uint b, float4 p, constant JulesU &q) { return float3(dot(q.bone[b][0], p), dot(q.bone[b][1], p), dot(q.bone[b][2], p)); }
 static void julesStiffAt(uint i, constant JulesU &q, const device JulesStiff *v, thread float3 &p, thread float3 &n) {
@@ -54,12 +64,12 @@ static JulesOut julesOut(float3 p, float3 n, JulesLook l, constant Frame &f, con
     return o;
 }
 vertex JulesOut julesClothVertex(uint i [[vertex_id]], const device JulesPoint *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device JulesLook *look [[buffer(3)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) {
-    float3 p, n; julesClothAt(i, part.points, q, v, p, n); return julesOut(p, n, look[i], f, part);
+    float3 p, n; julesClothAt(i, part.points, q, v, look, p, n); return julesOut(p, n, look[i], f, part);
 }
 vertex JulesOut julesStiffVertex(uint i [[vertex_id]], const device JulesStiff *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device JulesLook *look [[buffer(3)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) {
     float3 p, n; julesStiffAt(i, q, v, p, n); return julesOut(p, n, look[i], f, part);
 }
-vertex float4 julesClothDark(uint i [[vertex_id]], const device JulesPoint *v [[buffer(0)]], constant float4x4 &m [[buffer(2)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) { float3 p, n; julesClothAt(i, part.points, q, v, p, n); return m * float4(p, 1); }
+vertex float4 julesClothDark(uint i [[vertex_id]], const device JulesPoint *v [[buffer(0)]], constant float4x4 &m [[buffer(2)]], const device JulesLook *look [[buffer(3)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) { float3 p, n; julesClothAt(i, part.points, q, v, look, p, n); return m * float4(p, 1); }
 vertex float4 julesStiffDark(uint i [[vertex_id]], const device JulesStiff *v [[buffer(0)]], constant float4x4 &m [[buffer(2)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) { float3 p, n; julesStiffAt(i, q, v, p, n); return m * float4(p, 1); }
 
 // ---------------------------------------------------------------- light
@@ -183,7 +193,7 @@ vertex JulesHair julesHairVertex(uint vid [[vertex_id]], uint iid [[instance_id]
     float lit = julesShade(p, w / far * 0.5, q, dark); p += normalize(cross(t, w)) * o.across * max(r, least); o.p = p;
     // the lamps, once for each point and side of a hair and not for each dot of it
     float3 v = normalize(f.eye.xyz - p), e = normalize(cross(t, v)), nn = normalize(cross(e, t) + e * o.across * 0.8), c = 0; if (dot(nn, v) < 0) nn = -nn;
-    float3 tint = float3(0.052, 0.022, 0.0095) * (0.16 + 0.75 * rnd * rnd * rnd);
+    float3 tint = float3(0.030, 0.0125, 0.0062) * (0.16 + 0.75 * rnd * rnd * rnd);
     for (int m = 0; m < 4; m++) {
         float4 L = q.lamp[m]; float3 l = L.xyz - p; float r2 = dot(l, l); if (r2 > 900) continue;
         l /= sqrt(r2); float3 h = julesTurn(l, -q.at.w); h = q.bone[0][0].xyz * h.x + q.bone[0][1].xyz * h.y + q.bone[0][2].xyz * h.z;       // the light in the head's own frame
@@ -200,7 +210,7 @@ vertex float4 julesHairDark(uint vid [[vertex_id]], uint iid [[instance_id]], co
 struct JulesHairPixel { half4 c [[color(0)]]; uint mask [[sample_mask]]; };
 fragment JulesHairPixel julesHairFragment(JulesHairIn in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]], constant JulesCity &u [[buffer(6)]], depth2d<float> shadow [[texture(11)]], texture2d_array<half> air [[texture(14)]]) {
     float3 v = normalize(f.eye.xyz - in.p), t = normalize(in.t), a = normalize(cross(t, v)), n = normalize(cross(a, t) + a * in.across * 0.8); if (dot(n, v) < 0) n = -n;
-    float3 tint = float3(0.052, 0.022, 0.0095) * (0.16 + 0.75 * in.rnd * in.rnd * in.rnd), c = julesAir(in.p, n, u, air, q.at.z) * in.open * (tint * 0.9 + 0.005) * in.root + float3(in.glow);
+    float3 tint = float3(0.030, 0.0125, 0.0062) * (0.16 + 0.75 * in.rnd * in.rnd * in.rnd), c = julesAir(in.p, n, u, air, q.at.z) * in.open * (tint * 0.9 + 0.003) * in.root + float3(in.glow);
     float3 l = 0; float to = torchLight(in.p, f, shadow, l); if (to > 0) c += TORCH * to * (tint + julesHairLight(t, l, v, tint, 0.30) * 0.5) * in.root;
     JulesHairPixel o; o.c = half4(half3(fog(c, in.p, r, f)), 1);
     int all = part.mirror ? 2 : int(q.pixel.y); uint k = uint(clamp(in.faint * float(all) + fract(in.rnd * 7.31) - 0.001, 0.0, float(all))), s = uint(in.rnd * 97) % uint(all), m = (1u << k) - 1, full = (1u << all) - 1;
@@ -210,9 +220,9 @@ fragment JulesHairPixel julesHairFragment(JulesHairIn in [[stage_in]], constant 
 
 // ---------------------------------------------------------------- water leaving the hem
 struct JulesDrip { float4 position [[position]]; float3 p; float2 st; float on [[flat]]; };
-vertex JulesDrip julesDripVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device JulesPoint *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device uint *which [[buffer(3)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) {
+vertex JulesDrip julesDripVertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device JulesPoint *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device uint *which [[buffer(3)]], const device JulesLook *look [[buffer(7)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) {
     JulesDrip o; uint at = iid / 3, again = iid % 3; float every = mix(0.9, 3.4, hash1(iid * 31 + 5)), t = q.info.x / every + hash1(iid * 17 + 3), k = fract(t) * every, r0 = hash1(uint(int(t)) * 57 + iid); again = 0;
-    float3 p, n; julesClothAt(which[at], part.points, q, v, p, n);
+    float3 p, n; julesClothAt(which[at], part.points, q, v, look, p, n);
     float hang = 0.45, fall = k - hang;                                         // it gathers, hangs, and goes
     float s = fall < 0 ? smoothstep(0.0, hang, k) : 1.0, down = fall > 0 ? 4.9 * fall * fall : 0; p.z -= 0.004 * s + down; if (fall > 0) p.xy -= q.going.xy * fall * 0.7;
     p.xy += (float2(hash1(iid * 7 + 1), hash1(iid * 7 + 2)) - 0.5) * 0.02;

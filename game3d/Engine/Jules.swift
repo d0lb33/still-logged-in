@@ -13,13 +13,13 @@ final class Jules {
         struct Hair: Decodable { let kind: String, first: Int, strands: Int, points: Int, r: [Float] }
         let name: String, loop: Float, walk: Int, stand: Int, standSeconds: Float
         let parts: [Part], hair: [Hair], rest: [[Float]], skull: [Float], track: Int, strands: Int
-        let eyes: [Float]?
+        let eyes: [Float]?, floor: [Float]?
         let drips: [Int], figures: [String: [String]], pictures: [String: [String]], metres: [String: Float]
     }
     /// Mirrors JulesU.
     private struct Walker {
         var at = V4.zero, frame = (SIMD4<UInt32>.zero, SIMD4<UInt32>.zero), share = (V4.zero, V4.zero), lamp = (V4.zero, V4.zero, V4.zero, V4.zero), dark = matrix_identity_float4x4
-        var info = V4.zero, skull = V4.zero, pixel = V4.zero, near = V4.zero, going = V4.zero
+        var info = V4.zero, skull = V4.zero, pixel = V4.zero, near = V4.zero, going = V4.zero, leg = (V4.zero, V4.zero, V4.zero, V4.zero)
     }
     private struct Piece { var points: UInt32, material: UInt32, mirror: UInt32, first: UInt32; var size = V4.zero, hair = V4.zero }
     private struct Now { let at: Int, far: Float, dark: Float4x4Box, a: Room, b: Room }
@@ -34,12 +34,21 @@ final class Jules {
     var off = false
     /// The dark under each boot, and the soft shadow the nearest lamps throw along the wet ground: for the city's own marks.
     private(set) var marks: [RoadMark] = []
-    private var was: [Int: (V3, Float, V3)] = [:]                          // where each one was, when, and how fast they went
+    /// How somebody goes, from one picture to the next. The walk was recorded going straight on for ever; this is what lets them set off, turn and stop with their boots on the ground.
+    private struct Gait {
+        struct Foot { var held = true, at = V3.zero, yaw: Float = 0, off = V3.zero, twist: Float = 0, from = V3.zero, bent: Float = 0, t: Float = 1, long: Float = 0.3, high: Float = 0 }
+        var at: V3, time: Float, speed = V3.zero, phase: Float = 0, going = false, feet = (Foot(), Foot()), fresh = true
+    }
+    private var gaits: [Gait] = []
     /// The finished head (Face.swift) from the folder beside the walkers, once it has been read; it takes the place of the light one on whoever is nearest, when they are nearer than `reach`.
     private(set) var face: FaceModel?
     var reach: Float = 3.4
     /// nil: the finished head only while its face can be seen; from behind the light one looks the same and costs a quarter. true: always, when near.
     var always: Bool?
+    /// The city's even light has the street lamps in it already. The finished head shapes itself by the lamps, so it gets less of the even light, and lamps as strong as they are in there.
+    var lamplight: Float = 0.55, even: Float = 0.8
+    /// Off: everybody keeps the light head, which costs next to nothing. A head already in the picture stays until it is out of it, so nobody sees it change. A small phone never loads the finished one (Means.size).
+    var finished = true
     private var faced = false, pivot = V3()
     /// How many triangles the last picture took.
     private(set) var drawn = 0
@@ -89,7 +98,7 @@ final class Jules {
     }
     private struct Neck: Decodable { let pivot: V3 }
     private func wear(_ folder: URL, _ device: MTLDevice, _ queue: MTLCommandQueue, _ library: MTLLibrary, _ hdr: MTLPixelFormat) {
-        guard file.eyes?.count == 3, let j = try? Data(contentsOf: folder.appendingPathComponent("face.json")), let n = try? JSONDecoder().decode(Neck.self, from: j) else { return }
+        guard Means.size != .small, file.eyes?.count == 3, let j = try? Data(contentsOf: folder.appendingPathComponent("face.json")), let n = try? JSONDecoder().decode(Neck.self, from: j) else { return }
         let samples = samples
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let f = try? FaceModel(folder: folder, device: device, queue: queue, library: library, samples: samples, hdr: hdr) else { return }
@@ -102,6 +111,7 @@ final class Jules {
     /// Once a frame, before anything is drawn. lamps: xyz, 1 = tall sodium, 0 = old lantern; the nearest are picked here. tall: the picture's height in dots; scale: the lens's own (Lens.scale.y). spots: where the loaded blocks took their reflections.
     func prepare(_ c: MTLCommandBuffer, _ folk: [Folk], lamps: [V4], eye: V3, time: Float, rain: Float, scale: Float, tall: Float, spots: [(Room, Int, V3)]) {
         turn = (turn + 1) % memory.count; now = []; drawn = 0; marks = []; if off { return }
+        var next: [Gait] = []
         for w in folk.filter({ $0.figure == Self.figure && simd_distance_squared($0.at, eye) < 85 * 85 }).sorted(by: { simd_distance_squared($0.at, eye) < simd_distance_squared($1.at, eye) }).prefix(Self.most) {
             var u = Walker(); let far = max(0.4, simd_distance(w.at + V3(0, 0, 1.3), eye))
             u.at = V4(w.at, w.yaw)
@@ -109,7 +119,17 @@ final class Jules {
                 let y = (x - x.rounded(.down)) * Float(n), i = Int(y), f = y - Float(i)
                 return (SIMD4<UInt32>((0..<4).map { UInt32(from + (i + $0 - 1 + n) % n) }), Self.cubic(f))
             }
-            let a = four(w.walked / file.loop, file.walk, 0), b = four(w.time / file.standSeconds, file.stand, file.walk), s = min(1, max(0, w.still)), k = s * s * (3 - 2 * s)
+            // the one from the last picture who stood nearest
+            var g = Gait(at: w.at, time: w.time); let last = gaits.indices.min { simd_distance_squared(gaits[$0].at, w.at) < simd_distance_squared(gaits[$1].at, w.at) }
+            if let i = last, simd_distance(gaits[i].at, w.at) < 1, abs(w.time - gaits[i].time) < 0.5 { g = gaits.remove(at: i) }
+            let dt = max(0, w.time - g.time), step = V3(w.at.x - g.at.x, w.at.y - g.at.y, 0), far1 = simd_length(step), pace = dt > 0 ? far1 / dt : 0
+            if dt > 0 {
+                if pace > 0.25, !g.going {                                   // off they go: the boot farther behind is lifted first
+                    let d = step / far1, l = simd_dot(g.feet.0.at, d), r = simd_dot(g.feet.1.at, d); g.phase = g.fresh ? w.walked / file.loop : l < r - 0.04 ? 0.70 : 0.20
+                }
+                g.going = pace > 0.25; g.phase += far1 / file.loop; g.phase -= g.phase.rounded(.down); g.speed += (step / dt - g.speed) * min(1, dt * 12)
+            }
+            let a = four(g.phase, file.walk, 0), b = four(w.time / file.standSeconds, file.stand, file.walk), s = min(1, max(0, w.still)), k = s * s * (3 - 2 * s)
             (u.frame, u.share) = ((a.0, b.0), (a.1 * (1 - k), b.1 * k))
             let l = lamps.sorted { simd_distance_squared($0.xyz, w.at) < simd_distance_squared($1.xyz, w.at) }.prefix(4), dim = V4(0, 0, -1e4, 0)
             func lamp(_ i: Int) -> V4 { i < l.count ? l[l.startIndex + i] : dim }
@@ -128,11 +148,8 @@ final class Jules {
             guard let one = best.first else { continue }
             var two = one; u.near.x = Float(one.1)
             if best.count > 1 { two = best[1]; let edge = best.count > 2 ? best[2].2 : two.2 + 10, x = max(0.001, edge - one.2), y = max(0, edge - two.2); u.near.y = Float(two.1); u.near.z = y / (x + y) }
-            let i0 = now.count, old = was[i0]
-            if let old, time > old.1, time - old.1 < 0.5 { let v = (w.at - old.0) / (time - old.1); was[i0] = (w.at, time, old.2 + (simd_length(v) < 9 ? v - old.2 : .zero) * 0.3) } else if old == nil || time != old!.1 { was[i0] = (w.at, time, .zero) }
-            u.going = V4(was[i0]!.2, 0)
+            u.going = V4(g.speed, 0)
             let at = now.count * Self.room, p = memory[turn].contents() + at
-            p.copyMemory(from: &u, byteCount: MemoryLayout<Walker>.stride)
             let rows = (p + MemoryLayout<Walker>.stride).bindMemory(to: V4.self, capacity: 27), track = (data.contents() + file.track).bindMemory(to: V4.self, capacity: (file.walk + file.stand) * 18)
             for b in 0..<9 {
                 var q = V4.zero, t = V4.zero, hold = V4.zero
@@ -144,6 +161,8 @@ final class Jules {
                 let m = float3x3(simd_quatf(vector: simd_normalize(q))), r = V3(file.rest[b][0], file.rest[b][1], file.rest[b][2]), o = t.xyz - m * r
                 for i in 0..<3 { rows[b * 3 + i] = V4(m.columns.0[i], m.columns.1[i], m.columns.2[i], o[i]) }
             }
+            plant(&g, w, k, dt, rows, &u); g.at = w.at; g.time = w.time; g.fresh = false; next.append(g)
+            p.copyMemory(from: &u, byteCount: MemoryLayout<Walker>.stride)
             now.append(Now(at: at, far: far, dark: Float4x4Box(u.dark, lit), a: one.0, b: two.0))
             // the ground under them
             func over(_ b: Int, _ p: V3) -> V3 { let q = V4(p - V3(file.rest[b][0], file.rest[b][1], file.rest[b][2]) + V3(file.rest[b][0], file.rest[b][1], file.rest[b][2]), 1), h = V3(simd_dot(rows[b * 3], q), simd_dot(rows[b * 3 + 1], q), simd_dot(rows[b * 3 + 2], q)); let c = cos(w.yaw), s = sin(w.yaw); return V3(c * h.x - s * h.y, s * h.x + c * h.y, h.z) + w.at }
@@ -158,11 +177,46 @@ final class Jules {
                 let long = min(3.2, 1.6 * d / (h - 1.6)), k = (i == 0 ? 0.50 : 0.32) * min(1, 9 / (d + 2)); flat(w.at + to / d * long * 0.5, to, 0.26 + 0.06 * long, long * 0.62, k)
             }
         }
+        gaits = next
         guard let one = now.first, one.dark.on else { return }
         let d = MTLRenderPassDescriptor(); d.depthAttachment.texture = shade; d.depthAttachment.loadAction = .clear; d.depthAttachment.clearDepth = 1; d.depthAttachment.storeAction = .store
         guard let e = c.makeRenderCommandEncoder(descriptor: d) else { return }
         e.label = "jules shade"; e.setDepthStencilState(near); e.setDepthBias(1, slopeScale: 1.6, clamp: 0.01)
         dark(e, one.dark.m, only: 0); e.endEncoding()
+    }
+    /// A boot on the ground stays there while the body goes over it. It is lifted when the picture lifts it, or when it has been left too far behind or too far turned; one at a time.
+    private func plant(_ g: inout Gait, _ w: Folk, _ still: Float, _ dt: Float, _ rows: UnsafeMutablePointer<V4>, _ u: inout Walker) {
+        let c = cos(w.yaw), s = sin(w.yaw), fresh = g.fresh
+        func out(_ p: V3) -> V3 { V3(c * p.x - s * p.y, s * p.x + c * p.y, p.z) }
+        func home(_ p: V3) -> V3 { V3(c * p.x + s * p.y, c * p.y - s * p.x, p.z) }
+        func bend(_ a: Float) -> Float { a - 2 * .pi * (a / (2 * .pi)).rounded() }
+        func on(_ b: Int, _ p: V3) -> V3 { let q = V4(p, 1); return V3(simd_dot(rows[b * 3], q), simd_dot(rows[b * 3 + 1], q), simd_dot(rows[b * 3 + 2], q)) }
+        func rest(_ b: Int) -> V3 { V3(file.rest[b][0], file.rest[b][1], file.rest[b][2]) }
+        func move(_ f: inout Gait.Foot, _ b: Int, _ other: Bool) -> (V4, V4) {
+            // the ball of the foot is what stays put: the ankle goes on forward as the heel comes up
+            let ankle = on(b, V3(rest(b + 2).x, rest(b + 2).y, 0)), a = w.at + out(ankle), heel = on(b, V3(rest(b).x, rest(b).y + 0.03, 0)), toe = on(b + 2, V3(rest(b + 2).x * 1.06, rest(b + 2).y - 0.07, 0)), low = min(heel.z, toe.z) - (file.floor?[b] ?? 0.026), stands = still > 0.6
+            if fresh { f.held = true; f.at = a; f.yaw = w.yaw }
+            if f.held {
+                f.off = V3(f.at.x - a.x, f.at.y - a.y, 0); f.twist = bend(f.yaw - w.yaw)
+                let gone = simd_length(f.off), lift = !stands && low > 0.012, left = gone > (stands ? 0.045 : 0.34) || abs(f.twist) > (stands ? 0.20 : 0.75)
+                // at rest the other one waits its turn; on the move nobody waits
+                if lift || left && (!stands || !other) { f.held = false; f.t = 0; f.from = f.off; f.bent = f.twist; f.long = lift ? 0.24 : stands ? 0.30 : 0.20; f.high = lift ? 0 : min(0.055, 0.02 + gone * 0.12 + abs(f.twist) * 0.04) }
+            } else {
+                f.t = min(1, f.t + dt / f.long); let k = f.t * f.t * (3 - 2 * f.t); f.off = f.from * (1 - k); f.off.z = f.high * max(0, sin(.pi * f.t)); f.twist = f.bent * (1 - k)
+                if f.t >= 1, stands || low < 0.008 { f.held = true; f.at = a; f.yaw = w.yaw }
+            }
+            let o = home(f.off), knee = (0.38 * f.off.z).squareRoot()
+            if simd_length_squared(f.off) > 1e-8 || abs(f.twist) > 1e-4 {
+                let q = float3x3(simd_quatf(angle: f.twist, axis: V3(0, 0, 1)))
+                for x in [b, b + 2] {
+                    let m = q * float3x3(rows: [rows[x * 3].xyz, rows[x * 3 + 1].xyz, rows[x * 3 + 2].xyz]), t = V3(rows[x * 3].w, rows[x * 3 + 1].w, rows[x * 3 + 2].w), to = q * (t - ankle) + ankle + o
+                    for i in 0..<3 { rows[x * 3 + i] = V4(m.columns.0[i], m.columns.1[i], m.columns.2[i], to[i]) }
+                }
+            }
+            return (V4(o, f.twist), V4(ankle.x, ankle.y, knee, 0))
+        }
+        let l = move(&g.feet.0, 5, !g.feet.1.held), r = move(&g.feet.1, 6, !g.feet.0.held)
+        u.leg = (l.0, l.1, r.0, r.1)
     }
     static var many: Float = 0.5, few: Float = 0.25
     /// Bone b of the nearest person, points at rest to where they are in their own frame.
@@ -173,7 +227,7 @@ final class Jules {
     /// Straight after prepare and before the picture's pass: the finished head on the nearest person's neck, in the light of the same lamps. air and ground: the city's own.
     func head(_ c: MTLCommandBuffer, view: FaceView, time: Float, rain: Float, posts: [V4], air: (map: MTLTexture, grid: V4), ground: Float) {
         let was = faced; faced = false
-        guard let f = face, let w = now.first, w.far < reach + (was ? 0.15 : 0), let e = file.eyes else { return }
+        guard finished || was, let f = face, let w = now.first, w.far < reach + (was ? 0.15 : 0), let e = file.eyes else { return }
         let u = (memory[turn].contents() + w.at).load(as: Walker.self), eyes = V3(e[0], e[1], e[2]), chest = bone(2), rel = chest.inverse * bone(0)
         var stand = float4x4(simd_quatf(angle: u.at.w, axis: V3(0, 0, 1))), mid = matrix_identity_float4x4
         stand.columns.3 = V4(u.at.xyz, 1); mid.columns.3 = V4(eyes, 1)
@@ -184,14 +238,16 @@ final class Jules {
         f.lamps.removeAll(keepingCapacity: true)
         for p in posts where simd_distance_squared(p.xyz, here) < 45 * 45 {
             let k = 1 - simd_smoothstep(30, 45, simd_distance(p.xyz, here))
-            f.lamps.append(FaceLamp(at: p.xyz, color: (p.w > 0.5 ? V3(1, 0.5, 0.17) * 47 : V3(1, 0.36, 0.085) * 24) * k, size: p.w > 0.5 ? 0.3 : 0.2))
+            f.lamps.append(FaceLamp(at: p.xyz, color: (p.w > 0.5 ? V3(1, 0.5, 0.17) * 47 : V3(1, 0.36, 0.085) * 24) * k * lamplight, size: p.w > 0.5 ? 0.3 : 0.2))
         }
-        f.airMap = (air.map, air.grid, ground, 1); f.probes = (w.a, Int(u.near.x), w.b, Int(u.near.y), u.near.z); f.wet = 0.12 + 0.24 * rain
+        f.airMap = (air.map, air.grid, ground, even); f.probes = (w.a, Int(u.near.x), w.b, Int(u.near.y), u.near.z); f.wet = 0.12 + 0.24 * rain
         f.prepare(c, view: view, time: time); faced = true
     }
     /// The finished head, in the picture's own pass. True when it has drawn: the caller then binds its own things again.
-    func solids(_ e: MTLRenderCommandEncoder) -> Bool { guard faced, let face, !now.isEmpty else { return false }; face.solids(e); return true }
-    func clear(_ e: MTLRenderCommandEncoder) -> Bool { guard faced, let face, !now.isEmpty else { return false }; face.clear(e); return true }
+    /// The head leaves its own things where the city keeps "this is the mirror" (vertex buffer 2); left there, whatever is drawn next goes missing.
+    private func plainly(_ e: MTLRenderCommandEncoder) { var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }
+    func solids(_ e: MTLRenderCommandEncoder) -> Bool { guard faced, let face, !now.isEmpty else { return false }; face.solids(e); plainly(e); return true }
+    func clear(_ e: MTLRenderCommandEncoder) -> Bool { guard faced, let face, !now.isEmpty else { return false }; face.clear(e); plainly(e); return true }
     /// The coat between a lamp and the face. m takes points of the face's own space.
     private func over(_ e: MTLRenderCommandEncoder, _ m: float4x4) {
         guard let f = face, let w = now.first else { return }
@@ -231,7 +287,7 @@ final class Jules {
         guard let s = states["drip"], let coat = file.parts.first(where: { $0.cloth != nil }), file.drips.count == 2 else { return }
         for w in now where w.far < 9 {
             var q = Piece(points: UInt32(coat.points), material: 0, mirror: 0, first: 0), a = w.a.uniforms, b = w.b.uniforms
-            e.setRenderPipelineState(s); e.setVertexBuffer(data, offset: coat.cloth!, index: 0); e.setVertexBuffer(data, offset: file.drips[0], index: 3); e.setVertexBuffer(memory[turn], offset: w.at, index: 4); e.setVertexBytes(&q, length: MemoryLayout<Piece>.stride, index: 5); e.setFragmentBuffer(memory[turn], offset: w.at, index: 4)
+            e.setRenderPipelineState(s); e.setVertexBuffer(data, offset: coat.cloth!, index: 0); e.setVertexBuffer(data, offset: file.drips[0], index: 3); e.setVertexBuffer(data, offset: coat.look, index: 7); e.setVertexBuffer(memory[turn], offset: w.at, index: 4); e.setVertexBytes(&q, length: MemoryLayout<Piece>.stride, index: 5); e.setFragmentBuffer(memory[turn], offset: w.at, index: 4)
             e.setFragmentBytes(&a, length: MemoryLayout<RoomU>.stride, index: 2); e.setFragmentBytes(&b, length: MemoryLayout<RoomU>.stride, index: 7); e.setFragmentTexture(w.a.probes, index: 9); e.setFragmentTexture(w.b.probes, index: 15)
             e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: file.drips[1] * 3)
         }

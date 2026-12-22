@@ -11,6 +11,7 @@ import simd
     @Published var failure: String?
     @Published var stats = ""
     @Published private(set) var game: Game?
+    private var lighter = false                          // the faces, while the phone is hot
     @Published private(set) var city: CityPlay?
     @Published private(set) var slice: Slice?
     private(set) lazy var doorway = Doorway(self)
@@ -303,6 +304,11 @@ import simd
         if now - reviewed >= 1 {
             reviewed = now
             governor.review()
+            if let c = city?.roam.city {                             // a hot phone gives up hairs and pores before it gives up speed; back only once it has cooled well down
+                if governor.tier >= 4 || governor.heat.rawValue >= ProcessInfo.ThermalState.serious.rawValue { lighter = true } else if governor.tier <= 2, governor.heat.rawValue <= ProcessInfo.ThermalState.fair.rawValue { lighter = false }
+                if c.jules?.finished == lighter { c.jules?.finished = !lighter }
+                let q = lighter || Means.size == .small ? FaceQuality.light : FaceQuality(); if let f = c.beside, f.quality != q { f.quality = q }
+            }
             if showStats { stats = String(format: "%.0f fps   %.1f ms   %d%%   %@   %d MB (%@)   %@", governor.rate, governor.gpu, Int(governor.effort.scale * 100), governor.heat.word, layer.device!.currentAllocatedSize / 1_000_000, Means.words, act == .city ? city?.roam.here ?? "" : game.room) }
         }
         let r = game.renderer
