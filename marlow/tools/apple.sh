@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 platform="${1:-both}"
 [[ "$platform" == mac || "$platform" == ios || "$platform" == both ]] || exit 2
-[[ -s build/content/ground.tex && -s build/content/street.bin && -s build/content/tiles.bin && -s build/content/hud.font && -s build/content/roads.dat ]] || tools/prepare.sh
+[[ -s build/content/ground.tex && -s build/content/street.bin && -s build/content/tiles.bin && -s build/content/hud.font && -s build/content/roads.dat && -s build/content/runoff.bin && -s build/content/wind.tex && -s build/content/shelter.bin && -s build/content/rays.bin && -s build/content/v-cabin.array ]] || tools/prepare.sh
 tools/shaders.sh
 python3 tools/stage_mobile.py
 src=../benchmark/App/Media.xcassets/AppIcon.appiconset/icon.png

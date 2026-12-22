@@ -100,6 +100,10 @@ int main(int argc,char** argv) {
         game.view=1;
         game.spawn(-46,-16,1.5708f);
         picture(p,1440,864,6,"cabin.png");
+        p.yaw+=.37f; p.pitch=.015f;
+        picture(p,1440,864,6.02f,"mirror.png");
+        p.pitch=-.32f;
+        picture(p,1440,864,6.04f,"console.png");
         game.view=0;
         game.spawn(140,72,0);
         picture(p,1360,820,8,"exchange.png");
@@ -111,6 +115,18 @@ int main(int argc,char** argv) {
         picture(p,1440,864,10,"lookout.png");
         game.reset();p.x=0;p.y=-3.2;p.z=1.78;p.yaw=0;p.pitch=.16;
         picture(p,1360,820,11,"canopy.png");
+        p.x=.1f;p.y=-15.5f;p.z=1.62f;p.pitch=-.36f;p.yaw=.035f;
+        picture(p,1440,864,12,"puddles.png");
+        // Reallocate both the scene and reflection, as the live thermal
+        // fallback would do mid-session on iPhone. Exercise both directions.
+        street::setUltra(false);
+        picture(p,1920,900,12.03f,"balanced.png");
+        if(street::isUltra() || (argc>1 && street::renderWidth()>1560))
+            throw std::runtime_error("Balanced scale");
+        street::setUltra(true);
+        picture(p,1920,900,12.06f,"ultra.png");
+        if(!street::isUltra() || street::renderWidth()!=1920)
+            throw std::runtime_error("Ultra scale");
         hud::release();
         street::release();
         sg_shutdown();

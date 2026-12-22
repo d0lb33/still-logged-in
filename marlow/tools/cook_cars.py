@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import math
 import struct
+import shutil
 import subprocess
 import sys
 
@@ -13,10 +14,11 @@ OUT = BUILD / 'content'
 TMP = BUILD / 'car-cook'
 NAMES = 'halden bus coupe estate hatch lorry pickup police sedan taxi van'.split()
 JOINTS = ['','wheel.fl','wheel.fr','wheel.rl','wheel.rr','steering','needle.speed','needle.rev',
-          'wiper.l','wiper.r','freshener','gear','handbrake','door.fl']
+          'wiper.l','wiper.r','freshener','gear','handbrake','door.fl',
+          'tuner','knob.l','knob.r','stalk.r','lamp.switch','lever.fl']
 SHEETS = ['halden_sheet', 'halden_more', 'traffic_sheet']
 RAW = struct.Struct('<3f4b2f2H')
-VERT = struct.Struct('<3f4b2f4e8B')
+VERT = struct.Struct('<3f4b2f4e8B2H4B')
 INT = struct.Struct('<I')
 
 
@@ -24,7 +26,7 @@ def make_array(name, paths):
     # Sokol wants all slices of level zero, then all slices of level one, etc.
     sources = [path.read_bytes() for path in paths]
     w, h, count = struct.unpack_from('<3I', sources[0])
-    with (OUT / name).open('wb') as out:
+    with (TMP / name).open('wb') as out:
         out.write(struct.pack('<4I', w, h, count, len(paths)))
         base = 12
         for i in range(count):
@@ -34,6 +36,7 @@ def make_array(name, paths):
                     raise ValueError(f'Inconsistent slices for {name}')
                 out.write(blob[base:end])
             base = end
+    (TMP / name).replace(OUT / name)
 
 
 def textures(city):
@@ -57,6 +60,12 @@ def textures(city):
                 mats.add(Path(data['c']).stem[:-2])
     scans = sorted(mats.difference(SHEETS))
     scanfiles = [job(CITY/'materials'/f'{s}-c.ktx', TMP/f'{s}.tex', 256, 9) for s in scans]
+    normals = [job(CITY/'materials'/f'{s}-s.ktx', TMP/f'{s}-normal.tex', 256, 9) for s in scans]
+    # RGB transfers for the four windows, the courtesy lamp and instrument cluster.
+    # The third slice stores the wear mask shared by the cabin and exterior.
+    halden = CITY/'things'/'halden'
+    interior = [job(halden/f'{s}.ktx', TMP/f'light-{s}.tex', 1024, 4)
+                for s in ('cabin-a', 'cabin-b', 'vary')]
     for i, name in enumerate(SHEETS):
         side = 2048 if i == 1 else 1024
         job(CITY/'materials'/f'{name}-c.ktx', OUT/f'v-{name}.tex', side, side.bit_length())
@@ -67,12 +76,16 @@ def textures(city):
             probe_file = folder/f'probe-{i}.ktx'
             if probe_file.is_file():
                 panfiles.append(job(probe_file, TMP/f'p-{tile}-{i}.tex', 256, 5, 'hdr'))
-                probes.append((*probe['at'], len(probes)))
+                probes.append((*probe['at'], len(probes), *probe['lo'], *probe['hi']))
     if jobs:
         plan = TMP/'plates.tsv'
         plan.write_text(''.join(jobs))
         subprocess.run([binary, plan], check=True)
     make_array('v-trim.array', scanfiles)
+    make_array('v-normal.array', normals)
+    make_array('v-cabin.array', interior)
+    shutil.copyfile(CITY/'air.bin', TMP/'v-air.bin')
+    (TMP/'v-air.bin').replace(OUT/'v-air.bin')
     make_array('v-probes.array', panfiles)
     return probes, SHEETS+scans
 
@@ -101,7 +114,7 @@ def vertices_for(name, textures, vertices, indices):
             if part['node']=='driver' or (mat['kind']=='glass') != glass:
                 continue
             node = part['node']
-            if node in ['window.fl','winder.fl','lever.fl']:
+            if node in ['window.fl','winder.fl']:
                 node='door.fl'
             bone = JOINTS.index(node) if node in JOINTS else 0
             color = mat.get('color',[1,1,1])
@@ -117,7 +130,9 @@ def vertices_for(name, textures, vertices, indices):
             role = {'Body paint':1, 'Car glass':2,'Lamp glass':3,'Mirror':4}.get(part['mat'],0)
             rough = sum(mat.get('rough',[.3,.3]))/2
             r,m,c = [round(255*value) for value in (rough,mat.get('metal',0),mat.get('coat',0))]
-            cabin = mat.get('mirror',0) > 0
+            cabin = int(mat.get('mirror',0))
+            lo,hi = mat.get('rough',[.3,.3])
+            grain = mat.get('normal',1) if mat.get('s') else 0
             first = begin + part['first']*4
             mapping = {}
             for (i,) in INT.iter_unpack(mesh[first:first+4*part['count']]):
@@ -126,7 +141,8 @@ def vertices_for(name, textures, vertices, indices):
                     occlusion = light[12+4*((65535-ly)*h//65536*w + lx*w//65536)+1]
                     mapping[i] = len(vertices)//VERT.size
                     vertices.extend(VERT.pack(x,y,z,nx,ny,nz,bone,u,1-v,*color,emit,
-                                             r,m,c,occlusion,role,layer,tex,cabin))
+                                             r,m,c,occlusion,role,layer,tex,cabin,lx,65535-ly,
+                                             round(255*lo),round(255*hi),round(127*grain),0))
                 indices.extend(INT.pack(mapping[i]))
     starts.append(len(indices)//4)
     print(f'{name}: {(starts[2]-starts[0])//3:,} triangles')
@@ -146,14 +162,17 @@ def main():
                      (x+1.7*math.sin(a),y-1.7*math.cos(a),z+7.35,1))
     vertices,indices = bytearray(),bytearray()
     records = b''.join(vertices_for(n,names,vertices,indices) for n in NAMES)
-    with (OUT/'vehicles.bin').open('wb') as stream:
-        stream.write(struct.pack('<4s5I',b'CAR1',len(NAMES),len(lamps),len(probes),
+    with (TMP/'vehicles.bin').open('wb') as stream:
+        stream.write(struct.pack('<4s5I',b'CAR2',len(NAMES),len(lamps),len(probes),
                                  len(vertices)//VERT.size,len(indices)//4))
         stream.write(records)
         for vec in lamps+probes:
-            stream.write(struct.pack('<4f',*vec))
+            stream.write(struct.pack('<4f',*vec[:4]))
+        for vec in probes:
+            stream.write(struct.pack('<6f',*vec[4:]))
         stream.write(vertices)
         stream.write(indices)
+    (TMP/'vehicles.bin').replace(OUT/'vehicles.bin')
     print(f'{len(lamps)} streetlights, {len(probes)} reflection probes')
 
 

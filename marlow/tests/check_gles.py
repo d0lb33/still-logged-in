@@ -30,7 +30,7 @@ surf=f(e,'eglCreatePbufferSurface',p,p,p,p)(display,cfg,attrs(0x3057,2,0x3056,2)
 assert surf and f(e,'eglMakeCurrent',i,p,p,p,p)(display,surf,surf,ctx)
 for token in (0x1f01,0x1f02):
     print(f(g,'glGetString',s,i)(token),flush=True)
-text='\n'.join(Path('build/generated/'+name+'.glsl.h').read_text() for name in ['street','vehicles','hud'])
+text='\n'.join(Path('build/generated/'+name+'.glsl.h').read_text() for name in ['street','vehicles','hud','pond','glass'])
 programs=re.findall(r'desc.vertex_func.source = \(const char\*\)(\w+)_source_glsl300es;.*?desc.fragment_func.source = \(const char\*\)(\w+)_source_glsl300es;',text,re.S)
 assert programs
 ids={}

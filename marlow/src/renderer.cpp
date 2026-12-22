@@ -1,5 +1,9 @@
 #include "renderer.hpp"
 #include "blocks.hpp"
+#include "atmosphere.hpp"
+#include "rays.hpp"
+#include "glass.hpp"
+#include "pond.hpp"
 #include "assets.hpp"
 #include "street.glsl.h"
 #include <algorithm>
@@ -162,25 +166,26 @@ struct Mesh {
 };
 
 using ShaderFn = const sg_shader_desc* (*)(sg_backend);
-enum class Geometry { screen, mesh, particles, block, pavement };
+enum class Geometry { screen, mesh, particles, spray, block, pavement };
 enum class Depth { none, read, write };
 struct State {
     Mesh mesh;
     std::vector<Texture> plates; // parallel to mesh.parts, one per baked surface
-    Texture sky, film, ground[6], weather;
+    Texture sky, film, ground[6], weather, wind;
+    Atmosphere air;
+    sg_buffer instances{};
     headlights_t beams{};
     storm_t storm{};
     vehicles::Car driver{};
-    float mirrorZ=0,lastWheel=-5;
-    float tracks[8][4]={};
-    int track=0;
+    float mirrorZ=0, lastRear=-1, rearX=0, rearY=0, rearYaw=0;
+    bool ultra=true;
     sg_sampler clamp{}, tiled{}, smooth{};
-    sg_pipeline city{}, glass{}, paving{}, solids{}, panes{}, skyPass{}, road{}, rain{}, ripple{}, blur{}, grade{};
+    sg_pipeline city{}, glass{}, paving{}, solids{}, panes{}, skyPass{}, road{}, rain{}, spray{}, ripple{}, blur{}, grade{};
     sg_pixel_format hdr{};
     int samples=1;
     bool mobile=false;
     float orientation=1;
-    Target scene, reflection, waves, glow[6];
+    Target scene, reflection, softReflection, rear, waves, glow[6];
     float lastX=0,lastY=0,lastStep=-4;
     std::vector<sg_shader> shaders;
     std::vector<sg_pipeline> pipelines;
@@ -219,6 +224,14 @@ struct State {
                 p.layout.attrs[3].format=SG_VERTEXFORMAT_USHORT2N;
                 p.layout.attrs[3].offset=24;
             }
+        } else if(geometry==Geometry::spray){
+            p.primitive_type=SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+            p.layout.buffers[0].stride=sizeof(Atmosphere::Instance);
+            p.layout.buffers[0].step_func=SG_VERTEXSTEP_PER_INSTANCE;
+            for(int i=0;i<3;++i){
+                p.layout.attrs[i].format=SG_VERTEXFORMAT_FLOAT4;
+                p.layout.attrs[i].offset=i*16;
+            }
         } else if(geometry==Geometry::particles) p.primitive_type=SG_PRIMITIVETYPE_TRIANGLE_STRIP;
         auto result=sg_make_pipeline(p);
         require(sg_query_pipeline_state(result)==SG_RESOURCESTATE_VALID,"Pipeline creation failed");
@@ -226,13 +239,18 @@ struct State {
         return result;
     }
     void resize(int width, int height){
-        const float ratio=std::min(1.f,(mobile ? 1560.f:2440.f)/std::max(width,height));
+        // Bound both edges and pixel count on tablets and large Retina displays.
+        float limit=mobile ? (ultra?2880.f:1560.f):(ultra?3840.f:2440.f);
+        float area=mobile ? (ultra?3900000.f:1600000.f):(ultra?8400000.f:4200000.f);
+        float ratio=std::min({1.f,limit/std::max(width,height),std::sqrt(area/(float(width)*height))});
         int w=std::max(64,int(width*ratio)), h=std::max(64,int(height*ratio));
-        if(scene.w==w && scene.h==h) return;
-        scene.clear(); reflection.clear();
+        int rw=w*(ultra?2:1)/(ultra?3:2),rh=h*(ultra?2:1)/(ultra?3:2);
+        if(scene.w==w && scene.h==h && reflection.w==rw && reflection.h==rh) return;
+        scene.clear(); reflection.clear(); softReflection.clear();
         for(auto& t:glow)t.clear();
         scene.create(w,h,hdr,true,samples);
-        reflection.create(w/2,h/2,hdr,true,samples);
+        reflection.create(rw,rh,hdr,true,samples);
+        softReflection.create(rw/3,rh/3,hdr,false);
         for(auto& t:glow) {
             w=std::max(1,w/2); h=std::max(1,h/2);
             t.create(w,h,hdr,false);
@@ -280,10 +298,17 @@ void setup(sg_pixel_format output,bool mobile){
     s.skyPass=s.pipeline(sky_shader_desc,Geometry::screen,Depth::read,s.hdr,false,s.samples);
     s.road=s.pipeline(road_shader_desc,Geometry::mesh,Depth::write,s.hdr,false,s.samples);
     s.rain=s.pipeline(rain_shader_desc,Geometry::particles,Depth::read,s.hdr,true,s.samples);
-    s.ripple=s.pipeline(ripple_shader_desc,Geometry::screen,Depth::none,SG_PIXELFORMAT_RGBA16F);
+    s.spray=s.pipeline(spray_shader_desc,Geometry::spray,Depth::read,s.hdr,true,s.samples);
+    sg_buffer_desc buffer{};
+    buffer.size=sizeof(Atmosphere::Instance)*Atmosphere::capacity;
+    buffer.usage.write_transient=true;
+    s.instances=sg_make_buffer(buffer);
+    s.ripple=s.pipeline(rings_shader_desc,Geometry::particles,Depth::none,SG_PIXELFORMAT_RGBA16F,true);
     s.blur=s.pipeline(down_shader_desc,Geometry::screen,Depth::none,s.hdr);
     s.grade=s.pipeline(film_shader_desc,Geometry::screen,Depth::none,output);
-    s.waves.create(mobile ? 256:512,mobile ? 256:512,SG_PIXELFORMAT_RGBA16F,false);
+    int ringSize=mobile?768:1024;
+    s.waves.create(ringSize,ringSize,SG_PIXELFORMAT_RGBA16F,false);
+    s.rear.create(mobile?320:448,mobile?112:160,s.hdr,true,s.samples);
     s.mesh.load();
     for(const auto& part:s.mesh.parts) {
         s.plates.emplace_back();
@@ -301,6 +326,11 @@ void setup(sg_pixel_format output,bool mobile){
     img.width=int(w);img.height=int(h);img.pixel_format=SG_PIXELFORMAT_RGBA16F;
     img.data={map.data()+8,map.size()-8};
     s.weather.setup(img);
+    s.wind.load("wind.tex");
+    s.air.load();
+    rays::load();
+    pond::load(mobile);
+    glass::load(mobile);
     vehicles::load(s.hdr,s.samples);
     blocks::load(mobile);
     s.sky.load("sky.tex"); s.film.loadFilm();
@@ -308,7 +338,7 @@ void setup(sg_pixel_format output,bool mobile){
 
 vertex_frame_t camera(const Walk& p,float time,const Target& target,bool mirrored) {
     float w=float(target.w),h=float(target.h), aspect=w/h;
-    float halfWide=std::tan(p.fov*.008726646f)*std::max(.92f,aspect);
+    float halfWide=std::tan(p.fov*.008726646f)*std::max(1.f,aspect);
     float sy=std::sin(p.yaw),cy=std::cos(p.yaw),sp=std::sin(p.pitch),cp=std::cos(p.pitch);
     float cr=std::cos(p.roll),sr=std::sin(p.roll);
     return {{p.x,p.y,p.z,time},{cy*cr-sy*sp*sr,-sy*cr-cy*sp*sr,cp*sr,1.f/halfWide},
@@ -354,6 +384,7 @@ void drawTiles(const vertex_frame_t& cam,bool glass){
         bind.vertex_buffers[0]=tile->verts; bind.index_buffer=tile->indices;
         bind.views[VIEW_sheet]=tile->light;
         bind.views[VIEW_horizon]=s.sky.view;
+        rays::bind(bind,vehicles::panoramas());
         bind.samplers[SMP_linearSampler]=s.clamp;
         bind.samplers[SMP_repeatSampler]=s.tiled;
         for(const auto& part:tile->parts){
@@ -376,8 +407,8 @@ void drawTiles(const vertex_frame_t& cam,bool glass){
     }
 }
 
-void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target,bool mirrored) {
-    const auto& p=d.camera;
+void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target,bool mirrored,const Walk* rear=nullptr) {
+    const auto& p=rear?*rear:d.camera;
     target.begin();
     vertex_frame_t cam=camera(p,time,target,mirrored);
     const auto eye=cam.eyeTime;
@@ -393,6 +424,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     auto drawPart=[&](const Part& part,sg_view sheet,float type,float power){
         auto bind=s.mesh.binding();
         bind.views[VIEW_sheet]=sheet;
+        rays::bind(bind,vehicles::panoramas());
         bind.samplers[SMP_linearSampler]=s.clamp;
         sg_apply_bindings(bind);
         uniforms(UB_material,material_t{{p.x,p.y,(p.z-s.mirrorZ)*sign+s.mirrorZ,time},{type,power,sign,s.mirrorZ}});
@@ -417,6 +449,10 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         for(int i=0;i<6;i++) b.views[i]=s.ground[i].view;
         b.views[VIEW_waves]=s.waves.color.view;
         b.views[VIEW_mirrored]=s.reflection.color.view;
+        b.views[VIEW_pond]=pond::view();
+        b.views[VIEW_windField]=s.wind.view;
+        b.views[VIEW_broadLights]=s.softReflection.color.view;
+        rays::bind(b,vehicles::panoramas());
         b.views[VIEW_marlowGround]=s.ground[0].view;
         b.views[VIEW_terrain]=s.weather.view;
         b.samplers[SMP_linearSampler]=s.clamp; b.samplers[SMP_repeatSampler]=s.tiled;
@@ -426,9 +462,11 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         road_frame_t frame{{p.x,p.y,p.z,time},
             {cam.camRight[0],cam.camRight[1],0,cam.camRight[3]},
             {-cam.camRight[1],cam.camRight[0],0,cam.camFront[3]},
-            {cam.extent[2],cam.extent[3],s.orientation,1},
-            {s.lastX,s.lastY,s.lastStep,0},{0,s.mirrorZ,0,std::abs(d.car.speed)},{}};
-        std::memcpy(frame.tracks,s.tracks,sizeof s.tracks);
+            {cam.extent[2],cam.extent[3],s.orientation,rear?1.f:0.f},
+            {},{0,s.mirrorZ,s.ultra&&!rear?1.f:0.f,rear?0.f:s.storm.impacts[1]},{},{}};
+        std::memcpy(frame.roadLamps,s.storm.passing,sizeof frame.roadLamps);
+        std::memcpy(frame.roadAxes,s.storm.axes,sizeof frame.roadAxes);
+        std::copy_n(s.air.gust,4,frame.roadWind);
         uniforms(UB_road_frame,frame);
         for(const auto& part:s.mesh.parts) if(!std::strcmp(part.name,"ground"))sg_draw(int(part.start),int(part.count),1);
         sg_apply_pipeline(s.paving);
@@ -468,16 +506,32 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         uniforms(UB_vertex_frame,cam);
         if(theatre)for(const auto& part:s.mesh.parts) if(!std::strcmp(part.name,"pane"))drawPart(part,s.sky.view,3,0);
     }
-    vehicles::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.driver,roads.visible,s.mirrorZ,mirrored ? sg_view{}:s.glow[0].color.view);
-    if(!mirrored){
+    vehicles::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.driver,roads.visible,s.mirrorZ,mirrored||rear ? sg_view{}:s.glow[0].color.view,rear!=nullptr,s.ultra);
+    if(!mirrored && !rear){
         sg_apply_pipeline(s.rain);
         sg_bindings rain{};
         rain.views[VIEW_rainMap]=s.weather.view;
+        rain.views[VIEW_steamNoise]=s.wind.view;
+        rain.views[VIEW_sheets]=s.wind.view;
+        rain.views[VIEW_reflectedLight]=s.softReflection.color.view;
+        rain.views[VIEW_impactWater]=s.ground[1].view;
         rain.samplers[SMP_rainSample]=s.smooth;
+        rain.samplers[SMP_airRepeat]=s.tiled;
+        rain.samplers[SMP_cloudRepeat]=s.tiled;
         sg_apply_bindings(rain);
         uniforms(UB_storm,s.storm);
         uniforms(UB_vertex_frame,cam);
-        sg_draw(0,4,s.mobile ? 11250:16250);
+        sg_draw(0,4,int(s.storm.impacts[0])+(s.ultra ? (s.mobile?20500:32000):(s.mobile?10500:16250)));
+        if(!s.air.instances.empty()){
+            sg_apply_pipeline(s.spray);
+            rain.views[VIEW_sheets]={};rain.views[VIEW_reflectedLight]={};
+            rain.views[VIEW_puddleMap]=s.ground[1].view;
+            rain.vertex_buffers[0]=s.instances;
+            sg_apply_bindings(rain);
+            uniforms(UB_storm,s.storm);
+            uniforms(UB_vertex_frame,cam);
+            sg_draw(0,4,int(s.air.instances.size()));
+        }
     }
     sg_end_pass();
 }
@@ -489,8 +543,10 @@ void configure(sg_desc& desc){
     desc.view_pool_size=1024;
     desc.shader_pool_size=96;
     desc.pipeline_pool_size=128;
-    desc.uniform_buffer_size=8*1024*1024;
+    desc.uniform_buffer_size=12*1024*1024;
 }
+void setUltra(bool enabled){s.ultra=enabled;}
+bool isUltra(){return s.ultra;}
 void load(sg_pixel_format outputFormat, bool mobile) { setup(outputFormat,mobile); }
 
 void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_pass output,bool wait,void (*overlay)()){
@@ -502,11 +558,12 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
     s.mirrorZ=d.ground.rise(p.x,p.y);
     float sx=std::sin(car.yaw),sy=std::cos(car.yaw);
     s.beams={{car.x+2.21f*sx,car.y+2.21f*sy,car.z+.66f+2.21f*car.pitch,s.driver.lights},
-             {sx,sy,car.pitch,0}};
+             {sx,sy,car.pitch,s.ultra?1.f:0.f}};
     auto& u=s.storm;
     u={};
     u.car[0]=car.x; u.car[1]=car.y; u.car[2]=car.z; u.car[3]=std::abs(car.speed);
-    u.axle[0]=sx;u.axle[1]=sy;u.axle[3]=s.driver.lights;
+    u.impacts[0]=float(9216*(s.ultra?3:1));
+    u.axle[0]=sx;u.axle[1]=sy;u.axle[2]=s.orientation;u.axle[3]=s.driver.lights;
     auto lamps=roads.lamps;
     auto closer=[&](const auto& a,const auto& b){
         auto dist=[&](const auto& v){return (v.x-p.x)*(v.x-p.x)+(v.y-p.y)*(v.y-p.y);};
@@ -527,31 +584,81 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
         u.signals[j][3]=float(on);
         if(++j==32)break;
     }
-    j=0;
-    for(const auto& c:roads.visible){
-        float pair[2][4];
-        vehicles::halos(c,p.x,p.y,pair);
-        std::memcpy(u.halos+j,pair,sizeof pair);
-        j+=2;
-        if(j==8)break;
-    }
-    if(!d.driving && std::hypot(p.x-s.lastX,p.y-s.lastY)>.78f) {
-        s.lastX=p.x; s.lastY=p.y; s.lastStep=time;
-    }
-    if(d.driving && time>s.lastWheel+.092f){
-        s.lastWheel=time;
-        for(int k=2;k<4;k++){
-            auto& w=car.wheels[k];auto& mark=s.tracks[s.track++%8];
-            mark[0]=w.x;mark[1]=w.y;mark[2]=time;mark[3]=std::min(1.f,std::abs(car.speed)*.22f);
+    // Route order has no relation to distance. Keep the closest four cars
+    // for halos, and illuminate the air and road with the nearest two.
+    std::array<const vehicles::Car*,4> nearCars{};
+    for(const auto& car:roads.visible){
+        const auto* next=&car;
+        for(auto& slot:nearCars){
+            if(!slot || closer(*next,*slot))std::swap(slot,next);
+            if(!next)break;
         }
     }
-
+    for(size_t i=0;i<nearCars.size() && nearCars[i];++i){
+        const auto& c=*nearCars[i];
+        float pair[2][4];
+        vehicles::halos(c,p.x,p.y,pair);
+        std::memcpy(u.halos+i*2,pair,sizeof pair);
+        if(!s.ultra || i>=2)continue;
+        float dist=std::hypot(c.x-p.x,c.y-p.y);
+        if(dist>=38)continue;
+        float dx=std::sin(c.yaw),dy=std::cos(c.yaw);
+        vehicles::halos(c,c.x+dx,c.y+dy,pair);
+        for(int a=0;a<3;++a)u.passing[i][a]=(pair[0][a]+pair[1][a])*.5f;
+        u.passing[i][3]=pair[0][3]*std::min(1.f,(38-dist)/10);
+        u.axes[i][0]=dx;u.axes[i][1]=dy;u.axes[i][2]=c.pitch;
+        u.axes[i][3]=.5f*std::hypot(pair[0][0]-pair[1][0],pair[0][1]-pair[1][1]);
+        u.impacts[1]+=1.f;
+    }
+    float step=std::hypot(p.x-s.lastX,p.y-s.lastY);
+    if(d.driving || step>2 || time<s.lastStep || s.lastStep==-4){
+        s.lastX=p.x;s.lastY=p.y;s.lastStep=-3;
+    }else if(step>(p.fast?.93f:.68f)){
+        s.lastX=p.x;s.lastY=p.y;s.lastStep=time;
+    }
+    s.air.update(d,roads,time,s.lastX,s.lastY,s.lastStep,s.ultra);
+    std::copy_n(s.air.gust,4,u.gust);
+    if(!s.air.instances.empty()){
+        sg_write_buffer_desc write{};
+        write.src.data={s.air.instances.data(),s.air.instances.size()*sizeof(Atmosphere::Instance)};
+        write.dst.buffer=s.instances;
+        sg_write_buffer_transient(write);
+    }
+    float rain=s.air.rainAt(car.x+sx*.85f,car.y+sy*.85f);
+    glass::update(d,s.driver,time,rain);
+    pond::update(d,roads,time,s.ground[1].view,s.weather.view,s.lastX,s.lastY,s.lastStep);
     s.waves.begin();
     sg_apply_pipeline(s.ripple);
-    uniforms(UB_weather,weather_t{{time,1,0,0}});
-    sg_draw(0,3,1);
+    auto waveCamera=camera(p,time,s.scene,false);
+    waveCamera.motion[3]=s.orientation;
+    uniforms(UB_vertex_frame,waveCamera);
+    sg_draw(0,4,9216);
     sg_end_pass();
     drawWorld(d,roads,time,s.reflection,true);
+    s.softReflection.begin();
+    sg_apply_pipeline(s.blur);
+    sg_bindings soft{};
+    soft.views[VIEW_sheet]=s.reflection.color.view;
+    soft.samplers[SMP_linearSampler]=s.smooth;
+    sg_apply_bindings(soft);
+    uniforms(UB_blur_frame,blur_frame_t{{1.35f/s.reflection.w,1.35f/s.reflection.h,-s.orientation,0}});
+    sg_draw(0,3,1);
+    sg_end_pass();
+    if(d.driving && d.view==1){
+        // One wide, rear-facing picture shared by the three mirrors. No recursion.
+        float interval=s.ultra?(s.mobile?.032f:.015f):.064f;
+        if(time-s.lastRear>=interval || time<s.lastRear || std::abs(car.yaw-s.rearYaw)>.05f ||
+           std::hypot(car.x-s.rearX,car.y-s.rearY)>1.5f){
+            Walk eye;
+            eye.x=car.x-sx;eye.y=car.y-sy;eye.z=car.z+1.23f;
+            eye.yaw=car.yaw+3.14159265f;eye.pitch=-.085f-car.pitch;
+            eye.fov=114.59156f*std::atan(std::tan(55*.017453293f)*s.rear.h/s.rear.w);
+            vehicles::rearView({});
+            drawWorld(d,roads,time,s.rear,false,&eye);
+            s.lastRear=time;s.rearX=car.x;s.rearY=car.y;s.rearYaw=car.yaw;
+            vehicles::rearView(s.rear.color.view);
+        }
+    }else{vehicles::rearView({});s.lastRear=-1;}
     drawWorld(d,roads,time,s.scene,false);
     Target* previous=&s.scene;
     for(auto& t:s.glow){
@@ -583,12 +690,15 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
 }
 int renderWidth() { return s.scene.w; }
 void release() {
+    vehicles::rearView({});
     s.scene.clear(); s.reflection.clear(); s.waves.clear();
+    s.rear.clear();s.softReflection.clear();s.wind.clear();
+    sg_destroy_buffer(s.instances);
     for(auto& g:s.glow)g.clear();
     for(auto& t:s.plates)t.clear();
     for(auto& t:s.ground)t.clear();
     s.sky.clear(); s.film.clear(); s.weather.clear();
-    vehicles::release();blocks::release();
+    rays::release();vehicles::release();glass::release();pond::release();blocks::release();
     sg_destroy_buffer(s.mesh.vertices); sg_destroy_buffer(s.mesh.indices);
     sg_destroy_sampler(s.clamp); sg_destroy_sampler(s.tiled); sg_destroy_sampler(s.smooth);
     for(auto p:s.pipelines)sg_destroy_pipeline(p);

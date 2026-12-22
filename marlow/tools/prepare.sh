@@ -13,6 +13,8 @@ export MPLCONFIGDIR="$PWD/build/matplotlib"
 "$python" tools/cook_mesh.py "$city"
 "$python" tools/cook_ground.py "$city"
 "$python" tools/cook_world.py "$city"
+"$python" tools/cook_weather.py "$city"
+"$python" tools/cook_rays.py "$city"
 "$python" tools/cook_city.py "$city"
 "$python" tools/cook_cars.py "$city"
 tools/cook_textures.sh

@@ -1,0 +1,15 @@
+#pragma once
+#include "sokol_gfx.h"
+
+class Drive;
+namespace vehicles { struct Car; }
+
+// The player car's rain simulation. Call update once per frame, before any
+// world or mirror pass. Its atlas is shared by the glass and interior shaders.
+namespace glass {
+void load(bool mobile);
+void update(const Drive& drive, const vehicles::Car& car, float seconds, float rain=1.f);
+void release();
+sg_view waterSheet();
+void blade(int k, float* endpoints);
+}

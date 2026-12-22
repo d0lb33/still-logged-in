@@ -61,7 +61,7 @@ void controls(NSMenu* menu) {
 
 @implementation MRDriveMenus {
     NSMenuItem *_application, *_drive, *_navigate;
-    NSMenuItem *_status, *_enter, *_camera, *_radio, *_map, *_car, *_cancel;
+    NSMenuItem *_status, *_enter, *_camera, *_radio, *_ultra, *_map, *_car, *_cancel;
     MarlowState _state;
 }
 
@@ -95,6 +95,7 @@ void controls(NSMenu* menu) {
     _radio=button(@"Change Radio Station",@"radio",MarlowRadio);
     [menu addItem:[NSMenuItem separatorItem]];
     _map=button(@"Show Map",@"map",MarlowMap);
+    _ultra=action(menu,self,@selector(quality:),@"Ultra Graphics",@"sparkles");
     controls(submenu(menu,@"Controls").submenu);
     [menu addItem:[NSMenuItem separatorItem]];
     button(@"Return to the Marlow",@"arrow.counterclockwise",MarlowReset);
@@ -156,6 +157,7 @@ void controls(NSMenu* menu) {
     _radio.title=s.station==0 ? @"Tune to Slack Water  ·  91.4 FM":
                  s.station==1 ? @"Tune to After Hours  ·  103.9 FM":@"Turn Off Radio";
     _map.title=s.mapOpen ? @"Hide Map":@"Show Map";
+    _ultra.state=s.ultra ? NSControlStateValueOn:NSControlStateValueOff;
     _car.enabled=!s.driving;
     _cancel.enabled=s.waypointMetres>0;
 }
@@ -165,6 +167,7 @@ void controls(NSMenu* menu) {
     MarlowClearInput();
 }
 
+- (void)quality:(NSMenuItem*)sender { MarlowInput(MarlowQuality,_state.ultra ? 0:1); }
 - (void)performAction:(NSMenuItem*)sender { MarlowInput((MarlowAction)sender.tag,1); }
 - (void)findCar:(NSMenuItem*)sender { MarlowDestination(_state.carX,_state.carY); }
 - (void)route:(NSMenuItem*)sender {

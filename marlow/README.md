@@ -2,7 +2,16 @@
 
 A first-person C++17 sandbox on the original 28-block harbor map. You start by the yellow door next to the bakery, opposite the Marlow, with the Halden just to your left. Take the car up Signal Hill, head down past the cannery and park by the theater. You can also cover the streets on foot.
 
-The sandbox covers exterior exploration. The apartment and theater interiors, story interactions, characters and save system remain outside this build. It resets to the quay on launch. Traffic follows authored roads and signal timing. Reflections in car mirrors come from baked surroundings, so moving traffic is absent in them. The weather models shelter, splashes, drips, mist, spray, fading ripples and moving windshield water. It uses approximations of the Swift game's fluid effects.
+The sandbox covers exterior exploration. The apartment and theater interiors, story interactions, characters and save system remain outside this build. It resets to the quay on launch. Traffic follows authored roads and signal timing. The Halden has a working instrument cluster, cabin lighting, steering, radio controls and synchronized wipers. Its three mirrors share a live rear camera in the cabin, so traffic moves in them but the angles are approximate.
+
+## Rain and reflections
+
+Walk into the street facing the Marlow and look down at the reflected lettering. Walk under the awning to see runoff around its curved edge. In the car, change to the cabin camera, drive past the theater, and look left as you pass. Larger drops merge and run along the side glass while the blades clear the windshield.
+
+- [Storm](shaders/street.glsl) draws wind-driven sheets of rain. A 12 m patch near the camera uses 9,216 timed cells. Each cell shares a landing point and time between the falling drop, its splash, and its ripple. The ground shader fades to cheaper disturbance farther away. The roof map, marquee edge, streetlights and headlights control shelter and lighting.
+- [Puddles](src/pond.cpp) keep a moving 24 m simulation around the player. Footfalls and tire contacts disturb the surface. Flow follows slopes and gutters. [Spray](src/atmosphere.cpp) also follows the car and nearby traffic.
+- [Glass](src/glass_water.hpp) tracks beads and trails on each pane in millimeters. Wiper sweeps follow the two modeled blades. Refraction uses the previous resolved image and nearby panoramas at the edges.
+- The renderer draws a reflected view of the city for level roads. Ultra also traces short rays against a precomputed half-meter grid of wall distances, heights and terrain. [Local reflections](shaders/local_rays.glsl) adjust the view into nearby panoramas using those hits. This gives wet paint, glass and sloping streets reflections outside the current view. The grid approximates the buildings. Thin props and moving cars can be absent in these lookups. This technique uses regular shaders and requires no hardware ray tracing.
 
 ## Play
 
@@ -28,6 +37,8 @@ The floating stick starts wherever your left thumb lands. A short drag walks. Fu
 
 In the car, slide your left thumb sideways to steer. Gas is the tall pedal on the right. The brake sits just to its left. A touch starts at 58% pressure. Both pedals respond to vertical movement, and you can slide directly between them. Open the gear menu to select slide, tilt or two-button steering and adjust steering speed. Tilt calibrates when you enter the car. Controls release on interruption or when you open the map.
 
+- **Settings → Graphics** selects Ultra (the initial setting) or Balanced. The choice persists on iPhone. Ultra allows up to 2,880 pixels on the long edge and 3.9 million scene pixels. Balanced caps the long edge at 1,560 and the area at 1.6 million pixels, reduces reflection resolution and spray, and skips local rays. On Mac, toggle **Ultra Graphics** in the menu.
+- When iOS reports serious or critical thermal pressure, the renderer uses Balanced until the state returns to nominal. **Graphics · Cooling** indicates the override. The **graphics** column of the Metal log reports the active setting.
 - **Settings → Show measurements** displays FPS, 90th-percentile GPU frame time in milliseconds, render scale, iOS thermal state and Metal memory in MB.
 - **Settings → Share Metal log** exports a CSV snapshot of the current session. The game keeps recording locally while you play. The five latest sessions are available under **Files → On My iPhone → Free Roam → Metal Logs**.
 - The first six columns match the Swift heat test. Filter on `event=sample` for one row per second. Separate rows mark interruptions, thermal changes, exports and memory warnings. Late frames are counted cumulatively using the original 60 fps threshold. The file also records battery, charging, brightness, device model, OS, process footprint, camera mode, speed and in-game street. Heat values are iOS thermal categories. No temperature in degrees is inferred.
@@ -48,7 +59,7 @@ tools/package.sh
 - Prepare again after asset changes. The cook uses offline Swift/Metal for original ASTC textures and Apple audio tools for source recordings.
 - `tools/apple.sh` regenerates shaders, stages only mobile texture levels for iOS and generates the Xcode project. Use `mac` or `ios` for a single target.
 - The Mac app is locally signed for Apple silicon, macOS 14+. The device build targets arm64 iOS/iPadOS 17+. Sign the IPA before installation. Use the independent bundle identifier `com.stillloggedin.marlow.freeroam` or another ID distinct from the main game and the street prototype.
-- `tools/package.sh` needs both Apple targets. It verifies platform, signature state, content and archive integrity. Outputs are grouped by build number, currently `build/releases/FreeRoam-03/`. Add `--all` after building [Windows and Android](platforms/PORTS.md) to include the Windows player and test APK.
+- `tools/package.sh` needs both Apple targets. It verifies platform, signature state, content and archive integrity. Outputs are grouped by build number, currently `build/releases/FreeRoam-04/`. Add `--all` after building [Windows and Android](platforms/PORTS.md) to include the Windows player and test APK.
 - All runtime data is local. A complete build uses several GB of temporary space.
 
 ## Native UI boundary
@@ -63,14 +74,26 @@ The host reads a copied MarlowState and invokes MarlowInput for buttons, pedals 
 tools/bridge-test.sh
 tools/controls-test.sh
 tools/diagnostics-test.sh --gpu
+tools/pond-test.sh
 tools/test.sh
 tools/test.sh mobile
 tools/tour.sh --full
 tools/tour.sh --full --desktop
 tools/smoke.sh
+tools/weather-tour.sh
 ```
 
 The offscreen Mac Catalyst test checks the actual UIKit views at six phone sizes and orientations with a mock engine and no tilt sensor. It replays simultaneous steering and pedal gestures and verifies commands across the bridge. The diagnostics test checks sample windows, snapshots, log rotation and, with `--gpu`, timestamps from real Metal command buffers. The C++ control tests cover driver entry, camera changes, steering, automatic transmission, parking, collisions, exit and walking up to the doors. The short circuit runs at 30, 60 and 120 simulation steps per second. A separate traffic test checks routes and car poses. The capture tests use the production renderer on Mac Metal and write images in build. Each capture run replaces its previous images.
+
+The glass test checks drop merging, airflow, wiper clearance and bounded storage. The Metal pond test measures water displacement, moving rings and foam after footsteps and vehicle crossings at both resolutions. The capture tests switch between Balanced and Ultra during a live session.
+
+`tools/weather-tour.sh` replays a walk and drive at a fixed 30 Hz. It writes 300 PNGs and a synchronized stereo mix into `build/weather-frames`. Use `--preview` to keep just twelve sample frames in `build/weather-preview`. The result is a visual regression clip. Frame timing excludes the cost of saving images and gives no device performance measurements.
+
+```sh
+ffmpeg -framerate 30 -i build/weather-frames/frame-%04d.png \
+    -f f32le -ar 44100 -ac 2 -i build/weather-frames/game.f32 \
+    -c:v libx264 -crf 15 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart build/Marlow-Rain.mp4
+```
 
 The extended tour samples three frames per simulated second over about 2 km. It checks that all 28 detailed blocks appear, the cache stays bounded and all three views work across both orientations. This repeatable tour excludes traffic. To exercise the staged phone assets, copy build/tour into build/mobile after the Apple build and run it there with `--full`. The smoke test launches the real Mac app, enters the car, drives with traffic, switches camera and radio, opens and closes the map, then exits. Mobile settings on macOS do not establish device frame rates, touch feel or thermals.
 

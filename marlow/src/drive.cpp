@@ -1076,8 +1076,10 @@ void Drive::rig(float elapsed,bool cut) {
         eye=a.base()+a.R*((cabin?-.36f:0)+look*.05f*loose+a.head.x+shake.x*.5f)+
             a.F*((cabin?-.18f:.62f)+a.head.y)+a.U*((cabin?1.18f:1.16f)+a.head.z+shake.y*.6f);
         camera.yaw=wrap(car.yaw+a.glance+look);
+        // On a landscape phone keep the radio and speedometer in frame.
+        const float dip=cabin?(tall?.045f:.112f):.03f;
         camera.pitch=a.tilt*std::cos(look)-a.lean*std::sin(look)+clamp(a.lookY,-.6f,.6f)
-                     +(cabin?-.045f:-.03f)-a.head.y*.12f*loose+shake.y*.35f;
+                     -dip-a.head.y*.12f*loose+shake.y*.35f;
         camera.roll=a.lean*std::cos(look)+a.tilt*std::sin(look)+a.head.x*.10f+shake.z*.4f;
         camera.fov=(tall?66:54)+5*a.wide;
     }

@@ -233,7 +233,14 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
         label(y-11,roads.street,ivory,small?12:17);
         if(d.driving){
             char speed[48];std::snprintf(speed,sizeof speed,"%s   %d km/h",int(d.car.gear)<0?"R":"D",int(state.speedKmh+.5f));
-            label(y+9,speed,gold,small?13:19);
+            // Keep the numerals legible over bright instrument and glass reflections.
+            const float fs=small?13.f:19.f;
+            const float sw=measure(speed,fs);
+            const float r=fs*.73f;
+            rect(x,y+9-r,sw,r*2,0xa009080a);
+            disk(x,y+9,r,0xa009080a,20);
+            disk(x+sw,y+9,r,0xa009080a,20);
+            label(y+9,speed,gold,fs);
         }else label(y+8,small?"City map":"M   /   City map",gold,small?11:14);
         if(roads.navigating)label(y+28,std::to_string(int(roads.metres))+" m",ivory,small?11:14);
         if(time<until)hint(width/2,height*(small?.31f:.21f),message,small?12:16,gold);

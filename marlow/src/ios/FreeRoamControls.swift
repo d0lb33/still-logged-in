@@ -34,6 +34,8 @@ struct WalkStick {
     private var needsBegin = true
     private var sprintHeld = false
     private var statsTime: Float = 0
+    private var ultra = (UserDefaults.standard.object(forKey: "marlow.ultra") as? Bool) ?? true
+    private var cooling = false
     private var showStats = UserDefaults.standard.bool(forKey: "stats")
 
     override init(frame: CGRect) {
@@ -75,7 +77,9 @@ struct WalkStick {
         stats.minimumScaleFactor = 0.75
         stats.textAlignment = .center
         stats.isHidden = !showStats
-        rebuildMenu()
+        NotificationCenter.default.addObserver(self, selector: #selector(thermalNotice),
+            name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
+        thermalChange()
         NotificationCenter.default.addObserver(self, selector: #selector(resign), name: UIApplication.willResignActiveNotification, object: nil)
     }
 
@@ -113,6 +117,22 @@ struct WalkStick {
         MarlowInput(MarlowRun, down ? 1 : 0)
     }
 
+    @objc private nonisolated func thermalNotice() {
+        DispatchQueue.main.async { [weak self] in self?.thermalChange() }
+    }
+
+    private func thermalChange() {
+        // Back off at serious. Wait for nominal before raising the resolution,
+        // so it doesn't oscillate between levels on a long drive.
+        switch ProcessInfo.processInfo.thermalState {
+        case .critical, .serious: cooling = true
+        case .nominal: cooling = false
+        default: break
+        }
+        MarlowInput(MarlowQuality, ultra && !cooling ? 1 : 0)
+        rebuildMenu()
+    }
+
     private func rebuildMenu() {
         let choices = CityChoices.now
         let steering = CityChoices.Steering.allCases.map { kind in
@@ -128,6 +148,14 @@ struct WalkStick {
                 UserDefaults.standard.set(value, forKey: CityChoices.feelKey)
                 self?.drive.choices = .now
                 self?.rebuildMenu()
+            }
+        }
+        let graphics = [false, true].map { high in
+            UIAction(title: high ? "Ultra" : "Balanced", state: ultra == high ? .on : .off) { [weak self] _ in
+                guard let self else { return }
+                ultra = high
+                UserDefaults.standard.set(high, forKey: "marlow.ultra")
+                thermalChange()
             }
         }
         let show = UIAction(title: "Show measurements", image: UIImage(systemName: "gauge.with.dots.needle.67percent"),
@@ -147,6 +175,8 @@ struct WalkStick {
         settings.menu = UIMenu(children: [
             UIMenu(title: "Steering", options: .singleSelection, children: steering),
             UIMenu(title: "Steering speed", options: .singleSelection, children: feel),
+            UIMenu(title: cooling && ultra ? "Graphics · Cooling" : "Graphics", image: UIImage(systemName: "sparkles"),
+                   options: .singleSelection, children: graphics),
             UIMenu(options: .displayInline, children: [show, share]),
             UIMenu(options: .displayInline, children: [reset])
         ])

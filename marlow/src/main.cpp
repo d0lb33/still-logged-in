@@ -126,6 +126,7 @@ void frame(){
         controls.handbrake=std::max(float(held[SAPP_KEYCODE_SPACE]),axes[MarlowHandbrake]);
         roads.update(game,dt,clockTime);
         game.update(dt,controls);
+        vehicles::cockpit(controls.handbrake, station);
         float wipe=vehicles::player(game,clockTime).wipePhase;
         ambience::update(dt,game,axes[MarlowHorn]>0 || held[SAPP_KEYCODE_H],&roads,wipe);
     }
@@ -248,6 +249,7 @@ MarlowState MarlowGetState(){
     if(!loaded)return s;
     s.driving=game.driving;
     s.canEnter=!game.driving && game.canEnter();s.canLeave=game.driving && game.canLeave();
+    s.ultra=street::isUltra();
     s.view=game.view;s.station=station;s.mapOpen=mapOpen;
     s.speedKmh=std::abs(game.car.speed)*3.6f;s.rpm=game.car.rpm;s.gear=game.car.gear;
     s.carX=game.car.x;s.carY=game.car.y;
@@ -260,6 +262,10 @@ MarlowState MarlowGetState(){
 void MarlowClearInput(){if(loaded)clear();}
 void MarlowInput(MarlowAction action,float value){
     if(!loaded || unsigned(action)>=axes.size() || !std::isfinite(value))return;
+    if(action==MarlowQuality){
+        street::setUltra(value>.5f);
+        return;
+    }
     if(mapOpen && action!=MarlowMap && action!=MarlowReset)return;
     axes[action]=std::clamp(value,-1.f,1.f);
     if(value<=0)return;

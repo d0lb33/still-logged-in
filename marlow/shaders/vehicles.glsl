@@ -1,3 +1,4 @@
+@include local_rays.glsl
 // Rigid parts share a palette. A complete car, cockpit included, costs two
 // draws regardless of the number of moving parts and paint materials.
 @vs car_body_vs
@@ -7,7 +8,7 @@ layout(binding=0) uniform car_transform {
     vec4 camFront;
     vec4 camUp;
     vec4 plane;
-    vec4 joints[42];
+    vec4 joints[60];
 };
 layout(location=0) in vec3 position;
 layout(location=1) in vec4 axisJoint;
@@ -15,6 +16,10 @@ layout(location=2) in vec2 texcoord;
 layout(location=3) in vec4 tint;
 layout(location=4) in vec4 finish;
 layout(location=5) in vec4 tags;
+layout(location=6) in vec2 lightCoord;
+layout(location=7) in vec4 grain;
+out vec2 atlasUV;
+flat out vec3 fiber;
 out vec4 projected;
 out vec3 world;
 out vec3 home;
@@ -31,6 +36,8 @@ void main() {
     home=position;
     normal=vec3(dot(axisJoint.xyz,a.xyz),dot(axisJoint.xyz,b.xyz),dot(axisJoint.xyz,c.xyz));
     uv=texcoord;
+    atlasUV=lightCoord;
+    fiber=grain.xyz;
     paint=tint;
     surface=finish;
     material=round(tags*255.0);
@@ -48,17 +55,40 @@ layout(binding=1) uniform car_light {
     vec4 colorBrake;
     vec4 lamp;           // running lights, turn signal, view, speed
     vec4 weather;        // stroke phase, player car, mirror sign, mirror height
-    vec4 probes;         // closest two reflection maps and weight of the second
+    vec4 probes;         // local tracing, spare, second probe weight, history orientation
     vec4 bulbs[4];       // local streetlights + lamp type
+    vec4 glassX, glassY, glassZ;  // car axes and translation in w
+    vec4 screenX, screenY, screenZ;
+    vec4 blade[2];
+    vec4 cabinState;         // dome, instruments, driver door angle, mirror orientation
+    vec4 bounce[4];      // indirect streetlight entering each window
+    vec4 headlamp[4];    // traffic beams facing the car
+    vec4 air[6];         // baked directional lighting at this car
+    vec4 probeAt[2], probeLow[2], probeHigh[2];
 };
 layout(binding=0) uniform texture2DArray panoramas;
 layout(binding=0) uniform sampler wrapped;
 
-vec3 scene(vec3 ray, float lod) {
+// Intersect the reflected ray with the authored probe volume before
+// sampling its panorama. Nearby walls now move across the bonnet with
+// the car while distant scenery stays anchored in the world.
+vec3 boxSample(vec3 p,vec3 d,float lod,int k){
+    vec3 inv=1./(d+sign(d)*.00001+.000001);
+    vec3 hit=max((probeHigh[k].xyz+.05-p)*inv,(probeLow[k].xyz-.05-p)*inv);
+    float t=min(hit.x,min(hit.y,hit.z));
+    vec3 ray=d;
+    if(t>.05){
+        ray=normalize(p+d*t-probeAt[k].xyz);
+        if(t<1.25)ray=normalize(mix(d,ray,smoothstep(.05,1.25,t)));
+    }
     vec2 q=vec2(.5+atan(ray.x,ray.y)/6.283185,.5-asin(clamp(ray.z,-1.,1.))/3.141593);
-    vec3 a=textureLod(sampler2DArray(panoramas,wrapped),vec3(q,probes.x),lod).rgb;
-    vec3 b=textureLod(sampler2DArray(panoramas,wrapped),vec3(q,probes.y),lod).rgb;
-    return (exp2(mix(a,b,probes.z)*16.0)-1.0)/256.0;
+    vec3 rgb=textureLod(sampler2DArray(panoramas,wrapped),vec3(q,probeAt[k].w),lod).rgb;
+    return (exp2(rgb*16.)-1.)/256.;
+}
+vec3 sceneAt(vec3 p,vec3 ray,float lod){
+    vec3 c=boxSample(p,ray,lod,0);
+    if(probes.z>.01)c=mix(c,boxSample(p,ray,lod,1),probes.z);
+    return c;
 }
 vec3 lampColor(float kind) {
     return mix(vec3(1,.32,.03)*40.,vec3(1,.5,.17)*95.,kind);
@@ -69,27 +99,63 @@ vec3 hash3(vec2 p){
     q+=dot(q,q.yxz+33.33);
     return fract((q.xxy+q.yxx)*q.zyx);
 }
-// A water lens in each irregularly spaced cell. Opacity falls off with
-// pixel footprint so the tiny droplets don't turn into noise at a distance.
-vec3 drops(vec2 p,float size,float age,float flow,float px) {
-    vec2 grid=p*size;
-    vec3 rnd=hash3(floor(grid));
-    float t=fract(viewTime.w*.315+rnd.z*13.);
-    vec2 q=(fract(grid)-.5)+(rnd.xy-.5)*.48;
-    q.x+=q.y*(rnd.y-.5)*.54;
-    q.y*=.86+.28*rnd.x;
-    q.y+=flow*(t*t-.34)*.45;
-    float rad=(.047+.19*rnd.z*rnd.z)*smoothstep(.0,.18,t)*(1.-smoothstep(.86,1.,t));
-    float r2=dot(q,q);
-    float aa=clamp(px*size*.4,.012,.2);
-    float cover=(1.-smoothstep(max(0.,rad-aa),rad+aa,sqrt(r2)))*sat(rad/aa);
-    cover*=smoothstep(.0,.18,age-rnd.x*1.5)*(1.-smoothstep(.36,1.0,px*size));
-    return vec3(q/max(.001,rad),1.)*cover;
+@end
+
+@block wet_glass
+layout(binding=6) uniform texture2D waterSheet;
+// The same millimetre projection as glass_water.hpp. On the A-pillars the
+// front and side windows overlap in Y, so test the front's tapered edge.
+int glassPlane(vec3 h) {
+    if(h.y>1.1)return 1;
+    float limit=.75-.40*(h.z-.94);
+    if(h.y<-.20 && abs(h.x)<limit)return 0;
+    return h.x>0.?2:3;
+}
+vec2 glassPosition(vec3 h,int k) {
+    if(k==0)return vec2(740.+1000.*h.x,dot(h.yz,vec2(730.54,682.87))-120.);
+    if(k==1)return vec2(720.-1000.*h.x,dot(h.yz,vec2(-648.45,761.26))+280.);
+    return vec2(530.+1000.*h.y,936.*h.z-352.*abs(h.x)-580.);
+}
+vec2 glassOffset(int k) {
+    return k==0?vec2(60,20):k==1?vec2(1680,60):vec2(k==2?10.:1610.,684.);
+}
+vec2 glassExtent(int k) {
+    return k==0?vec2(1480,620):k==1?vec2(1440,540):vec2(1580,440);
+}
+vec4 glassAt(vec2 p,int k) {
+    vec2 coord=glassOffset(k)+clamp(p,vec2(1.),glassExtent(k)-1.);
+    return textureLod(sampler2D(waterSheet,wrapped),coord/vec2(3200.,1152.),0.);
+}
+float bladeGap(vec2 mm,int k){
+    vec2 to=mm-blade[k].xy,ab=blade[k].zw-blade[k].xy;
+    return length(to-ab*sat(dot(to,ab)/max(1.,dot(ab,ab))));
+}
+float cabinDrops(vec3 h,float farM) {
+    int k=glassPlane(h);
+    vec2 mm=glassPosition(h,k);
+    float soft=3.+26.*farM;
+    // Water leaves a dark centre and a bright rim under each refracted
+    // streetlight on the dash. The blade casts its own soft shadow.
+    vec2 up=vec2(0.,soft*.55);
+    float a=glassAt(mm+up,k).a,b=glassAt(mm-up,k).a;
+    float c=max(.14,1.+(1.25*b-1.75*a)/(1.+.075*soft));
+    if(k==0){
+        float gap=min(bladeGap(mm,0),bladeGap(mm,1));
+        c*=mix(1.,smoothstep(0.,9.+soft,gap+2.),9./(9.+soft*.35));
+    }
+    return c;
 }
 @end
 
 @fs car_paint_fs
+@include_block local_rays
 @include_block car_light
+@include_block wet_glass
+layout(binding=7) uniform texture2DArray cabins;
+layout(binding=8) uniform texture2DArray trimNormals;
+layout(binding=9) uniform texture2D rearStreet;
+in vec2 atlasUV;
+flat in vec3 fiber;
 layout(binding=1) uniform texture2D coach;
 layout(binding=2) uniform texture2D cockpit;
 layout(binding=3) uniform texture2D traffic;
@@ -103,65 +169,293 @@ in vec4 paint;
 in vec4 surface;
 flat in vec4 material;
 out vec4 frag;
-void main() {
-    if(weather.z<0.0 && world.z<weather.w+.004) discard;
-    vec4 map=vec4(1);
-    if(material.z==1.) map=texture(sampler2D(coach,wrapped),uv);
-    if(material.z==2.) map=texture(sampler2D(cockpit,wrapped),uv);
-    if(material.z==3.) map=texture(sampler2D(traffic,wrapped),uv);
-    if(material.z>3.) map=texture(sampler2DArray(upholstery,wrapped),vec3(uv,material.z-4.));
+// Port of the native cabin lighting model. Cabin coordinates are metres:
+// +X toward the driver, +Y toward the trunk, +Z toward the headliner.
+vec3 localAxis(vec3 v) {
+    return vec3(dot(v,glassX.xyz),dot(v,glassY.xyz),dot(v,glassZ.xyz));
+}
+vec3 ambientAt(vec3 n) {
+    vec3 k=n*n;
+    return k.x*(n.x>0.?air[0].rgb:air[1].rgb)+k.y*(n.y>0.?air[2].rgb:air[3].rgb)
+          +k.z*(n.z>0.?air[4].rgb:air[5].rgb);
+}
+vec3 bend(vec3 n,vec2 slope) {
+    vec3 a=cross(dFdy(world),n),b=cross(n,dFdx(world));
+    vec2 dx=dFdx(uv),dy=dFdy(uv);
+    vec3 x=a*dx.x+b*dy.x,y=a*dx.y+b*dy.y;
+    float k=inversesqrt(max(max(dot(x,x),dot(y,y)),1e-20));
+    return normalize((x*slope.x-y*slope.y)*k+n*sqrt(max(.05,1.-dot(slope,slope))));
+}
+vec3 envelope(vec3 f,float r,float nv){
+    vec4 v=r*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
+    float a=min(v.x*v.x,exp2(-9.28*nv))*v.x+v.y;
+    return max(vec3(0.),f*(v.z-1.04*a)+v.w+1.04*a);
+}
+float ggx(float nh,float nv,float nl,float rough){
+    float a=max(rough*rough,.004),a2=a*a;
+    float d=nh*nh*(a2-1.)+1.,k=a*.5;
+    return a2*.07957747/(d*d*(nv*(1.-k)+k)*(nl*(1.-k)+k));
+}
+
+// Intersect the ray with the raked windshield, side or rear window.
+// Return the crossing position and its transmission. The pillars,
+// quarter lights, window sills and rounded corners all break up light.
+vec4 throughPane(vec3 p,vec3 dir,float blur){
+    float side=dir.x<0.?-1.:1.;
+    vec3 a=vec3(p.x*side,p.yz),b=vec3(abs(dir.x),dir.yz);
+    vec3 nf=vec3(0.,-.6972,.7169),ns=vec3(.936,0.,.352),nb=vec3(0.,.7695,.6386);
+    float tf=dot(b,nf)>.001?dot(vec3(0.,-.475,1.1431)-a,nf)/dot(b,nf):1000.;
+    float ts=dot(b,ns)>.001?dot(vec3(.72,.2,1.123)-a,ns)/dot(b,ns):1000.;
+    float tb=dot(b,nb)>.001?dot(vec3(0.,1.3647,1.1502)-a,nb)/dot(b,nb):1000.;
+    float t=min(tf,min(ts,tb));
+    if(t>50.)return vec4(p,0.);
+    vec3 h=a+b*max(0.,t);
+    float edge;
+    if(t==ts){
+        float y=h.y,z=h.z;
+        float nearEdge=min(min(y-mix(-.475,-.165,sat((z-.945)/.36)),.228-y),min(z-.942,1.306-z));
+        float farEdge=min(min(y-.315,mix(1.015,.86,sat((z-.95)/.36))-y),min(z-.95,1.306-z));
+        if(side>0. && cabinState.z>.25)nearEdge=max(nearEdge,min(min(y+.55,.26-y),min(z-.34,1.33-z)));
+        edge=max(nearEdge,min(farEdge,abs(y-.8)-.012));
+    }else{
+        bool front=tf<tb;
+        float foot=front?.944:.968;
+        float hw=mix(front?.715:.690,front?.590:.600,sat((h.z-foot)/(1.336-foot)));
+        vec2 q=vec2(h.x-hw,abs(h.z-(1.336+foot)*.5)-(1.336-foot)*.5)+.05;
+        edge=.05-length(max(q,vec2(0.)))-min(0.,max(q.x,q.y));
+    }
+    return vec4(h.x*side,h.yz,smoothstep(-blur,blur,edge));
+}
+float seatShadow(vec3 p,vec3 d,vec3 c,vec3 h){
+    vec3 q=p-c;
+    if(all(lessThan(abs(q),h+.05)))return 1.;
+    vec3 e=abs(q+d*max(0.,dot(-q,d)))-h;
+    return smoothstep(-.03,.05,max(e.x,max(e.y,e.z)));
+}
+float transmission(vec3 p,vec3 d){
+    vec4 pane=throughPane(p,d,.012);
+    if(pane.w<.002)return 0.;
+    float s=pane.w;
+    for(int i=0;i<2;i++){
+        float x=i==0?.37:-.37;
+        s*=seatShadow(p,d,vec3(x,.5,.70),vec3(.2,.07,.27));
+        s*=seatShadow(p,d,vec3(x,.585,1.085),vec3(.11,.04,.07));
+    }
+    return s<.002?0.:s*cabinDrops(pane.xyz,length(pane.xyz-p));
+}
+
+vec3 mirrorGlass(vec3 v,vec3 n,float dist){
+    vec3 reflected=reflect(-v,n);
+    if(cabinState.w==0.)return sceneAt(world,reflected,.6+dist*.02)*.8;
+    // A single wide rear pass is shared by the three glasses. Reflect the
+    // actual view ray rather than flipping a cropped image on each mirror.
+    vec2 a=vec2(uv.x,1.-uv.y);
+    bool side=a.y>=.5;
+    float width=side?1.75:3.9;
+    float extent=side?(a.x<.5?1.25:1.9):1.;
+    a=side?vec2(fract(a.x*2.),a.y*2.-1.):vec2(a.x,a.y*2.);
+    float edge=min(min(a.x,1.-a.x)*width,min(a.y,1.-a.y));
+    vec3 r=localAxis(reflected);
+    vec2 q=vec2(r.x,dot(r,vec3(0.,.085,.9964))) / max(.12,dot(r,vec3(0.,.9964,-.085)));
+    q*=vec2(.3501,.988);
+    // The physical inner mirror covers only six degrees of road vertically.
+    // A wide-angle insert centres the horizon and includes both shoulders.
+    q+=vec2(.5)+(a-.5)*vec2(.10,-.14)*(extent-1.);
+    if(!side)q+=(a-.5)*vec2(.40,-.29)+vec2(0.,.046);
+    else q.y+=.125;
+    float veil=0.;
+    if(side){
+        for(int i=0;i<2;i++){
+            vec2 z=a*vec2(width,1.)*(i==0?17.:34.);
+            vec3 h=hash3(floor(z)+float(i)*31.);
+            if(h.x>(i==0?.22:.4))continue;
+            vec2 d=(fract(z)-.5-.3*(hash3(floor(z)+5.).xy-.5))/(.18+.26*h.y);
+            if(dot(d,d)<1.){q-=d*.09;veil=.35*dot(d,d);}
+        }
+    }
+    if(cabinState.w<0.) q.y=1.-q.y;
+    vec3 rear=textureLod(sampler2D(rearStreet,wrapped),clamp(q,.004,.996),0.).rgb;
+    return mix(rear,sceneAt(world,reflected,4.),.08)*.8*(1.-veil)*mix(.25,1.,smoothstep(0.,.035,edge));
+}
+
+vec3 cabin(vec3 v,vec3 ng,vec3 n,vec3 base,float metal,float rough,float coat){
+    const vec3 dome=vec3(10.,6.2,3.);
+    const vec3 dial=vec3(1.,.66,.34);
+    vec3 p=localAxis(world-vec3(glassX.w,glassY.w,glassZ.w));
+    vec3 cn=localAxis(n),cg=localAxis(ng);
+    vec3 a=texture(sampler2DArray(cabins,wrapped),vec3(atlasUV,0.)).rgb;
+    vec3 b=texture(sampler2DArray(cabins,wrapped),vec3(atlasUV,1.)).rgb;
+    vec4 sees=vec4(a,b.x);
+    vec3 e=dome*cabinState.x*b.y+dial*cabinState.y*b.z*7.;
+    e*=1.+.5*(cn.z-cg.z);
+    // Each channel was baked separately, including interreflection.
+    vec3 soft=sees.x*bounce[0].rgb+sees.y*bounce[1].rgb+sees.z*bounce[2].rgb+sees.w*bounce[3].rgb;
+    // Warm window tint. Reduce the adaptation near the light-coloured
+    // headliner so it stays in the same exposure range as the road.
+    soft=mix(vec3(dot(soft,vec3(.30,.59,.11))),soft,.72)*vec3(9.,7.1,5.7);
+    soft*=1.-.35*smoothstep(.98,1.28,p.z);
+    soft*=1.+.4*(1.-smoothstep(.72,.98,p.z))*max(smoothstep(.58,.68,abs(p.x)),1.-smoothstep(-.25,-.05,p.y));
+    float sum=dot(sees,vec4(1.));
+    vec3 way=vec3(sees.y-sees.z,sees.w-sees.x,.35*sum)/max(sum,.0001);
+    e+=soft*max(.25,1.+.9*dot(cn-cg,way));
+    // Amber spill from the dial lamps and radio lights the recessed trim,
+    // gear lever and steering wheel beyond the baked direct highlights.
+    vec3 radio=vec3(.14,-.13,.79)-p;
+    float r2=.14+dot(radio,radio);
+    float warmth=.33+.67*sat(dot(cn,radio)*inversesqrt(r2));
+    e+=dial*cabinState.y*(.007+.022*warmth/r2);
+
+    vec3 f0=mix(vec3(.04),base,metal),spec=vec3(0.);
+    float nv=sat(abs(dot(n,v)))+.0001;
+    for(int i=0;i<8;i++){
+        vec4 lampAt=i<4?bulbs[i&3]:headlamp[i&3];
+        if(i>=4 && lampAt.w<=0.)continue;
+        vec3 l=lampAt.xyz-world;
+        float r2=max(.01,dot(l,l));
+        if(r2>900.)continue;
+        l*=inversesqrt(r2);
+        float nl=dot(n,l);
+        if(nl<.01)continue;
+        float pass=transmission(p,localAxis(l));
+        if(pass<.003)continue;
+        vec3 source=i<4?lampColor(lampAt.w):vec3(1.,.86,.66)*lampAt.w;
+        vec3 energy=source*(1.-smoothstep(500.,900.,r2))/(r2+1.)*pass*nl;
+        e+=energy*.55;
+        vec3 h=normalize(l+v);
+        float fr=pow(1.-sat(dot(h,v)),5.);
+        spec+=energy*mix(f0,vec3(1.),fr)*ggx(sat(dot(n,h)),nv,nl,max(rough,.12));
+    }
+    vec3 c=base*(1.-metal)*e+spec;
+    vec3 dim=e*.1+dome*cabinState.x*.006;
+    vec3 d=reflect(-v,n);
+    float aperture=throughPane(p,localAxis(d),.02+rough*.30).w;
+    vec3 seen=dim;
+    if(aperture>.01)seen=mix(dim,sceneAt(world,d,max(rough,.18)*5.),aperture*(.85-.35*rough));
+    c+=seen*envelope(f0,rough,nv)*sat(3.*sum+.25+cabinState.x);
+    if(coat>.05){
+        vec3 g=reflect(-v,ng);
+        float fr=(.045+.955*pow(1.-sat(dot(ng,v)),5.))*coat;
+        float visible=throughPane(p,localAxis(g),.02).w;
+        c=mix(c,visible>.01?mix(dim,sceneAt(world,g,.25),visible*.85):dim,fr);
+    }
+    if(material.w==3.)c+=dome*cabinState.x*(.42+.40*pow(sat(1.-length((p.xy-vec2(-.012,.22))*vec2(16.,30.))),2.));
+    if(material.y==1.)c+=base*paint.w*vec3(.50,.41,.29)*cabinState.y;
+    if(material.y==3. && lamp.y!=0.)c+=base*paint.w;
+    return c;
+}
+
+// Small beads cling to lacquer. Larger drops slip down vertical panels
+// in uneven runs, leaving trails. Airflow pushes them back over the roof.
+float lacquer(vec2 q,float px,float flow,out vec2 tilt){
+    tilt=vec2(0.);
+    float wet=0.;
+    for(int i=0;i<2;i++){
+        float size=i==0?62.:145.;
+        float visible=1.-smoothstep(.35,.75,px*size);
+        if(visible<=0.)continue;
+        vec2 g=q*size;
+        vec3 h=hash3(floor(g)+float(i)*91.);
+        if(h.x>(i==0?.55:.70))continue;
+        float rad=i==0?.10+.20*h.y*h.y:.12+.16*h.y;
+        vec2 d=(fract(g)-.5-.44*(hash3(floor(g)+7.+float(i)*13.).xy-.5))/rad;
+        d.x*=1.+.25*(h.z-.5);
+        float r=length(d),aa=max(px*size/rad,.08);
+        float k=(1.-smoothstep(1.-aa*.5,1.+aa*.5,r))*visible;
+        tilt=mix(tilt,d*(.30+.45*r*r),k);
+        wet=max(wet,k);
+    }
+    if(flow>0. && px<.009){
+        float lane=floor(q.x/.04);
+        vec3 h=hash3(vec2(lane,17.)),h2=hash3(vec2(lane,43.));
+        float pace=(.05+.22*h.x)*flow, span=1.3+h2.x, trip=viewTime.w*pace/span+h.y;
+        vec3 place=hash3(vec2(lane,mod(floor(trip),512.)+3.));
+        float f=fract(trip),y=(1.-f-.02*sin(f*40.+place.y*6.))*span+h2.y-.8;
+        float centre=(lane+.3+.4*place.x)*.04+.0025*sin(q.y*31.+place.y*6.28)+.0012*sin(q.y*83.+place.x*6.28);
+        float up=q.y-y, visible=(1.-smoothstep(.003,.009,px))*step(place.y,.7);
+        vec2 d=vec2(q.x-centre,up<0.?up:up*.45)/(.0022+.0014*h2.x);
+        float r=length(d),k=(1.-smoothstep(.85,1.15,r))*visible;
+        float w=(q.x-centre)/.0014;
+        float trail=up>0.?(1.-smoothstep(.6,1.4,abs(w)))*exp(-up*7.)*visible:0.;
+        tilt=mix(tilt,vec2(w*.25,0.),trail*.8);
+        tilt=mix(tilt,d*(.3+.45*r*r),k);
+        wet=max(wet,max(k,trail*.7));
+    }
+    return wet;
+}
+void main(){
+    if(weather.z<0. && world.z<weather.w+.004)discard;
+    vec4 map=vec4(1.),shape=vec4(.5);
+    if(material.z==1.)map=texture(sampler2D(coach,wrapped),uv);
+    if(material.z==2.)map=texture(sampler2D(cockpit,wrapped),uv);
+    if(material.z==3.)map=texture(sampler2D(traffic,wrapped),uv);
+    if(material.z>3.){
+        map=texture(sampler2DArray(upholstery,wrapped),vec3(uv,material.z-4.));
+        shape=texture(sampler2DArray(trimNormals,wrapped),vec3(uv,material.z-4.));
+    }
     if(map.a<.45) discard;
     vec3 v=viewTime.xyz-world;
     float dist=length(v);
     v/=max(.001,dist);
-    vec3 n=normalize(normal+vec3(.00001));
-    if(dot(n,v)<0.0) n=-n;
-    vec3 base=(material.x==1. && colorBrake.r>=0.) ? colorBrake.rgb : paint.rgb*map.rgb;
-    float rough=surface.x, metal=surface.y, coat=surface.z, ao=surface.w;
-    float interior=material.w;
-    float openLight=clamp(ao*1.45+.05,0.,1.);
-    vec3 ambient=mix(vec3(.022,.034,.053), vec3(.080,.116,.185),n.z*.5+.5);
-    vec3 color=base*ambient*openLight;
-    if(interior>.5) color+=base*vec3(.155,.091,.039)*(.33+lamp.x*.67);
-    if(material.x==4.) {
-        frag=vec4(scene(reflect(-v,n),.5)*.83,1.);
+    vec3 ng=normalize(normal+vec3(.00001));
+    if(dot(ng,v)<-.02)ng=-ng;
+    if(material.x==4.){
+        frag=vec4(mirrorGlass(v,ng,dist),1.);
         return;
     }
-
-    float wet=0.;
-    if(coat>.01 && dist<9.0 && weather.y>.5 && interior<.5 && weather.z>0.) {
-        vec3 face=abs(normalize(cross(dFdx(home),dFdy(home))));
-        bool top=face.z>.6;
-        vec2 q=top?home.xy:(face.x>face.y?home.yz:home.xz);
-        float px=length(fwidth(home))*.5;
-        float flow=top?smoothstep(8.,20.,abs(lamp.w)):1.;
-        if(top) q.y=-q.y;
-        vec3 d=drops(q,108.,2.,flow,px)+drops(q.yx,223.,2.,0.,px)*.75;
-        wet=min(1.,d.z)*(1.-smoothstep(5.,9.,dist));
-        vec3 slope=top?vec3(d.x,-d.y,0.):(face.x>face.y?vec3(0.,d):vec3(d.x,0.,d.y));
-        n=normalize(n+slope*.63*wet);
+    vec2 age=weather.y>.5?texture(sampler2DArray(cabins,wrapped),vec3(atlasUV,2.)).rg:vec2(.5);
+    vec3 base=(material.x==1. && colorBrake.r>=0.?colorBrake.rgb:paint.rgb*map.rgb)*age.x*2.;
+    vec3 n=ng;
+    if(fiber.z>0.)n=bend(ng,(shape.rg*2.-1.)*fiber.z*2.);
+    float rough=clamp(mix(fiber.x,fiber.y,shape.z)+age.y-.5,.04,1.);
+    vec3 dn=fwidth(n);
+    rough=sqrt(min(1.,rough*rough+min(.18,.4*dot(dn,dn))));
+    float metal=surface.y,coat=surface.z,ao=surface.w;
+    if(material.w>.5 && weather.y>.5){
+        frag=vec4(cabin(v,ng,n,base,metal,rough,coat),1.);
+        return;
     }
-    float nv=sat(abs(dot(n,v)));
+    float nv=sat(abs(dot(n,v)))+.0001;
     vec3 f0=mix(vec3(.04),base,metal);
-    float fr=pow(1.-nv,5.);
-    vec3 ray=reflect(-v,n);
-    float blur=rough*(1.-.85*coat);
-    vec3 env=scene(ray,min(4.,blur*6.+.015*dist));
-    vec3 fresnel=mix(f0,vec3(1),fr);
-    color+=env*fresnel*openLight*(1.-blur*.77)*mix(1.,.17,interior)*(1.+coat*.6+wet*1.5);
-    for(int i=0;i<4;i++) {
+    float openLight=sat(ao*1.6);
+    vec3 color=base*(1.-metal)*ambientAt(n)*ao;
+    color+=sceneAt(world,reflect(-v,n),rough*5.)*envelope(f0,rough,nv)*openLight;
+    vec3 nc=ng;
+    if(coat>.01){
+        float close=sat(1.6-dist*.16);
+        if(close>0. && weather.z>0.){
+            vec3 face=abs(normalize(cross(dFdx(home),dFdy(home))));
+            bool top=face.z>.6;
+            vec2 q=top?home.xy:(face.x>face.y?home.yz:home.xz);
+            if(top)q.y=-q.y;
+            vec2 tilt;
+            float wet=lacquer(q,length(fwidth(home))*.55,top?smoothstep(12.,26.,abs(lamp.w)):1.,tilt)*close;
+            if(top)tilt.y=-tilt.y;
+            vec3 local=top?vec3(tilt,0.):(face.x>face.y?vec3(0.,tilt):vec3(tilt.x,0.,tilt.y));
+            nc=normalize(ng+(glassX.xyz*local.x+glassY.xyz*local.y+glassZ.xyz*local.z)*wet);
+        }
+        float fr=(.045+.955*pow(1.-sat(abs(dot(nc,v))),5.))*coat;
+        // Only trace a car's clear coat in the near field and the main
+        // picture. Blend continuously into the cheaper projected probes.
+        vec3 ray=reflect(-v,nc);
+        vec3 enamel=sceneAt(world,ray,.15);
+        if(probes.x>.5 && dist<17. && fr>.01){
+            vec3 local=localReflection(world,ray,.018,enamel);
+            enamel=mix(enamel,local,1.-smoothstep(6.,17.,dist));
+        }
+        color=mix(color,enamel*openLight,fr);
+    }
+    for(int i=0;i<4;i++){
         vec3 l=bulbs[i].xyz-world;
         float r2=max(.01,dot(l,l));
         if(r2>900.) continue;
         l*=inversesqrt(r2);
         vec3 h=normalize(l+v);
-        float nl=sat(dot(n,l)), nh=sat(dot(n,h));
-        vec3 e=lampColor(bulbs[i].w)*(1.-smoothstep(500.,900.,r2))/(1.+r2);
-        float power=mix(8.,335.,pow(1.-blur,4.));
-        vec3 spec=fresnel*pow(nh,power)*(power*.12+1.);
-        color+=e*openLight*nl*(base*(1.-.8*metal)*.42+spec)*(1.-.66*interior);
+        float nl=sat(dot(n,l)),cl=sat(dot(nc,l)),fr=pow(1.-sat(dot(h,v)),5.);
+        vec3 e=lampColor(bulbs[i].w)*(1.-smoothstep(500.,900.,r2))/(1.+r2)*openLight;
+        color+=e*nl*mix(f0,vec3(1.),fr)*ggx(sat(dot(n,h)),nv,nl+.001,max(rough,.12))*1.5708;
+        if(coat>.01)color+=e*cl*coat*(.04+.96*fr)*min(ggx(sat(dot(nc,h)),nv,cl+.001,.09),60.)*1.5708;
     }
-    if(paint.w>0.) {
+    if(paint.w>0.){
         float intensity=lamp.x;
         if(material.y==2.) intensity=colorBrake.a;
         if(material.y==3.) intensity=(lamp.y*home.x<0.?1.:0.)*step(.5,fract(viewTime.w*1.6));
@@ -173,7 +467,10 @@ void main() {
 
 @fs car_windows_fs
 @include_block car_light
+@include_block wet_glass
 layout(binding=5) uniform texture2D lastScene;
+in vec2 atlasUV;
+flat in vec3 fiber;
 in vec4 projected;
 in vec3 world;
 in vec3 home;
@@ -184,78 +481,125 @@ in vec4 surface;
 flat in vec4 material;
 out vec4 frag;
 
-// Time since the blade passed this point on the raked windscreen. The
-// two physically animated wipers share the same sinusoidal motion.
-float swept(vec2 q) {
-    float a=(atan(q.y,q.x)-.1)/1.5708;
-    float r=length(q);
-    if(a<0. || a>1. || r<.064 || r>.489) return 4.;
-    float t=acos(1.-2.*a)/3.141593;
-    float phase=weather.x;
-    float hit=phase>2.-t ? 2.-t : phase>t ? t : -t-.18;
-    return max(0.,phase-hit)*.61;
+// Fold refraction back onto the previous resolved scene. Outside the image
+// and after a camera cut, use the reflection probes rather than edge streaks.
+vec2 projectGlass(vec3 d) {
+    float z=max(.001,dot(d,screenZ.xyz));
+    return .5+.5*vec2(dot(d,screenX.xyz)*screenX.w,dot(d,screenY.xyz)*screenZ.w*probes.w)/z;
+}
+vec3 roadAt(vec2 coord) {
+    vec3 col=textureLod(sampler2D(lastScene,wrapped),clamp(coord,.002,.998),0.).rgb;
+    return min(col,vec3(24.));
+}
+vec3 refractStreet(vec3 d) {
+    if(probes.w==0.)return sceneAt(world,d,1.5)*.8;
+    vec2 coord=projectGlass(d);
+    vec2 edge=smoothstep(vec2(0.),vec2(.08),min(coord,1.-coord));
+    float k=edge.x*edge.y*step(.05,dot(d,screenZ.xyz));
+    vec3 color=roadAt(coord);
+    if(k<1.)color=mix(sceneAt(world,d,1.6)*.8,color,k);
+    return color;
 }
 void main(){
-    if(weather.z<0.0 && world.z<weather.w+.004) discard;
+    if(weather.z<0.0 && world.z<weather.w+.004)discard;
     vec3 n=normalize(normal+vec3(.00001));
     vec3 v=viewTime.xyz-world;
     float dist=length(v);
     v/=max(.001,dist);
-    if(dot(n,v)<0.) n=-n;
-    float inside=lamp.z==1.?1.:0.;
-    bool lightCover=material.x==3.;
-    float px=length(fwidth(home))*.55;
-    float age=3.;
-    float bead=0.;
-    vec2 tilt=vec2(0.);
-    if(!lightCover && weather.y>.5 && weather.z>0. && dist<9.) {
-        bool side=abs(home.x)>.62 && abs(home.y)<1.3;
-        vec2 q=side?home.yz:vec2(home.x,home.z*1.4);
-        if(home.y<-.23 && !side && weather.x>=0.) {
-            float distanceUp=dot(home.yz-vec2(-.704,.932),vec2(.695,.719));
-            age=min(swept(vec2(.52-home.x,distanceUp)),swept(vec2(-.06-home.x,distanceUp-.016)));
+    if(dot(n,v)<0.)n=-n;
+    bool mine=weather.y>.5, seated=mine && lamp.z==1.;
+    bool glass=material.x==2.;
+    float px=max(length(dFdx(home)),length(dFdy(home)))*1000.;
+    float nv=sat(dot(n,v)),fr=.04+.96*pow(1.-nv,5.);
+    float alpha=glass?(seated?.032:.155)+fr*.6:.043;
+    vec3 color=sceneAt(world,reflect(-v,n),.45+dist*.045)*fr*(seated?.18:1.2);
+    int k=glassPlane(home);
+    vec2 mm=glassPosition(home,k);
+    vec3 x=k==0?glassX.xyz:k==1?-glassX.xyz:glassY.xyz;
+    vec3 y=k==0?glassY.xyz*.73054+glassZ.xyz*.68287:
+           k==1?-glassY.xyz*.64845+glassZ.xyz*.76126:
+           glassZ.xyz*.936+glassX.xyz*(k==2?-.352:.352);
+    float cover=0.,film=0.;
+    vec2 slope=vec2(0.);
+    if(glass && weather.z>0. && dist<18.){
+        vec4 w;
+        if(mine)w=glassAt(mm,k);
+        else {
+            // Traffic shares a region of the unwiped glass, with local UVs.
+            vec2 repeatMM=fract(mm/vec2(1350,360))*vec2(1350,360);
+            w=glassAt(repeatMM+vec2(40,40),2);
         }
-        vec2 p=q+vec2(.0008*sin(q.y*195.+q.x*80.),.001*cos(q.x*92.));
-        vec3 d=drops(p,68.,age,1.,px)+drops(p+vec2(.37,.21),155.,age,.55,px)*.88;
-        vec2 streakPos=q*vec2(1.,.34);
-        streakPos.y+=viewTime.w*.041;
-        streakPos.x+=.004*sin(44.*q.y+sin(q.x*57.)*21.+viewTime.w);
-        d+=drops(streakPos,35.,age,.4,px)*.48;
-        bead=min(1.,d.z)*(1.-smoothstep(5.,9.,dist));
-        tilt=d.xy;
-        n=normalize(n+(side?vec3(0.,tilt):vec3(tilt.x,0.,tilt.y))*.92);
-    }
-    float nv=sat(abs(dot(n,v)));
-    float fr=.056+.92*pow(1.-nv,4.);
-    vec3 reflected=scene(reflect(-v,n),.45+dist*.045);
-    vec3 color=reflected*fr*mix(1.,.08,inside);
-    float alpha=lightCover?.043:mix(.21+fr*.61,.02,inside);
-    if(bead>.001) {
-        // Water lenses refract the road lights behind the pane. The fallback
-        // on a camera cut (and on an exterior shot) is the local reflection.
-        vec3 through;
-        if(probes.w!=0. && inside>.5){
-            vec2 screen=projected.xy/projected.w*.5+.5;
-            screen+=tilt*vec2(.021,.038);
-            if(probes.w<0.)screen.y=1.-screen.y;
-            through=textureLod(sampler2D(lastScene,wrapped),clamp(screen,.002,.998),0.).rgb;
-            through=through/(1.+.17*through);
-        } else {
-            through=scene(normalize(-v+vec3(tilt.x,tilt.y*.38,tilt.y)*.56),1.2);
+        float visible=(1.-smoothstep(3.,14.,px))*(1.-smoothstep(7.,18.,dist));
+        cover=w.a*visible;
+        film=w.b*(1.-cover)*visible;
+        slope=(2.*w.rg-w.aa)/max(.06,w.a);
+        // Fine beads reappear as the film breaks. Larger drops and the
+        // water gathering in front of each blade come from the simulation.
+        if(seated && cover<.98 && px<3.3){
+            vec2 g=mm*.102;
+            vec3 r=hash3(floor(g));
+            vec2 q=fract(g)-.5+(r.xy-.5)*.56;
+            float radius=.045+.115*r.z*r.z;
+            float aa=.052*px;
+            float amt=(1.-smoothstep(max(.0,radius-aa),radius+aa,length(q)))*
+                      sat(radius/max(.01,aa))*(1.-smoothstep(1.2,3.3,px));
+            amt*=.66*(1.-smoothstep(.09,.48,film+r.z*.11));
+            slope=mix(slope,clamp(q/radius,-1.,1.)*.69,amt/max(.01,cover+amt));
+            cover+=amt*(1.-cover);
         }
-        float lens=mix(.3,.77,inside)*bead;
-        color+=through*lens;
-        color+=vec3(.064,.082,.106)*bead*(.18+1.55*smoothstep(.34,.86,-tilt.y));
-        alpha+=lens;
     }
-    for(int i=0;i<4;i++){
+    vec3 bend=x*slope.x+y*slope.y;
+    if(cover>.012){
+        vec3 ray=normalize(-v-bend*.85);
+        vec3 through=refractStreet(ray);
+        float edge=sat(dot(slope,slope));
+        // A reflected street fragment and the inverted lens at its centre.
+        color*=1.-cover*.65;
+        color+=through*(cover*(.84-.33*edge));
+        color+=vec3(.026,.034,.043)*cover*(.32+1.55*smoothstep(.33,.84,-slope.y));
+        alpha=mix(alpha,1.,cover*.90);
+        if(!seated){
+            vec3 h=normalize(n+bend*1.1);
+            float shine=.03+.97*pow(1.-sat(dot(h,v)),5.);
+            color+=sceneAt(world,reflect(-v,h),1.3)*(shine*cover*1.2);
+        }
+        for(int i=0;i<4;i++){
+            vec3 l=bulbs[i].xyz-world;
+            float len=max(.1,length(l));
+            float a=1.-sat(dot(ray,l/len));
+            if(a<.024)color+=lampColor(bulbs[i].w)*(.045*cover*exp(-a*270.)/(1.+.018*len*len));
+            if(headlamp[i].w>0.) {
+                vec3 h=headlamp[i].xyz-world;
+                float d=1.-sat(dot(ray,normalize(h)));
+                if(d<.02)color+=vec3(1.,.84,.58)*(headlamp[i].w*.065*cover*exp(-d*350.)/(1.+dot(h,h)*.008));
+            }
+        }
+    }
+    if(seated && glass){
+        vec2 extent=glassExtent(k),e=min(mm,extent-mm);
+        float border=min(e.x*(k==0?.55:1.),k==0?extent.y-mm.y:e.y);
+        border+=26.*sin(mm.x*.021+1.3*sin(mm.y*.017))*sin(mm.y*.026+.7);
+        float mist=.45*(1.-smoothstep(0.,105.,border));
+        color+=vec3(.021,.025,.029)*mist;
+        alpha+=mist*.42*(1.-alpha);
+        if(film>.02 && k==0 && probes.w!=0.) {
+            float a=bladeGap(mm,0),b=bladeGap(mm,1);
+            vec2 along=normalize(mm-(a<b?blade[0].xy:blade[1].xy)+vec2(.001));
+            vec3 way=x*along.x+y*along.y;
+            vec2 uv0=projectGlass(-v),delta=projectGlass(-v+way*.031)-uv0;
+            vec3 smear=.40*roadAt(uv0)+.30*(roadAt(uv0+delta)+roadAt(uv0-delta));
+            // A little unblurred room around the rubber prevents doubling it.
+            float strength=film*.51*smoothstep(12.,39.,min(a,b));
+            color=mix(color,smear,strength);
+            alpha=mix(alpha,1.,strength);
+        }
+    }
+    if(!seated)for(int i=0;i<4;i++){
         vec3 l=bulbs[i].xyz-world;
         float r2=max(.01,dot(l,l));
         vec3 e=lampColor(bulbs[i].w)/(r2+1.);
         l*=inversesqrt(r2);
-        float glint=sat(dot(normalize(l+v),n));
-        color+=e*pow(glint,240.)*(1.2+bead)*(1.-inside);
-        if(bead>.001) color+=e*pow(sat(dot(normalize(-v+vec3(tilt.x,0.,tilt.y)),l)),33.)*bead*3.;
+        color+=e*pow(sat(dot(normalize(l+v),n)),240.)*1.2;
     }
     frag=vec4(color,sat(alpha));
 }

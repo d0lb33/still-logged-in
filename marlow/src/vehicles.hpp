@@ -18,11 +18,16 @@ struct Car {
     struct Tire { float steer=0, spin=0, travel=0; } tires[4];
 };
 Car player(const Drive& drive, float time);
+// Native controls animate the handbrake, radio knobs and tuner.
+void cockpit(float handbrake,int station);
+void rearView(sg_view texture);
+sg_view panoramas();
+void wheelContacts(const Car& car,float (&xy)[4][2]);
 // Front or rear lamp centres, with a signed halo type in the last channel.
 void halos(const Car& car, float viewerX, float viewerY, float (&out)[2][4]);
 void load(sg_pixel_format hdr, int samples);
 void release();
-// Call within the two HDR world passes after drawing opaque scenery.
+// Call after opaque scenery. The rear-view pass omits the player to avoid mirror feedback.
 void draw(const float* eyeTime, const float* camRight, const float* camFront, const float* camUp,
-          const Car& player, const std::vector<Car>& others, float mirrorZ=0, sg_view previousScene={});
+          const Car& player, const std::vector<Car>& others, float mirrorZ=0, sg_view previousScene={}, bool rearPass=false, bool ultra=false);
 }

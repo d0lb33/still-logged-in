@@ -17,7 +17,7 @@ target=(-target x86_64-windows-gnu -O2)
 flags=(-DNDEBUG -DSOKOL_D3D11 -Ithird_party/sokol -Ibuild/generated)
 objects=(build/zig-obj/sokol.o)
 "$zig" cc "${target[@]}" "${flags[@]}" -std=c11 -c src/sokol.c -o "${objects[0]}"
-for name in walk drive roads blocks vehicles hud ambience assets renderer main; do
+for name in walk drive roads blocks vehicles atmosphere pond glass rays hud ambience assets renderer main; do
     obj="build/zig-obj/$name.o"
     "$zig" c++ "${target[@]}" "${flags[@]}" -std=c++17 -c "src/$name.cpp" -o "$obj"
     objects+=("$obj")

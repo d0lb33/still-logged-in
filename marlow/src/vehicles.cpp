@@ -1,5 +1,7 @@
 #include "vehicles.hpp"
 #include "drive.hpp"
+#include "glass.hpp"
+#include "rays.hpp"
 #include "assets.hpp"
 #include "vehicles.glsl.h"
 
@@ -47,10 +49,11 @@ Frame worldFrame(const Car& c) {
 struct Model {
     char name[16];
     std::uint32_t start, glass, end;
-    Pivot joints[14];
+    Pivot joints[20];
 };
 struct Point {float x,y,z,w;};
-static_assert(sizeof(Model)==364 && sizeof(Point)==16);
+struct Box {Vec low,high;};
+static_assert(sizeof(Model)==508 && sizeof(Point)==16);
 struct Instance {
     const Model* model;
     const Car* car;
@@ -106,17 +109,91 @@ struct Map {
         check(sg_query_view_state(view)==SG_RESOURCESTATE_VALID,path);
     }
 };
+// The city pack stores six directions of diffuse light at two heights on a
+// six-metre grid. Interpolate once per vehicle so the same baked street light
+// reaches the door cards, roof liner and body without another shader sampler.
+struct Air {
+    int nx=0,ny=0,ix=0,iy=0;
+    std::vector<Vec> field;
+    void load(){
+        Reader r{readAsset("v-air.bin")};
+        nx=int(r.number()); ny=int(r.number()); ix=int(r.number()); iy=int(r.number());
+        check(nx>=2 && ny>=2 && nx<=512 && ny<=512 &&
+            r.bytes.size()==16+size_t(nx)*ny*12*6,"Invalid vehicle light field");
+        auto channel=[&](){
+            const unsigned char* b=r.take(2);
+            const unsigned bits=b[0]+(b[1]<<8), e=bits>>10;
+            if(e>=31)return 0.f;
+            return std::ldexp(float((bits&1023)+(e?1024:0)),std::max(int(e),1)-25);
+        };
+        field.resize(nx*ny*12);
+        for(auto& ray:field)ray={channel(),channel(),channel()};
+    }
+    void sample(const Car& c,car_light_t& u) const {
+        float x=std::clamp(c.x/6-ix,0.f,float(nx-1)), y=std::clamp(c.y/6-iy,0.f,float(ny-1));
+        int a=std::min(int(x),nx-2), b=std::min(int(y),ny-2);
+        x-=a; y-=b;
+        const float up=(1.2f-.7f)/1.9f;
+        for(int k=0;k<6;++k){
+            auto at=[&](int dx,int dy){
+                auto i=12*((b+dy)*nx+a+dx)+k;
+                return field[i]*(1-up)+field[i+6]*up;
+            };
+            Vec v=(at(0,0)*(1-x)+at(1,0)*x)*(1-y)+(at(0,1)*(1-x)+at(1,1)*x)*y;
+            u.air[k][0]=v.x;u.air[k][1]=v.y;u.air[k][2]=v.z;
+        }
+    }
+};
+
+// Moving cabin trim follows the vehicle, not the camera. Integrate once
+// per simulated frame, including while driving from the chase view.
+struct Trim {
+    float across=0,along=0,hand=0,wiping=0,volume=0,tune=0;
+    float sway[2]{},rate[2]{};
+    void step(const Car& car,const Drive& d,float dt,float held,int station){
+        auto slip=[dt](float& v,float target,float k){v+=(target-v)*std::min(1.f,dt*k);};
+        int g=car.gear;
+        float tx=g==0 ? 0:g<0 || g==5 ? 7:g<3 ? -7:0;
+        float ty=g==0 ? 0:g>0 && g%2 ? 9:-9;
+        if(std::abs(across-tx)>.6f){
+            slip(along,0,22);
+            if(std::abs(along)<1.5f)slip(across,tx,26);
+        }else{across=tx;slip(along,ty,20);}
+        slip(hand,d.driving?1-held:0,9);
+        slip(wiping,d.driving && car.wipePhase<1 ? 1:0,16);
+        slip(volume,station?.35f:0,10);
+        slip(tune,station==2?.54f:station==1?-.46f:0,12);
+        // Fourteen centimetres of elastic. Body acceleration uses right
+        // and forward axes, the opposite of the model's left and back.
+        int n=std::max(1,int(std::ceil(dt*240)));
+        float h=dt/n;
+        for(int k=0;k<2;k++){
+            float force=std::clamp(k?d.car.ahead:d.car.aside,-12.f,12.f);
+            for(int i=0;i<n;i++){
+                rate[k]+=((force-9.81f*sway[k])/.14f-1.1f*rate[k])*h;
+                sway[k]=std::clamp(sway[k]+h*rate[k],-.44f,.44f);
+            }
+        }
+    }
+};
+
 struct State {
     sg_pipeline pipelines[3]{};
     sg_shader shaders[3]{};
     sg_buffer vertices{},indices{};
     sg_sampler wrap{};
-    Map maps[5];
+    Map maps[10];
+    Air air;
+    Trim trim;
+    sg_view rear{};
+    float hand=0;
+    int station=0;
     sg_view history{};
     Vec lastEye{}, lastForward{};
     float historyTime=-1;
     std::vector<Model> models;
     std::vector<Point> lamps,probes;
+    std::vector<Box> boxes;
     std::vector<Instance> visible;
     float lastTime=-1,stroke=0,strokeDuration=.58f,pause=0;
     float doorTime=-1;
@@ -125,16 +202,17 @@ struct State {
 
 void geometry(){
     Reader file{readAsset("vehicles.bin")};
-    check(std::memcmp(file.take(4),"CAR1",4)==0,"Incorrect vehicle geometry version");
+    check(std::memcmp(file.take(4),"CAR2",4)==0,"Incorrect vehicle geometry version");
     auto nm=file.number(),nl=file.number(),np=file.number(),nv=file.number(),ni=file.number();
     check(nm>0 && nm<128 && nl>=4 && nl<8192 && np>=2 && np<=256 &&
           nv>0 && nv<2000000 && ni>0 && ni<6000000,"Vehicle count out of bounds");
-    file.entries(s.models,nm); file.entries(s.lamps,nl); file.entries(s.probes,np);
+    file.entries(s.models,nm); file.entries(s.lamps,nl); file.entries(s.probes,np); file.entries(s.boxes,np);
+    for(size_t i=0;i<np;i++)check(s.probes[i].w==float(i),"Invalid reflection probe ID");
     for(const auto& m:s.models) {
         check(m.name[15]==0 && m.start<m.glass && m.glass<=m.end && m.end<=ni,"Invalid vehicle mesh");
     }
     sg_buffer_desc b{};
-    b.data={file.take(nv*40),nv*40}; b.label="Vehicle vertices";
+    b.data={file.take(nv*48),nv*48}; b.label="Vehicle vertices";
     s.vertices=sg_make_buffer(b);
     b.usage.index_buffer=true;
     b.data={file.take(ni*4),ni*4}; b.label="Vehicle triangles";
@@ -167,12 +245,15 @@ template<typename T> void bind(int slot,const T& u){
 }
 void articulate(Instance& e){
     auto& c=*e.car;
-    float angles[14]={0,0,0,0,0,-15*c.steer,
+    constexpr float deg=pi/180;
+    auto& t=s.trim;
+    float angles[20]={0,0,0,0,0,-15*c.steer,
         -1.5f*pi*std::min(1.f,std::abs(c.speed)*2.237f/120),
         -1.5f*pi*std::min(1.f,c.rpm/7000),-c.wiper*pi*.5f,-c.wiper*pi*.5f,
-        std::clamp(c.steer*c.speed*.18f,-.36f,.36f)+.026f*std::sin(e.pose.eyeTime[3]*3),
-        c.gear==0?0.f:(c.gear>0 && c.gear%2?.155f:-.155f),c.gear==0?0.f:.296f,-c.door*1.08f};
-    int num=c.individual || c.model=="halden" ? 14:5;
+        -t.sway[0],deg*t.along,deg*17*t.hand,-c.door*1.08f,
+        0,-deg*280*t.volume,-deg*140*(t.tune+1),deg*11*t.wiping,
+        c.door>.01f?deg*14:0,deg*28*std::min(1.f,c.door*3)};
+    int num=c.individual || c.model=="halden" ? 20:5;
     for(int i=0;i<num;++i){
         Frame f=e.frame;
         Pivot pivot=e.model->joints[i];
@@ -181,14 +262,21 @@ void articulate(Instance& e){
             Frame joint=rotate({pivot.p,{0,0,1}},-tire.steer)*rotate(pivot,tire.spin);
             joint.p.z+=tire.travel;
             f=f*joint;
-        } else if(i>4) f=f*rotate(pivot,angles[i]);
+        } else if(i>4){
+            Frame joint=rotate(pivot,angles[i]);
+            if(i==10)joint=rotate({pivot.p,{1,0,0}},t.sway[1])*joint;
+            if(i==11)joint=joint*rotate({pivot.p,{0,1,0}},deg*t.across);
+            if(i==14)joint.p.x=-.045f*t.tune;
+            if(i==19)joint=rotate(e.model->joints[13],angles[13])*joint;
+            f=f*joint;
+        }
         auto matrix=e.pose.joints+i*3;
         put(matrix[0],{f.x.x,f.y.x,f.z.x},f.p.x);
         put(matrix[1],{f.x.y,f.y.y,f.z.y},f.p.y);
         put(matrix[2],{f.x.z,f.y.z,f.z.z},f.p.z);
     }
 }
-void lights(Instance& e,bool mine){
+void lights(Instance& e,bool mine,const std::vector<Car>& others,bool rearPass){
     auto& c=*e.car;
     auto& q=e.light;
     std::copy_n(e.pose.eyeTime,4,q.viewTime);
@@ -197,12 +285,69 @@ void lights(Instance& e,bool mine){
     q.colorBrake[3]=c.brake;
     put(q.weather,{c.wipePhase,mine?1.f:0.f,e.pose.camUp[3]},e.pose.plane[0]);
     put(q.lamp,{c.lights,c.blink,float(c.view)},c.speed);
+    const Frame& f=e.frame;
+    put(q.glassX,f.x,c.x);put(q.glassY,f.y,c.y);put(q.glassZ,f.z,c.z);
+    std::copy_n(e.pose.camRight,4,q.screenX);
+    std::copy_n(e.pose.camUp,4,q.screenY);
+    std::copy_n(e.pose.camFront,4,q.screenZ);
+    s.air.sample(c,q);
     Vec roof{c.x,c.y,c.z+1.35f};
     auto probes=closest<2>(s.probes,roof);
-    float blend=.5f/(1.f+.055f*(probes[1].d2-probes[0].d2));
-    put(q.probes,{probes[0].point.w,probes[1].point.w,blend},0);
+    float w=std::max(0.f,1.f-(std::sqrt(probes[1].d2)-std::sqrt(probes[0].d2))*.125f);
+    float blend=.5f*w*w*(3-2*w);
+    put(q.probes,{0,0,blend},0);
+    for(int k=0;k<2;k++){
+        auto probe=probes[k].point;
+        auto& box=s.boxes[size_t(probe.w)];
+        put(q.probeAt[k],{probe.x,probe.y,probe.z},probe.w);
+        put(q.probeLow[k],box.low,0);
+        put(q.probeHigh[k],box.high,0);
+    }
     int i=0;
     for(auto v:closest<4>(s.lamps,roof)) std::memcpy(q.bulbs[i++],&v.point,16);
+    if(!mine)return;
+    glass::blade(0,q.blade[0]);glass::blade(1,q.blade[1]);
+    float flip=!rearPass && c.view==1 && q.weather[2]>0 && s.rear.id ?
+        (sg_query_features().origin_top_left?-1.f:1.f):0.f;
+    put(q.cabinState,{std::min(1.f,c.door*3),c.gear?c.lights:0.f,c.door*1.08f},flip);
+    // Passing headlights cast moving bands across the dashboard through
+    // the actual window apertures. Light falls off outside the beam cone.
+    int j=0;
+    for(auto& car:others){
+        if(car.lights<=0 || std::hypot(car.x-c.x,car.y-c.y)>=28)continue;
+        Frame m=worldFrame(car);
+        Vec from=m.p+m.apply({0,-2.2f,.65f});
+        Vec to=f.p+Vec{0,0,1.1f}-from;
+        float straight=-m.y.dot(to)/std::sqrt(std::max(.001f,to.dot(to)));
+        if(straight<=.30f)continue;
+        put(q.headlamp[j++],from,70.f*straight*straight*straight*car.lights);
+        if(j==4)break;
+    }
+    constexpr Vec pane[]={{0,-.475f,1.14f},{.72f,.1f,1.12f},{-.72f,.1f,1.12f},{0,1.36f,1.15f}};
+    constexpr Vec normal[]={{0,-.6972f,.7169f},{.936f,0,.352f},{-.936f,0,.352f},{0,.7695f,.6386f}};
+    // Blend the skylight grid at each opening with incident light from
+    // nearby lamps. The trim's baked transfer maps distribute this further.
+    constexpr Vec sky[]={{0,-.82f,.57f},{.95f,0,.31f},{-.95f,0,.31f},{0,.82f,.57f}};
+    for(int k=0;k<4;k++){
+        Vec o=f.p+f.apply(pane[k]),n=f.apply(normal[k]);
+        Vec d=f.apply(sky[k]);
+        auto ambient=[&](int index,float v){
+            auto a=q.air[index+(v>0?0:1)];
+            return Vec{a[0],a[1],a[2]}*(v*v);
+        };
+        Vec amount=ambient(0,d.x)+ambient(2,d.y)+ambient(4,d.z);
+        auto incoming=[&](Vec at,Vec energy){
+            Vec d=at-o;
+            float r2=d.dot(d);
+            if(r2>900 || r2<.01f)return;
+            float soft=std::min(1.f,(900-r2)/400);
+            float light=std::max(0.f,d.dot(n)/std::sqrt(r2))/(1+r2);
+            amount=amount+energy*(light*soft*soft*(3-2*soft)*.32f);
+        };
+        for(auto& l:s.lamps)incoming({l.x,l.y,l.z},l.w>.5f?Vec{95,47.5f,16.15f}:Vec{40,12.8f,1.2f});
+        for(auto& b:q.headlamp)if(b[3]>0)incoming({b[0],b[1],b[2]},Vec{1,.86f,.66f}*b[3]);
+        put(q.bounce[k],amount,0);
+    }
 }
 void marks(const Instance& e){
     auto& c=*e.car;
@@ -223,6 +368,19 @@ void marks(const Instance& e){
 }
 } // namespace
 
+void cockpit(float handbrake,int station){s.hand=std::clamp(handbrake,0.f,1.f); s.station=station;}
+void rearView(sg_view texture){s.rear=texture;}
+sg_view panoramas(){return s.maps[VIEW_panoramas].view;}
+void wheelContacts(const Car& c,float (&xy)[4][2]){
+    auto model=std::find_if(s.models.begin(),s.models.end(),[&](const Model& m){return c.model==m.name;});
+    auto frame=worldFrame(c);
+    for(int k=0;k<4;k++){
+        Vec p=frame.p;
+        if(model!=s.models.end())p=p+frame.apply(model->joints[k+1].p);
+        xy[k][0]=p.x;xy[k][1]=p.y;
+    }
+}
+
 Car player(const Drive& d,float time){
     Car c;
     const auto& a=d.car;
@@ -237,7 +395,9 @@ Car player(const Drive& d,float time){
     for(int i=0;i<4;i++) c.tires[i]={a.wheels[i].steer,a.wheels[i].turned,a.wheels[i].travel};
     // Advance once per visible frame, never once per mirror. Finish each
     // sweep before changing the interval so acceleration cannot snap a blade.
-    const float dt=s.lastTime<0?0:std::clamp(time-s.lastTime,0.f,.1f);
+    const bool cut=s.lastTime<0 || time<s.lastTime || time-s.lastTime>.25f;
+    if(cut){s.trim={};s.doorTime=-1;s.stroke=0;s.pause=0;}
+    const float dt=cut?0:std::clamp(time-s.lastTime,0.f,.1f);
     // The door and its glass, handle and winder share one hinge. Match
     // the half-second door latch sound on the transition to/from driving.
     if(s.lastTime>=0 && d.driving!=s.seated && time>=s.lastTime && time-s.lastTime<.25f)
@@ -255,12 +415,13 @@ Car player(const Drive& d,float time){
         s.pause+=dt;
         float v=std::abs(c.speed);
         if(d.driving && s.pause>(v<3?1.7f:v<19?.12f:0.f)){
-            s.strokeDuration=v<19?.58f:.39f;
+            s.strokeDuration=v<3?.72f:v<19?.58f:.40f;
             s.stroke=.0001f;
         }
     }
     c.wipePhase=s.stroke>0?s.stroke:2+s.pause/s.strokeDuration;
     c.wiper=.5f-.5f*std::cos(s.stroke*pi);
+    if(dt>0)s.trim.step(c,d,dt,s.hand,s.station);
     return c;
 }
 
@@ -296,6 +457,9 @@ void halos(const Car& c,float viewerX,float viewerY,float (&out)[2][4]){
 
 void load(sg_pixel_format hdr,int samples){
     geometry();
+    s.air.load();
+    s.maps[VIEW_cabins].load("v-cabin.array",true);
+    s.maps[VIEW_trimNormals].load("v-normal.array",true);
     s.maps[VIEW_panoramas].load("v-probes.array",true);
     s.maps[VIEW_coach].load("v-halden_sheet.tex",false);
     s.maps[VIEW_cockpit].load("v-halden_more.tex",false);
@@ -326,13 +490,15 @@ void load(sg_pixel_format hdr,int samples){
         if(i==2) p.primitive_type=SG_PRIMITIVETYPE_TRIANGLE_STRIP;
         else {
             p.index_type=SG_INDEXTYPE_UINT32;
-            p.layout.buffers[0].stride=40;
+            p.layout.buffers[0].stride=48;
             p.layout.attrs[0].format=SG_VERTEXFORMAT_FLOAT3;
             p.layout.attrs[1].format=SG_VERTEXFORMAT_BYTE4N;
             p.layout.attrs[2].format=SG_VERTEXFORMAT_FLOAT2;
             p.layout.attrs[3].format=SG_VERTEXFORMAT_HALF4;
             p.layout.attrs[4].format=SG_VERTEXFORMAT_UBYTE4N;
             p.layout.attrs[5].format=SG_VERTEXFORMAT_UBYTE4N;
+            p.layout.attrs[6].format=SG_VERTEXFORMAT_USHORT2N;
+            p.layout.attrs[7].format=SG_VERTEXFORMAT_UBYTE4N;
         }
         s.pipelines[i]=sg_make_pipeline(p);
         check(sg_query_pipeline_state(s.pipelines[i])==SG_RESOURCESTATE_VALID,"Vehicle pipeline failed");
@@ -340,14 +506,14 @@ void load(sg_pixel_format hdr,int samples){
 }
 
 void draw(const float* eye,const float* right,const float* front,const float* up,
-          const Car& mine,const std::vector<Car>& others,float mirrorZ,sg_view previousScene){
+          const Car& mine,const std::vector<Car>& others,float mirrorZ,sg_view previousScene,bool rearPass,bool ultra){
     if(s.models.empty()) return;
     s.visible.clear();
     const bool mirror=up[3]<0;
     // Only sample the previous resolved scene if the same cabin and drawable
     // survived this frame. Resizing, switching cameras or jumping resets it.
     bool history=false;
-    if(!mirror){
+    if(!mirror && !rearPass){
         Vec at{eye[0],eye[1],eye[2]};
         Vec shift=at-s.lastEye;
         history=mine.view==1 && previousScene.id && s.history.id==previousScene.id &&
@@ -372,10 +538,11 @@ void draw(const float* eye,const float* right,const float* front,const float* up
         std::copy_n(front,4,pose.camFront); std::copy_n(up,4,pose.camUp);
         pose.plane[0]=mirrorZ;
         articulate(item);
-        lights(item,player);
+        lights(item,player,others,rearPass);
+        if(ultra && !mirror && !rearPass && d2<24*24)item.light.probes[0]=1;
         if(player && history) item.light.probes[3]=sg_query_features().origin_top_left?-1.f:1.f;
     };
-    include(mine,true);
+    if(!rearPass)include(mine,true);
     for(const auto& c:others) include(c,false);
     if(s.visible.empty()) return;
     std::sort(s.visible.begin(),s.visible.end(),[](const auto& a,const auto& b){return a.distance<b.distance;});
@@ -387,14 +554,18 @@ void draw(const float* eye,const float* right,const float* front,const float* up
     b.vertex_buffers[0]=s.vertices;
     b.index_buffer=s.indices;
     b.samplers[SMP_wrapped]=s.wrap;
-    for(int i=0;i<5;i++) b.views[i]=s.maps[i].view;
+    b.views[VIEW_waterSheet]=glass::waterSheet();
+    b.views[VIEW_panoramas]=panoramas();
+    auto paint=b;
+    for(int i=1;i<5;i++)paint.views[i]=s.maps[i].view;
+    paint.views[VIEW_cabins]=s.maps[VIEW_cabins].view;
+    paint.views[VIEW_trimNormals]=s.maps[VIEW_trimNormals].view;
+    paint.views[VIEW_rearStreet]=!rearPass && !mirror && s.rear.id ? s.rear:s.maps[VIEW_coach].view;
+    rays::bind(paint,panoramas());
+    b.views[VIEW_lastScene]=history?previousScene:s.maps[VIEW_coach].view;
     for(int i=0;i<2;i++) {
         sg_apply_pipeline(s.pipelines[i]);
-        if(i==1) {
-            for(int j=1;j<5;++j) b.views[j]={};
-            b.views[VIEW_lastScene]=history?previousScene:s.maps[VIEW_coach].view;
-        }
-        sg_apply_bindings(b);
+        sg_apply_bindings(i==0?paint:b);
         for(size_t j=0;j<s.visible.size();++j){
             auto& e=s.visible[i==0?j:s.visible.size()-1-j];
             const auto& m=*e.model;
@@ -407,7 +578,7 @@ void draw(const float* eye,const float* right,const float* front,const float* up
 }
 
 void release(){
-    for(auto& map:s.maps){sg_destroy_view(map.view);sg_destroy_image(map.image);}
+    for(auto& map:s.maps)if(map.image.id){sg_destroy_view(map.view);sg_destroy_image(map.image);}
     sg_destroy_buffer(s.vertices); sg_destroy_buffer(s.indices); sg_destroy_sampler(s.wrap);
     for(auto p:s.pipelines) sg_destroy_pipeline(p);
     for(auto shader:s.shaders) sg_destroy_shader(shader);

@@ -1,3 +1,5 @@
+@include pond_common.glsl
+@include local_rays.glsl
 // World axes and radiance match the original Marlow bake. All passes share a
 // linear HDR working space until the last pass applies the camera response.
 @block vertex_frame
@@ -38,6 +40,7 @@ vec3 skyTone(vec3 t) {
 @end
 
 @block headlights
+@include_block local_rays
 layout(binding=2) uniform headlights {
     vec4 carPose;  // headlamp midpoint, intensity
     vec4 forwardCar;
@@ -50,6 +53,7 @@ vec3 beam(vec3 p){
     float side=abs(across-.66)/(.64+.38*max(reach,0.0));
     float cone=(1.0-smoothstep(.34,1.25,side))*(1.0-smoothstep(.0,.18,high/(1.0+abs(reach))));
     cone*=smoothstep(-.05,.6,reach)*(1.0-smoothstep(21.0,42.0,reach));
+    if(forwardCar.w>.5 && cone*carPose.w>.01)cone*=mix(.12,1.0,localShadow(p,carPose.xyz));
     return vec3(1.0,.69,.37)*cone*(carPose.w*4.3/(1.0+.012*reach*reach));
 }
 @end
@@ -105,6 +109,10 @@ void main(){
         float signLight=max(dot(refl,normalize(vec3(0,-3.6,5.2)-world)),0.0);
         c=1.6*skyTone(textureLod(sampler2D(sheet,linearSampler),skyUV(ray),0.0).rgb)
           +(warm*1.4+red*1.2)*pow(signLight,60.0);
+        if(forwardCar.w>.5 && mode.z>0.0 && distance(world,observer.xyz)<34.0){
+            vec3 street=localReflection(world,refl,.055,c);
+            c=mix(c,min(street,vec3(6)),.64);
+        }
         c*=.05+.95*pow(1.0-facing,5.0);
         if(coord.x>.5) {
             // Beads on the panes catch the amber light of the foyer.
@@ -165,46 +173,90 @@ float noise1(uint n) {
 vec3 noise3(uint n) { return vec3(noise1(n),noise1(n+57131u),noise1(n+91711u)); }
 @end
 
-// Generate the ripple tile once per frame instead of synthesizing it at
-// every visible point of the road. The result wraps in both axes.
-@fs ripple_fs
-@include_block randoms
-layout(binding=1) uniform weather { vec4 clockRain; };
-in vec2 screen;
-out vec4 color;
-void main(){
-    vec2 g=vec2(0);
-    for (int l=0; l<2; ++l) {
-        float size=l==0 ? 10.0:16.0;
-        vec2 q=(screen*.5+.5)*size;
-        for (int y=-1;y<=1;++y) for(int x=-1;x<=1;++x){
-            vec2 offset=vec2(x,y);
-            vec2 cell=mod(floor(q)+offset,size)+float(l)*131.0;
-            vec2 h=hash22(cell);
-            float beat=clockRain.x*(1.1+h.y)+h.x;
-            vec2 pos=hash22(cell+floor(beat)*17.0);
-            vec2 d=fract(q)-offset-.2-.6*pos;
-            float r=length(d)+.0001, R=fract(beat)*.62, b=r-R;
-            float env=exp(-b*b*420.0)*(.62-R);
-            g+=d/r*(62.0*cos(b*62.0)-840.0*b*sin(b*62.0))*env*(l==0 ? 3.0:3.6);
-        }
-    }
-    color=vec4(g*.00038*clockRain.y,0,1);
+// A cell emits a falling drop, a crown or a stone burst, flying beads, then
+// a train of capillary waves. Both passes use the same ID and contact time.
+@block hit_grid
+vec2 poolOrigin(vec2 eye,vec2 ahead){
+    return floor((eye+ahead*3.5)*8.0)/8.0-vec2(6.0);
+}
+vec4 landing(int i,vec2 origin){
+    vec2 cell=floor(origin*8.0)+vec2(i%96,i/96);
+    uvec2 ij=uvec2(ivec2(cell));
+    uint hash=ij.x*7349u+ij.y*9151u;
+    float phase=eyeTime.w*.85+noise1(hash);
+    vec3 spill=noise3(hash*3571u+uint(floor(phase))*751u);
+    return vec4((cell+.05+spill.xy*.90)*.125,(fract(phase)-.18)/.85,.45+.92*spill.z*spill.z);
 }
 @end
-@program ripple fullscreen ripple_fs
+
+@vs ring_vs
+@include_block vertex_frame
+@include_block randoms
+@include_block hit_grid
+out vec2 dropDelta;
+out vec2 dropAge;
+void main(){
+    vec2 origin=poolOrigin(eyeTime.xy,vec2(-camRight.y,camRight.x));
+    vec4 hit=landing(gl_InstanceIndex,origin);
+    gl_Position=vec4(2,2,2,1);dropDelta=vec2(0);dropAge=vec2(0);
+    if(hit.z<0.0 || hit.z>.82 || hit.w<.63)return;
+    vec2 corner=vec2((gl_VertexIndex&1)==1?1.0:-1.0,(gl_VertexIndex&2)==2?1.0:-1.0);
+    dropDelta=corner*(.022+.40*hit.z*(.8+.2*hit.w));
+    dropAge=vec2(max(.004,hit.z),hit.w);
+    vec2 uv=(hit.xy-origin+dropDelta)/12.0;
+    gl_Position=vec4((uv*2.0-1.0)*vec2(1,-motion.w),0,1);
+}
+@end
+@fs ring_fs
+in vec2 dropDelta;
+in vec2 dropAge;
+out vec4 color;
+void main(){
+    float age=dropAge.x,r=length(dropDelta)+.00001,c=r/age;
+    float train=smoothstep(.13,.20,c)*exp(-pow(max(c-.22,0.0),2.0)*160.0);
+    float wave=1560.0*c*c;
+    float s=cos(520.0*c*c*r)*exp(-wave*wave*age*.00004)*train*.30/(1.0+r*11.0);
+    s*=exp(-age*2.4)*smoothstep(0.0,.05,age);
+    float dent=r/.012;
+    s+=.9*dent*exp(-dent*dent*.7-age*26.0);
+    s*=.30*pow(dropAge.y,4.0)*(1.0-smoothstep(.57,.82,age));
+    color=vec4(dropDelta/r*s,0,0);
+}
+@end
+@program rings ring_vs ring_fs
+
+
+// A passing car lights the same streaks, splashes, mist and wet pavement.
+// Use the model's lamp midpoint and half-spacing to resolve the two beams.
+@block passing_lights
+vec3 passingBeam(vec3 point,vec4 lamp,vec4 axis){
+    vec3 d=point-lamp.xyz;
+    float along=dot(d.xy,axis.xy);
+    if(along<=0.0 || along>21.0)return vec3(0);
+    float y=abs(dot(d.xy,vec2(axis.y,-axis.x)));
+    float z=d.z-axis.z*along;
+    float spread=.28+.31*along;
+    float side=abs(y-axis.w)/spread;
+    float spot=(1.0-smoothstep(.24,1.26,side))*(1.0-smoothstep(.2,.6+.089*along,z));
+    spot*=smoothstep(.0,.7,along)*(1.0-smoothstep(11.0,21.0,along));
+    return vec3(1,.80,.58)*spot*lamp.w/(1.0+.032*along*along);
+}
+@end
 
 @fs ground_fs
+@include_block passing_lights
 @include_block headlights
 @include_block sky_light
+@include_block pond_common
 layout(binding=1) uniform road_frame {
     vec4 roadEye;
     vec4 roadRight;
     vec4 roadAhead;
-    vec4 viewport; // 1/w, 1/h, framebuffer y orientation, rain
-    vec4 stepRing;
-    vec4 pavement; // style, ground, surface type, velocity
-    vec4 tracks[8]; // wake position, creation time and strength
+    vec4 viewport; // reciprocal dimensions, Y orientation, rear camera
+    vec4 roadWind;
+    vec4 pavement; // material, mirror height, quality, active passing cars
+    vec4 roadLamps[2];
+    vec4 roadAxes[2];
 };
 layout(binding=0) uniform texture2D sheet;
 layout(binding=1) uniform texture2D water;
@@ -216,116 +268,178 @@ layout(binding=6) uniform texture2D waves;
 layout(binding=7) uniform texture2D mirrored;
 layout(binding=8) uniform texture2D marlowGround;
 layout(binding=9) uniform texture2D terrain;
+layout(binding=11) uniform texture2D pond;
+layout(binding=12) uniform texture2D windField;
+layout(binding=13) uniform texture2D broadLights;
 layout(binding=0) uniform sampler linearSampler;
 layout(binding=1) uniform sampler repeatSampler;
 in vec3 world;
 in vec3 surface;
 in vec2 coord;
 out vec4 color;
+
+vec3 flowNoise(vec2 uv){
+    vec3 n=textureLod(sampler2D(windField,repeatSampler),uv,0.0).rgb;
+    return vec3(n.xy*2.0-1.0,n.z);
+}
+// Cross-fade two advected sheets so downhill water never snaps back in place.
+vec3 running(vec2 p,vec2 drift,float time,float span){
+    vec2 k=fract(time*.9+vec2(0,.5));
+    return mix(flowNoise((p-drift*((k.x-.5)/.9))/span),
+               flowNoise((p-drift*((k.y-.5)/.9))/span+.37),abs(1.0-2.0*k.x));
+}
+float bank(vec2 uv){
+    return textureLod(sampler2D(terrain,linearSampler),uv,0.0).z;
+}
 void main(){
     vec2 p=world.xy;
     vec3 v=roadEye.xyz-world;
-    float dist=length(v);
+    float dist=max(.01,length(v));
     v/=dist;
+    float t=roadEye.w;
+    vec2 uv=gl_FragCoord.xy*viewport.xy;
     if(world.z < -.5) {
-        vec2 uv=gl_FragCoord.xy*viewport.xy;
-        float shimmer=sin(p.x*1.8+p.y*2.5+roadEye.w)*sin(p.y*6.1-roadEye.w*.72);
-        vec2 drift=(texture(sampler2D(water,repeatSampler),p*.05+roadEye.w*.006).xy-.5)*.04;
+        float shimmer=sin(p.x*1.8+p.y*2.5+t)*sin(p.y*6.1-t*.72);
+        vec2 drift=(texture(sampler2D(water,repeatSampler),p*.05+t*.006).xy-.5)*.04;
         vec3 sea=textureLod(sampler2D(mirrored,linearSampler),uv+drift+vec2(0,shimmer*.008),0.0).rgb;
         color=vec4(haze(vec3(.001,.004,.008)+sea*.36,world,roadEye.xyz),1.0);
         return;
     }
-    vec2 waterUV=vec2((p.x+20.0)/44.0,1.0-(p.y+24.0)/44.0);
-    vec3 w=texture(sampler2D(water,repeatSampler),waterUV).rgb;
+    Puddles lie=puddles(p);
+    vec3 w=texture(sampler2D(water,repeatSampler),lie.a).rgb;
+    w.r=mix(w.r,texture(sampler2D(water,repeatSampler),lie.b).r,lie.mix_);
     int style=int(pavement.x+.5);
-    bool slab=style==4;
-    bool paint=style==1 || style==2;
-    vec4 field=textureLod(sampler2D(terrain,linearSampler),(p+vec2(352,80))/vec2(704,520),0.0);
+    bool slab=style==4, setts=style==3, paint=style==1 || style==2;
+    vec2 mapUV=(p+vec2(352,80))/vec2(704,520);
+    vec4 field=textureLod(sampler2D(terrain,linearSampler),mapUV,0.0);
     float openAir=1.0-smoothstep(.35,1.3,field.y-world.z);
-    float gutter=exp(-abs(field.z)*4.0);
-    // Rounded marquee is separate from the streamed tiles and their roof field.
-    float edge=length(max(vec2(abs(p.x)-3.8,-2.51-p.y),vec2(0.0)));
-    if(p.y<.8 && edge<1.25)openAir=0.0;
-    if(p.y<.0 && p.y>-5.0)gutter+=1.8*exp(-pow(abs(edge-1.33+.05*sin(3.1*p.x)),2.0)*55.0);
-    vec2 a=p/(slab ? 2.7:3.0);
+    if(abs(p.x)<9.5 && p.y<-.8 && p.y> -5.0){
+        float edge=length(max(vec2(abs(p.x)-3.8,-2.51-p.y),vec2(0.0)));
+        openAir=smoothstep(1.19,1.27,edge);
+    }
+    vec2 a=p/(slab ? 2.7:setts?5.0:3.0);
     vec2 b=mat2(-.5885,.8085,-.8085,-.5885)*a*.91+vec2(.37,.61);
     float pick=smoothstep(.44,.56,w.g);
     a.y=-a.y; b.y=-b.y;
     vec3 col,shape;
-    if (slab){
+    if(slab){
         col=texture(sampler2D(slabColor,repeatSampler),a).rgb;
         shape=texture(sampler2D(slabShape,repeatSampler),a).rgb;
     }else{
-        col=mix(texture(sampler2D(tarColor,repeatSampler),a).rgb,texture(sampler2D(tarColor,repeatSampler),b).rgb,pick);
-        shape=mix(texture(sampler2D(tarShape,repeatSampler),a).rgb,texture(sampler2D(tarShape,repeatSampler),b).rgb,pick);
+        col=texture(sampler2D(tarColor,repeatSampler),a).rgb;
+        shape=texture(sampler2D(tarShape,repeatSampler),a).rgb;
+        if(setts)shape.b=clamp(dot(col,vec3(1.6)),0.0,1.0);
+        else{
+            col=mix(col,texture(sampler2D(tarColor,repeatSampler),b).rgb,pick);
+            shape=mix(shape,texture(sampler2D(tarShape,repeatSampler),b).rgb,pick);
+        }
     }
     vec2 stone=shape.rg*2.0-1.0;
-    float depth=(slab ? 5.865:7.85)-(w.r*10.0+shape.b*(slab ? 1.6:4.2));
-    depth+=gutter*1.15-3.4*clamp((1.0-surface.z)*50.0,0.0,1.0)-(1.0-openAir)*3.2;
-    float pool=smoothstep(-.35,.4,depth), damp=smoothstep(-2.4,.2,depth);
-    vec3 dry=col*(slab ? vec3(.5,.48,.46):vec3(.12,.125,.135));
-    if(paint)dry=mix(style==1?vec3(.56,.52,.45):vec3(.59,.29,.035),dry,smoothstep(.29,.69,shape.b+.55*(w.g-.5))*.64);
-    if(style==3)dry=col*.41;
-    vec3 c=mix(dry,dry*vec3(.22,.22,.25),mix(.45,.8,damp));
-    if(!slab) c=mix(c,vec3(.004),w.b*.6);
+    vec3 ng=normalize(surface);
+    vec2 offset=abs(p-roadEye.xy);
+    float weight=1.0-smoothstep(.44,.50,max(offset.x,offset.y)/24.0);
+    vec4 live=textureLod(sampler2D(pond,repeatSampler),p/24.0,0.0)*weight;
+    float stir=length(live.xy);
+    vec2 center=floor((roadEye.xy+vec2(-roadRight.y,roadRight.x)*3.5)*8.0)/8.0;
+    vec2 q=(p-center)/12.0+.5;
+    float nearRing=1.0-smoothstep(.42,.50,max(abs(q.x-.5),abs(q.y-.5)));
+    vec2 slope=textureLod(sampler2D(waves,repeatSampler),q,0.0).rg*mix(.24,1.0,nearRing);
+    // A soft wind on otherwise still water. Foot and tyre impulses are
+    // persistent, pinned to world metres and damped at the water's edge.
+    slope=(slope+flowNoise(p/3.1-roadWind.xy*.05).xy*.010)*openAir+live.xy*3.4;
+    float steep=length(ng.xy);
+    float lift=live.z;
+    if(steep>.02 && dist<48.0 && viewport.w<.5){
+        vec2 down=ng.xy/steep;
+        vec3 n=running(p,down*(.5+4.0*steep),t,.62);
+        vec3 m=running(p,down*(.8+6.0*steep),t*1.13+.3,2.3);
+        float k=smoothstep(.02,.07,steep);
+        slope+=k*(n.xy*.16+m.xy*.10-down*smoothstep(.50,.62,m.z)*.05);
+        lift+=k*(.010*(m.z-.45)+.006*(n.z-.45));
+    }
+    float gutter=slab?0.0:gutterAt(field.z);
+    if(gutter>.01 && dist<45.0 && viewport.w<.5){
+        vec2 e=.3/vec2(704,520);
+        vec2 dx=vec2(bank(mapUV+vec2(e.x,0))-bank(mapUV-vec2(e.x,0)),bank(mapUV+vec2(0,e.y))-bank(mapUV-vec2(0,e.y)));
+        vec2 along=normalize(vec2(dx.y,-dx.x)+1e-5);
+        float way=clamp(dot(along,ng.xy)*60.0+.9,-1.6,1.6);
+        vec3 n=running(p,along*way*.42,t,.42);
+        vec3 m=running(p,along*way*.55,t*1.21,1.2);
+        slope+=min(gutter,1.0)*(n.xy*.15+m.xy*.09);
+        lift+=min(gutter,1.0)*.010*(m.z-.5);
+    }
+    float depth=poolLevel(w.r,shape.b,slab,setts,clamp((1.0-ng.z)*40.0,0.0,1.0))
+                 +gutter+lift*55.0+eavesAt(p)*2.2-(1.0-openAir)*2.5;
+    float pool=max(smoothstep(-.7,.5,depth),min(stir*14.0,1.0)*smoothstep(-2.6,-.6,depth));
+    float damp=smoothstep(-2.6,-.2,depth);
+    vec3 dry=col*(slab ? vec3(.5,.48,.46):setts?vec3(.42,.41,.41):vec3(.12,.125,.135));
+    if(paint)dry=mix(style==1?vec3(.42,.41,.38):vec3(.46,.24,.025),dry,smoothstep(.30,.62,shape.b+.70*(w.g-.5))*.75);
+    vec3 c=mix(dry,dry*vec3(.22,.22,.25),mix(.45,.93,damp)*(paint?.5:1.0));
+    if(!slab&&!setts&&!paint)c=mix(c,vec3(.004),w.b*.6);
     vec4 bake=texture(sampler2D(sheet,linearSampler),coord);
     vec3 glow=radiance(bake.rgb);
     float local=1.0-smoothstep(8.0,19.0,length(p*vec2(1,.74)));
-    vec4 hero=texture(sampler2D(marlowGround,linearSampler),waterUV);
+    vec4 hero=texture(sampler2D(marlowGround,linearSampler),lie.a);
     glow=mix(glow,max(glow,radiance(hero.rgb)),local);
-    bake.a=mix(.20,hero.a,local);
     c+=vec3(.0015,.0018,.002);
     c*=glow*max(.15,1.0+1.6*dot(stone,normalize(vec2(0,-2)-p+.001))*(1.0-pool));
-    float graze=pow(1.0-clamp(v.z,0.0,1.0),3.0);
-    c+=glow*(5.0*bake.a)*(slab ? .022:.10)*(.25+graze)*mix(.35,1.0,w.g)*(1.0-pool)*(.4+.6*damp)*(.55+.9*shape.b);
+    float flatN=clamp(dot(v,ng),0.0,1.0);
+    float graze=pow(1.0-flatN,3.0);
+    c+=glow*(slab?.022:.075)*(.25+graze)*mix(.35,1.0,w.g)*(1.0-pool)*mix(1.0,.45,damp)*(.55+.9*shape.b);
 
-    float t=roadEye.w;
-    vec2 slope=texture(sampler2D(waves,repeatSampler),p/2.0).rg+.6*texture(sampler2D(waves,repeatSampler),p/1.43+.37).rg;
-    slope+=.0035*vec2(sin(p.x*5.1+t*1.3+2.0*sin(p.y*2.3+t*.7)),cos(p.y*4.3-t*1.1+2.0*sin(p.x*1.9-t*.5)));
-    slope*=openAir;
-    float age=t-stepRing.z;
-    if (age<2.0 && age>=0.0) {
-        vec2 d=p-stepRing.xy;
-        float r=length(d)+.0001,front=r-age*.85;
-        slope+=d/r*cos(front*38.0)*exp(-front*front*26.0-age*1.5)*.12;
-    }
-    // Short-lived, receding wakes at the tyre contact patches.
-    if(pavement.w>.2 && dist<22.0){
-        for(int i=0;i<8;i++){
-            vec2 d=p-tracks[i].xy;
-            float elapsed=t-tracks[i].z;
-            float r=length(d)+.0001;
-            if(r<1.8 && elapsed>=0.0 && elapsed<1.6){
-                float f=r-elapsed*1.25;
-                slope+=d/r*(.17*cos(f*33.0)*exp(-f*f*13.0-elapsed*2.5))*tracks[i].w;
-            }
-        }
-    }
-    slope*=smoothstep(.5,6.0,dist+1.5)/(1.0+dist*.05);
-    vec2 skin=mix(stone*.30,slope,pool);
-    float nv=clamp(dot(normalize(vec3(skin,1)),v),0.0,1.0);
-    float fresnel=.02+.98*pow(1.0-mix(clamp(v.z,0.0,1.0),nv,.5),5.0);
+    vec2 wave=slope*max(smoothstep(-.8,.5,depth),pool)/(1.0+dist*.03);
+    vec2 skin=mix(stone*.30,wave,pool);
+    vec3 normalWet=normalize(ng+vec3(skin,0));
+    float nv=clamp(dot(normalWet,v),0.0,1.0);
+    float fresnel=.02+.98*pow(1.0-mix(flatN,nv,.5),5.0);
     float film=mix(mix(.16,.55,w.g)*(.4+.6*damp),1.0,pool);
     vec2 push=.7*vec2(dot(skin,roadRight.xy)*roadRight.w,dot(skin,roadAhead.xy)*roadAhead.w);
     push.y=clamp(push.y,-.22,.22)*viewport.z;
-    vec2 uv=gl_FragCoord.xy*viewport.xy;
-    vec3 image;
-    if(pool>.98){
-        image=textureLod(sampler2D(mirrored,linearSampler),uv+push,0.0).rgb;
-    }else{
-        float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-        image=vec3(0);
-        for(int i=0;i<6;++i){
-            float k=(float(i)+jitter)/3.0-1.0;
-            vec2 offset=push*vec2(.35,.55+.45*pool)+vec2(.001*sin(k*12.0),k*.11)*(1.0-pool);
-            image+=textureLod(sampler2D(mirrored,linearSampler),uv+offset,0.0).rgb;
-        }
-        image/=6.0;
+    float level=(1.0-smoothstep(.18,.92,abs(world.z-pavement.y)))*(1.0-viewport.w);
+    float beaten=clamp(dist*.045-.12,0.0,1.0)*.030;
+    vec3 ambient=vec3(.007,.012,.021)+glow*.055;
+    if(pavement.z>.5 && level<.995 && dist<55.0 && film*fresnel>.025){
+        vec3 ray=reflect(-v,normalWet);
+        ambient=localReflection(world,ray,mix(.36,.05,pool),ambient);
     }
-    float level=1.0-smoothstep(.18,.98,abs(world.z-pavement.y));
-    c=mix(c,image,fresnel*film*level);
+    vec3 image=ambient;
+    // Resolve neon lettering and thin lines against a prefiltered reflection,
+    // to stop the brightest pixels flashing as subpixel rings pass through.
+    vec2 footprint=fwidth(uv+push)*vec2(textureSize(sampler2D(mirrored,linearSampler),0));
+    float soft=clamp(.16*(max(footprint.x,footprint.y)-1.2)+length(wave)*2.2,0.0,1.0);
+    if(level>0.0){
+        vec3 sharp=textureLod(sampler2D(mirrored,linearSampler),uv+push,0.0).rgb;
+        float smear=mix(.11,beaten,pool);
+        if(pool>.98 && beaten<.002){
+            image=mix(sharp,textureLod(sampler2D(broadLights,linearSampler),uv+push,0.0).rgb,soft);
+        }else{
+            float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+            int samples=pavement.z>.5 ? 8:5;
+            image=vec3(0);
+            for(int i=0;i<samples;++i){
+                float k=(float(i)+jitter)*2.0/float(samples)-1.0;
+                vec2 shift=push*vec2(.35,.55+.45*pool)+vec2(0,k*smear);
+                image+=textureLod(sampler2D(broadLights,linearSampler),uv+shift,0.0).rgb;
+            }
+            image=mix(image/float(samples),sharp,pool*(1.0-soft)*.66);
+        }
+        image=mix(ambient,image,level);
+    }
+    c=mix(c,image,fresnel*film);
+    c+=(glow+image)*.10*live.w*smoothstep(.35,.75,w.g*.4+shape.b*.8)*(.3+.7*pool);
     vec3 halfDir=normalize(v+normalize(carPose.xyz-world));
-    c+=beam(world)*(dry*(paint?1.8:.85)+pow(max(0.0,dot(normalize(vec3(skin,1)),halfDir)),60.0)*.42);
+    c+=beam(world)*(dry*(paint?2.6:1.5)+pow(max(0.0,dot(normalWet,halfDir)),mix(24.0,400.0,pool))*mix(.10,.9,pool));
+    if(dist<42.0){
+        for(int i=0;i<int(pavement.w);++i){
+            vec3 poolLight=passingBeam(world,roadLamps[i],roadAxes[i]);
+            if(poolLight.r>.001){
+                vec3 h=normalize(v+normalize(roadLamps[i].xyz-world));
+                float spec=pow(max(0.0,dot(normalWet,h)),mix(18.0,220.0,pool));
+                poolLight*=mix(.08,1.0,localShadow(world,roadLamps[i].xyz));
+                c+=poolLight*(dry*(paint?2.1:1.3)+spec*mix(.22,.86,pool))*(1.0-smoothstep(28.0,42.0,dist));
+            }
+        }
+    }
     vec2 dcar=world.xy-carPose.xy;
     float contact=length(vec2(dot(dcar,forwardCar.xy)+2.2,dot(dcar,vec2(forwardCar.y,-forwardCar.x)))*vec2(.37,.83));
     c*=.29+.71*smoothstep(.63,1.27,contact);
@@ -334,7 +448,8 @@ void main(){
 @end
 @program road mesh_vs ground_fs
 
-@vs rain_vs
+@block air
+@include_block passing_lights
 @include_block vertex_frame
 @include_block randoms
 out vec2 across;
@@ -343,35 +458,98 @@ layout(binding=3) uniform storm {
     vec4 lamps[12];
     vec4 car;
     vec4 axle;
-    vec4 signals[32]; // xyz + lit lens
-    vec4 halos[8]; // bright points on approaching vehicles
+    vec4 signals[32];
+    vec4 halos[8];
+    vec4 gust; // world displacement, wind velocity
+    vec4 impacts; // contact and splash instance count, active passing cars
+    vec4 passing[2];
+    vec4 axes[2];
 };
 layout(binding=10) uniform texture2D rainMap;
 layout(binding=2) uniform sampler rainSample;
 vec4 field(vec2 xy){
-    return textureLod(sampler2D(rainMap,rainSample),(xy+vec2(352,80))/vec2(704,520),0.0);
+    vec2 uv=(xy+vec2(352,80))/vec2(704,520);
+    vec4 f=textureLod(sampler2D(rainMap,rainSample),uv,0.0);
+    f.y=texelFetch(sampler2D(rainMap,rainSample),clamp(ivec2(uv*vec2(1408,1040)),ivec2(0),ivec2(1407,1039)),0).y;
+    if(abs(xy.x)<9.5 && xy.y> -5.0 && xy.y<-.8){
+        float lip=length(max(vec2(abs(xy.x)-3.8,-2.51-xy.y),vec2(0.0)));
+        f.y=lip<1.25 ? 5.7:f.x;
+    }
+    return f;
 }
 vec3 airLight(vec3 p) {
-    vec3 c=vec3(.03,.055,.085);
-    vec2 d=max(abs(p.xy-vec2(0,-1.9))-vec2(4.6,1.8),vec2(0));
-    c+=vec3(1,.402,.105)*.85*(p.z<3.7 ? 1.0:.12)/(1.0+1.1*dot(d,d)+.12*(p.z-3.7)*(p.z-3.7));
-    vec3 s=max(abs(p-vec3(0,-3.5,6))-vec3(4.4,.1,1.2),vec3(0));
-    c+=vec3(1,.012,.006)*.75/(1.0+1.6*dot(s,s));
+    vec3 v=normalize(p-eyeTime.xyz);
+    vec3 c=vec3(.011,.020,.031);
+    if(dot(p.xy,p.xy)<2500.0){
+        vec2 d=max(abs(p.xy-vec2(0,-1.9))-vec2(4.6,1.8),vec2(0));
+        vec3 s=max(abs(p-vec3(0,-3.5,6))-vec3(4.4,.1,1.2),vec3(0));
+        float bright=.35+1.6*pow(max(0.0,dot(v,normalize(vec3(clamp(p.x,-4.0,4.0),-2,4.6)-p))),3.0);
+        c+=bright*(vec3(1,.402,.105)*.85*(p.z<3.7 ? 1.0:.12)/(1.0+.8*dot(d,d))
+                   +vec3(1,.03,.018)*.60/(1.0+.9*dot(s,s)));
+    }
     for(int i=0;i<6;++i){
-        vec3 q=p-lamps[i].xyz;
-        c+=vec3(1,.36,.085)*.55/(.12+dot(q,q));
+        vec3 q=lamps[i].xyz-p;
+        float r=dot(q,q);
+        if(r<600.0){
+            vec3 dir=q*inversesqrt(.001+r);
+            float gain=.45+3.2*pow(max(0.0,dot(v,dir)),5.0);
+            c+=vec3(1,.36,.085)*gain*(lamps[i].w>.5?2.1*smoothstep(.05,.55,dir.z):1.0)/(.4+r);
+        }
+    }
+    for(int i=0;i<int(impacts.y);++i){
+        vec3 l=passingBeam(p,passing[i],axes[i]);
+        float back=max(0.0,-dot(v.xy,axes[i].xy));
+        c+=l*(.16+.61*back*back);
     }
     vec3 diff=p-car.xyz;
     float reach=dot(diff.xy,axle.xy);
-
     float side=abs(dot(diff.xy,vec2(axle.y,-axle.x)));
     c+=vec3(.49,.35,.21)*axle.w*smoothstep(1.0,3.0,reach)*(1.0-smoothstep(4.0,19.0,reach))*
-       (1.0-smoothstep(.25,1.4,side/(reach*.32+1.5)))*(1.0-smoothstep(.8,2.0,abs(diff.z-.65)));
+       (1.0-smoothstep(.25,1.4,side/max(.2,reach*.32+1.5)))*(1.0-smoothstep(.8,2.0,abs(diff.z-.65)));
     return c;
 }
+bool inside(vec3 p) {
+    vec3 q=p-car.xyz;
+    return motion.w==1.0 && abs(dot(q.xy,axle.xy))<2.35 &&
+        abs(dot(q.xy,vec2(axle.y,-axle.x)))<1.0 && q.z<1.68;
+}
+vec2 quadCorner() {
+    return vec2((gl_VertexIndex&1)==1 ? 1.0:-1.0,(gl_VertexIndex&2)==2 ? 1.0:-1.0);
+}
+void stroke(vec3 p,vec3 velocity,float width,float exposure,float gain){
+    vec3 endPoint=p-(velocity-vec3(motion.yz,0))*exposure;
+    if(inside(p) || inside(endPoint))return;
+    vec4 a=project(p), b=project(endPoint);
+    if(min(a.w,b.w)<.12)return;
+    if(any(greaterThan(abs(a.xy),vec2(a.w*1.03+length(endPoint-p)*max(camRight.w,camFront.w)))))return;
+    vec2 delta=(b.xy/b.w-a.xy/a.w)*extent.xy;
+    vec2 dir=normalize(delta+.00001);
+    float radius=width*camRight.w/a.w*extent.x*.5;
+    // Close droplets defocus into softer, wider glints at street focus.
+    float defocus=1.0-smoothstep(.45,2.6,a.w);
+    float drawn=max(radius,.72)+defocus*defocus*1.35;
+    vec4 c=across.y>0.0 ? b:a;
+    c.xy+=(vec2(-dir.y,dir.x)*across.x+dir*across.y)*drawn*extent.zw*2.0*c.w;
+    gl_Position=c;
+    // Energy of a bead is spread along the camera exposure. Allow a little
+    // glint on fast drops, but never a full-intensity line across the lens.
+    float exposureGain=mix(1.0,2.0*drawn/(.5*length(delta)+2.0*drawn),.72);
+    lighting=airLight(p)*min(1.0,radius/drawn)*exposureGain*gain;
+}
+@end
+@vs rain_vs
+@include_block air
+@include_block pond_common
+@include_block hit_grid
+layout(binding=13) uniform texture2D impactWater;
+layout(binding=11) uniform texture2D sheets;
+layout(binding=12) uniform texture2D reflectedLight;
+layout(binding=3) uniform sampler airRepeat;
+out vec2 fogUV;
 void main(){
     int k=gl_InstanceIndex;
-    vec2 corner=vec2((gl_VertexIndex&1)==1 ? 1.0:-1.0,(gl_VertexIndex&2)==2 ? 1.0:-1.0);
+    vec2 corner=quadCorner();
+    fogUV=vec2(0);
     across=corner;
     gl_Position=vec4(2,2,2,1);
     lighting=vec3(0);
@@ -400,110 +578,233 @@ void main(){
         return;
     }
     vec3 h=noise3(uint(k)*3u+11u), h2=noise3(uint(k)*3u+5003u);
-    if(k<128){
-        // Low, wind-driven mist visible in the lamps and the headlight cones.
-        float life=fract(eyeTime.w*.33+h.z);
-        vec2 center=eyeTime.xy+vec2(-camRight.y,camRight.x)*8.0;
-        vec2 xy=center+(fract(h.xy-center/32.0)-.5)*32.0+vec2(life*1.7,.0);
-        vec4 f=field(xy);
-        if(f.y>f.x+1.0)return;
-        vec3 p=vec3(xy,f.x+.18+life*.4);
-        vec4 c=project(p);
-        if(c.w<2.0)return;
-        c.xy+=corner*vec2(camRight.w,camFront.w)*vec2(1.3+life*1.6,.15+life*.6);
-        gl_Position=c;
-        lighting=airLight(p)*(.019*sin(life*3.14159))*smoothstep(2.0,5.0,c.w);
-        return;
-    }
-    if(k<206){
-        // Fixed drip points on the canopy edge. Each drop accelerates until impact.
-        float x=9.8*(h.x-.5);
-        float y=-2.51-sqrt(max(.0,1.30*1.30-pow(max(abs(x)-3.80,.0),2.0)));
-        float fall=fract(h.z+eyeTime.w*(.56+.41*h.y))*1.5;
-        if(fall>=1.0)return;
-        vec3 p=vec3(x,y,.16+3.49*(1.0-fall*fall));
-        vec4 c=project(p);
-        if(c.w<.15 || c.w>22.0)return;
-        c.xy+=corner*vec2(camRight.w,camFront.w)*vec2(max(.002,c.w/extent.x),.012+.055*fall);
-        gl_Position=c;
-        lighting=vec3(1.0,.50,.19)*.27;
-        return;
-    }
     vec2 ahead=vec2(-camRight.y,camRight.x);
-    // Water freed from the wheel wells follows the car and falls behind it.
-    if(k<450){
-        if(car.w<.8 || motion.w==1.0)return;
-        float u=fract(eyeTime.w*2.8+h.x);
-        float side=h.y<.5?-1.0:1.0;
-        vec2 xy=car.xy-axle.xy*(1.45+u*min(6.8,car.w*.31));
-        xy+=vec2(axle.y,-axle.x)*side*(.7+u*(.28+1.05*h2.x));
-        vec3 p=vec3(xy,car.z+.05+sin(3.14*u)*(.12+h.z*.83)*min(1.0,car.w*.085));
-        vec4 c=project(p);
-        if(c.w<.3)return;
-        c.xy+=corner*(.008+u*u*.11)*vec2(camRight.w,camFront.w);
-        gl_Position=c;
-        lighting=airLight(p)*(.4+1.3*h2.z)*(1.0-u)*min(1.0,car.w*.08);
-        return;
-    }
-    if(k<1680){
-        float beat=eyeTime.w*(3.6+2.0*h.x)+h.y;
-        float u=fract(beat);
-        vec3 g=noise3(uint(k)*5u+uint(floor(beat))*7919u+3u);
-        float reach=1.2+13.0*g.y*g.y;
-        vec2 xy=eyeTime.xy+ahead*reach+camRight.xy*(g.x-.5)*reach*1.7;
+    if(k<172){
+        // Low spatter stays pinned to the pavement even when turning the camera.
+        vec2 center=eyeTime.xy+ahead*9.0;
+        vec2 xy=center+(fract(h.xy-center/32.0)-.5)*32.0;
         vec4 f=field(xy);
-        if(f.y>f.x+.65 || (motion.w==1.0 && reach<2.15))return;
-        if(xy.y<.8 && length(max(vec2(abs(xy.x)-3.8,-2.51-xy.y),vec2(0)))<1.25)return;
-        float base=f.x;
-        vec3 p=vec3(xy+vec2(cos(6.283*g.z),sin(6.283*g.z))*.045*u,base+.004+.055*sin(u*3.14159)*(.4+g.x));
+        if(f.y>f.x+.45)return;
+        vec3 p=vec3(xy,f.x+.12);
+        if(inside(p))return;
         vec4 c=project(p);
-        if(c.w<.05) return;
-        float radius=(.0026+.0022*g.z)*camRight.w/c.w*extent.x*.5;
-        float cover=min(1.0,radius/.6);
-        c.xy+=corner*max(.6,radius)*extent.zw*2.0*c.w;
+        if(c.w<1.5)return;
+        c.xy+=corner*vec2(camRight.w,camFront.w)*vec2(1.95,.40);
         gl_Position=c;
-        lighting=airLight(p)*cover*cover*1.4;
+        float surge=.5+.5*sin(eyeTime.w*.55+xy.x*.21+xy.y*.13+2.0*h.z);
+        lighting=airLight(p)*(.06+.08*surge)*smoothstep(1.5,4.0,c.w)*(1.0-smoothstep(15.0,24.0,c.w));
+        fogUV=vec2(1.0+h.z,eyeTime.w);
         return;
     }
-    vec2 home=eyeTime.xy+ahead*10.5;
-    vec2 xy=home+(fract(h.xy-home/24.0)-.5)*24.0;
-    float z=fract(h.z-eyeTime.w*(8.0+1.5*h2.x)/15.0)*15.0;
-    vec3 lean=vec3(.085+.03*sin(eyeTime.w*.68),.02,1.0);
-    vec4 ground=field(xy);
-    vec3 p=vec3(xy,ground.x)+lean*z;
-    if(p.z<ground.y)return;
-    if(p.z<5.7 && p.y<.8 && length(max(vec2(abs(p.x)-3.8,-2.51-p.y),vec2(0)))<1.25)return;
-    // Occasional longer drips where an awning ends.
-    if(k<2500) {
-        float roof=field(xy+vec2(.56,.18)).y;
-        if(roof>ground.x+1.8 && roof<ground.x+7.0 && ground.y<ground.x+1.0){
-            float v=fract(h.z+eyeTime.w*1.25);
-            p=vec3(xy,mix(roof,ground.x,v*v));
+    if(k<172+int(impacts.x)){
+        int id=(k-172)%9216;
+        int shape=(k-172)/9216;
+        vec2 origin=poolOrigin(eyeTime.xy,ahead);
+        vec4 drop=landing(id,origin);
+        float age=drop.z, big=drop.w;
+        if(age>.27 || (shape!=0 && (age<.008 || age>.25 || big<.76)))return;
+        vec4 f=field(drop.xy);
+        if(f.y>f.x+.50)return;
+        vec3 at=vec3(drop.xy,f.x+.004);
+        vec4 c=project(at);
+        if(c.w<.36 || c.w>11.0 || abs(c.x)>c.w+1.8 || inside(at))return;
+        if(age<0.0){
+            vec3 go=vec3(gust.zw,-8.6);
+            stroke(at+go*age,go,.0008*big,.018,4.5);
+            return;
         }
+        if(big<.64)return;
+        Puddles poolUV=puddles(at.xy);
+        float low=mix(textureLod(sampler2D(impactWater,airRepeat),poolUV.a,0.0).r,
+                      textureLod(sampler2D(impactWater,airRepeat),poolUV.b,0.0).r,poolUV.mix_);
+        bool pool=poolLevel(low,.42,f.z>.35,false,0.0)+gutterAt(f.z)+eavesAt(at.xy)*2.2>-.15;
+        vec2 reflUV=c.xy/c.w*vec2(.5,-.5*axle.z)+.5;
+        vec3 bounce=min(textureLod(sampler2D(reflectedLight,rainSample),reflUV,0.0).rgb,vec3(2.4));
+        vec3 flash=airLight(at)+bounce*.34;
+        uvec2 cell=uvec2(ivec2(floor(drop.xy*8.0)));
+        uint key=cell.x*3911u+cell.y*16453u;
+        float seed=noise1(key);
+        h=noise3(key*3u+uint(shape));
+        h2=noise3(key*53u+uint(shape));
+        if(shape!=0){
+            // Ballistic beads from the lip. A hard stone splays them flatter.
+            float angle=6.283185*(seed+.5*float(shape)+h2.x*.35);
+            vec3 go=vec3(vec2(cos(angle),sin(angle))*(pool?.18+.55*h.z:.35+1.15*h.z),
+                         pool?.75+1.15*h.y:.3+.95*h.y*h.y)*sqrt(big);
+            float t=age-.008;
+            vec3 travel=go*t-vec3(0,0,4.905*t*t);
+            if(travel.z<-.002)return;
+            c=project(at+travel);
+            if(c.w<.25)return;
+            float r=(.0007+.0011*h2.x*h2.x*big)*camRight.w/c.w*extent.x*.5;
+            c.xy+=corner*max(.68,r)*extent.zw*2.0*c.w;
+            gl_Position=c;
+            fogUV=vec2(-1.0,0);
+            lighting=flash*(1.2+1.8*h2.z)*min(1.0,r/.68)*(1.0-smoothstep(.16,.25,age));
+            return;
+        }
+        bool jet=age>.085;
+        if(jet && (!pool || big<1.0 || age>.24))return;
+        float u=jet?(age-.085)/.155:age/.085;
+        float wide=jet?.0022*big:(.005+.011*sqrt(u))*min(big*big,1.9);
+        float tall=(jet?.027:pool?.016:.005)*big*sin(3.14159*min(1.0,.18+.82*u));
+        float high=clamp((eyeTime.z-at.z)/length(eyeTime.xyz-at),0.0,1.0);
+        float px=wide*camRight.w*extent.x*.5/c.w;
+        c.xy+=vec2(corner.x*max(wide,1.25*c.w/(extent.x*camRight.w)),
+                   corner.y*wide*high+(.5+.5*corner.y)*tall*sqrt(1.0-high*high))*vec2(camRight.w,camFront.w);
+        c.z-=.045*wide/c.w;
+        gl_Position=c;
+        fogUV=vec2(jet?-3.0:pool?-2.0:-4.0,seed*32.0);
+        lighting=flash*min(1.0,px/.7)*(jet?1.3:(pool?3.0:1.2)*(.35+1.5*seed)*(1.0-u)*(1.0-u));
+        return;
     }
-    if(motion.w==1.0 && distance(p.xy,car.xy)<2.45 && p.z<car.z+1.7)return;
-    vec4 a=project(p), b=project(p+(lean+vec3(motion.yz*.09,0))*(.17+.17*h2.y));
-    if(min(a.w,b.w)<.7)return;
-    vec2 dir=normalize((b.xy/b.w-a.xy/a.w)*extent.xy+.00001);
-    float radius=(.0007+.0006*h2.z)*camRight.w/a.w*extent.x;
-    float drawn=max(radius,.7);
-    vec4 c=corner.y>0.0 ? b:a;
-    c.xy+=vec2(-dir.y,dir.x)*drawn*extent.zw*2.0*corner.x*c.w;
-    gl_Position=c;
-    lighting=airLight(p)*min(1.0,radius/drawn)*smoothstep(1.5,5.0,a.w)*exp(-a.w*.03)*1.6;
+    uint layer=uint(k)%16u;
+    float span=layer==0u?5.0:layer<10u?22.0:70.0;
+    float tall=layer==0u?5.0:layer<10u?14.0:24.0;
+    float speed=7.4+2.4*h2.x;
+    vec2 home=eyeTime.xy+ahead*span*.43;
+    vec2 xy=home+(fract((h.xy*span+gust.xy-home)/span)-.5)*span;
+    float mid=eyeTime.z+tall*.10;
+    float z=mid+(fract((h.z*tall-eyeTime.w*speed-mid)/tall)-.5)*tall;
+    vec3 p=vec3(xy,z);
+    float dist=length(p-eyeTime.xyz);
+    vec4 base=field(xy);
+    if(dist<(motion.w==1.0?1.0:.45) || z<max(base.y,base.x))return;
+    float n=textureLod(sampler2D(sheets,airRepeat),(xy-gust.xy*1.7)*.019,0.0).b;
+    if(h2.y>.35+.65*smoothstep(.30,.66,n+.1*(h2.z-.5)))return;
+    vec3 velocity=vec3(gust.zw*(.8+.4*h2.x),-speed);
+    float many=layer==0u?.55:layer<10u?1.0:2.6;
+    float fade=(layer==0u?smoothstep(.45,1.6,dist):layer<10u?smoothstep(1.2,4.0,dist):smoothstep(7.0,16.0,dist))*exp(-dist*.022);
+    stroke(p,velocity,(.0006+.0006*h2.x*h2.x)*(layer<10u?1.0:1.9),layer==0u?.0143:.0238,many*fade*6.8);
+}
+@end
+
+@vs spray_vs
+@include_block air
+@include_block pond_common
+layout(location=0) in vec4 originKind;
+layout(location=1) in vec4 attributes;
+layout(location=2) in vec4 goFloor;
+layout(binding=13) uniform texture2D puddleMap;
+layout(binding=3) uniform sampler airRepeat;
+out vec2 fogUV;
+void main(){
+    across=quadCorner();
+    fogUV=vec2(0);
+    lighting=vec3(0);
+    gl_Position=vec4(2,2,2,1);
+    vec3 p=originKind.xyz;
+    float kind=originKind.w,seed=attributes.w;
+    float t=eyeTime.w;
+    float dist=length(p-eyeTime.xyz);
+    if(dist<.2)return;
+    if(kind<1.5){
+        float size=attributes.z,opacity=attributes.y,k=attributes.x;
+        if(kind<.5){
+            float age=t-k;
+            k=age/1.25;
+            if(k>=1.0 || k<0.0)return;
+            p+=goFloor.xyz*(1.0-exp(-2.2*age))/2.2+vec3(gust.zw*.5*age,-.35*age*age);
+            size=.09+1.10*sqrt(k);
+        }
+        if(inside(p))return;
+        vec4 c=project(p);
+        if(c.w<.45)return;
+        float angle=seed*6.28+k*.8;
+        vec2 r=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*across;
+        c.xy+=r*size*vec2(camRight.w,camFront.w);
+        gl_Position=c;
+        fogUV=vec2(2.0+seed,t);
+        lighting=(airLight(p)+vec3(.028,.035,.045))*opacity*pow(1.0-k,1.5)*smoothstep(0.0,.09,k)
+                *smoothstep(.45,2.2,dist)*exp(-dist*.018);
+        return;
+    }
+    if(kind<2.5){
+        float age=attributes.x;
+        if(age<0.0){
+            float rope=attributes.y>5.0?.012*attributes.y*(1.0+.3*sin(t*31.0+seed*60.0)):.006+.012*attributes.z*attributes.z;
+            stroke(p-vec3(0,0,rope),vec3(motion.yz,-rope*60.0),.00175,1.0/60.0,4.0*exp(-dist*.06));
+        }else{
+            vec2 drift=vec2(seed-.5,.3*seed-.15)+gust.zw*.11;
+            p+=vec3(drift*age,-4.905*age*age);
+            stroke(p,vec3(drift,-9.81*age),.0018+.0006*seed,1.0/60.0,5.0*exp(-dist*.06));
+        }
+        return;
+    }
+    float age=t-attributes.x;
+    float speed=min(22.0,attributes.y);
+    bool foot=kind>3.5;
+    vec3 h=noise3(uint(1048576.0*seed));
+    vec4 land=field(p.xy);
+    Puddles poolUV=puddles(p.xy);
+    float low=mix(textureLod(sampler2D(puddleMap,airRepeat),poolUV.a,0.0).r,
+                  textureLod(sampler2D(puddleMap,airRepeat),poolUV.b,0.0).r,poolUV.mix_);
+    float pool=smoothstep(-.65,.6,poolLevel(low,.42,land.z>.35,false,0.0)+gutterAt(land.z));
+    if(seed>.18+.82*pool)return;
+    vec2 dir=normalize(goFloor.xy+.0001),side=vec2(dir.y,-dir.x);
+    vec3 go;
+    if(foot){
+        vec2 outDir=vec2(cos(6.28*h.x),sin(6.28*h.x));
+        go=vec3(outDir*(.35+.9*h.y)+dir*.35,(.45+1.15*h.z*h.z)*(.6+.7*pool));
+        p+=vec3(outDir*.06,.004);
+    }else if(pool>.5 && h.x<.72){
+        vec2 outDir=side*(seed<.5?-1.0:1.0);
+        go=vec3(outDir*speed*(.16+.34*h.y)+dir*speed*(.1+.25*h.z),speed*(.07+.17*h.y*(.4+.6*h.z))+.3);
+        p+=vec3(outDir*.10,.02);
+    }else{
+        float a=.25+h.y;
+        go=vec3(dir*speed*.45*(1.0-cos(a))-dir*.4+side*(h.x-.5)*(.8+.05*speed),speed*.33*sin(a));
+        p+=vec3(-dir*.31*sin(a),.31*(1.0-cos(a))+.01);
+    }
+    float drag=exp(-1.4*age);
+    p+=go*(1.0-drag)/1.4-vec3(0,0,4.905*age*age*(1.0-.3*age));
+    if(p.z<goFloor.w-.02)return;
+    stroke(p,go*drag-vec3(0,0,9.81*age),.001+.0016*h.z,.009,(4.0+6.0*h.x)*exp(-dist*.03));
 }
 @end
 @fs rain_fs
 in vec2 across;
 in vec3 lighting;
+in vec2 fogUV;
+layout(binding=9) uniform texture2D steamNoise;
+layout(binding=1) uniform sampler cloudRepeat;
 out vec4 color;
 void main(){
-    float falloff=(1.0-across.x*across.x)*(1.0-across.y*across.y);
-    if(lighting.r<0.0) color=vec4(-lighting*.022*exp(-dot(across,across)*6.0),1);
-    else color=vec4(lighting*falloff,1);
+    if(fogUV.x<0.0){
+        float x=across.x,y=across.y*.5+.5;
+        float k;
+        if(fogUV.x> -1.5){
+            vec2 glint=across-vec2(.25,.35);
+            k=(1.0-smoothstep(.55,1.0,dot(across,across)))*(.85+2.6*exp(-9.0*dot(glint,glint)));
+        }else if(fogUV.x> -2.5){
+            vec2 lip=vec2(x,(y-.70)/.3);
+            float a=atan(lip.y,x+.00001);
+            float broken=.55+.45*sin(a*3.0+fogUV.y)*sin(a*5.0+fogUV.y*1.9);
+            float r=length(lip),line=(r-.86)/max(.13,fwidth(r));
+            k=exp(-line*line)*(.12+1.35*broken*broken)+.10*(1.0-smoothstep(.5,.82,abs(x)));
+        }else if(fogUV.x> -3.5){
+            float a=x/(1.0-.7*smoothstep(0.0,.7,y)+.10*sin(y*14.0+fogUV.y));
+            k=max(0.0,1.0-a*a)*(1.0-.8*y);
+        }else{
+            float a=atan(across.y,x+.00001);
+            k=pow(.5+.5*sin(a*7.0+fogUV.y+sin(a*2.0)),3.0)*(1.0-smoothstep(.34,1.0,length(across)));
+        }
+        color=vec4(lighting*k,1);
+    }else if(fogUV.x>0.0){
+        float body=max(0.0,1.0-dot(across,across));
+        bool low=fogUV.x<2.0;
+        vec2 uv=across*(low?vec2(.42,.13):vec2(.17))+fogUV.x*vec2(7.3,3.9);
+        float n=textureLod(sampler2D(steamNoise,cloudRepeat),uv+vec2(.02,-.07)*fogUV.y,0.0).b;
+        float m=textureLod(sampler2D(steamNoise,cloudRepeat),uv*2.3+vec2(-.03,-.07)*fogUV.y+n*.12,0.0).b;
+        float k=body*body*smoothstep(.30,.74,n*.62+m*.38+.22*body);
+        if(low)k*=smoothstep(-.32,.1,across.y)*exp(-max(.0,across.y)*1.5);
+        color=vec4(lighting*k,1);
+    }else if(lighting.r<0.0) color=vec4(-lighting*.022*exp(-dot(across,across)*6.0),1);
+    else color=vec4(lighting*(1.0-across.x*across.x)*(1.0-across.y*across.y),1);
 }
 @end
 @program rain rain_vs rain_fs
+@program spray spray_vs rain_fs
 
 // Each reduction acts as a low-pass filter. Sampling a few scales in the
 // final pass yields both the hard neon core and soft halation in wet air.
@@ -645,6 +946,8 @@ void main(){
     else if(kind==5){
         vec3 r=reflect(-v, n);
         vec3 sky=skyTone(textureLod(sampler2D(horizon,linearSampler),skyUV(r),0.0).rgb);
+        if(forwardCar.w>.5 && flags.z>0.0 && distance(blockEye.xyz,world)<48.0)
+            sky=localReflection(world,r,.045,sky);
         c=(sky+.003)*(.13+.87*pow(1.0-nv,4.0));
     } else {
         if(kind==1 && tex.a<.5)discard;
@@ -654,6 +957,11 @@ void main(){
         float grain=clamp(1.0+dot(bump,vec2(.62,.8)),.45,1.55);
         float fresnel=pow(1.0-nv,4.0);
         vec3 env=vec3(.012,.019,.026)+lit*.15;
+        if(forwardCar.w>.5 && flags.z>0.0 && distance(blockEye.xyz,world)<28.0 &&
+           (roughness.z>.5 || (rough<.24 && fresnel>.08))){
+            vec3 ray=reflect(-v,normalize(n+vec3(bump*.03,0)));
+            env=mix(env,min(vec3(3),localReflection(world,ray,rough,env)),.60);
+        }
         c=base*grain*(lit+vec3(.003,.005,.008))+
           env*(.055+fresnel+.25*roughness.z)*(1.0-rough*.73);
         c+=base*info.x;

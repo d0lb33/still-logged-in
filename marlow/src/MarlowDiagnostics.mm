@@ -12,7 +12,7 @@ namespace {
 NSString *const header =
     @"seconds,fps,gpu_ms,resolution_percent,heat,late_frames,event,frame_ms,p90_frame_ms,max_frame_ms,"
      "gpu_samples,gpu_errors,metal_mb,footprint_mb,thermal_state,battery_percent,charging,low_power,"
-     "brightness_percent,width,height,mode,speed_kmh,street,blocks,device,ios,build\n";
+     "brightness_percent,width,height,mode,speed_kmh,street,blocks,device,ios,build,graphics\n";
 
 struct Measurements {
     double fps=0, mean=0, p90=0, peak=0, gpu=0;
@@ -212,11 +212,11 @@ void record(NSString *event, const Measurements *sample=nullptr) {
                      phone.batteryState==UIDeviceBatteryStateUnplugged ? @"0":@"1";
     NSString *mode=state.mapOpen ? @"map":!state.driving ? @"walk":state.view==1 ? @"cabin":state.view==2 ? @"hood":@"chase";
     NSString *line=[NSString stringWithFormat:
-        @"%.3f,%@,%@,%d,%@,%d,%@,%@,%.1f,%@,%@,%@,%@,%d,%.0f,%d,%d,%@,%.1f,%@,%d,%@\n",
+        @"%.3f,%@,%@,%d,%@,%d,%@,%@,%.1f,%@,%@,%@,%@,%d,%.0f,%d,%d,%@,%.1f,%@,%d,%@,%@\n",
         CACurrentMediaTime()-began,fps,gpu,percent,heat,meter.late,event,metrics,metal,footprintMB(),thermal,
         level<0 ? @"":[NSString stringWithFormat:@"%.0f",level*100],charge,int(process.lowPowerModeEnabled),
         screen.brightness*100,w,h,mode,state.speedKmh,quoted([NSString stringWithUTF8String:state.street]),
-        blocks::resident(),deviceInfo];
+        blocks::resident(),deviceInfo,street::isUltra()?@"Ultra":@"Balanced"];
     append(file,line);
 }
 
