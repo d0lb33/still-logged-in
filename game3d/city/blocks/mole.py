@@ -116,11 +116,11 @@ STEPS1, STEPS2 = 30.0, 100.0                                # two ways down to t
 wide = 1.35
 STEP_A = [(W1, STEPS1), (W2, 60.0)]
 for l, t in STEP_A:
-    parapet(l, 0.0, t - wide / 2); parapet(l, t + wide / 2, l.length)
+    parapet(l, 0.0, t - wide / 2); parapet(l, t + wide / 2, l.length - (0.30 if l is W1 else 0))
 
 
-for l, t in ((W1, W1.length - 0.12), (W2, 0.12)):            # the wall ends in a pier either side of the way out
-    pier(l, t, 1.22, 0.84)
+pier(W2, 0.12, 1.22, 0.84)                                  # the wall ends in a pier; on the south side one big corner pier takes both walls
+pier(SOUTH, 0.10, 1.50, 1.04, 0.52)
 
 
 def water_steps(k, n=11, w=1.35, rise=0.185, run=0.30):
@@ -316,7 +316,7 @@ with at(262.6, 39.4, G, -116.1):
 # ---------------------------------------------------------------- the mole: walls, rail, lamps
 s = Kit(2)
 g0, g1 = 1.4, 2.12                                          # the gate piers stand on the edges just off the shore
-parapet(SOUTH, 0.0, SOUTH.length, 1.12, 0.55, 1.5)
+parapet(SOUTH, 0.35, SOUTH.length, 1.12, 0.55, 1.5)
 END = 0.60 * ARC.length
 parapet(ARC, 0.0, END, 1.12, 0.55, 1.5)
 coping(s, ARC, G + 0.15, 0.48, 0.30, 1.4, t0=END, t1=ARC.length)
@@ -581,6 +581,7 @@ shot("shelter", (239.0, 5.0, 1.76), (244.6, 4.0, 1.6), 22)
 shot("tea", (273.6, 65.4, 1.76), (279.6, 62.8, 1.7), 24)
 shot("steps", (300.0, 8.2, 1.76), (277, 13.0, -0.8), 24)
 shot("gate", (251.4, 18.6, 1.76), (258.5, 15.0, 1.7), 24)
+shot("corner", (252.0, 15.6, 1.76), (256.2, 13.0, 1.0), 26)
 shot("rocks", (318, 1.0, 1.9), (300, -4.6, -1.2), 24)
 shot("lamp", (327.5, 14.0, 16), (327.5, 3.5, 17.6), 28)
 shot("sea", (318, -30, 2.0), (312, 6, 5), 24)

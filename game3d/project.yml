@@ -55,3 +55,35 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  # Step 1 of SLICE.md: the sound-only test, an app of its own to hand to people.
+  Voicemail:
+    type: application
+    platform: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stillloggedin.voicemail
+        PRODUCT_NAME: Voicemail
+        CURRENT_PROJECT_VERSION: "1"
+    sources:
+      - path: listen
+        includes: ["*.swift"]
+      - path: listen/sound
+        type: folder
+        buildPhase: resources
+      - path: build/listen/audio
+        type: folder
+        buildPhase: resources
+      - App/Media.xcassets
+    info:
+      path: build/Voicemail.plist
+      properties:
+        CFBundleDisplayName: Voicemail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: "" }
+        UIStatusBarHidden: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        UIRequiredDeviceCapabilities: [arm64]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

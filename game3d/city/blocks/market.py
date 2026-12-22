@@ -17,8 +17,7 @@ b = block("market")
 R = random.Random(31)
 setts, slabs = bpy.data.materials["Street setts"], bpy.data.materials["Paving"]
 F.BOOK["Street setts"] = lambda n: setts
-F.BOOK["Paving"] = lambda n: slabs
-F.BOOK["Market floor"] = lambda n: mat(n, "concrete_floor_worn_001", 2.8, (0.052, 0.051, 0.048), (0.04, 0.5), normal=1.0, coat=0.75, mirror=0.55, dirt=0.4, stain=0.65, stain_scale=0.45)
+F.BOOK["Paving"] = lambda n: slabs                          # flags in the hall too: only the road materials are wet and mirror in the game
 PIC = mat("Quay pictures", image=ROOT / "art/city_market.png", rough=0.62, coat=0.15, cutout=True, dirt=0.25, stain=0.2, stain_scale=1.5)
 sea_materials(); use_("steel", "art")
 IRON = "Hull green"                                       # the hall's castings: harbour green over rust
@@ -50,7 +49,7 @@ flat("Street setts", [(150, QS + 0.4), (W1 - 0.4, QS + 0.4), (W1 - 0.4, land(W1)
 for i in range(5):
     a, c = hx0 + (hx1 - hx0) * i / 5, hx0 + (hx1 - hx0) * (i + 1) / 5
     flat("Street setts", [(a, QS + 0.4), (c, QS + 0.4), (c, hs), (a, hs)]); flat("Street setts", [(a, hn), (c, hn), (c, -27.75), (a, -27.75)])
-    flat("Market floor", [(a, hs + 0.22), (c, hs + 0.22), (c, YC - 0.17), (a, YC - 0.17)]); flat("Market floor", [(a, YC + 0.17), (c, YC + 0.17), (c, hn - 0.22), (a, hn - 0.22)])
+    flat("Paving", [(a, hs + 0.22), (c, hs + 0.22), (c, YC - 0.17), (a, YC - 0.17)]); flat("Paving", [(a, YC + 0.17), (c, YC + 0.17), (c, hn - 0.22), (a, hn - 0.22)])
 for y in (hs, hn - 0.22):                                  # a granite edge round the hall
     x = hx0
     while x < hx1 - 0.05:
@@ -262,7 +261,7 @@ for i in range(12):
         on = i in LIT and not (i == 8 and q > 0.9)
         s.tube("Street cold tube" if on else "Lamp opal dead", [(x - 0.74, YC + q, 3.925), (x + 0.74, YC + q, 3.925)], 0.018, 6, caps=True)
     if i in LIT:
-        light("area", (x, YC + 0.9, G + 3.88), (0.72, 0.90, 1.0), 1150 if i != 8 else 600, "night", 1.45, (x, YC + 0.9, 0), size_y=0.16, name="Cold tube")
+        light("area", (x, YC + 0.9, G + 3.88), (0.72, 0.90, 1.0), 950 if i != 8 else 500, "night", 1.45, (x, YC + 0.9, 0), size_y=0.16, name="Cold tube")
 sound("quay tube", (cols[8] + 2.5, YC + 0.9, 4.0), "loop_dying_lamp", 0.5)
 
 # ---------------------------------------------------------------- what the market leaves standing

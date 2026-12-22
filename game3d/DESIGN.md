@@ -4,6 +4,8 @@ iPhone only. Swift, SwiftUI and our own Metal engine, grown from `benchmark/`. N
 
 **The promise.** You are Jules. You read your dead sister's messages, then you have to walk to the places in them, in the dark, with a phone torch. L.A. Noire's patience, a horror game's nerves, no monsters. The fear is that somebody you love did this and that the building remembers it.
 
+> **The story is now `STORY.md`, and the first fifteen minutes are `SLICE.md`** (22 December 2026). Where the story parts below disagree with them, they win: one phone, and the kitchen comes last. Work on the slice goes in the order `SLICE.md` gives. Step 1, the sound-only test, is the `Voicemail` app: `listen/`, `tools/audio/listen.py`, `tools/voicemail.sh`. Its recording is the real two-hour file the game will use. Spoken lines are subtitles for now.
+
 ## Tone rules
 - Quiet dread. Never gore, never a body, never a jump scare that lies. Every sound has a cause you can find.
 - No one speaks for Jules. Thoughts are one short line at the bottom of the picture, first person, dry, in the voice of `src/story`.
