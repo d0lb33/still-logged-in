@@ -74,3 +74,9 @@ Use a recent Node release and npm. Development was tested with Node 26.7, npm 11
 | playtests | [Round 1](playtests/01/Blind%20playtest.html), [round 2](playtests/02/Blind%20comparison.html) and [comparison of all three rounds](playtests/03/Blind%20comparison.html). Story details are collapsed in each report. Raw play diaries contain spoilers. [Short-story playtests](playtests/04/Shorts.md) cover the two new episodes |
 
 The engine uses episode data. Some guide text, reconstruction scenes and the title treatment are specific to the Marlow story. Storybook.md and the Maya study directory are preproduction experiments.
+
+## License
+
+- **The engine is free to use.** The renderer, driving, traffic, rain, sound engine and build tools are under the MIT License. [LICENSE-ENGINE.md](LICENSE-ENGINE.md) lists exactly which files.
+- **The game is not.** You may read it, and build and play it yourself. You may not redistribute it or reuse its story, characters, art, voices, music or sounds. See [LICENSE](LICENSE).
+- Some parts come from other people and keep their own licenses. See [THIRD-PARTY.md](THIRD-PARTY.md).

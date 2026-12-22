@@ -1,0 +1,56 @@
+STILL LOGGED IN: LICENSE
+
+Copyright (c) 2026 d0lb33. All rights reserved, except as stated below.
+
+This repository holds two things under two different licenses.
+
+
+1. THE ENGINE: MIT LICENSE
+
+The files listed in LICENSE-ENGINE.md are free software under the MIT License
+printed there. Use them in your own projects, commercial ones included.
+
+
+2. THE GAME: ALL RIGHTS RESERVED
+
+Everything not listed in LICENSE-ENGINE.md is "the Game". That includes the
+stories, characters, names, dialogue and other writing; the models, scenes,
+city, textures, pictures and films; the voices, music and sounds; the scripts
+that make any of these; the game code that is not listed; and every built copy
+of the game, such as an app or IPA file.
+
+You may:
+
+  a. read the Game's files in this repository;
+  b. download them, and build and run the Game on your own devices, for your
+     own personal and non-commercial use.
+
+You may not, without written permission from the copyright holder:
+
+  a. redistribute, publish, upload, mirror, sell, rent, sublicense or otherwise
+     share the Game or any part of it, changed or unchanged, built or as
+     source, free or paid;
+  b. put the Game or any part of it in an app store, website, download page or
+     other product;
+  c. make and share games, videos made from extracted assets, or other works
+     that use the Game's stories, characters, art, voices, music or sounds;
+  d. remove or change these notices.
+
+Nothing here limits rights the law gives you that a license cannot take away,
+or the rights GitHub's Terms of Service give its users to view and fork a
+public repository on GitHub.
+
+These permissions end if you break these terms.
+
+
+3. OTHER PEOPLE'S WORK
+
+Some parts come from others and keep their own licenses. See THIRD-PARTY.md.
+Nothing here changes those licenses or claims those parts.
+
+
+4. NO WARRANTY
+
+THE GAME IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+TO THE EXTENT THE LAW ALLOWS, THE COPYRIGHT HOLDER IS NOT LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE GAME OR ITS USE.
