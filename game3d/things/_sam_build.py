@@ -256,15 +256,18 @@ def build(pose):
     hm = {}
     for a in ("col", "rgh"): m = bpy.data.materials.new("E" + a); m.use_nodes = True; t = m.node_tree; t.nodes.clear(); v, e, u = t.nodes.new("ShaderNodeVertexColor"), t.nodes.new("ShaderNodeEmission"), t.nodes.new("ShaderNodeOutputMaterial"); v.layer_name = a; t.links.new(v.outputs[0], e.inputs[0]); t.links.new(e.outputs[0], u.inputs[0]); hm[a] = m
     for o in lows.values(): o.data.materials.clear(); o.data.materials.append(lm); o.hide_render = True
-    while True:                                                # the machine's one turn at the light oven
-        try: os.mkdir(ROOT / "build/.bake"); break
-        except FileExistsError: time.sleep(0.4)
+    oven = None
+    while oven is None:                                        # one of the machine's four turns at the light oven, as in tools/turn.sh
+        for i in range(1, 5):
+            try: os.mkdir(ROOT / f"build/.bake-{i}"); oven = ROOT / f"build/.bake-{i}"; break
+            except FileExistsError: pass
+        else: time.sleep(0.5)
     try:
         for k, v in O.items():
             hi = mesh("hi " + k, *v[:4]); hi.data.materials.append(hm["col"]); lo = lows[k]; lo.hide_render = False; bpy.ops.object.select_all(action="DESELECT"); hi.select_set(True); lo.select_set(True); C.view_layer.objects.active = lo; bk.cage_extrusion, bk.max_ray_distance = (0.010, 0.022) if k in ("head", "jacket", "jeans") else (0.006, 0.014)
             for a, kind in (("col", "EMIT"), ("rgh", "EMIT"), ("nrm", "NORMAL")): tx.image = img[a]; hi.data.materials[0] = hm.get(a, hm["col"]); bpy.ops.object.bake(type=kind, use_clear=False, margin=5, use_selected_to_active=True, cage_extrusion=bk.cage_extrusion, max_ray_distance=bk.max_ray_distance)
             bpy.data.objects.remove(hi); lo.hide_render = True
-    finally: os.rmdir(ROOT / "build/.bake")
+    finally: os.rmdir(oven)
     A = {}
     for k, i in img.items(): b = np.empty(SIZE * SIZE * 4, np.float32); i.pixels.foreach_get(b); A[k] = b.reshape(SIZE, SIZE, 4)
     A["col"][..., :3] = np.where(A["col"][..., :3] <= 0.0031308, A["col"][..., :3] * 12.92, 1.055 * np.clip(A["col"][..., :3], 0.0031308, 1) ** (1 / 2.4) - 0.055)

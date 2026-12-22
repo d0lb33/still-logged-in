@@ -4,9 +4,11 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.spatial import Delaunay
 
-from _sam_rig import REST, V, ramp, unit
+import _sam_rig as S
+from _sam_rig import V, ramp, unit
 
-HPS = 1.527                                                # height of the point where the shoulder seam meets the neck, on him
+REST = {k: q / S.K for k, q in S.REST.items()}              # everybody is hung as if he were Sam's size, and then made his own
+HPS = 1.527 + (REST["shoulderL"][2] - 1.335 * 1.065)     # height of the point where the shoulder seam meets the neck, on him
 
 
 def bez(*p, n=60):
@@ -166,7 +168,7 @@ def hang(c):
                 E = c.P[p]; io = {}
                 for e in ("inseam", "out"): l = E[e] * [1, 1]; o = np.argsort(l[:, 1]); io[e] = np.interp(vv, l[o, 1], np.abs(l[o, 0]) * 0 + (l[o, 0] if not back else -l[o, 0]) * s)
                 wid = io["out"] - io["inseam"]; f = np.clip((q - io["inseam"]) / wid, 0, 1); ph = np.pi * f; r = wid * 1.06 / np.pi; z = W + vv; cx = np.interp(z, [A[2], K[2], H[2]], [A[0], K[0], H[0]]); cy = np.interp(z, [A[2], K[2], H[2]], [A[1], K[1], H[1] + 0.005]); leg = np.stack([cx - s * r * np.cos(ph), cy + r * np.sin(ph) * (1 if back else -1), z], 1); hip = np.stack([X_ * s, Y_ + 0.012, z], 1); k = ramp(vv, -0.13, -0.27)[:, None]; X[m] = hip * (1 - k) + leg * k
-    return X
+    return X * S.K
 
 
 if __name__ == "__main__":

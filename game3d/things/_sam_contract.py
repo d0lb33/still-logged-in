@@ -49,4 +49,4 @@ for k in ("seat_a", "seat_b", "seat_c", "stand", "look"):
     q["eyes"] = r(S.eyes(J, R))
     for h in "RL": H = R["hand" + h] @ S.HANDREST[h]; q["hand_" + h] = r(m4(H, 0 * J["wrist" + h], J["wrist" + h])); ax = unit(J["wrist" + h] - J["elbow" + h]); cc, rr = cut(Q, F, J["wrist" + h] - ax * 0.012, ax, J["wrist" + h], 0.055); q["ring_" + h] = dict(centre=r(cc), axis=r(ax), points=r(rr))
     out["poses"][k] = q; print(k, "eyes", q["eyes"], "ring across", [np.ptp(np.array(q["ring_" + h]["points"]), axis=0).round(3).tolist() for h in "RL"])
-print("neck ring across", np.ptp(ring, axis=0).round(3), "lowest", (ring[:, 2] - S.EYES[2]).min().round(3)); (S.ROOT / "build/people/sam_body_contract.json").write_text(json.dumps(out, separators=(",", ":")).replace('"poses"', '\n"poses"').replace('"explain"', '\n"explain"'))
+print("neck ring across", np.ptp(ring, axis=0).round(3), "lowest", (ring[:, 2] - S.EYES[2]).min().round(3)); (S.ROOT / f"build/people/{S.WHO}_body_contract.json").write_text(json.dumps(out, separators=(",", ":")).replace('"poses"', '\n"poses"').replace('"explain"', '\n"explain"'))
