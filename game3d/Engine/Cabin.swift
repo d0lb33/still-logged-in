@@ -185,7 +185,7 @@ final class Cabin {
         } else { rest.speed = nil }
         rest.at = p
         turn("freshener", -rest.tree.x / deg, axis: V3(0, 1, 0)); turn("freshener", rest.tree.y / deg, axis: V3(1, 0, 0))
-        if !s.map { o["map"] = float4x4(diagonal: V4(0, 0, 0, 1)) }
+        if !s.map { for n in ["map", "belt.fr"] { o[n] = float4x4(diagonal: V4(0, 0, 0, 1)) } }          // somebody sits there: no map and torch under him, and he wears a belt of his own
         return o
     }
 

@@ -146,7 +146,7 @@ g = (soft + 0.78 * fil) * (1 - low_ * (1 - 0.70 * steps)) * (1 - 0.70 * np.exp(-
 g += 0.9 * np.exp(-((x / 0.10) ** 2 + (y / 0.13) ** 2)) * (1 - 0.55 * np.exp(-((x / 0.045) ** 2 + (y / 0.06) ** 2)))   # the bulb behind its little shield
 edge = np.clip(np.minimum((1 - np.abs(x)) * W / 2, (1 - np.abs(y)) * H / 2) / 9, 0, 1); g *= 0.25 + 0.75 * edge
 g *= 1 - 0.20 * np.clip(fbm(H, W, 40, 90), 0, 1.5) - 0.5 * (r.normal(size=(H, W)) > 3.2)
-hue = np.dstack([np.ones((H, W)), 0.80 + 0.20 * np.clip(g, 0, 1), 0.52 + 0.46 * np.clip(g, 0, 1)])
+hue = np.dstack([np.ones((H, W)), 0.66 + 0.20 * np.clip(g, 0, 1), 0.34 + 0.34 * np.clip(g, 0, 1)])      # an old halogen bulb
 lay("headlamp", 1060, 1470, Image.fromarray((srgb(np.clip(g, 0, 1)[..., None] * hue) * 255 + 0.5).astype(np.uint8)))
 W, H = 1030, 220                                                              # road film: thrown up behind a wheel (left), thinner as it goes back, thick along the foot
 yy, xx = np.mgrid[0:H, 0:W]; x, y = xx / (W - 1), 1 - yy / (H - 1)
