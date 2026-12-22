@@ -91,18 +91,18 @@ final class Pane {
 
     private func rain(_ dt: Float, _ hits: Float) {
         let area = size.x * size.y * 1e-6
-        debt += P2(2300, 340) * area * hits * dt
+        debt += P2(900, 270) * area * hits * dt
         debt = simd_min(debt, P2(1400, 400))
         while debt.x > 1 {
             debt.x -= 1
             let p = P2(unit() * size.x, unit() * size.y), a = unit()
-            if on(p) { splats.append(Splat(at: p, to: p, r: 0.35 + 0.75 * a * a, kind: 0, seed: unit())) }
+            if on(p) { splats.append(Splat(at: p, to: p, r: 0.45 + 0.85 * a * a, kind: 0, seed: unit())) }
         }
         while debt.y > 1 {
             debt.y -= 1
             let p = P2(unit() * size.x, unit() * size.y)
             guard on(p) else { continue }
-            land(p, min(5, 1.15 - 0.95 * log(max(1e-4, unit()))))
+            land(p, min(5.2, 1.45 - 1.10 * log(max(1e-4, unit()))))
         }
     }
     private func land(_ p: P2, _ r: Float) {
@@ -305,7 +305,7 @@ final class Glass {
 
     private final class Wet {                                  // a pane and its pictures
         let pane: Pane, per: Float
-        var fine: MTLTexture!, look: MTLTexture!, beads: [MTLBuffer] = [], fresh = true, lost: Float = 0
+        var fine: MTLTexture!, look: MTLTexture!, beads: [MTLBuffer] = [], fresh = true, lost: Float = 0, owed: Float = 0, seen = true
         init(_ p: Pane, _ d: MTLDevice, _ texels: Float) {
             (pane, per) = (p, texels)
             size(d, 1)
@@ -537,16 +537,21 @@ final class Glass {
                     let m = me.pose[r.node] ?? matrix_identity_float4x4
                     q.blades[k].heel = q.flat((m * V4(r.heel, 1)).xyz); q.blades[k].tip = q.flat((m * V4(r.tip, 1)).xyz)
                 } }
-                if dt > 0 {
-                    let steps = min(14, max(1, Int((dt * 28).rounded(.up))))
-                    for _ in 0..<steps { q.step(dt / Float(steps), pull: SIMD2(simd_dot(pull, q.u), simd_dot(pull, q.v)), wind: wind, hits: hits) }
-                    q.wipe(dt, hits: hits)
+                // what nobody looks at goes on in larger strides
+                w.owed += dt
+                let due = i == 0 || w.seen ? w.owed : w.owed > 0.12 ? w.owed : 0
+                if due > 0 {
+                    w.owed = 0
+                    let steps = min(14, max(1, Int((due * 28).rounded(.down))))
+                    for _ in 0..<steps { q.step(due / Float(steps), pull: SIMD2(simd_dot(pull, q.u), simd_dot(pull, q.v)), wind: wind, hits: hits) }
+                    q.wipe(due, hits: hits)
                 }
                 if q.splats.count > 4000 { q.splats.removeFirst(q.splats.count - 4000) }
-                if !Renderer.outside(q.lo, q.hi, view * me.m * (me.pose[me.room.nodeNames[q.node]] ?? matrix_identity_float4x4)) { draw.append(w) } else { q.wipes.removeAll() }
+                if !Renderer.outside(q.lo, q.hi, view * me.m * (me.pose[me.room.nodeNames[q.node]] ?? matrix_identity_float4x4)) { draw.append(w); w.seen = true } else { q.wipes.removeAll(); w.seen = false }
             }
         } else { still = true }
-        if dt > 0 { any.pane.step(min(dt, 1 / 15), pull: SIMD2(0, -9.2), wind: .zero, hits: 0.25 * rain) }
+        any.owed += dt
+        if any.owed > 1 / 32 { any.pane.step(min(any.owed, 1 / 15), pull: SIMD2(0, -9.2), wind: .zero, hits: 0.25 * rain); any.owed = 0 }
         count_ += 1
         draw.append(any)
         for (i, w) in draw.enumerated() where w === car.first || w.fresh || (count_ + i) % (ease > 0 ? 2 : 1) == 0 && (w !== any || others) { paint(c, w, w === car.first ? dt : dt * (ease > 0 ? 2 : 1)) }
@@ -653,6 +658,13 @@ final class Glass {
         q.splats.removeAll(keepingCapacity: true); q.wipes.removeAll(keepingCapacity: true)
     }
 
+    /// The same for a room's rained-on windows (glassWetFragment): the endless sheet, and the last picture to look at through the drops.
+    func room(_ e: MTLRenderCommandEncoder) {
+        var ok = V4(scene != nil && known > 1 ? 1 : 0, 0, 0, 0)
+        e.setFragmentBytes(&ok, length: 16, index: 9)
+        e.setFragmentTexture(sheet, index: 38)
+        e.setFragmentTexture(scene ?? sheet, index: 39)
+    }
     /// Textures 32...37 the car's sheets, 38 everybody's, 39 the scene, 40 grime.
     func bind(_ e: MTLRenderCommandEncoder) {
         for i in 0..<Self.most { e.setFragmentTexture(i < car.count ? car[i].look : blank, index: 32 + i) }

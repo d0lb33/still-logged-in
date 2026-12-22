@@ -12,7 +12,14 @@ extension Tour {
             try? FileManager.default.createDirectory(at: Slice.file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? JSONEncoder().encode(s).write(to: Slice.file)
         }
-        stage.startSlice()
+        if from == "visit" {                                                       // from "Explore the city", through the doors and out again
+            stage.enterCity()
+            while stage.city == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            stage.city!.roam.stand(SIMD2(0, -2.6), facing: 0)
+            for _ in 0..<30 { stage.city?.update(1 / 30, Thumbs(), stage.game!.settings); await Task.yield() }
+            print("doors:", stage.city!.door)
+            stage.enterMarlow()
+        } else { stage.startSlice() }
         guard let s = stage.slice, let g = stage.game else { print("no story"); exit(1) }
         game = g
         g.settings.sound = false
@@ -54,13 +61,20 @@ extension Tour {
         }
         func spot(_ n: String) -> SIMD2<Float>? { g.world.places[g.room]?.meta.spots[n].map { SIMD2($0.at.x, $0.at.y) } }
 
+        if s.visiting {
+            await until("the lobby", 20) { s.inRooms && !s.black && !g.hud.loading }; await pass(2); await snap("visit"); print("inside:", g.room, g.at)
+            _ = await walk(to: SIMD2(0, 5)); g.yaw += 1.2; await pass(1); await snap("visit lobby"); _ = await walk(to: SIMD2(0, 1.4))
+            if let l = g.world.leaves.values.filter({ $0.use == "door.front" && $0.place == "lobby" }).first ?? g.world.leaves.values.first(where: { $0.use == "door.front" }) { g.use(l); await pass(3); g.use(l); await pass(2) }
+            _ = await walk(to: SIMD2(0, -1.6), most: 12)
+            print("out:", await until("the city again", 40) { stage.act == .city && stage.city != nil && !s.black }, stage.city?.roam.at ?? .zero); let shut = clock; await until("light outside", 60) { (stage.city?.roam.black ?? 1) < 0.1 }; print("dark for", clock - shut); await pass(1); await snap("out again")
+            print("saved a story:", Slice.started); exit(0)
+        }
         if s.s.beat == .car {
             await until("the city opens", 5) { stage.city != nil }
             await until("light", 40) { !s.black }
             await pass(1.4); await snap("declined"); await pass(3); await snap("car")
             s.call(); await until("ringing", 9) { s.line == .calling }; await pass(6); await snap("first call")
-            await until("it rang", 60) { s.s.rang }; await pass(3)
-            s.wind(); await pass(1); s.call(); await pass(6.5); await snap("second call")
+            await until("heard inside", 30) { s.window }; await pass(1); await snap("heard inside"); s.wind()
             await until("declined", 30) { s.s.declined }; await snap("declined again")
             await until("the key", 30) { s.s.said.contains("j.key") }; await pass(1)
             stage.city!.roam.getOut(); await pass(3); await snap("out of the car")
@@ -72,8 +86,8 @@ extension Tour {
             s.goInside()
         }
         if s.s.beat == .marlow, !s.s.dark {
-            await until("the street room", 6) { s.inRooms && !s.black && !g.hud.loading }; await pass(1); await snap("at the glass")
-            if let l = g.world.leaves.values.filter({ $0.use == "door.front" }).min(by: { $0.info.name < $1.info.name }) { g.use(l); await pass(4); await snap("it sticks"); g.use(l); await pass(2) } else { print("! no front door") }
+            await until("the lobby", 20) { s.inRooms && !s.black && !g.hud.loading }; await pass(1); await snap("inside")
+            print("inside:", g.room, g.at)
             _ = await walk(to: SIMD2(0.4, 2.2)); await snap("lobby")
             await pass(7); await snap("lobby hello"); await pass(5)
             s.call(); await pass(6); await snap("following the ring")

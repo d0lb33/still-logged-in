@@ -29,6 +29,34 @@ final class Roam {
     private static let arm: Float = 2.7, me2 = 1                       // how far back the eye is; which figure stands in for Jules
     private var arm: Float = 2.7, front: Float = 0, walked: Float = 0, rest: Float = 1
 
+    // a story in the car and on the pavement
+    /// Only ever through Jules's own eyes.
+    var own = false { didSet { if own { shoulder = false; if rig.view == .chase { rig.view = .cabin } } } }
+    /// Parked, with the engine and the lamps off.
+    private(set) var cold = false
+    /// Somebody made for the part. The head turns by itself; jaw is how far the mouth is open.
+    struct Cast: Equatable { var thing: String, at = V3(), facing: Float = 0, yaw: Float = 0, pitch: Float = 0, jaw: Float = 0, round: Float = 0 }
+    var passenger: Cast? { didSet { if passenger == nil { city.beside = nil } else if city.beside == nil { city.beside = Self.sam } } }
+    /// Sam's own face, opened ahead of time and away from the picture. It is kept: it takes a while and the story comes back to it.
+    private static var sam: FaceModel?, opening = false
+    func openSam(_ folder: URL) {
+        guard Self.sam == nil, !Self.opening, FileManager.default.fileExists(atPath: folder.appendingPathComponent("face.json").path) else { return }
+        Self.opening = true
+        let r = renderer
+        Task { [weak self] in
+            let f = await Task.detached(priority: .utility) { try? FaceModel(folder: folder, device: r.device, queue: r.queue, library: r.library) }.value
+            Self.sam = f; Self.opening = false
+            if let self, self.passenger != nil { self.city.beside = f }
+        }
+    }
+    static func forgetSam() { sam = nil }
+    var bystander: Cast?
+    /// 0...1: the lamp in the roof of the car; the driver's window wound down.
+    var lamp: Float = 0, window: Float = 0, lampGoal: Float = 0, windowGoal: Float = 0
+    var look2: P2 { rig.look }
+    func height(at p: V3) -> Float { ground.height(P2(p.x, p.y)) }
+    static let cast = ["sam_seat", "sam_stand", "sam_look"]
+
     // from one to the other
     private struct Lens { var eye = V3(), yaw: Float = 0, pitch: Float = 0, roll: Float = 0, fov: Float = 60 }
     private var from = Lens(), blend: Float = 1, door: Float = 0, key: Float = 9
@@ -39,7 +67,10 @@ final class Roam {
     private var voice: CarVoice?, others: PassingCars?, bed = "", spoken: [String: V3] = [:], hornHeld = false
     var horn: Bool { get { hornHeld } set { hornHeld = newValue && way == .driving; voice?.horn = hornHeld } }
 
-    private var blade: Float = 0, bladeAt: Float = -9, wiping = false
+    /// How the wipers go. By themselves they follow the rain and the speed.
+    enum Wipers { case off, auto, slow, normal, fast }
+    var wipers = Wipers.auto
+    private var blade: Float = 0, stroke: Float = 0, rested: Float = 9, brisk = Wipers.slow
     private var touches: [V4] = [], drip: Float = 0, sprayDebt = [Float](repeating: 0, count: 4)
     private let loose: Loose
     private var solids: [Solid] = [], movers: [Car.Mover] = []
@@ -59,7 +90,7 @@ final class Roam {
         car = Car(.halden)
         traffic = Traffic(plan, on: ground)
         loose = Loose(city.file.loose)
-        let there = [Self.me] + (Self.kinds + Loose.makes.keys.sorted()).filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent("things/\($0)/room.json").path) }
+        let there = [Self.me] + (Self.kinds + Loose.makes.keys.sorted() + Self.cast).filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent("things/\($0)/room.json").path) }
         try city.bring(there)
         for n in there {
             for (k, i) in city.things[n]!.file.meta.nodes { pivots[n, default: [:]][k] = i.pivot; axes[n, default: [:]][k] = i.axis ?? V3(1, 0, 0) }
@@ -67,7 +98,7 @@ final class Roam {
         city.signal = { [traffic] s, t in traffic.light(node: s.node, road: s.road, time: t) }
         if let sound {                                              // the engine and the tyres are built once, whatever number of times the city is visited
             if Self.voices?.of !== sound { Self.voices = (sound, CarVoice(stage: sound), PassingCars(stage: sound)) }
-            voice = Self.voices!.car; others = Self.voices!.traffic
+            voice = Self.voices!.car; others = Self.voices!.traffic; radio = Sets.of(sound).radio
             unhush()
         }
         car.onImpact = { [weak self] k, _ in self?.hit(k) }
@@ -83,6 +114,7 @@ final class Roam {
     private static var voices: (of: SoundStage, car: CarVoice, traffic: PassingCars)?
     /// Behind the car, from the bonnet, from the seat.
     func look() {
+        if own { if way == .driving { rig.view = rig.view == .cabin ? .bonnet : .cabin; rig.reset() }; return }
         if way == .walking { shoulder.toggle(); arm = shoulder ? 0.4 : Self.arm; return }
         rig.view = Rig.View(rawValue: rig.view.rawValue + 1) ?? .chase; rig.reset()
     }
@@ -120,8 +152,8 @@ final class Roam {
         return try? JSONEncoder().encode(Saved(car: [p.x, p.y, p.z], yaw: car.yaw, at: [at.x, at.y], turn: yaw, way: way, view: rig.view.rawValue, visited: visited.sorted(), shoulder: shoulder))
     }
     private func arrive() {
-        car.occupied = way == .driving
-        if way == .driving { voice?.running = true; rig.reset() } else { high = ground.height(at) }
+        car.occupied = way == .driving && !cold
+        if way == .driving { voice?.running = !cold; rig.reset() } else { high = ground.height(at) }
         front = yaw; arm = Self.arm
         blend = 1; door = 0; black = 1; blackGoal = 0; last = V3(repeating: .nan)
         aim(0.001)
@@ -161,6 +193,15 @@ final class Roam {
     }
     /// On foot at a place, the car left where it is.
     func stand(_ p: P2, facing: Float) { way = .walking; at = p; yaw = facing; arrive() }
+    /// In the car, wherever it is.
+    func sit(cold off: Bool = false) { cold = off; way = .driving; arrive() }
+    func start() {
+        guard cold else { return }
+        cold = false; key = 0
+        guard way == .driving else { return }
+        car.occupied = true; voice?.start()
+    }
+    func has(_ thing: String) -> Bool { city.things[thing] != nil }
     func fade(_ dark: Bool) { blackGoal = dark ? 1 : 0 }
 
     // MARK: getting in and out
@@ -175,7 +216,7 @@ final class Roam {
 
     func getIn() {
         guard nearCar else { return }
-        from = lens; blend = 0; way = .driving
+        from = lens; blend = 0; way = .driving; cold = false
         pace = .zero; hands = Hands()
         car.occupied = true
         rig.reset()
@@ -201,6 +242,7 @@ final class Roam {
     // MARK: each frame
 
     private var lens = Lens()
+    var eye: V3 { lens.eye }
     private static func wrap(_ a: Float) -> Float { a - 2 * .pi * ((a + .pi) / (2 * .pi)).rounded(.down) }
     private func ahead(_ l: Lens) -> V3 { V3(sin(l.yaw) * cos(l.pitch), cos(l.yaw) * cos(l.pitch), sin(l.pitch)) }
     private var mine: Solid { Solid(id: -1, at: car.position, yaw: car.yaw, half: car.spec.body / 2, velocity: car.velocity, spin: car.yawRate, mass: car.spec.mass) }
@@ -249,7 +291,7 @@ final class Roam {
     }
 
     private func drive(_ dt: Float) {
-        if way == .driving, blend >= 0.85 {
+        if way == .driving, blend >= 0.85, !cold {
             let ready = key > 1.0
             car.controls = .init(steer: hands.steer, throttle: ready ? hands.throttle : 0, brake: hands.brake, handbrake: hands.handbrake)
         } else if way == .driving { car.controls = .init(handbrake: 1) }
@@ -324,6 +366,7 @@ final class Roam {
                     if q != p { loose.kicked(i, pace); p = q }
                 }
                 for a in traffic.autos where simd_distance_squared(a.at, p) < 60 { p = off(p, traffic.solid(a), r0) }
+                if let b = bystander { let d = p - P2(b.at.x, b.at.y), l = simd_length(d); if l < 0.62, l > 0.01 { p += d / l * (0.62 - l) } }
             }
             if simd_length_squared(left) < 1e-8 { break }
         }
@@ -371,7 +414,7 @@ final class Roam {
         let tall = aspect < 1
         var l = Lens()
         if way == .driving {
-            rig.tall = tall; rig.steady = options.steady
+            rig.tall = tall; rig.steady = options.steady; city.rain.calm = options.steady
             if hands.look != .zero { rig.drag(hands.look * options.look) }
             rig.step(dt, car, on: ground)
             l = Lens(eye: rig.eye, yaw: rig.yaw, pitch: rig.pitch, roll: rig.roll, fov: rig.fov)
@@ -429,7 +472,7 @@ final class Roam {
     private static let warm = V3(1.0, 0.86, 0.62), red = V3(1.0, 0.05, 0.02), amber = V3(1.0, 0.42, 0.03)
     private var inCabin: Bool { way == .driving && rig.view == .cabin && blend > 0.55 }
     /// Lamps burn while somebody is in it, and until Jules has walked away.
-    private var lampsOn: Bool { way == .driving || simd_distance(at, P2(car.position.x, car.position.y)) < 32 }
+    private var lampsOn: Bool { !cold && (way == .driving || simd_distance(at, P2(car.position.x, car.position.y)) < 32) }
 
     private func dress(_ dt: Float) {
         var bodies: [Body] = [], marks: [RoadMark] = [], flares: [Flare] = []
@@ -462,14 +505,20 @@ final class Roam {
             wipe(dt)
             bend("wiper.l", blade * Self.sweep); bend("wiper.r", blade * Self.sweep)
             bend("needle.speed", min(1, abs(car.speed) * 2.237 / 120) * Self.dial); bend("needle.rev", min(1, (car.occupied ? car.rpm : 0) / 7000) * Self.dial)
-            var w: WiperU?
-            if let a = pivots[Self.me]?["wiper.l"], let b = pivots[Self.me]?["wiper.r"] { w = WiperU(a: V4(a.x, a.z, 0.485, -1), b: V4(b.x, b.z, 0.485, -1), swept: V4(1.50, 0.0, bladeAt, 0.55)) }
-            let on: Float = lampsOn ? 1 : 0, stop: Float = car.braking ? 1 : 0
-            bodies.append(Body(thing: Self.me, m: car.matrix, pose: pose, lamps: on, brake: stop, inner: inCabin ? 0.022 : door > 0.05 ? 0.05 * door : 0.004, rain: 1, wiper: w, casts: false))
+            let on: Float = lampsOn ? 1 : 0, stop: Float = car.braking && !cold ? 1 : 0
+            let glow: Float = (inCabin ? 0.022 : door > 0.05 ? 0.05 * door : 0.004) + lamp * 0.16
+            if let p = passenger, city.beside == nil, way == .driving, rig.view != .chase || blend < 1 || !own { bodies.append(person(p, car.matrix, glow)) }
+            bodies.append(Body(thing: Self.me, m: car.matrix, pose: pose, lamps: on, brake: stop, inner: glow, rain: 1, wiper: WiperU(), casts: false))
             let h = car.spec.body / 2
             var m = car.matrix; m.columns.3.z = max(m.columns.3.z, ground.height(P2(m.columns.3.x, m.columns.3.y)))
             under(m, h, head: 0, stop: stop * on)
             if !inCabin { lamps(car.matrix, Self.lights[Self.me]!, head: on, stop: stop) }
+        }
+        if let b = bystander, city.things[b.thing] != nil {
+            var m = float4x4(simd_quatf(angle: b.facing, axis: V3(0, 0, 1)))
+            m.columns.3 = V4(b.at, 1)
+            bodies.append(person(b, m, 0.004))
+            marks.append(RoadMark(m: Self.move(m, V3(0, 0, 0.012)) * float4x4(diagonal: V4(0.42, 0.42, 1, 1)), color: V4(0.6, 0, 0, 0)))
         }
         // everybody else
         for a in traffic.autos {
@@ -529,9 +578,19 @@ final class Roam {
         city.inCar = inCabin
         city.ground = ground.height(P2(eye.x, eye.y))
         city.wind = V4(moved, 1)
-for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed > 0.15 ? 0 : 1)) + (w.speed > 0.15 ? -dt : dt) * 3.5)) }
+        for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed > 0.15 ? 0 : 1)) + (w.speed > 0.15 ? -dt : dt) * 3.5)) }
         if still.count > 200 { still = still.filter { k, _ in traffic.walkers.contains { $0.id == k } } }
         city.folk = traffic.walkers.map { w in Folk(figure: w.figure, at: w.at, yaw: .pi - w.yaw, walked: w.walked, still: still[w.id] ?? 0, time: clock + Float(w.id % 97) * 1.7) } + (me.map { [$0] } ?? [])
+            + (bystander.flatMap { b in city.things[b.thing] == nil ? [Folk(figure: Self.stranger, at: b.at, yaw: b.facing, walked: 0, still: 1, time: clock)] : nil } ?? [])
+    }
+    private func person(_ p: Cast, _ m: float4x4, _ glow: Float) -> Body {
+        var pose: [String: float4x4] = [:]
+        if let h = pivots[p.thing]?["head"] {
+            let turn = Self.turn(h, V3(0, 0, 1), p.yaw) * Self.turn(h, V3(1, 0, 0), p.pitch)
+            pose["head"] = turn
+            if let j = pivots[p.thing]?["jaw"] { pose["jaw"] = turn * Self.turn(j, axes[p.thing]?["jaw"] ?? V3(1, 0, 0), p.jaw) }
+        }
+        return Body(thing: p.thing, m: m, pose: pose, inner: glow, casts: false)
     }
     /// Jules, whenever they are out of the car and the eye is far enough back to see them.
     private var me: Folk? {
@@ -539,12 +598,25 @@ for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed 
         return seen ? Folk(figure: Self.me2, at: V3(at.x, at.y, high), yaw: .pi - front, walked: walked, still: rest, time: clock) : nil
     }
     private var still: [Int: Float] = [:]
+    static let stranger = (UserDefaults.standard.object(forKey: "stranger") as? Int) ?? 412      // stands in for somebody who has no model yet
     static let sweep: Float = -.pi / 2, dial: Float = -.pi * 1.5
+    private var pace2: Float { brisk == .slow ? 0.72 : brisk == .normal ? 0.58 : 0.40 }       // seconds for one stroke
     private func wipe(_ dt: Float) {
-        let on = way == .driving && key > 1.6
-        let t = clock - bladeAt
-        if on, t > (abs(car.speed) > 12 ? 1.25 : 2.1) { bladeAt = clock; wiping = true; if inCabin { voice?.hit("car_wiper_out", volume: 0.35) } }
-        blade = t < 0.55 ? 0.5 - 0.5 * cos(t / 0.55 * .pi) : t < 1.1 ? 0.5 + 0.5 * cos((t - 0.55) / 0.55 * .pi) : 0
+        let v = abs(car.speed), on = way == .driving && key > 1.6 && !cold && wipers != .off
+        if stroke == 0 {                                                      // at rest: how hard to go next
+            rested += dt
+            let up: Float = brisk == .slow ? 0 : 1.5
+            brisk = wipers != .auto && wipers != .off ? wipers : city.sheltered(car.position + V3(0, 0, 1.6)) || v < 3 - up ? .slow : v < 19 - up || (brisk != .fast && v < 20) ? .normal : .fast
+            guard on, rested > (brisk == .slow ? 1.7 : brisk == .normal ? 0.12 : 0) else { blade = 0; return }
+            rested = 0
+            if inCabin { voice?.hit("car_wipe_out", volume: 0.35, rate: 0.58 / pace2) }
+        }
+        // once started a stroke is always finished
+        let was = stroke
+        stroke += dt / pace2
+        if was < 1, stroke >= 1, inCabin { voice?.hit("car_wipe_back", volume: 0.32, rate: 0.58 / pace2) }
+        if stroke >= 2 { stroke = 0 }
+        blade = 0.5 - 0.5 * cos(stroke * .pi)
     }
 
     func shot() -> Shot {
@@ -568,8 +640,9 @@ for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed 
 
     // MARK: what is heard
 
-    private static let beds: [String: String] = ["quay": "harbour_front", "ferry": "harbour_front", "market": "harbour_front", "cannery_quay": "harbour_front", "mole": "harbour_front", "marlow": "oldtown", "terrace": "oldtown", "flatiron": "oldtown", "gusset": "oldtown", "tv": "oldtown", "coastrow": "oldtown", "seaview": "oldtown",
-        "bellrow": "market", "arcade": "market", "cannery": "industrial", "depot": "industrial", "gasworks": "industrial", "print": "industrial", "millrow": "industrial", "station": "industrial", "westbank": "industrial", "park": "gardens", "hospital": "gardens", "hotel": "gardens", "crescent": "gardens", "hill": "hill", "beyond": "hill", "cliffs": "hill"]
+    private static let beds: [String: String] = ["quay": "night_quay", "ferry": "night_quay", "cannery_quay": "night_quay", "mole": "night_quay", "market": "night_market", "bellrow": "night_market", "arcade": "night_market",
+        "marlow": "oldtown", "terrace": "oldtown", "flatiron": "oldtown", "gusset": "oldtown", "tv": "oldtown", "coastrow": "night_fair", "seaview": "night_fair", "station": "night_station", "hospital": "night_hospital", "park": "night_gardens", "hotel": "gardens", "crescent": "gardens",
+        "cannery": "industrial", "depot": "industrial", "gasworks": "industrial", "print": "industrial", "millrow": "industrial", "westbank": "industrial", "hill": "night_hill", "beyond": "night_hill", "cliffs": "night_hill"]
     private var listened: Float = 0
     var here: String { block(at: way == .driving ? P2(car.position.x, car.position.y) : at) }
     private func block(at p: P2) -> String {
@@ -577,8 +650,11 @@ for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed 
     }
     private func gap(_ b: [Float], _ p: P2) -> Float { simd_length(simd_max(simd_max(P2(b[0], b[1]) - p, p - P2(b[2], b[3])), .zero)) + ((b[2] - b[0]) * (b[3] - b[1])).squareRoot() * 0.001 }
 
+    /// Off while the story is running: nobody in that car wants music.
+    private(set) var radio: Radio?
     private func hear(_ dt: Float) {
         guard let sound else { return }
+        radio?.update(dt: dt, near: inCabin && !own && !cold ? 1 : way == .driving && !own && !cold ? 0.3 : 0, lid: inCabin ? 0 : 0.8, at: P2(car.position.x, car.position.y), covered: city.sheltered(car.position + V3(0, 0, 1.6)))
         let e = lens.eye
         sound.listener(position: e, yaw: lens.yaw)
         let slip = car.wheels.map(\.slip).max() ?? 0
@@ -597,7 +673,7 @@ for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed 
         listened = 0.5
         let b = Self.beds[here] ?? "oldtown"
         if b != bed { bed = b; sound.enter(zone: b, fade: 3) }
-        sound.muffle(id: "bed", amount: inCabin ? 0.55 : city.sheltered(lens.eye) ? 0.35 : 0)
+        sound.muffle(id: "bed", amount: inCabin ? 0.55 - 0.4 * window : city.sheltered(lens.eye) ? 0.35 : 0)
         // Things that hum, drip and mutter, as the blocks say.
         for t in city.tiles.values { for q in t.file.meta.sounds {
             let id = "\(t.name)/\(q.id)", d = simd_distance(q.at, e)
@@ -611,6 +687,7 @@ for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed 
         spoken = [:]
         voice?.running = false
         voice?.level = 0; others?.level = 0
+        radio?.update(dt: 0, near: 0, at: .zero, covered: false)
         horn = false
         sound?.muffle(id: "bed", amount: 0)
     }

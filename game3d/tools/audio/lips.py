@@ -365,7 +365,7 @@ k: ^kn=N|kk=K|k=K
 l: ll=L|(?<=[^aeiou])le$=AH L|(?<=[^aeiou])les$=AH L Z|(?<=[^aeiou])led$=AH L D|l=L
 m: mm=M|mn$=M|m=M
 n: ng(?=er|le)=NG G|n(?=ge$|ges$|ged$|gy$)=N|ng=NG|n(?=k)=NG|nn=N|n=N
-o: ough(?=t)=AO|ough=OW|ould=UH D|oul=OW L|ou(?=s$)=AH|our=AO R|ou(?=ble|ple|ch)=AH|ou=AW|own$=AW N|ow(?=n|l|d|er)=AW|(?<=[nlrh])ow$=OW|ow$=AW|ow=OW|oor=AO R|oo(?=k|d$|t$)=UH|oo=UW|oar=AO R|oa=OW|oe$=OW|oi=OY|oy=OY|ore=AO R|(?<=w)or=ER|or$=ER|ors$=ER Z|or=AO R|old=OW L D|oll$=OW L|olt=OW L T|ost$=OW S T|o(?=th)=AO|o(?=[bcdfgklmnpstvz]e(?:s|d|r|rs)?$)=OW|o(?=[bcdfgklmnpstvz]ing$)=OW|o(?=tion)=OW|on$=AH N|ong=AO NG|o$=OW|o(?=ve)=AH|o(?=ff|ss|g$)=AO|o=AA
+o: ough(?=t)=AO|ough=OW|ould=UH D|oul=OW L|ou(?=s$)=AH|our=AO R|ou(?=ble|ple|ch)=AH|ou=AW|own$=AW N|ow(?=n|l|d|er)=AW|(?<=[nlrh])ow$=OW|ow$=AW|ow=OW|orr=AA R|oor=AO R|oo(?=k|d$|t$)=UH|oo=UW|oar=AO R|oa=OW|oe$=OW|oi=OY|oy=OY|ore=AO R|(?<=w)or=ER|or$=ER|ors$=ER Z|or=AO R|old=OW L D|oll$=OW L|olt=OW L T|ost$=OW S T|o(?=th)=AO|o(?=[bcdfgklmnpstvz]e(?:s|d|r|rs)?$)=OW|o(?=[bcdfgklmnpstvz]ing$)=OW|o(?=tion)=OW|on$=AH N|ong=AO NG|o$=OW|o(?=ve)=AH|o(?=ff|ss|g$)=AO|o=AA
 p: ph=F|pp=P|^ps=S|^pn=N|p=P
 q: que$=K|qu=K W|q=K
 r: rr=R|^wr=R|rh=R|r=R
@@ -570,6 +570,17 @@ def line(ID):
     f = OUT / f"clean/{ID}.wav"; VO.write(f, y, "-c:a", "pcm_f32le"); return y, out, False
 
 
+def tidy(o):
+    """A silence too short to be one belongs to the sound next to it: to a stop or a hiss that follows, else to what went before."""
+    r = []
+    for i, s in enumerate(o):
+        if s["p"] == "sil" and 0 < i < len(o) - 1 and s["b"] - s["a"] < 0.13 and o[i - 1]["ph"] == o[i + 1]["ph"]:
+            if o[i + 1]["p"] in STOPS | NOISY | {"M", "W"}: o[i + 1]["a"] = s["a"]
+            else: r[-1]["b"] = s["b"]
+        else: r.append(s)
+    return r
+
+
 def ear_of(who):
     """What was learned. Nobody in the game ever says "oy": it is put together from its two halves."""
     z = np.load(OUT / "ear.npz"); n = "Sam" if who == "Sam" else "all"; v = [z[f"{n}_{a}"][:PI["OY"] * 3] for a in ("mu", "var", "w")]; k = [PI["AO"] * 3, PI["AO"] * 3 + 2, PI["IY"] * 3 + 1]; return Ear(*(np.concatenate([a, a[k]]) for a in v))
@@ -584,7 +595,7 @@ def sounds(ID):
         if not w: continue
         own = [(max(u - a, 0), min(v - a, b - a)) for u, v in sp[k:k + len(w)]] if sp else [(0, b - a)] * len(w); k += len(w); X = features(q); r = align(X, [said(v)[0] for v in w], ear.score(X), own, 0.15 if sp else 0.02)[0]
         for wi, s, st, t0, t1, t2, t3 in r: o.append(dict(w=wi, p=s, st=st, ph=i, a=a + t0 * HOP / SR, m1=a + t1 * HOP / SR, m2=a + t2 * HOP / SR, b=a + t3 * HOP / SR))
-    return x, phr, o, final
+    return x, phr, tidy(o), final
 
 
 def sounds_of(f, text, who):
@@ -604,7 +615,7 @@ def sounds_of(f, text, who):
         if W0[wi][1] != cur or (t[0] - end > 0.33 and (not o or o[-1].get("w") != wi)): cur = W0[wi][1]; n += 1; phr.append([bits[cur][0], t[0], t[3], W0[wi][1], wi, wi])
         phr[-1][2], phr[-1][5], end = t[3], wi, t[3]; o.append(dict(w=wi, p=s, st=st, ph=n, a=t[0], m1=t[1], m2=t[2], b=t[3]))
     last = {q[3]: i for i, q in enumerate(phr)}; out = [(f"{d} " + " ".join(w for w, _ in W0[i:j + 1]) + ("?" if last[b] == k and bits[b][2].strip().endswith("?") else "."), a, e) for k, (d, a, e, b, i, j) in enumerate(phr)]
-    return x, out, o, sorted({w for (w, _), q in zip(W0, ways) if q[1]}), [w for w, _ in W0]
+    return x, out, tidy(o), sorted({w for (w, _), q in zip(W0, ways) if q[1]}), [w for w, _ in W0]
 
 
 def look(ID, k=None):
@@ -740,7 +751,7 @@ def feel(d):
     d = d.lower(); w = set(re.findall(r"[a-z]+", d)); return {k: min(1.0, 0.75 * len(w & set(v.split())) ** 0.6) if w & set(v.split()) else 0.0 for k, v in FEEL.items()}
 # what a feeling looks like, at its full strength. Small: the camera is seventy centimetres away.
 LOOKS = dict(
-    sad=dict(browInnerUp=0.42, browDown=0.14, eyeBlink=0.13, eyeSquint=0.08, mouthFrown=0.13, mouthShrugLower=0.05, headPitch=-1.8),
+    sad=dict(browInnerUp=0.50, browDown=0.14, eyeBlink=0.13, eyeSquint=0.08, mouthFrown=0.13, mouthShrugLower=0.05, headPitch=-1.8),
     fear=dict(browInnerUp=0.42, browOuterUp=0.14, eyeWide=0.26, mouthStretch=0.10, noseSneer=0.03, headPitch=0.6),
     hard=dict(browDown=0.36, eyeSquint=0.20, mouthPress=0.10, noseSneer=0.05, mouthFrown=0.05, headPitch=-0.8),
     warm=dict(cheekRaiser=0.20, cheekSquint=0.18, mouthSmile=0.17, eyeSquint=0.14, browOuterUp=0.08, browInnerUp=0.06, headRoll=1.2),
@@ -861,10 +872,14 @@ def act(x, phr, o, who, seed):
     u = t[0] + g.uniform(0.5, 2.5)
     while u < t[-1] - 0.4: k = float(np.interp(u, t, upset)); F.blink(u, g.uniform(0.85, 1.0)); u += g.exponential(3.2 - 1.6 * k) + 0.7 + 2.0 * float(np.interp(u, t, held))
     # --- long silences: lips press, or he swallows
-    for (a, b), (a2, b2) in zip(speak, speak[1:] + [(long + TAIL + 0.4, 0)]):
-        if a2 - b > 0.62:
-            m = b + 0.16; h = max(0.05, a2 - b - 0.75); k = 0.24 + 0.2 * float(np.interp(m, t, np.clip(now["still"] + now["hard"] + now["sad"], 0, 1))); w = bump(t, m, 0.16, h, 0.18); F.add("mouthPress", k * w); c["mouthRollLower"] += 0.35 * k * w; c["mouthRollUpper"] += 0.25 * k * w; shut = np.maximum(shut, w)
-            if a2 - b > 0.75 and float(np.interp(m, t, upset + held)) > 0.4: w = bump(t, b + 0.22, 0.20, 0.06, 0.26); c["swallow"] += w; F.add("headPitch", 0.5 * w); c["tongueUp"] += 0.5 * w
+    did = None
+    for (a, b), (a2, b2) in zip(speak, speak[1:] + [(long + TAIL + 0.4, 0)]):                # no pause is filled the way the last one was
+        if a2 - b < 0.62: continue
+        tight = float(np.interp(b + 0.2, t, np.clip(now["still"] + now["hard"] + now["sad"], 0, 1))); m = b + g.uniform(0.12, 0.26); room = a2 - m - 0.42; does = g.choice([q for q in ("press", "swallow", "part") if q != did and (q != "swallow" or (a2 - b > 0.75 and tight > 0.3))])
+        if does == "press": k = (0.20 + 0.22 * tight) * g.uniform(0.7, 1.1); w = bump(t, m, 0.18, max(0.04, min(room - 0.36, 0.45)), 0.18) * (room > 0.25); F.add("mouthPress", k * w, g.uniform(-0.25, 0.25)); c["mouthRollLower"] += 0.35 * k * w; c["mouthRollUpper"] += 0.25 * k * w; shut = np.maximum(shut, w)
+        elif does == "swallow": w = bump(t, m, 0.20, 0.06, 0.26); c["swallow"] += w; F.add("headPitch", 0.5 * w); c["tongueUp"] += 0.5 * w; F.add("mouthPress", 0.10 * w); shut = np.maximum(shut, w)
+        else: w = bump(t, m, 0.2, max(0.1, room), 0.25); c["jawOpen"] += 0.018 * w; F.add("mouthShrugLower", 0.05 * tight * w)          # lips a little apart, the next thing not said yet
+        did = does
     if not o:                                                                           # a breath and nothing else
         w = bump(t, 0.02, 0.45, 0.15, 0.5) + 0.6 * bump(t, 0.95, 0.25, 0.05, 0.4); c["jawOpen"] += 0.075 * w; F.add("noseSneer", 0.08 * w); c["breath"] = np.clip(w, 0, 1); shut = 0 * t
     c["mouthLeft"] += np.clip(0.035 * drift(t, seed + 70) + 0.02, 0, 1) * 1.0; c["jawLeft"] += np.clip(0.05 * drift(t, seed + 71), 0, 1); c["jawRight"] += np.clip(-0.05 * drift(t, seed + 71), 0, 1); c["breath"] = np.clip(c["breath"], 0, 1); gap = shut_lips(c, shut, bite); return t, F.done(), o, P, gap, x

@@ -13,6 +13,7 @@ import lab as L
 import steps
 from lab import N, T, U, SR, TAU, db, hump, bp, lp, hp, norm, shape
 
+READY = ("step_setts", "step_setts_wet", "step_puddle", "step_concrete", "phone_shift")
 BOOK = L.GAME / "Engine/sounds.json"; MADE = Path(__file__).with_name("made.json"); LIFT = 4
 
 
@@ -289,7 +290,7 @@ SHOTS = {
     "key_pocket": F(key_pocket, "One key on a ring, found by feel", 4, -14), "key_miss": F(key_miss, "A key on the plate, then in", 3, -13), "door_shoulder": F(door_shoulder, "Lift and push: a shoulder to swollen wood", 4, -9, -18), "door_palm": F(door_palm, "A palm on a wooden door", 4, -13),
     "pass_door_open": F(pass_open, "The passenger door opens", 2, -9, -18, 1.5), "pass_door_close": F(pass_close(True), "The passenger door shuts", 2, -7, -18, 2, "[The passenger door shuts.]"), "pass_door_soft": F(pass_close(False), "The passenger door is pushed to, gently", 2, -11, -18, 1.5),
     "window_down": F(window(False), "The window motor, down, 2.1 s", 1, -14), "window_up": F(window(True), "The window motor, up, 2.1 s, and the glass seating", 1, -14), "belt_on": F(belt(True), "A seat belt", 2, -14), "belt_off": F(belt(False), "A seat belt let go", 2, -14),
-    "car_wipe_out": F(blade("wet", False), "The blades go up: one stroke on wet glass, 0.58 s", 5, -13), "car_wipe_back": F(blade("wet", True), "The blades come back, 0.58 s", 5, -13), "car_wipe_dry_out": F(blade("dry", False), "The same, on glass that is nearly dry", 3, -14), "car_wipe_dry_back": F(blade("dry", True), "The same, coming back, with a squeak", 3, -14), "car_wipe_start": F(blade_start, "The stalk, and the blades unsticking", 2, -15),
+    "car_wipe_out": F(blade("wet", False), "The blades go up: one stroke on wet glass, 0.58 s", 5, -8), "car_wipe_back": F(blade("wet", True), "The blades come back, 0.58 s", 5, -8), "car_wipe_dry_out": F(blade("dry", False), "The same, on glass that is nearly dry", 3, -9), "car_wipe_dry_back": F(blade("dry", True), "The same, coming back, with a squeak", 3, -9), "car_wipe_start": F(blade_start, "The stalk, and the blades unsticking", 2, -15),
     "roof_run": F(roof_run, "Water runs off the roof", 5, -19), "roof_slide": F(roof_slide, "Braking: the water on the roof comes down the windscreen", 3, -14),
     "car_outside": F(outside_loop, "What an open window lets in: 13 s loop", 1, -12, loop=True, caption="[Rain, close, through the open window.]"),
     "step_puddle": F(puddle, "A foot in a puddle", 8, -9, group="step"),
@@ -320,6 +321,7 @@ def entries(where, done, shots):
     for name in {d[1] for d in done}:
         s = shots[name]; files = [f"{where}/{name}_{k + 1}.caf" for k in range(s["takes"])] if s["takes"] > 1 else [f"{where}/{name}.caf"]
         e = dict(file=files[0], files=files, kind=s["group"], gain=s["gain"] + LIFT, loop=s["loop"], stream=False, near=s["near"], about=s["about"], seconds=round(max(d[3] for d in done if d[1] == name), 3))
+        if not s["loop"] and name not in READY: e["seconds"] = max(1.25, e["seconds"])      # SoundStage reads everything under 1.2 s when it starts; most of these can wait until a scene asks for them
         if s["caption"]: e["caption"] = s["caption"]
         out[name] = e
     return out

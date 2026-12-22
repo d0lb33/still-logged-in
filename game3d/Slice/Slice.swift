@@ -63,11 +63,16 @@ struct Spoken: Decodable {
     private var speech: (line: Spoken, began: Double, from: SIMD2<Float>?)?
     var log: ((String) -> Void)?
 
-    init(game: Game, file: URL? = Slice.file) {
+    /// Only looking round, from "Explore the city": no story, and nothing is kept.
+    let visiting: Bool
+
+    init(game: Game, file: URL? = Slice.file, visiting: Bool = false) {
         self.game = game
+        self.visiting = visiting
         self.file = file
         ear = try? Ear(alone: false)
         if let file, let d = try? Data(contentsOf: file), let k = try? JSONDecoder().decode(Saved.self, from: d) { s = k }
+        if visiting { s.beat = .after; s.crossed = true }
         game.director = self
         game.hud.hasTorch = true
         t = s.t
@@ -99,6 +104,7 @@ struct Spoken: Decodable {
         tape(Double(dt))
         ride(dt)
         light(dt)
+        score(dt)
     }
     private func until(_ ready: @escaping () -> Bool) async throws {
         try Task.checkCancellation()
@@ -123,14 +129,17 @@ struct Spoken: Decodable {
         log?("  \(l.who): \(l.words.map(\.text).joined(separator: " "))")
         speech = (l, now, nil)
         if l.who == "Sam", s.beat == .drive, let w = l.words.last(where: { !$0.text.isEmpty }) { standing = .init(who: "Sam", text: w.text) }
+        // The face starts before the voice does: a breath, and the first shape of the mouth.
+        if l.who == "Sam", roam?.city.beside != nil { talk = .init(id: id, zero: now + 0.35, cut: nil); do { try await wait(0.35) } catch { talk?.cut = now; throw error }; speech = (l, now, nil) }
         aim()
         ear?.speak(id, side: pan, loud)
-        game.sound?.hush(l.who == "Jules" ? 0.22 : 0.34)
+        game.sound?.hush(l.who == "Jules" ? 0.34 : 0.46)
         if UIAccessibility.isVoiceOverRunning, !game.settings.sound { UIAccessibility.post(notification: .announcement, argument: l.words.map(\.text).joined(separator: " ")) }
-        do { try await wait(l.spoken) } catch { hushed(); throw error }
+        do { try await wait(l.spoken) } catch { if talk?.id == id { talk?.cut = now }; hushed(); throw error }
         hushed()
         try await wait(after)
     }
+    private var talk: Lips.Talk?
     private func hushed() { speech = nil; subtitle = nil; game.sound?.hush(0) }
     private func once(_ id: String) async throws { guard !s.said.contains(id) else { return }; set { $0.said.insert(id) }; try await say(id) }
     private var pan: Float = 0, loud: Float = 1
@@ -167,12 +176,12 @@ struct Spoken: Decodable {
         black = true; screen = .none; title = false; choices = false; showing = false; line = .idle; incoming = false
         switch s.beat {
         case .car: stage?.city(for: self)
-        case .marlow: enterRooms(s.dark ? "upstairs" : s.crossed ? "lobby" : "street", s.dark ? "landing" : s.crossed ? "entrance" : "doors")
+        case .marlow: enterRooms(s.dark ? "upstairs" : "lobby", s.dark ? "landing" : "entrance")
         case .booth: enterRooms("upstairs", "booth")
         default: stage?.city(for: self)
         }
     }
-    func end() { scene?.cancel(); small?.cancel(); ear?.pause(); ear?.quieten(); ear?.hangUp(); playing = false; keep() }
+    func end() { scene?.cancel(); small?.cancel(); quieten(); ear?.pause(); ear?.quieten(); ear?.hangUp(); playing = false; keep() }
 
     /// The city is open round us.
     func arrived(in r: Roam) {
@@ -183,12 +192,16 @@ struct Spoken: Decodable {
         case .marlow, .booth:
             run(back)
         case .street:
+            r.openSam(game.renderer.shelf.folder.deletingLastPathComponent().appendingPathComponent("people/sam"))
             r.park(near: SIMD2(6, -4.5)); r.stand(SIMD2(0, -3.6), facing: .pi); run(street)
         case .drive:
+            r.openSam(game.renderer.shelf.folder.deletingLastPathComponent().appendingPathComponent("people/sam"))
             if !s.rode { r.park(near: SIMD2(6, -4.5)) }
             r.sit(); run(drive)
         case .lookout: run(lookout)
-        case .after: black = false; advise(nil)
+        case .after:
+            if cameOut { r.stand(SIMD2(0, -3.6), facing: .pi) }                                // out of the doors, wherever the city was last left
+            black = false; advise(nil)
         }
     }
     private func back() async throws { black = false; advise("The Marlow is where her phone is.") }
@@ -197,7 +210,7 @@ struct Spoken: Decodable {
         guard s.declined || s.beat == .after else { return }
         black = true
         if s.beat == .car { set { $0.beat = .marlow } }
-        enterRooms("street", "doors")
+        enterRooms("lobby", "entrance")
     }
     private func enterRooms(_ room: String, _ spot: String) {
         screen = .none; advise(nil)
@@ -206,12 +219,66 @@ struct Spoken: Decodable {
         stage?.rooms(for: self, room, spot)
         run(s.beat == .booth ? booth : s.beat == .after ? visit : marlow)
     }
-    private func visit() async throws { try await until { [self] in inRooms }; black = false }
+    private func visit() async throws { try await until { [self] in inRooms }; try await throughTheDoors(stuck: false) }
+    /// The front doors are heard, and when it is light again you are on the carpet with them behind you.
+    private func throughTheDoors(stuck: Bool) async throws {
+        if stuck { ear?.fx("door_front_stuck_1", 0.8); try await wait(1.1); ear?.fx("door_front_stuck_2", 0.8); try await wait(0.7); try await once("j.lift") }
+        ear?.fx("door_front_open_1", 0.8); try await wait(0.9)
+        black = false
+        try await wait(0.7); ear?.fx("door_front_close", 0.7)
+    }
+    private var cameOut = false
     private func outside() {
-        black = true
+        black = true; cameOut = true
         if s.beat == .booth { set { $0.beat = .street } }
         stage?.city(for: self)
     }
+
+    // MARK: the score
+
+    /// Under everything, and never while somebody is about to be heard. It follows where the story is, so it is right after a Continue too.
+    private var cue = "", tense = 0.0, mixed = ""
+    private func score(_ dt: Float) {
+        guard let sound = game.sound else { return }
+        let stems = Sets.of(sound).stems
+        stems.talk = speech == nil ? 0 : 1
+        let want: String
+        switch s.beat {
+        case .car: want = s.declined && !black ? "car" : ""
+        case .marlow: want = s.crossed && !s.dark && game.room == "upstairs" ? "stairs" : ""
+        case .drive: want = black ? cue : "drive"
+        default: want = ""
+        }
+        if want != cue {
+            if cue == "car" { sound.music(nil, fade: 3) } else if cue == "stairs" { stems.stop(1.2) } else if cue == "drive" { stems.stop(5) }
+            cue = want; mixed = ""
+            switch want {
+            case "car": sound.music("score_car", fade: 8)
+            case "stairs": stems.play(["score_stairs_1", "score_stairs_2", "score_stairs_3"])
+            case "drive": stems.play(["score_drive_floor", "score_drive_calm", "score_drive_pressed", "score_drive_broken"])
+            default: break
+            }
+        }
+        var mix = ""
+        if cue == "stairs" { let z = game.at.z; mix = z < 2.6 ? "1" : z < 5.4 ? "2" : "3" }
+        if cue == "drive" {
+            if hard > 1 || choices { tense = now + 14 }
+            mix = s.gone ? "floor" : s.caught ? "broken" : now < tense ? "pressed" : soft > 12 ? "calm" : "floor"
+        }
+        guard mix != mixed else { return }
+        mixed = mix
+        switch mix {
+        case "1": stems.mix(["score_stairs_1": 1], over: 5)
+        case "2": stems.mix(["score_stairs_1": 1, "score_stairs_2": 1], over: 8)
+        case "3": stems.mix(["score_stairs_1": 1, "score_stairs_2": 1, "score_stairs_3": 1], over: 8)
+        case "floor": stems.mix(["score_drive_floor": 1], over: 8)
+        case "calm": stems.mix(["score_drive_floor": 1, "score_drive_calm": 1], over: 10)
+        case "pressed": stems.mix(["score_drive_floor": 1, "score_drive_pressed": 1], over: 6)
+        case "broken": stems.mix(["score_drive_floor": 0.7, "score_drive_broken": 1], over: 9)
+        default: break
+        }
+    }
+    private func quieten() { guard let sound = game.sound else { return }; Sets.of(sound).stems.stop(0.5); sound.music(nil, fade: 0.5); cue = ""; mixed = "" }
 
     // MARK: 1. The car
 
@@ -219,7 +286,7 @@ struct Spoken: Decodable {
         if !s.rang {
             try await wait(1.6)
             // Black. The line rings; she answers the only way she can.
-            for _ in 0..<2 { ear?.line("line_ringing"); try await wait(4.4) }
+            ear?.line("line_ringing"); try await wait(4.4)
             try await say("vm", 0.2)
             ear?.line("line_beep"); try await wait(1.9)
             ear?.line("line_declined", 0); black = false
@@ -227,40 +294,41 @@ struct Spoken: Decodable {
             screen = .jules
             try await wait(1)
         } else { black = false; screen = .jules }
-        if !s.rang { advise("Call her.") ; try await until { [self] in s.rang }; try await wait(0.8); try await say("j.inside") }
-        if !s.declined { advise(window && !wound ? "Wind the window down, or call again." : "Call again."); try await until { [self] in s.declined }; advise(nil); try await wait(1.4); try await say("j.who"); try await wait(1.6) }
+        if !s.declined { advise("Call her."); try await until { [self] in s.declined }; advise(nil); try await wait(1.4); try await say("j.who"); try await wait(1.6) }
         screen = .none
         try await once("j.key")
         advise("Get out and go to the Marlow’s doors.")
     }
-    func wind() { wound.toggle(); game.play("car_door_open", volume: 0.18) }
+    func wind() { wound.toggle(); if hint == "Wind the window down." { advise(nil) }; game.play("car_door_open", volume: 0.18) }
 
     // MARK: calling her
 
     var canCall: Bool { line == .idle && !s.dark && [.car, .marlow].contains(s.beat) }
-    /// Four rings and the voicemail. The one after the first is declined.
+    /// The one from the car is heard ringing inside, and then somebody turns it off. In the Marlow it rings long enough to be found.
     func call() {
         guard canCall else { return }
         line = .calling
         set { $0.battery = max(1, $0.battery - 1); $0.calls += 1 }
-        let declines = s.beat == .car && s.rang && !s.declined
+        let declines = s.beat == .car && !s.declined
         aside { [self] in
             do {
                 try await wait(0.9)
-                for n in 0..<4 {
-                    if declines, n == 2 { ear?.hangUp(); ear?.line("line_declined"); line = .declined; UINotificationFeedbackGenerator().notificationOccurred(.error); set { $0.declined = true }; try await wait(3.2); line = .idle; return }
+                for n in 0..<(s.beat == .marlow ? 10 : 4) {
+                    if declines, n == 3 { ear?.hangUp(); ear?.line("line_declined"); line = .declined; UINotificationFeedbackGenerator().notificationOccurred(.error); set { $0.declined = true }; try await wait(3.2); line = .idle; return }
                     ear?.line("line_ringing", screen == .none ? 0.35 : 0.8)
-                    if s.beat != .car || n > 0 || s.rang { try await wait(0.7); ring(); try await wait(3.7) } else { try await wait(4.4) }
+                    if declines, n == 1 {
+                        try await wait(0.7); ring(); window = true; set { $0.rang = true }; advise(wound ? nil : "Wind the window down.")
+                        try await wait(1.3); try await say("j.inside", 0.9)
+                    } else if s.beat != .car || n > 0 { try await wait(0.7); ring(); try await wait(3.7) } else { try await wait(4.4) }
                 }
                 try await say("vm", 0.1)
                 ear?.line("line_beep"); try await wait(0.9)
                 line = .idle
-                if s.beat == .car { window = true; set { $0.rang = true } }
                 if s.battery <= 1, s.beat == .marlow { advise("One percent. It’s upstairs.") }
             } catch { line = .idle; ear?.hangUp() }
         }
     }
-    func hangUp() { guard line == .calling else { return }; small?.cancel(); hushed(); ear?.hangUp(); line = .idle }
+    func hangUp() { guard line == .calling else { return }; small?.cancel(); hushed(); ear?.hangUp(); line = .idle; if s.beat == .car, !s.declined { advise("Call her.") } }
 
     /// Her phone, from wherever Jules is. Louder and clearer the nearer it gets, and always from the way to go.
     private func ring() {
@@ -275,6 +343,11 @@ struct Spoken: Decodable {
         var b = atan2(at.x - from.x, at.y - from.y) - yaw; b -= 2 * .pi * (b / (2 * .pi)).rounded()
         side = abs(b) < 0.5 ? .ahead : b < 0 ? .left : .right
         ear?.ring(name, side: max(-1, min(1, sin(b))), v)
+        // On the stairs the music answers it, a little higher each floor.
+        if cue == "stairs", let sound = game.sound {
+            let n = from.z < 2 ? 1 : from.z < 4.6 ? 2 : from.z < 6.9 ? 3 : 4
+            Task { [weak self] in try? await self?.wait(2.45); if self?.cue == "stairs" { sound.play("score_ring_\(n)") } }
+        }
         ripples += 1
         if game.settings.haptics { UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8) }
     }
@@ -284,8 +357,8 @@ struct Spoken: Decodable {
     private func marlow() async throws {
         try await until { [self] in inRooms }
         try await wait(0.4)
-        black = false
-        if s.dark { try await gone(); return }
+        if s.dark { black = false; try await gone(); return }
+        if s.crossed { black = false } else { try await throughTheDoors(stuck: true) }
         game.hud.torch = true
         advise(s.crossed ? "Light, or a call. Not both." : nil)
         try await until { [self] in game.room == "lobby" }
@@ -299,7 +372,7 @@ struct Spoken: Decodable {
         advise(nil)
         try await wait(5); try await once("j.where")
         try await until { [self] in game.room == "upstairs" && game.at.z > 6.9 && simd_length(SIMD2<Float>(game.at.x - 5.85, game.at.y - 6.78)) < 1.9 }
-        try await until { [self] in line == .idle }
+        if line != .idle { try await wait(1.6); hangUp() }                                   // it dies in the middle of the ring
         try await gone()
     }
     /// One of the doors to the seats is still moving. Nobody says so.
@@ -357,6 +430,7 @@ struct Spoken: Decodable {
         // It rings in your hand.
         try await sam()
         set { $0.beat = .street }
+        game.sound?.music("score_booth", fade: 0.1)
         try await once("j.rain")
         advise("Go down to the street.")
     }
@@ -444,6 +518,7 @@ struct Spoken: Decodable {
         try await wait(0.9)
         try await say("s.maya", 1.6); try await say("s.jules", 0.9); try await say("s.rang", 0.8); try await say("j.upstairs", 0.9)
         try await say("s.message", 1.4); try await say("j.soaked", 0.5); try await say("s.walked", 1.1); try await say("j.getin", 0.7)
+        game.sound?.music(nil, fade: 1.5)
         black = true
         try await wait(0.9)
         r.bystander = nil
@@ -597,6 +672,7 @@ struct Spoken: Decodable {
         let mine = speech?.line.who, face: SIMD2<Float> = r.lampGoal > 0 ? SIMD2<Float>(0.75, -0.05) : mine == "Jules" ? SIMD2<Float>(0.6, 0) : mine == "Sam" ? SIMD2<Float>(0.22, -0.04) : now.truncatingRemainder(dividingBy: 17) < 9 ? SIMD2<Float>(-0.8, -0.03) : SIMD2<Float>(0, -0.08)
         p.yaw += (face.x - p.yaw) * min(1, dt * 1.6); p.pitch += (face.y - p.pitch) * min(1, dt * 1.6); p.jaw = mouth.open * 0.2; p.round = mouth.round
         r.passenger = p
+        if let f = r.city.beside, let l = Lips.all { f.take(l.face(talk, now: now), channels: l.channels, toward: r.eye, dt: dt) }
         guard speech == nil, small == nil, !choices || stopped > 6 || hard > 2 else { return }
         if hard > 2.2 { hard = 0; upset += 1; remark(["s.hard1", "s.hard2", "s.hard3"][min(2, upset - 1)]); return }
         if v > 5 { rolled = true }
@@ -643,11 +719,13 @@ struct Spoken: Decodable {
         ear?.hangUp()
         try await wait(2.6)
         title = true
+        ear?.enter("score/score_title")                                                     // the city is silent, so the phone's own ear plays it
         set { $0.beat = .after }
-        try await wait(6.5)
+        try await wait(10)
         title = false
         try await wait(1.4)
-        game.sound?.hush(0); ending = false; r.own = false; black = false
+        ear?.enter(nil)
+        game.sound?.hush(0); game.sound?.music("score_end", fade: 0.1); ending = false; r.own = false; black = false
         advise("The city stays open. Drive anywhere.")
         try await wait(9); advise(nil)
     }
@@ -663,8 +741,9 @@ struct Spoken: Decodable {
     }
     func thinks(_ s: String) {}
     private static let lines = ["lobby/fire.front": "j.fire", "lobby/fire.paper": "j.fire", "upstairs/jamb": "j.marks"]
-    func offers(_ key: String) -> Bool { key == "upstairs/booth.phone" ? s.beat == .marlow && s.dark || s.beat == .booth : Self.lines[key] != nil && !s.said.contains(Self.lines[key]!) }
+    func offers(_ key: String) -> Bool { visiting ? false : key == "upstairs/booth.phone" ? s.beat == .marlow && s.dark || s.beat == .booth : Self.lines[key] != nil && !s.said.contains(Self.lines[key]!) }
     func touched(_ key: String) -> Bool {
+        if visiting { return false }
         if key == "upstairs/booth.phone", offers(key) {
             if s.beat == .marlow { set { $0.beat = .booth }; ear?.fx("phone_up_1", 0.7); run { [self] in screen = .maya; try await wait(1); try await say("j.name"); try await booth() } } else { screen = .maya }
             return true
@@ -673,7 +752,7 @@ struct Spoken: Decodable {
         return false
     }
     func refuses(_ door: String) -> (say: String, sound: String?)? {
-        if ["door.stalls", "door.house"].contains(where: door.hasPrefix) { if speech == nil { aside { [self] in try await say("j.seats") } }; return ("", nil) }
+        if ["door.stalls", "door.house"].contains(where: door.hasPrefix) { if speech == nil, !visiting { aside { [self] in try await say("j.seats") } }; return ("", nil) }
         if door == "door.stair" || door == "door.front" { return nil }
         if door.hasPrefix("door.") { return ("", "door_front_stuck") }
         return nil

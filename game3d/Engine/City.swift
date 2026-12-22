@@ -20,7 +20,6 @@ struct ThingU { var paint = V4(), level = V4(), probe = V4(), lamp = SIMD4<UInt3
 struct WiperU { var a = V4(), b = V4(), swept = V4(0, 0, -100, 0) }
 struct RoadMark { var m: float4x4, color: V4 }
 struct Flare { var at: V4, color: V4 }
-struct Puff { var at = V4(), go = V4() }
 
 /// Something that moves about the city this frame.
 struct Body {
@@ -60,6 +59,8 @@ final class City {
     let shelf: Shelf; private let maker: ProbeMaker, device: MTLDevice
     private(set) var tiles: [String: Room] = [:]
     private var asked: Set<String> = []
+    /// Who sits beside the driver, near enough to talk to; nil when the seat is empty. seat: the middle between the eyes, in the car.
+    var beside: FaceModel?, seat = V3(-0.36, 0.19, 1.18)
     private let loader = DispatchQueue(label: "city.blocks", qos: .userInitiated)
     private var arrived: [(String, Room?)] = []
     private let lock = NSLock()
@@ -67,11 +68,13 @@ final class City {
     private var far: [String: Far] = [:]
     private(set) var things: [String: Room] = [:]
     private var states: [String: MTLRenderPipelineState] = [:]
-    private let ripplePipe: MTLRenderPipelineState, ripple: MTLTexture
-    private var air: MTLTexture!, hill: MTLTexture!, edge: MTLTexture!, roof: MTLTexture!, over: [Float16] = []
+    /// The weather: Rain.swift.
+    private(set) var rain: Rain!
+    private(set) var touched: [V4] = []
+    private var air: MTLTexture!, hill: MTLTexture!, edge: MTLTexture!, roof: MTLTexture!, over: [Float16] = [], rise: [Float16] = []
     private var wet: [String: MTLTexture] = [:]
     private var u = CityU()
-    private var puffs = [Puff](repeating: Puff(), count: 420), nextPuff = 0
+    private var drops = 12000
     private var memory: [MTLBuffer] = [], turn = 0, used = 0
     private var order: [(String, Float)] = []
     private var posts: [V4] = []
@@ -82,15 +85,6 @@ final class City {
         let folder = shelf.folder
         file = try JSONDecoder().decode(CityFile.self, from: Data(contentsOf: folder.appendingPathComponent("city.json")))
         film = try shelf.film(folder.appendingPathComponent("film.lut"))
-        let q = MTLRenderPipelineDescriptor()
-        q.vertexFunction = library.makeFunction(name: "fullVertex")
-        q.fragmentFunction = library.makeFunction(name: "rippleFragment")
-        q.colorAttachments[0].pixelFormat = .rg16Float
-        ripplePipe = try device.makeRenderPipelineState(descriptor: q)
-        let r = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: 512, height: 512, mipmapped: true)
-        r.usage = [.renderTarget, .shaderRead]
-        r.storageMode = .private
-        ripple = device.makeTexture(descriptor: r)!
         glass = Glass(device: device, library: library, hdr: hdr)
         for _ in 0..<3 { memory.append(device.makeBuffer(length: 1 << 20, options: .storageModeShared)!) }
         // the wet street of the approved picture lends its stone, its puddles and its sky
@@ -133,12 +127,10 @@ final class City {
         try state("shade", "markVertex", "shadeFragment", samples: samples, blend: "over")
         try state("pool", "markVertex", "poolFragment", samples: samples, blend: "add")
         try state("sea", "seaVertex", "seaFragment", samples: samples)
-        try state("drop", "dropVertex", "dropFragment", samples: samples, blend: "add")
-        try state("crown", "crownVertex", "dropFragment", samples: samples, blend: "add")
-        try state("puff", "puffVertex", "puffFragment", samples: samples, blend: "add")
 
         try readAir(Data(contentsOf: folder.appendingPathComponent("air.bin")))
         try readMaps(hill: Data(contentsOf: folder.appendingPathComponent("hill.bin")), ground: Data(contentsOf: folder.appendingPathComponent("ground.bin"), options: .mappedIfSafe), roof: Data(contentsOf: folder.appendingPathComponent("roof.bin")))
+        rain = try Rain(device: device, queue: shelf.queue, library: library, hdr: hdr, samples: samples, hill: hill, edge: edge, roof: roof, ground: Data(contentsOf: folder.appendingPathComponent("ground.bin"), options: .mappedIfSafe), water: wet["water"]!, map: u.map)
         for n in file.tiles {
             let d = try Data(contentsOf: folder.appendingPathComponent("tiles/\(n)/far.mesh"))
             let (v, i) = d.withUnsafeBytes { (Int($0.loadUnaligned(as: UInt32.self)), Int($0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))) }
@@ -205,6 +197,7 @@ final class City {
         roof = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .r16Float, width: ow, height: oh, mipmapped: false))!
         o.withUnsafeBytes { roof.replace(region: MTLRegionMake2D(0, 0, ow, oh), mipmapLevel: 0, withBytes: $0.baseAddress! + 8, bytesPerRow: ow * 2) }
         over = o.dropFirst(8).withUnsafeBytes { Array($0.bindMemory(to: Float16.self)) }
+        rise = h.dropFirst(8).withUnsafeBytes { Array($0.bindMemory(to: Float16.self)) }
         edge = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .r8Unorm, width: gw / 2, height: gh / 2, mipmapped: false))!
         var e = [UInt8](repeating: 0, count: gw / 2 * (gh / 2))
         g.withUnsafeBytes { b in for y in 0..<gh / 2 { for x in 0..<gw / 2 { e[y * (gw / 2) + x] = b[8 + (y * 2 * gw + x * 2) * 3 + 1] } } }
@@ -212,10 +205,19 @@ final class City {
         u.map = V4(file.bounds[0], file.bounds[1], 1 / (file.bounds[2] - file.bounds[0]), 1 / (file.bounds[3] - file.bounds[1]))
     }
 
+    /// Prints how long each part of the city takes to open.
+    static var timed = false
+
     /// Something overhead keeps the rain off here.
     func sheltered(_ p: V3) -> Bool {
         let x = Int((p.x - file.bounds[0]) * 2), y = Int((p.y - file.bounds[1]) * 2)
         return x >= 0 && y >= 0 && x < roof.width && y < roof.height && p.z < Float(over[y * roof.width + x])
+    }
+
+    /// How high the road is here. A pavement is a kerb higher.
+    func height(_ p: SIMD2<Float>) -> Float {
+        let x = min(hill.width - 1, max(0, Int((p.x - file.bounds[0]) * u.map.z * Float(hill.width)))), y = min(hill.height - 1, max(0, Int((p.y - file.bounds[1]) * u.map.w * Float(hill.height))))
+        return Float(rise[y * hill.width + x])
     }
 
     // MARK: blocks that come and go
@@ -236,6 +238,8 @@ final class City {
             asked.insert(n)
             let job = { [weak self, shelf, maker] in
                 var r: Room?
+                let began = CFAbsoluteTimeGetCurrent()
+                defer { if City.timed { print(String(format: "block %@ %.2f s", n, CFAbsoluteTimeGetCurrent() - began)) } }
                 do { r = try Room(n, sort: .tile, shelf: shelf, maker: maker) } catch { print("block", n, error) }
                 guard let self else { return }
                 self.lock.lock(); self.arrived.append((n, r)); self.lock.unlock()
@@ -253,10 +257,7 @@ final class City {
     /// Slow the first time.
     func bring(_ names: [String]) throws { for n in names where things[n] == nil { things[n] = try Room(n, sort: .thing, shelf: shelf, maker: maker) } }
 
-    func spray(_ p: V3, _ v: V3, _ strength: Float, now: Float) {
-        puffs[nextPuff] = Puff(at: V4(p, now), go: V4(v, strength))
-        nextPuff = (nextPuff + 1) % puffs.count
-    }
+    func spray(_ p: V3, _ v: V3, _ strength: Float, now: Float) { rain.spray(p, v, strength, now: now) }
 
     // MARK: drawing
 
@@ -274,20 +275,6 @@ final class City {
     func prepare(_ r: Renderer, _ c: MTLCommandBuffer, _ frame: MTLBuffer, _ f: Frame, _ shot: Shot) {
         turn = (turn + 1) % 3
         used = 0
-        let d = MTLRenderPassDescriptor()
-        d.colorAttachments[0].texture = ripple
-        d.colorAttachments[0].loadAction = .dontCare
-        d.colorAttachments[0].storeAction = .store
-        let e = c.makeRenderCommandEncoder(descriptor: d)!
-        e.label = "Rings"
-        e.setRenderPipelineState(ripplePipe)
-        e.setFragmentBuffer(frame, offset: 0, index: 1)
-        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        e.endEncoding()
-        let b = c.makeBlitCommandEncoder()!
-        b.generateMipmaps(for: ripple)
-        b.endEncoding()
-
         let eye = shot.eye, mid = eye + V3(sin(shot.yaw), cos(shot.yaw), 0) * 9
         let close = posts.map { ($0, simd_distance_squared($0.xyz, mid)) }.filter { $0.1 < 90 * 90 }.sorted { $0.1 < $1.1 }.prefix(16).map(\.0)
         withUnsafeMutableBytes(of: &u.lamp) { let l = $0.bindMemory(to: V4.self); for i in 0..<16 { l[i] = i < close.count ? close[i] : V4(0, 0, -900, 0) } }
@@ -347,6 +334,28 @@ final class City {
         }
         lights = shown.count
         lit = put(shown)
+
+        touched = shot.touches
+        rain.prepare(c, frame, f, shot, city: self, blocks: Set(tiles.keys), moving: wind.xyz, inCar: inCar, amount: shot.rain * wind.w, drops: drops) { e, m, plain, folk, fixed in
+            if fixed {
+                for t in tiles.values {                        // all of it: what the rain meets first is often what nobody in the street can see
+                    let was = t.shown
+                    t.shown = nil
+                    r.geometry(t, e, m, eye: eye, thin: 0.8) { ![.film, .rooms].contains($0.look) }
+                    t.shown = was
+                }
+            } else {
+                for q in cast where q.far < 34 { r.geometry(q.room, e, m, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look != .film } }
+                guard !crowd.isEmpty else { return }
+                e.setRenderPipelineState(folk)
+                walkers(r, e, less: 1)
+            }
+        }
+        if let beside, let q = cast.first(where: { $0.body.wiper != nil }) {
+            let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height))
+            beside.ride(r, c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, car: q.room, at: q.body.m, seat: seat, posts: posts, air: (air, u.air), ground: ground,
+                        probes: (q.a, Int(q.u.probe.x), q.b, Int(q.u.probe.y), q.u.probe.z), inner: q.u.probe.w, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) })
+        }
         let mine = cast.first { $0.body.wiper != nil }, dry = mine.map { sheltered($0.body.m.columns.3.xyz + V3(0, 0, 1.6)) } ?? false
         glass?.step(c, time: shot.time, view: f.viewProj, eye: eye, me: mine.map { ($0.room, $0.body.m, $0.body.pose) }, rain: dry ? 0 : shot.rain, lights: shown, shown: r.color)
     }
@@ -380,8 +389,8 @@ final class City {
         e.setFragmentBytes(&u, length: MemoryLayout<CityU>.stride, index: 6)
         e.setVertexBytes(&u, length: MemoryLayout<CityU>.stride, index: 6)
         e.setFragmentTexture(wet["water"], index: 12)
-        e.setFragmentTexture(ripple, index: 13)
         e.setFragmentTexture(air, index: 14)
+        rain.bind(e)
     }
     private func dress(_ q: Ready, _ r: Renderer, _ e: MTLRenderCommandEncoder) {
         r.bind(q.room, e)
@@ -404,6 +413,7 @@ final class City {
             e.setRenderPipelineState(states["glow" + tag]!)
             r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { $0.look == .glow }
         }
+        if !mirrored, let beside, cast.contains(where: { $0.body.wiper != nil }) { beside.solids(e); common(e) }
         let near = order.compactMap { n, _ in tiles[n] }
         if !crowd.isEmpty, var a = near.first?.uniforms {
             var flag: UInt32 = mirrored ? 1 : 0
@@ -465,6 +475,7 @@ final class City {
 
     func air(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ f: Frame, _ shot: Shot, _ effort: Effort) {
         common(e)
+        drops = effort.drops
         let shade = marks.filter { $0.color.w < 0.5 }, pools = marks.filter { $0.color.w > 0.5 }
         for (name, list) in [("shade", shade), ("pool", pools)] {
             guard let (b, at) = put(list) else { continue }
@@ -480,30 +491,21 @@ final class City {
             r.bind(t, e)
             r.geometry(t, e, f.viewProj, paint: true, eye: f.eye.xyz) { $0.look == .glass }
         }
-        if let (b, at) = put(puffs) {
-            e.setRenderPipelineState(states["puff"]!)
-            e.setVertexBuffer(b, offset: at, index: 4)
-            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: puffs.count)
-        }
         let rain = { [self] in
             guard shot.rain > 0, wind.w > 0 else { return }
-            e.setVertexTexture(roof, index: 2)
-            e.setRenderPipelineState(states["drop"]!)
-            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: Int(Float(effort.drops) * shot.rain))
-            e.setRenderPipelineState(states["crown"]!)
-            e.setVertexTexture(hill, index: 0)
-            e.setVertexTexture(edge, index: 1)
-            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 1500)
+            self.rain.draw(e, air: air, mirror: r.mirror)
         }
         if inCar { rain() }                                    // seen through the glass
         glass?.ease = effort.drops > 9000 ? 0 : 1              // a warm phone gets the lighter step, from the next picture on
         glass?.bind(e)
+        e.setVertexBytes(&flag, length: 4, index: 2)           // the rain keeps its drops there; the panes read "is this the mirror's picture"
         for q in cast.sorted(by: { simd_distance_squared($0.body.m.columns.3.xyz, shot.eye) > simd_distance_squared($1.body.m.columns.3.xyz, shot.eye) }) {
             dress(q, r, e)
             Glass.use(glass, e, mine: q.body.wiper != nil)
             e.setRenderPipelineState(states["pane"]!)
             r.geometry(q.room, e, f.viewProj, paint: true, level: Self.level(q.far, 1), base: q.body.m, pose: q.pose) { $0.look == .glass }
         }
+        if let beside, cast.contains(where: { $0.body.wiper != nil }) { beside.clear(e); common(e) }
         if !inCar { rain() }
     }
 }

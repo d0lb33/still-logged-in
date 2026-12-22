@@ -21,13 +21,16 @@ final class Rig {
     // the arm of the chase camera
     var reach: Float = 6.2, height: Float = 1.85, aim: Float = 1.0
 
-    private var look = V2(), looked: Float = 9          // the finger's part: yaw, pitch; seconds since it let go
+    private(set) var look = V2()
+    private var looked: Float = 9          // the finger's part: yaw, pitch; seconds since it let go
     private var arm: Float = 0, armSpeed: Float = 0, back: Float = 0, backing: Float = 0, turned = false
     private var long: Float = 6.2, short: Float = 1, lift: Float = 0, sink = V2(), lead: Float = 0, wide: Float = 0
     private var head = V3(), headSpeed = V3(), glance: Float = 0, tilt = V2()
     private var time: Float = 0, jolt: Float = 0, joltAge: Float = 9
     private var fresh = true, round: Float = 0          // round: the side it must swing by
 
+    /// Somewhere worth looking at, as radians right and up. The eye goes there by itself, and a finger always wins.
+    var toward: V2?
     /// A finger drags the view: radians to the right, radians up.
     func drag(_ by: V2) {
         look.x = Self.wrap(look.x + by.x)
@@ -45,7 +48,8 @@ final class Rig {
         time += d; joltAge += d; looked += d
         // The view comes back by itself, sooner when moving.
         let wait: Float = abs(car.speed) > 2 ? 1.3 : 3.5
-        if looked > wait { look *= exp(-d * 3.2 * min(1, (looked - wait) * 2)) }
+        if let t = toward { if looked > 1.2 { look += (t - look) * min(1, d * (steady ? 1.2 : 2.0)) } }
+        else if looked > wait { look *= exp(-d * 3.2 * min(1, (looked - wait) * 2)) }
         switch view {
         case .chase: chase(d, car, ground)
         case .cabin: inside(d, car, seat, 1)

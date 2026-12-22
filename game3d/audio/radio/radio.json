@@ -1,0 +1,439 @@
+{
+ "stations": [
+  {
+   "id": "slack",
+   "name": "Slack Water",
+   "dial": "91.4",
+   "file": "slack_water.m4a",
+   "seconds": 685.418,
+   "lines": [
+    {
+     "at": 3.6,
+     "to": 5.28,
+     "who": "Ines, on the radio",
+     "text": "This is Slack Water."
+    },
+    {
+     "at": 5.51,
+     "to": 8.08,
+     "who": "Ines, on the radio",
+     "text": "I'm Ines Calder, and you should be asleep."
+    },
+    {
+     "at": 8.61,
+     "to": 9.65,
+     "who": "Ines, on the radio",
+     "text": "So should I."
+    },
+    {
+     "at": 10.58,
+     "to": 15.55,
+     "who": "Ines, on the radio",
+     "text": "Slack water is the bit between the tides, when the harbor can't decide."
+    },
+    {
+     "at": 15.78,
+     "to": 18.61,
+     "who": "Ines, on the radio",
+     "text": "We play records until it makes up its mind."
+    },
+    {
+     "at": 19.34,
+     "to": 21.5,
+     "who": "Ines, on the radio",
+     "text": "Start slow with me."
+    },
+    {
+     "at": 104.41,
+     "to": 106.77,
+     "who": "Ines, on the radio",
+     "text": "That was called Leave the Porch On."
+    },
+    {
+     "at": 107.2,
+     "to": 111.21,
+     "who": "Ines, on the radio",
+     "text": "I don't know who's playing the guitar, and neither did he."
+    },
+    {
+     "at": 112.24,
+     "to": 113.47,
+     "who": "Ines, on the radio",
+     "text": "Here is the weather."
+    },
+    {
+     "at": 114.0,
+     "to": 115.03,
+     "who": "Ines, on the radio",
+     "text": "Rain."
+    },
+    {
+     "at": 116.06,
+     "to": 122.68,
+     "who": "Ines, on the radio",
+     "text": "Rain on the hill, rain on the quay, and rain in the bus station, which has a roof."
+    },
+    {
+     "at": 123.21,
+     "to": 125.11,
+     "who": "Ines, on the radio",
+     "text": "Tomorrow, showers, joining up."
+    },
+    {
+     "at": 125.64,
+     "to": 130.66,
+     "who": "Ines, on the radio",
+     "text": "There is a dry patch behind the Meridian Hotel, but it's mostly been taken."
+    },
+    {
+     "at": 131.89,
+     "to": 134.18,
+     "who": "Ines, on the radio",
+     "text": "This next one hasn't got a beginning."
+    },
+    {
+     "at": 231.41,
+     "to": 234.89,
+     "who": "Dot, on the radio",
+     "text": "Dot's All Night, on Lantern Street."
+    },
+    {
+     "at": 234.87,
+     "to": 237.49,
+     "who": "Dot, on the radio",
+     "text": "Eggs, chowder, pie."
+    },
+    {
+     "at": 237.57,
+     "to": 239.09,
+     "who": "Dot, on the radio",
+     "text": "Not together."
+    },
+    {
+     "at": 239.32,
+     "to": 241.77,
+     "who": "Dot, on the radio",
+     "text": "Sit as long as it rains."
+    },
+    {
+     "at": 242.1,
+     "to": 243.57,
+     "who": "Dot, on the radio",
+     "text": "Is that it?"
+    },
+    {
+     "at": 244.7,
+     "to": 246.2,
+     "who": "An advert",
+     "text": "Tired of weather?"
+    },
+    {
+     "at": 246.08,
+     "to": 248.42,
+     "who": "An advert",
+     "text": "Come to the Lantern Arcade!"
+    },
+    {
+     "at": 248.3,
+     "to": 252.04,
+     "who": "An advert",
+     "text": "Forty shops, one roof, and no puddles to speak of!"
+    },
+    {
+     "at": 251.82,
+     "to": 252.81,
+     "who": "An advert",
+     "text": "Some puddles."
+    },
+    {
+     "at": 253.44,
+     "to": 255.69,
+     "who": "Ines, on the radio",
+     "text": "They pay for the electricity."
+    },
+    {
+     "at": 256.22,
+     "to": 258.23,
+     "who": "Ines, on the radio",
+     "text": "Somebody bring the brushes in."
+    },
+    {
+     "at": 339.46,
+     "to": 342.34,
+     "who": "Ines, on the radio",
+     "text": "Here's Frank with the news, such as it is."
+    },
+    {
+     "at": 342.97,
+     "to": 347.41,
+     "who": "Frank, on the radio",
+     "text": "A young woman has died after a fall at the Marlow theater."
+    },
+    {
+     "at": 347.74,
+     "to": 351.82,
+     "who": "Frank, on the radio",
+     "text": "It happened tonight, during its last ever show."
+    },
+    {
+     "at": 352.25,
+     "to": 355.12,
+     "who": "Frank, on the radio",
+     "text": "Police are treating it as an accident."
+    },
+    {
+     "at": 355.75,
+     "to": 359.61,
+     "who": "Frank, on the radio",
+     "text": "We know her name, and we'll leave it with her family tonight."
+    },
+    {
+     "at": 360.94,
+     "to": 364.86,
+     "who": "Frank, on the radio",
+     "text": "The council has looked again at the clock on the Flatiron."
+    },
+    {
+     "at": 365.09,
+     "to": 368.26,
+     "who": "Frank, on the radio",
+     "text": "It remains four minutes slow."
+    },
+    {
+     "at": 368.89,
+     "to": 372.68,
+     "who": "Frank, on the radio",
+     "text": "The funfair on Coast Row will not open this season."
+    },
+    {
+     "at": 373.11,
+     "to": 374.78,
+     "who": "Frank, on the radio",
+     "text": "Or last season."
+    },
+    {
+     "at": 375.61,
+     "to": 376.93,
+     "who": "Ines, on the radio",
+     "text": "Thank you, Frank."
+    },
+    {
+     "at": 377.86,
+     "to": 380.3,
+     "who": "Ines, on the radio",
+     "text": "I saw my first picture at the Marlow."
+    },
+    {
+     "at": 381.33,
+     "to": 384.84,
+     "who": "Ines, on the radio",
+     "text": "If you were there tonight, go home and put a lamp on."
+    },
+    {
+     "at": 386.67,
+     "to": 388.4,
+     "who": "Ines, on the radio",
+     "text": "There's somebody on the line."
+    },
+    {
+     "at": 388.73,
+     "to": 390.45,
+     "who": "Ines, on the radio",
+     "text": "You're on Slack Water."
+    },
+    {
+     "at": 390.88,
+     "to": 393.4,
+     "who": "Wendell, on the phone",
+     "text": "Hello, Ines, it's the number forty-one."
+    },
+    {
+     "at": 393.53,
+     "to": 395.44,
+     "who": "Ines, on the radio",
+     "text": "Wendell."
+    },
+    {
+     "at": 395.67,
+     "to": 398.48,
+     "who": "Wendell, on the phone",
+     "text": "I'm at the end of the line with nobody on."
+    },
+    {
+     "at": 398.71,
+     "to": 401.3,
+     "who": "Ines, on the radio",
+     "text": "Then why are you still driving?"
+    },
+    {
+     "at": 401.93,
+     "to": 404.13,
+     "who": "Wendell, on the phone",
+     "text": "Well, I leave the lights on."
+    },
+    {
+     "at": 404.46,
+     "to": 408.65,
+     "who": "Wendell, on the phone",
+     "text": "You look out of your window, and there's a bus, all lit up."
+    },
+    {
+     "at": 409.08,
+     "to": 411.09,
+     "who": "Wendell, on the phone",
+     "text": "I think that helps somebody."
+    },
+    {
+     "at": 412.22,
+     "to": 413.76,
+     "who": "Ines, on the radio",
+     "text": "I think so too."
+    },
+    {
+     "at": 414.49,
+     "to": 416.83,
+     "who": "Wendell, on the phone",
+     "text": "Have you got the one with no words?"
+    },
+    {
+     "at": 417.06,
+     "to": 419.71,
+     "who": "Ines, on the radio",
+     "text": "I've always got the one with no words."
+    },
+    {
+     "at": 493.72,
+     "to": 495.94,
+     "who": "Ines, on the radio",
+     "text": "Nobody knows who he is."
+    },
+    {
+     "at": 496.47,
+     "to": 498.94,
+     "who": "Ines, on the radio",
+     "text": "He was in the basement when we moved in."
+    },
+    {
+     "at": 499.57,
+     "to": 501.41,
+     "who": "Ines, on the radio",
+     "text": "On tape, I mean."
+    },
+    {
+     "at": 502.54,
+     "to": 505.79,
+     "who": "Ines, on the radio",
+     "text": "Now something for the bass in your doors."
+    },
+    {
+     "at": 593.79,
+     "to": 596.22,
+     "who": "Ines, on the radio",
+     "text": "Handed in tonight at the bus station."
+    },
+    {
+     "at": 596.45,
+     "to": 601.05,
+     "who": "Ines, on the radio",
+     "text": "One left shoe, a trombone, and a very good umbrella."
+    },
+    {
+     "at": 601.78,
+     "to": 604.17,
+     "who": "Ines, on the radio",
+     "text": "The umbrella has gone again."
+    },
+    {
+     "at": 614.5,
+     "to": 617.16,
+     "who": "Ines, on the radio",
+     "text": "High water is at ten to four."
+    },
+    {
+     "at": 618.09,
+     "to": 621.65,
+     "who": "Ines, on the radio",
+     "text": "If you're driving round with nowhere to be, that's all right."
+    },
+    {
+     "at": 622.48,
+     "to": 624.3,
+     "who": "Ines, on the radio",
+     "text": "I'll leave this on for you."
+    }
+   ],
+   "music": [
+    {
+     "at": 20.43,
+     "to": 109.61,
+     "title": "Leave the Porch On"
+    },
+    {
+     "at": 128.01,
+     "to": 232.01,
+     "title": "Untitled, no beginning"
+    },
+    {
+     "at": 257.86,
+     "to": 341.06,
+     "title": "Somebody Bring the Brushes In"
+    },
+    {
+     "at": 419.94,
+     "to": 495.22,
+     "title": "The one with no words"
+    },
+    {
+     "at": 505.22,
+     "to": 597.79,
+     "title": "Bass in Your Doors"
+    },
+    {
+     "at": 603.5,
+     "to": 684.02,
+     "title": "High Water at Ten to Four"
+    }
+   ]
+  },
+  {
+   "id": "after",
+   "name": "After Hours",
+   "dial": "103.9",
+   "file": "after_hours.m4a",
+   "seconds": 518.748,
+   "lines": [],
+   "music": [
+    {
+     "at": 0.0,
+     "to": 104.0,
+     "title": "Untitled, no beginning"
+    },
+    {
+     "at": 103.0,
+     "to": 183.52,
+     "title": "High Water at Ten to Four"
+    },
+    {
+     "at": 182.52,
+     "to": 271.7,
+     "title": "Leave the Porch On"
+    },
+    {
+     "at": 270.7,
+     "to": 345.98,
+     "title": "The one with no words"
+    },
+    {
+     "at": 344.98,
+     "to": 428.18,
+     "title": "Somebody Bring the Brushes In"
+    },
+    {
+     "at": 427.18,
+     "to": 519.75,
+     "title": "Bass in Your Doors"
+    }
+   ]
+  }
+ ]
+}

@@ -584,7 +584,7 @@ final class SoundStage: @unchecked Sendable {
         func ease(_ x: inout Float, _ goal: Float, _ perSecond: Float) { x += max(-perSecond * step, min(perSecond * step, goal - x)) }
 
         let live = gate.withLock { wanted }
-        ease(&quietNow, quiet, 2.5)
+        ease(&quietNow, quiet, quiet > quietNow ? 2.5 : 0.5)                  // quick to step back for a voice, slow to come forward again
         ease(&master, live ? 1 : 0, 5)
         let out = master * master * (1 - quietNow) * (1 - quietNow)
         if engine.mainMixerNode.outputVolume != out { engine.mainMixerNode.outputVolume = out }

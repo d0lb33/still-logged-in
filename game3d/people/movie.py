@@ -1,0 +1,4 @@
+"""PICS=dir OUT=file.mp4 Blender -b -P people/movie.py: numbered pictures to a 30 fps film."""
+import os, glob, bpy
+I = sorted(glob.glob(os.environ["PICS"] + "/*.png")); S = bpy.context.scene; e = S.sequence_editor_create(); st = e.strips.new_image("a", I[0], 1, 1); [st.elements.append(os.path.basename(p)) for p in I[1:]]; im = bpy.data.images.load(I[0]); S.render.resolution_x, S.render.resolution_y = im.size; S.render.fps = 30; S.frame_start, S.frame_end = 1, len(I); S.view_settings.view_transform = "Standard"
+S.render.image_settings.media_type = "VIDEO"; S.render.image_settings.file_format = "FFMPEG"; S.render.ffmpeg.format = "MPEG4"; S.render.ffmpeg.codec = "H264"; S.render.ffmpeg.constant_rate_factor = "HIGH"; S.render.filepath = os.environ["OUT"]; S.render.use_file_extension = False; bpy.ops.render.render(animation=True)

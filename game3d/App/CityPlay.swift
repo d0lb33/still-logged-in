@@ -95,6 +95,7 @@ struct CityScreen: View {
                     }
                     .accessibilityLabel("Pause")
                 }
+                if !city.onFoot, !story, let radio = city.roam.radio { RadioButton(radio: radio, words: game.settings.captions).padding(.top, 8).transition(.opacity) }
                 if city.onFoot, !story {
                     HStack {
                         Spacer()

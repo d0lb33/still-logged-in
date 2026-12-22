@@ -71,6 +71,7 @@ import simd
                     await Tour(stage: self, game: g, device: device, folder: folder).runCity()
                 }
                 if let folder = UserDefaults.standard.string(forKey: "storyTour") {
+                    City.timed = true
                     link?.invalidate()
                     await Tour(stage: self, game: g, device: device, folder: folder).runStory()
                 }
@@ -119,8 +120,12 @@ import simd
             g.fold()
             do {
                 let (roam, city, street) = try await Task.detached(priority: .userInitiated) {
+                    let a = CFAbsoluteTimeGetCurrent()
                     let (c, s) = try r.openCity(folder)
-                    return (try Roam(renderer: r, city: c, folder: folder, sound: sound), c, s)
+                    let b = CFAbsoluteTimeGetCurrent()
+                    let m = try Roam(renderer: r, city: c, folder: folder, sound: sound)
+                    if City.timed { print(String(format: "city %.2f s, roam %.2f s", b - a, CFAbsoluteTimeGetCurrent() - b)) }
+                    return (m, c, s)
                 }.value
                 guard act == .city else { return }
                 (r.city, r.street, r.rooms) = (city, street, [])
@@ -155,16 +160,20 @@ import simd
     /// Through the glass doors: the story, from its beginning or from where it was left.
     func enterMarlow() {
         if let slice { slice.goInside(); return }
-        closeCity()
-        thumbs = Thumbs()
-        start()
+        guard let g = game, let s = open(visiting: true) else { return }
+        g.lowerPhone()
+        s.goInside()
     }
 
     // MARK: the fifteen minutes
 
     func startSlice(again: Bool = false) {
-        guard slice == nil, let g = game else { return }
-        if again { Slice.forget() }
+        if again, slice == nil { Slice.forget() }
+        open(visiting: false)?.begin()
+    }
+    /// A game of its own for it, so that the earlier story's save is left alone.
+    private func open(visiting: Bool) -> Slice? {
+        guard slice == nil, let g = game else { return nil }
         do {
             let store = CaseStore(pack: g.store.pack, file: nil)
             store.send(.start)
@@ -172,11 +181,11 @@ import simd
             own.settings = g.settings; own.onBump = g.onBump
             g.fold()
             first = g; game = own
-            let s = Slice(game: own)
+            let s = visiting ? Slice(game: own, file: nil, visiting: true) : Slice(game: own)
             s.stage = self
             slice = s
-            s.begin()
-        } catch { failure = "The story could not be opened. \(error.localizedDescription)" }
+            return s
+        } catch { failure = "The story could not be opened. \(error.localizedDescription)"; return nil }
     }
     /// The story goes from a room to the street, or from the title to the car.
     func city(for s: Slice) { if city != nil { s.arrived(in: city!.roam) } else { if act == .city { act = .playing }; enterCity() } }

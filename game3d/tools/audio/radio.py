@@ -186,7 +186,7 @@ TAU_ = 2 * np.pi
 def gtr(note, long, *a): return S.guitar(note, (882 * int(np.ceil(long * 50)) + 0.2) / SR, *a)
 
 
-def croon(notes, sec, vowels=("oo", "oh", "ah"), vib=34, body=1.0, slop=0.0, breath=0.05):
+def croon(notes, sec, vowels=("oo", "oh", "ah"), vib=34, body=1.0, slop=0.0, breath=0.05, tongue=0.25):
     """A man singing with his mouth nearly shut. notes: [(start, midi, vowel index, loud)]; a None note is a breath.
     Scoops into each note, holds it straight, then lets it shake. slop: how drunk he is."""
     t = T(sec); n = len(t); note = np.full(n, float(next(q[1] for q in notes if q[1]))); loud = np.zeros(n); mix_ = np.zeros((len(vowels), n)); shake = np.zeros(n); last = None
@@ -195,11 +195,12 @@ def croon(notes, sec, vowels=("oo", "oh", "ah"), vib=34, body=1.0, slop=0.0, bre
         if m is None or a >= n: last = None; continue
         u = t[a:b] - at; lean = (last if last is not None else m - U(1.2, 2.2)); e = 1 - np.exp(-u / (0.055 if last is None else 0.045)); drop = slop * 0.7 * np.sin(1.3 * u + i)
         note[a:b] = lean + (m - lean) * e + drop; loud[a:b] = g * (0.8 + 0.2 * np.sin(np.pi * np.clip(u / (u[-1] + 0.01), 0, 1))); mix_[v, a:b] = 1; shake[a:b] = np.clip((u - 0.32) / 0.6, 0, 1); last = m
+    for at, m, v, g in notes: loud *= 1 - tongue * np.exp(-((t - at) / 0.055) ** 2)      # each note is begun, not switched to
     def smooth(x, s): k = N(s) | 1; w = np.hanning(k); return np.convolve(np.pad(x, k // 2, "edge"), w / w.sum(), "valid")
-    loud = smooth(loud, 0.09); mix_ = np.stack([smooth(q, 0.12) for q in mix_]); shake = smooth(shake, 0.1)
+    loud = smooth(loud, 0.07) * (1 + wob(n, 3, 0.06 + 0.12 * slop)); mix_ = np.stack([smooth(q, 0.12) for q in mix_]); shake = smooth(shake, 0.1)
     f = HZ(note + (vib * shake * np.sin(TAU_ * 5.4 * t + 1.2 * np.sin(1.1 * t)) + wob(n, 6, 7 + 16 * slop)) / 100); p = np.cumsum(f * (1 + 0.004 * L.low(L.rng.standard_normal(n), 200))) / SR % 1
     # The folds close faster than they open; louder is brighter.
-    src = np.where(p < 0.60, np.sin(np.pi * p / 0.60) ** 1.6 * (p / 0.6) ** 0.6, 0); src = src - S.low(src, 40, 1); edge = np.diff(src, prepend=0) * SR / 900; src = 0.55 * src + (0.35 + 0.5 * loud) * edge; src += breath * L.rng.standard_normal(n) * (0.3 + 0.7 * (p < 0.6))
+    src = np.where(p < 0.60, np.maximum(0, np.sin(np.pi * p / 0.60)) ** 1.6 * (p / 0.6) ** 0.6, 0); src = src - S.low(src, 40, 1); edge = np.diff(src, prepend=0) * SR / 900; src = 0.55 * src + (0.35 + 0.5 * loud) * edge; src += breath * L.rng.standard_normal(n) * (0.3 + 0.7 * (p < 0.6))
     form = dict(m=((250, 5, 1.0), (1050, 9, 0.07), (2250, 11, 0.04)), oo=((320, 6, 1.0), (790, 9, 0.30), (2300, 12, 0.05)), oh=((450, 6, 1.0), (840, 8, 0.52), (2500, 12, 0.10)), ah=((660, 7, 1.0), (1090, 9, 0.62), (2550, 12, 0.20)))
     y = sum(w * sum(g * S.ring(src, c * body, q) for c, q, g in form[v]) for v, w in zip(vowels, mix_)); y += 0.10 * S.ring(src, 2850 * body, 9) * loud
     return S.high(y, 80) * loud
@@ -352,14 +353,14 @@ def telephone(x):
 
 
 def squash(x, at=-26, ratio=3.0):
-    e = 10 * np.log10(np.convolve(x ** 2, np.exp(-np.arange(N(0.12)) / N(0.03)) / N(0.03))[: len(x)] + 1e-10); return x * db(-np.maximum(0, e - at) * (1 - 1 / ratio))
+    w = np.exp(-np.arange(N(0.12)) / N(0.03)); e = 10 * np.log10(L.S.signal.fftconvolve(x ** 2, w / w.sum())[: len(x)].clip(0) + 1e-10); return x * db(-np.maximum(0, e - at) * (1 - 1 / ratio))
 
 
 def mike(who, x):
     """Ines is on top of the microphone in a room full of records; Frank is across the desk; Wendell is on the telephone."""
     if who == W: y = telephone(x)
     elif who == I: y = squash(x + 0.35 * L.low(x, 210, 1), -28, 3.5)
-    elif who == F: y = squash(L.high(x, 95, 1) + 0.12 * L.S.fftconvolve(x, L.S.room("booth")[0])[: len(x)] if hasattr(L.S, "fftconvolve") else L.high(x, 95, 1), -26, 3)
+    elif who == F: y = squash(L.high(x, 95, 1) + 0.12 * L.S.signal.fftconvolve(x, L.S.room("booth")[0])[: len(x)], -26, 3)
     else: y = squash(L.high(x, 120, 1), -30, 5)
     return y * db(-18 - L.loudness(two(y)))
 
@@ -386,11 +387,12 @@ def cut():
     t = talk("call", t); needle(t - 0.4); t = spin("nobody", t + 0.3); t = talk("basement", t - 1.5); t = spin("dub", t - 0.4); t = talk("lost", t - 4.0); e0 = t - 2.0; e1 = spin("ebb", e0, 1.5); talk("tide", t + 9.0); t = e1 + 1.4
     # The arcade's own music: cheerful, and it does not last.
     j = S.Mix(max(6, played_ad[1] - played_ad[0] + 0.5)); [j.add(S.reed(n_, 0.16, 0.006, 0.05), 0.24 * k, 0.16) for k, n_ in enumerate(([60, 64, 67, 72, 67, 64, 69, 72, 74, 72, 69, 65, 67, 71, 74, 79] * 6)[: int((played_ad[1] - played_ad[0]) / 0.24)])]; x = j.render().mean(0); music[N(played_ad[0]):N(played_ad[0]) + len(x)] += x * db(-27 - L.loudness(two(x)))
-    n = N(t); v, u, b = voice[:n], music[:n], bits[:n]; e = np.sqrt(L.low(np.abs(v), 6, 1).clip(0)); k = N(0.25); open_ = np.convolve((level_line(v) > -46).astype(float), np.ones(N(0.5)), "same")[:n] > 0; duck = np.convolve(open_.astype(float), np.hanning(N(0.7)) / np.hanning(N(0.7)).sum(), "same")
+    n = N(t); v, u, b = voice[:n], music[:n], bits[:n]; open_ = even((level_line(v) > -46).astype(float), np.ones(N(0.5))) > 1e-4; duck = even(open_.astype(float), np.hanning(N(0.7)))
     x = v + u * db(-11 * duck) + b; room = L.band(L.rng.standard_normal(n), 90, 5000, 1) * db(-66); x = squash(x + room, -22, 2.2); x = L.high(L.low(x, 9500, 2), 70, 1); return x, sorted(said, key=lambda q: q["at"]), sorted(played, key=lambda q: q["at"])
 
 
-def level_line(x): w = N(0.03); c = np.convolve(x ** 2, np.ones(w) / w, "same"); return 10 * np.log10(c + 1e-12)
+def even(x, w): return L.S.signal.fftconvolve(x, w / w.sum(), "same")[: len(x)]
+def level_line(x): c = even(x ** 2, np.ones(N(0.03))).clip(0); return 10 * np.log10(c + 1e-12)
 
 
 def finish(x, lufs, name, kbps):

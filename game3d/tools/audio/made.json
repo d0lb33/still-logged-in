@@ -11,7 +11,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.693,
+"seconds": 1.25,
 "stream": false
 },
 "belt_on": {
@@ -25,7 +25,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 1.003,
+"seconds": 1.25,
 "stream": false
 },
 "breath_jules_in": {
@@ -42,7 +42,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 1.199,
+"seconds": 1.25,
 "stream": false
 },
 "breath_jules_out": {
@@ -92,7 +92,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 1.207,
+"seconds": 1.25,
 "stream": false
 },
 "breath_sam_nose": {
@@ -156,7 +156,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.357,
+"seconds": 1.25,
 "stream": false
 },
 "car_outside": {
@@ -183,11 +183,11 @@
 "foley/car_wipe_back_4.caf",
 "foley/car_wipe_back_5.caf"
 ],
-"gain": -9,
+"gain": -4,
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.745,
+"seconds": 1.25,
 "stream": false
 },
 "car_wipe_dry_back": {
@@ -198,11 +198,11 @@
 "foley/car_wipe_dry_back_2.caf",
 "foley/car_wipe_dry_back_3.caf"
 ],
-"gain": -10,
+"gain": -5,
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.745,
+"seconds": 1.25,
 "stream": false
 },
 "car_wipe_dry_out": {
@@ -213,11 +213,11 @@
 "foley/car_wipe_dry_out_2.caf",
 "foley/car_wipe_dry_out_3.caf"
 ],
-"gain": -10,
+"gain": -5,
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.739,
+"seconds": 1.25,
 "stream": false
 },
 "car_wipe_out": {
@@ -230,11 +230,11 @@
 "foley/car_wipe_out_4.caf",
 "foley/car_wipe_out_5.caf"
 ],
-"gain": -9,
+"gain": -4,
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.74,
+"seconds": 1.25,
 "stream": false
 },
 "car_wipe_start": {
@@ -248,7 +248,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.501,
+"seconds": 1.25,
 "stream": false
 },
 "cloth_jules": {
@@ -267,7 +267,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.677,
+"seconds": 1.25,
 "stream": false
 },
 "cloth_sam": {
@@ -286,7 +286,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 1.083,
+"seconds": 1.25,
 "stream": false
 },
 "door_palm": {
@@ -302,7 +302,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.226,
+"seconds": 1.25,
 "stream": false
 },
 "door_shoulder": {
@@ -318,7 +318,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.715,
+"seconds": 1.25,
 "stream": false
 },
 "glasses_off": {
@@ -333,7 +333,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.839,
+"seconds": 1.25,
 "stream": false
 },
 "glasses_on": {
@@ -348,7 +348,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.714,
+"seconds": 1.25,
 "stream": false
 },
 "glasses_wipe": {
@@ -379,7 +379,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.952,
+"seconds": 1.25,
 "stream": false
 },
 "hand_wheel": {
@@ -396,7 +396,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.652,
+"seconds": 1.25,
 "stream": false
 },
 "key_miss": {
@@ -411,7 +411,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.66,
+"seconds": 1.25,
 "stream": false
 },
 "key_pocket": {
@@ -427,8 +427,120 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.86,
+"seconds": 1.25,
 "stream": false
+},
+"night_fair": {
+"about": "Coast Row: a big wheel leaning on its brake, canvas, chains, the sea",
+"caption": "[The big wheel creaks in the wind.]",
+"file": "city/night_fair.m4a",
+"files": [
+"city/night_fair.m4a"
+],
+"frames": 3439800,
+"gain": 0,
+"kind": "bed",
+"loop": true,
+"near": 1.5,
+"seconds": 78.0,
+"start": 22050,
+"stream": true
+},
+"night_gardens": {
+"about": "The gardens: everything dripping, a gate, a bough",
+"caption": "[Rain in the trees. Everything drips.]",
+"file": "city/night_gardens.m4a",
+"files": [
+"city/night_gardens.m4a"
+],
+"frames": 3175200,
+"gain": 0,
+"kind": "bed",
+"loop": true,
+"near": 1.5,
+"seconds": 72.0,
+"start": 22050,
+"stream": true
+},
+"night_hill": {
+"about": "The hill: gusts, wires, the rail whistling, the city below",
+"caption": "[Wind sings in the wires.]",
+"file": "city/night_hill.m4a",
+"files": [
+"city/night_hill.m4a"
+],
+"frames": 3704400,
+"gain": 0,
+"kind": "bed",
+"loop": true,
+"near": 1.5,
+"seconds": 84.0,
+"start": 22050,
+"stream": true
+},
+"night_hospital": {
+"about": "St Brannoc's: plant on the roof, doors that open for nobody",
+"caption": "[Machinery hums. A pair of doors slides open.]",
+"file": "city/night_hospital.m4a",
+"files": [
+"city/night_hospital.m4a"
+],
+"frames": 3175200,
+"gain": 0,
+"kind": "bed",
+"loop": true,
+"near": 1.5,
+"seconds": 72.0,
+"start": 22050,
+"stream": true
+},
+"night_market": {
+"about": "The market shut: awnings, fans, drips on boxes, somebody stacking crates",
+"caption": "[Rain on awnings. A kitchen fan.]",
+"file": "city/night_market.m4a",
+"files": [
+"city/night_market.m4a"
+],
+"frames": 2910600,
+"gain": 0,
+"kind": "bed",
+"loop": true,
+"near": 1.5,
+"seconds": 66.0,
+"start": 22050,
+"stream": true
+},
+"night_quay": {
+"about": "The quay asleep: rain on water, halyards, hulls, gulls talking in their sleep, a buoy",
+"caption": "[Rain on the harbour. A bell, far out. A gull mutters.]",
+"file": "city/night_quay.m4a",
+"files": [
+"city/night_quay.m4a"
+],
+"frames": 3351600,
+"gain": 0,
+"kind": "bed",
+"loop": true,
+"near": 1.5,
+"seconds": 76.0,
+"start": 22050,
+"stream": true
+},
+"night_station": {
+"about": "The bus station: rain on a glass roof, one bus, an announcement nobody could follow",
+"caption": "[Rain on glass. An announcement echoes, too blurred to follow.]",
+"file": "city/night_station.m4a",
+"files": [
+"city/night_station.m4a"
+],
+"frames": 3528000,
+"gain": 0,
+"kind": "bed",
+"loop": true,
+"near": 1.5,
+"seconds": 80.0,
+"start": 22050,
+"stream": true
 },
 "pass_door_close": {
 "about": "The passenger door shuts",
@@ -442,7 +554,7 @@
 "kind": "foley",
 "loop": false,
 "near": 2,
-"seconds": 0.465,
+"seconds": 1.25,
 "stream": false
 },
 "pass_door_open": {
@@ -456,7 +568,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.5,
-"seconds": 1.228,
+"seconds": 1.25,
 "stream": false
 },
 "pass_door_soft": {
@@ -470,7 +582,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.5,
-"seconds": 0.445,
+"seconds": 1.25,
 "stream": false
 },
 "phone_lap": {
@@ -485,7 +597,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.314,
+"seconds": 1.25,
 "stream": false
 },
 "phone_shift": {
@@ -521,7 +633,94 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.147,
+"seconds": 1.25,
+"stream": false
+},
+"react_bump_m": {
+"about": "Walked into, a man's voice",
+"file": "city/bump_sorry.m4a",
+"files": [
+"city/bump_sorry.m4a"
+],
+"gain": -6,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"react_bump_w": {
+"about": "Walked into, a woman's voice",
+"file": "city/bump_excuse.m4a",
+"files": [
+"city/bump_excuse.m4a"
+],
+"gain": -6,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"react_close_m": {
+"about": "A car has gone by too close, a man's voice",
+"file": "city/close_hey.m4a",
+"files": [
+"city/close_hey.m4a",
+"city/close_watch.m4a",
+"city/close_lights.m4a",
+"city/close_nice.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"react_close_w": {
+"about": "A car has gone by too close, a woman's voice",
+"file": "city/close_slow.m4a",
+"files": [
+"city/close_slow.m4a",
+"city/close_god.m4a",
+"city/close_soaked.m4a",
+"city/close_idiot.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"react_horn_m": {
+"about": "You leaned on the horn, a man's voice",
+"file": "city/horn_allright.m4a",
+"files": [
+"city/horn_allright.m4a",
+"city/horn_same.m4a",
+"city/horn_going.m4a"
+],
+"gain": -2,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"react_horn_w": {
+"about": "You leaned on the horn, a woman's voice",
+"file": "city/horn_what.m4a",
+"files": [
+"city/horn_what.m4a",
+"city/horn_sleeping.m4a"
+],
+"gain": -2,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
 "stream": false
 },
 "roof_run": {
@@ -553,7 +752,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 1.204,
+"seconds": 1.25,
 "stream": false
 },
 "run_asphalt": {
@@ -573,7 +772,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.434,
+"seconds": 1.25,
 "stream": false
 },
 "run_pavement": {
@@ -593,7 +792,724 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.4,
+"seconds": 1.25,
+"stream": false
+},
+"say_bump_excuse": {
+"about": "Excuse you.",
+"caption": "“Excuse you.”",
+"file": "city/bump_excuse.m4a",
+"files": [
+"city/bump_excuse.m4a"
+],
+"gain": -6,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.313,
+"stream": false
+},
+"say_bump_sorry": {
+"about": "Sorry.",
+"caption": "“Sorry.”",
+"file": "city/bump_sorry.m4a",
+"files": [
+"city/bump_sorry.m4a"
+],
+"gain": -6,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_close_god": {
+"about": "Oh my God.",
+"caption": "“Oh my God.”",
+"file": "city/close_god.m4a",
+"files": [
+"city/close_god.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.545,
+"stream": false
+},
+"say_close_hey": {
+"about": "Hey!",
+"caption": "“Hey!”",
+"file": "city/close_hey.m4a",
+"files": [
+"city/close_hey.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_close_idiot": {
+"about": "Idiot.",
+"caption": "“Idiot.”",
+"file": "city/close_idiot.m4a",
+"files": [
+"city/close_idiot.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_close_lights": {
+"about": "Put your lights on!",
+"caption": "“Put your lights on!”",
+"file": "city/close_lights.m4a",
+"files": [
+"city/close_lights.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.457,
+"stream": false
+},
+"say_close_nice": {
+"about": "Nice driving!",
+"caption": "“Nice driving!”",
+"file": "city/close_nice.m4a",
+"files": [
+"city/close_nice.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_close_slow": {
+"about": "Slow down!",
+"caption": "“Slow down!”",
+"file": "city/close_slow.m4a",
+"files": [
+"city/close_slow.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.426,
+"stream": false
+},
+"say_close_soaked": {
+"about": "You soaked me!",
+"caption": "“You soaked me!”",
+"file": "city/close_soaked.m4a",
+"files": [
+"city/close_soaked.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.534,
+"stream": false
+},
+"say_close_watch": {
+"about": "Watch it!",
+"caption": "“Watch it!”",
+"file": "city/close_watch.m4a",
+"files": [
+"city/close_watch.m4a"
+],
+"gain": -1,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_door_change": {
+"about": "You forgot your change!",
+"file": "city/door_change.m4a",
+"files": [
+"city/door_change.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.487,
+"stream": false
+},
+"say_door_feet": {
+"about": "Wipe your feet.",
+"file": "city/door_feet.m4a",
+"files": [
+"city/door_feet.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.85,
+"stream": false
+},
+"say_door_goodnight": {
+"about": "Goodnight, then.",
+"file": "city/door_goodnight.m4a",
+"files": [
+"city/door_goodnight.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.261,
+"stream": false
+},
+"say_door_locking": {
+"about": "Last one, and I'm locking up.",
+"file": "city/door_locking.m4a",
+"files": [
+"city/door_locking.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.355,
+"stream": false
+},
+"say_door_open": {
+"about": "If you're coming in, come in.",
+"file": "city/door_open.m4a",
+"files": [
+"city/door_open.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.324,
+"stream": false
+},
+"say_door_same": {
+"about": "Same again.",
+"file": "city/door_same.m4a",
+"files": [
+"city/door_same.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.32,
+"stream": false
+},
+"say_door_shut": {
+"about": "We're shut, sorry.",
+"file": "city/door_shut.m4a",
+"files": [
+"city/door_shut.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.581,
+"stream": false
+},
+"say_door_soup": {
+"about": "Soup's hot.",
+"file": "city/door_soup.m4a",
+"files": [
+"city/door_soup.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.411,
+"stream": false
+},
+"say_door_step": {
+"about": "Mind the step, it's wet.",
+"file": "city/door_step.m4a",
+"files": [
+"city/door_step.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.244,
+"stream": false
+},
+"say_drunk_harbour": {
+"about": "Goodnight, harbor.",
+"file": "city/drunk_harbour.m4a",
+"files": [
+"city/drunk_harbour.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.109,
+"stream": false
+},
+"say_drunk_hill": {
+"about": "Which way's the hill?",
+"file": "city/drunk_hill.m4a",
+"files": [
+"city/drunk_hill.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.929,
+"stream": false
+},
+"say_drunk_love": {
+"about": "I love this street.",
+"file": "city/drunk_love.m4a",
+"files": [
+"city/drunk_love.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.769,
+"stream": false
+},
+"say_horn_allright": {
+"about": "All right, all right!",
+"caption": "“All right, all right!”",
+"file": "city/horn_allright.m4a",
+"files": [
+"city/horn_allright.m4a"
+],
+"gain": -2,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.092,
+"stream": false
+},
+"say_horn_going": {
+"about": "I'm going, I'm going.",
+"caption": "“I'm going, I'm going.”",
+"file": "city/horn_going.m4a",
+"files": [
+"city/horn_going.m4a"
+],
+"gain": -2,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.839,
+"stream": false
+},
+"say_horn_same": {
+"about": "Same to you!",
+"caption": "“Same to you!”",
+"file": "city/horn_same.m4a",
+"files": [
+"city/horn_same.m4a"
+],
+"gain": -2,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.344,
+"stream": false
+},
+"say_horn_sleeping": {
+"about": "People are sleeping!",
+"caption": "“People are sleeping!”",
+"file": "city/horn_sleeping.m4a",
+"files": [
+"city/horn_sleeping.m4a"
+],
+"gain": -2,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_horn_what": {
+"about": "What?",
+"caption": "“What?”",
+"file": "city/horn_what.m4a",
+"files": [
+"city/horn_what.m4a"
+],
+"gain": -2,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_hum_1": {
+"about": "A drunk, humming",
+"file": "city/hum_1.m4a",
+"files": [
+"city/hum_1.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 6.897,
+"stream": false
+},
+"say_hum_2": {
+"about": "A drunk, humming",
+"file": "city/hum_2.m4a",
+"files": [
+"city/hum_2.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 7.038,
+"stream": false
+},
+"say_laugh_ana": {
+"about": "Ha ha ha!",
+"file": "city/laugh_ana.m4a",
+"files": [
+"city/laugh_ana.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.346,
+"stream": false
+},
+"say_laugh_gus": {
+"about": "Heh heh heh.",
+"file": "city/laugh_gus.m4a",
+"files": [
+"city/laugh_gus.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.755,
+"stream": false
+},
+"say_laugh_tilly": {
+"about": "Hee hee hee!",
+"file": "city/laugh_tilly.m4a",
+"files": [
+"city/laugh_tilly.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_near_death": {
+"about": "You'll catch your death.",
+"file": "city/near_death.m4a",
+"files": [
+"city/near_death.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.646,
+"stream": false
+},
+"say_near_evening": {
+"about": "Evening.",
+"file": "city/near_evening.m4a",
+"files": [
+"city/near_evening.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_near_evening_b": {
+"about": "Evening.",
+"file": "city/near_evening_b.m4a",
+"files": [
+"city/near_evening_b.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_pass_an_umbrella": {
+"about": "I said we had an umbrella.",
+"file": "city/pass_an_umbrella.m4a",
+"files": [
+"city/pass_an_umbrella.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.53,
+"stream": false
+},
+"say_pass_awnings": {
+"about": "Keep in under the awnings.",
+"file": "city/pass_awnings.m4a",
+"files": [
+"city/pass_awnings.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.052,
+"stream": false
+},
+"say_pass_count": {
+"about": "Eleven, twelve, thirteen.",
+"file": "city/pass_count.m4a",
+"files": [
+"city/pass_count.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 3.579,
+"stream": false
+},
+"say_pass_dont": {
+"about": "Don't, it's awful.",
+"file": "city/pass_dont.m4a",
+"files": [
+"city/pass_dont.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.039,
+"stream": false
+},
+"say_pass_dry": {
+"about": "I was dry once.",
+"file": "city/pass_dry.m4a",
+"files": [
+"city/pass_dry.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_pass_every": {
+"about": "Every single night.",
+"file": "city/pass_every.m4a",
+"files": [
+"city/pass_every.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.002,
+"stream": false
+},
+"say_pass_inside_out": {
+"about": "It's inside out again.",
+"file": "city/pass_inside_out.m4a",
+"files": [
+"city/pass_inside_out.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.149,
+"stream": false
+},
+"say_pass_marlow": {
+"about": "Did you hear about the Marlow?",
+"file": "city/pass_marlow.m4a",
+"files": [
+"city/pass_marlow.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.252,
+"stream": false
+},
+"say_pass_proper": {
+"about": "It's not even proper rain.",
+"file": "city/pass_proper.m4a",
+"files": [
+"city/pass_proper.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.685,
+"stream": false
+},
+"say_pass_socks": {
+"about": "My socks are wet.",
+"file": "city/pass_socks.m4a",
+"files": [
+"city/pass_socks.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.173,
+"stream": false
+},
+"say_pass_two_more": {
+"about": "It's two more streets.",
+"file": "city/pass_two_more.m4a",
+"files": [
+"city/pass_two_more.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.205,
+"stream": false
+},
+"say_pass_umbrella": {
+"about": "You said you had the umbrella.",
+"file": "city/pass_umbrella.m4a",
+"files": [
+"city/pass_umbrella.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.856,
+"stream": false
+},
+"say_phone_eat": {
+"about": "Did you eat something?",
+"file": "city/phone_eat.m4a",
+"files": [
+"city/phone_eat.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.435,
+"stream": false
+},
+"say_phone_hang": {
+"about": "No, you hang up.",
+"file": "city/phone_hang.m4a",
+"files": [
+"city/phone_hang.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_phone_key": {
+"about": "Leave the key under the thing.",
+"file": "city/phone_key.m4a",
+"files": [
+"city/phone_key.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.444,
+"stream": false
+},
+"say_phone_nearly": {
+"about": "No, I'm nearly home.",
+"file": "city/phone_nearly.m4a",
+"files": [
+"city/phone_nearly.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_phone_raining": {
+"about": "I said, it's raining!",
+"file": "city/phone_raining.m4a",
+"files": [
+"city/phone_raining.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.927,
+"stream": false
+},
+"say_phone_time": {
+"about": "I know what time it is.",
+"file": "city/phone_time.m4a",
+"files": [
+"city/phone_time.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.25,
+"stream": false
+},
+"say_phone_walking": {
+"about": "I am walking.",
+"file": "city/phone_walking.m4a",
+"files": [
+"city/phone_walking.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 2.261,
 "stream": false
 },
 "score_booth": {
@@ -826,7 +1742,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.407,
+"seconds": 1.25,
 "stream": false
 },
 "scuff_carpet": {
@@ -842,7 +1758,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.442,
+"seconds": 1.25,
 "stream": false
 },
 "scuff_metal": {
@@ -858,7 +1774,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.498,
+"seconds": 1.25,
 "stream": false
 },
 "scuff_pavement": {
@@ -874,7 +1790,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.371,
+"seconds": 1.25,
 "stream": false
 },
 "scuff_terrazzo": {
@@ -890,7 +1806,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.411,
+"seconds": 1.25,
 "stream": false
 },
 "seat_shift": {
@@ -908,7 +1824,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 1.14,
+"seconds": 1.25,
 "stream": false
 },
 "step_asphalt_dry": {
@@ -928,7 +1844,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.255,
+"seconds": 1.25,
 "stream": false
 },
 "step_concrete": {
@@ -968,7 +1884,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.475,
+"seconds": 1.25,
 "stream": false
 },
 "step_grass": {
@@ -988,7 +1904,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.31,
+"seconds": 1.25,
 "stream": false
 },
 "step_grass_wet": {
@@ -1008,7 +1924,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.452,
+"seconds": 1.25,
 "stream": false
 },
 "step_gravel": {
@@ -1028,7 +1944,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.279,
+"seconds": 1.25,
 "stream": false
 },
 "step_gravel_wet": {
@@ -1048,7 +1964,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.464,
+"seconds": 1.25,
 "stream": false
 },
 "step_mud": {
@@ -1068,7 +1984,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.43,
+"seconds": 1.25,
 "stream": false
 },
 "step_pavement_dry": {
@@ -1088,7 +2004,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.261,
+"seconds": 1.25,
 "stream": false
 },
 "step_puddle": {
@@ -1128,7 +2044,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.274,
+"seconds": 1.25,
 "stream": false
 },
 "step_setts": {
@@ -1168,7 +2084,7 @@
 "kind": "step",
 "loop": false,
 "near": 1.2,
-"seconds": 0.271,
+"seconds": 1.25,
 "stream": false
 },
 "step_setts_wet": {
@@ -1203,7 +2119,178 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.298,
+"seconds": 1.25,
+"stream": false
+},
+"talk_door_m": {
+"about": "Somebody in a shop doorway, a man's voice",
+"file": "city/door_shut.m4a",
+"files": [
+"city/door_shut.m4a",
+"city/door_change.m4a",
+"city/door_same.m4a",
+"city/door_locking.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_door_w": {
+"about": "Somebody in a shop doorway, a woman's voice",
+"file": "city/door_open.m4a",
+"files": [
+"city/door_open.m4a",
+"city/door_step.m4a",
+"city/door_feet.m4a",
+"city/door_goodnight.m4a",
+"city/door_soup.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_drunk_m": {
+"about": "Somebody on the way home from the bar, a man's voice",
+"file": "city/drunk_harbour.m4a",
+"files": [
+"city/drunk_harbour.m4a",
+"city/drunk_hill.m4a",
+"city/drunk_love.m4a",
+"city/hum_1.m4a",
+"city/hum_2.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_laugh_m": {
+"about": "A laugh, further off, a man's voice",
+"file": "city/laugh_gus.m4a",
+"files": [
+"city/laugh_gus.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_laugh_w": {
+"about": "A laugh, further off, a woman's voice",
+"file": "city/laugh_ana.m4a",
+"files": [
+"city/laugh_ana.m4a",
+"city/laugh_tilly.m4a"
+],
+"gain": -10,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_near_m": {
+"about": "Said to Jules, in passing, a man's voice",
+"file": "city/near_evening_b.m4a",
+"files": [
+"city/near_evening_b.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_near_w": {
+"about": "Said to Jules, in passing, a woman's voice",
+"file": "city/near_evening.m4a",
+"files": [
+"city/near_evening.m4a",
+"city/near_death.m4a"
+],
+"gain": -8,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_pass_m": {
+"about": "Somebody walking past, talking, a man's voice",
+"file": "city/pass_an_umbrella.m4a",
+"files": [
+"city/pass_an_umbrella.m4a",
+"city/pass_proper.m4a",
+"city/pass_every.m4a",
+"city/pass_dry.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_pass_w": {
+"about": "Somebody walking past, talking, a woman's voice",
+"file": "city/pass_umbrella.m4a",
+"files": [
+"city/pass_umbrella.m4a",
+"city/pass_inside_out.m4a",
+"city/pass_socks.m4a",
+"city/pass_two_more.m4a",
+"city/pass_awnings.m4a",
+"city/pass_marlow.m4a",
+"city/pass_dont.m4a",
+"city/pass_count.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_phone_m": {
+"about": "Somebody walking past on the phone, a man's voice",
+"file": "city/phone_nearly.m4a",
+"files": [
+"city/phone_nearly.m4a",
+"city/phone_time.m4a",
+"city/phone_key.m4a",
+"city/phone_raining.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
+"stream": false
+},
+"talk_phone_w": {
+"about": "Somebody walking past on the phone, a woman's voice",
+"file": "city/phone_hang.m4a",
+"files": [
+"city/phone_hang.m4a",
+"city/phone_eat.m4a",
+"city/phone_walking.m4a"
+],
+"gain": -9,
+"kind": "voice",
+"loop": false,
+"near": 2.5,
+"seconds": 1.5,
 "stream": false
 },
 "wet_sleeve": {
@@ -1219,7 +2306,7 @@
 "kind": "foley",
 "loop": false,
 "near": 1.2,
-"seconds": 0.976,
+"seconds": 1.25,
 "stream": false
 },
 "window_down": {
@@ -1247,6 +2334,57 @@
 "near": 1.2,
 "seconds": 2.167,
 "stream": false
+}
+},
+"zones": {
+"night_fair": {
+"bed": "night_fair",
+"blend": 0.05,
+"causes": [],
+"reverb": "mediumRoom",
+"wet": -16
+},
+"night_gardens": {
+"bed": "night_gardens",
+"blend": 0.02,
+"causes": [],
+"reverb": "mediumRoom",
+"wet": -26
+},
+"night_hill": {
+"bed": "night_hill",
+"blend": 0.01,
+"causes": [],
+"reverb": "mediumRoom",
+"wet": -30
+},
+"night_hospital": {
+"bed": "night_hospital",
+"blend": 0.03,
+"causes": [],
+"reverb": "mediumRoom",
+"wet": -20
+},
+"night_market": {
+"bed": "night_market",
+"blend": 0.09,
+"causes": [],
+"reverb": "mediumRoom",
+"wet": -10
+},
+"night_quay": {
+"bed": "night_quay",
+"blend": 0.03,
+"causes": [],
+"reverb": "mediumRoom",
+"wet": -20
+},
+"night_station": {
+"bed": "night_station",
+"blend": 0.16,
+"causes": [],
+"reverb": "largeHall",
+"wet": -8
 }
 }
 }

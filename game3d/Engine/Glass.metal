@@ -139,9 +139,10 @@ fragment GlassLook glassHeapFragment(GlassQuad in [[stage_in]], constant float4 
 fragment half4 glassSceneFragment(Full in [[stage_in]], texture2d<half> scene [[texture(0)]]) { return half4(min(scene.sample(smooth, in.uv).rgb, 60.0h), 1); }
 
 // ---------------------------------------------------------------- a rained-on window in a room, seen from inside or out: the same water as the car's
-// Takes the place of glassFragment for a pane whose material says rain; the endless sheet is texture 38 (Glass.sheet).
+// Takes the place of glassFragment for a pane whose material says rain; Glass.room(encoder) sets the endless sheet (38), the last picture (39) and whether there is one (buffer 9).
 fragment half4 glassWetFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]],
-                                array<texture2d<half>, 3> light [[texture(0)]], texturecube_array<half> probes [[texture(9)]], depth2d<float> shadow [[texture(11)]], texture2d<half> sheet_ [[texture(38)]]) {
+                                array<texture2d<half>, 3> light [[texture(0)]], texturecube_array<half> probes [[texture(9)]], depth2d<float> shadow [[texture(11)]], texture2d<half> sheet_ [[texture(38)]],
+                                constant float4 &look [[buffer(9)]], texture2d<half> scene [[texture(39)]]) {
     float3 v = normalize(f.eye.xyz - in.world), n = normalize(in.n);
     if (dot(n, v) < 0) n = -n;
     float3 up = abs(n.z) > 0.8 ? float3(0, 1, 0) : float3(0, 0, 1), y = normalize(up - n * dot(up, n)), x = cross(y, n);
@@ -152,7 +153,16 @@ fragment half4 glassWetFragment(In in [[stage_in]], constant Frame &f [[buffer(1
     float2 s = w.xy / max(cover, 0.05) * float2(side, 1);
     float nv = saturate(dot(n, v)), fr = 0.04 + 0.96 * pow(1 - nv, 5.0);
     float3 c = reflection(in.world, reflect(-v, n), in.probe, m.rough.x, r, probes) * fr * 1.6 * (1 - 0.6 * cover);
-    if (cover > 0.01) c += reflection(in.world, normalize(-v - (x * s.x + y * s.y) * 0.95), in.probe, 0.03, r, probes) * cover * 0.85;
+    if (cover > 0.01) {                                                      // the street upside down in each drop
+        float3 d = normalize(-v - (x * s.x + y * s.y) * 0.85);
+        float4 h = f.viewProj * float4(d, 0);
+        float2 uv = float2(h.x, -h.y) / max(h.w, 1e-3) * 0.5 + 0.5, e = smoothstep(0.0, 0.08, uv) * smoothstep(1.0, 0.92, uv);
+        float k = h.w > 0.05 && look.x > 0.5 ? e.x * e.y : 0.0, bent = max(length(dfdx(d)), length(dfdy(d)));
+        float3 b = 0;
+        if (k < 1) b = reflection(in.world, d, in.probe, 0.03, r, probes) * (1 - k);
+        if (k > 0) b += float3(scene.sample(smooth, uv, level(clamp(log2(bent * f.ahead.w * 0.25 * f.size.y), 1.0, 5.5))).rgb) * k;
+        c += b * cover * (0.95 - 0.35 * dot(s, s));
+    }
     float3 e = 0;
     for (int k = 0; k < int(r.info.z); k++) e += float3(light[k].sample(sheet, in.l).rgb) * r.level[k];
     float smear = m.more.x * 0.12 + w.b * 0.05;

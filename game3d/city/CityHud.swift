@@ -157,6 +157,8 @@ final class DriveControls: UIView {
     required init?(coder: NSCoder) { fatalError() }
     private static let reach: CGFloat = 74
 
+    /// Only through one's own eyes: no other view to change to.
+    var fixedView = false
     /// The player has just sat down, or got out.
     func begin() {
         quiet = [0, 0, 0]; wheel = Wheel(); aim = 0; foot = (0, 0); level = nil; keyed = false; turning = 0; hauling = false
@@ -343,7 +345,8 @@ final class DriveControls: UIView {
         func set(_ v: UIView, _ a: Float) { if abs(v.alpha - CGFloat(a)) > 0.01 || a == 0 && v.alpha != 0 { v.alpha = CGFloat(a) } }
         set(panel, shown[0]); set(left, shown[0]); set(right, shown[0])
         set(gas, shown[1]); set(stop, shown[1]); set(hand, shown[1])
-        for b in [horn, camera, phone] { set(b, shown[2]) }
+        for b in [horn, phone] { set(b, shown[2]) }
+        set(camera, fixedView ? 0 : shown[2]); camera.isUserInteractionEnabled = !fixedView; camera.isAccessibilityElement = !fixedView
         // The way out only when you could take it.
         let out: Float = keyed || speed > 2.2 ? 0 : max(0.85, shown[2])
         exit += (out - exit) * (1 - exp(-dt * 9)); set(door, exit < 0.02 ? 0 : exit)

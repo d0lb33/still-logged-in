@@ -18,25 +18,15 @@ constant float3 SODIUM = float3(1.0, 0.50, 0.17), LANTERN = float3(1.0, 0.32, 0.
 
 static float3 lampColor(float kind) { return kind > 0.5 ? SODIUM * 95.0 : LANTERN * 40.0; }
 
+#define IN_CITY
+#include "Rain.metal"
+
 // ---------------------------------------------------------------- the road
-static float2 rings(float2 p, float t, float dist, texture2d<half> ripple, constant Frame &f) {
-    float near = 1.0 / (1.0 + dist * 0.05) * smoothstep(0.5, 6.0, dist + 1.5);
-    float2 s = float2(ripple.sample(tiled, p / 2.0).rg) + 0.6 * float2(ripple.sample(tiled, p / 1.43 + 0.37).rg);
-    s += 0.0035 * float2(sin(p.x * 5.1 + t * 1.3 + 2 * sin(p.y * 2.3 + t * 0.7)), cos(p.y * 4.3 - t * 1.1 + 2 * sin(p.x * 1.9 - t * 0.5)));
-    for (int i = 0; i < 8; i++) {
-        float4 h = f.touches[i];
-        float age = t - h.z;
-        if (h.w <= 0 || age > 3.0 || age < 0) continue;
-        float2 d = p - h.xy;
-        float r = length(d) + 1e-4, front = r - age * 0.85;
-        s += d / r * cos(front * 38.0) * exp(-front * front * 26.0) * exp(-age * 1.5) * 0.12 * h.w;
-    }
-    return s * near;
-}
 fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]],
                             texture2d<half> light [[texture(0)]], texture2d<half> way [[texture(3)]], texture2d<half> color [[texture(7)]], texture2d<half> shape [[texture(8)]],
                             texturecube_array<half> probes [[texture(9)]], texture2d<half> mirror [[texture(10)]], depth2d<float> shadow [[texture(11)]],
-                            texture2d<half> water [[texture(12)]], texture2d<half> ripple [[texture(13)]]) {
+                            texture2d<half> water [[texture(12)]], constant RainU &rain [[buffer(10)]],
+                            texture2d<half> pond [[texture(20)]], texture2d<half> near [[texture(21)]], texture2d<half> far [[texture(22)]], texture2d<float> kerb [[texture(23)]], texture2d<half> noise [[texture(24)]]) {
     float2 p = in.world.xy;
     float3 v = f.eye.xyz - in.world;
     float dist = length(v);
@@ -44,11 +34,9 @@ fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
     float3 ng = normalize(in.n);
     int style = int(m.more.x);                                  // tar, white, yellow, setts, slab
     bool slab = style == 4, setts = style == 3, paint = style == 1 || style == 2;
-    float2 region = (p - float2(-20, -24)) / 44.0;
-    region.y = -region.y;
-    float3 w = float3(water.sample(tiled, region).rgb);
-    float3 w2 = float3(water.sample(tiled, float2(region.y, region.x) * 0.37 + 0.31).rgb);    // so the puddles never repeat
-    w.r = mix(w.r, w2.r, 0.45);
+    Puddles lie = puddles(p);
+    float3 w = float3(water.sample(tiled, lie.a).rgb);
+    w.r = mix(w.r, float(water.sample(tiled, lie.b).r), lie.mix_);
 
     float size = slab ? 2.7 : setts ? 5.0 : 3.0;
     float2 a = p / size, b = float2x2(cos(2.2), sin(2.2), -sin(2.2), cos(2.2)) * p * 0.91 / size + float2(0.37, 0.61);
@@ -63,25 +51,24 @@ fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
     if (setts) s.b = saturate(dot(col, float3(1.6)));
     float2 stone = s.rg * 2 - 1;
     float slope = saturate((1 - ng.z) * 40.0);                  // water runs off a hill
-    float low = w.r * 10.0 + s.b * (slab ? 1.6 : setts ? 2.6 : 4.2);
-    float depth = (slab ? 5.865 : setts ? 6.6 : 7.55) - low - slope * 3.0;
-    float pool = smoothstep(-0.1, 0.3, depth), damp = smoothstep(-2.4, 0.2, depth);
+    Water live = waterAt(p, ng, dist, !slab, rain, pond, near, far, kerb, noise);
+    float depth = poolLevel(w.r, s.b, slab, setts, slope) + live.gutter + live.lift * 55.0 + live.eaves * 2.2;
+    float pool = max(smoothstep(-0.7, 0.5, depth), saturate(live.stir * 14.0) * smoothstep(-2.6, -0.6, depth)), damp = smoothstep(-2.6, -0.2, depth);      // it thins out over the stones, and they are dark with water round it
     float3 dry = col * (slab ? float3(0.5, 0.48, 0.46) : setts ? float3(0.42, 0.41, 0.41) : float3(0.12, 0.125, 0.135));
     if (paint) {                                                // worn where the wheels go
         float worn = smoothstep(0.30, 0.62, s.b + (w.g - 0.5) * 0.7);
         dry = mix(style == 1 ? float3(0.42, 0.41, 0.38) : float3(0.46, 0.24, 0.025), dry, worn * 0.75);
     }
-    float3 c = mix(dry, dry * float3(0.22, 0.22, 0.25), mix(0.45, 0.8, damp) * (paint ? 0.5 : 1.0));
+    float3 c = mix(dry, dry * float3(0.22, 0.22, 0.25), mix(0.45, 0.93, damp) * (paint ? 0.5 : 1.0));
     if (!slab && !setts && !paint) c = mix(c, float3(0.004), w.b * 0.6);
     float3 glow = float3(light.sample(sheet, in.l).rgb);
     float3 lean = float3(way.sample(sheet, in.l).rgb) * 2 - 1;
     c *= glow * max(0.15, 1.0 + 1.6 * dot(stone, lean.xy) * (1 - pool));
     float graze = pow(1 - saturate(dot(v, ng)), 3.0);
-    c += glow * (slab ? 0.022 : 0.075) * (0.25 + graze) * mix(0.35, 1.0, w.g) * (1 - pool) * (0.4 + 0.6 * damp) * (0.55 + 0.9 * s.b);
+    c += glow * (slab ? 0.022 : 0.075) * (0.25 + graze) * mix(0.35, 1.0, w.g) * (1 - pool) * mix(1.0, 0.45, damp) * (0.55 + 0.9 * s.b);
 
-    float t = f.eye.w;
-    float2 wave = rings(p, t, dist, ripple, f);
-    if (slope > 0.05) wave += 0.012 * slope * float2(sin(p.x * 9.0 + 3.0 * sin(p.y * 2.1 + t * 2.0)), cos(p.y * 11.0 + t * 7.0));
+    float2 wave = live.slope / (1.0 + dist * 0.03) * max(smoothstep(-0.8, 0.5, depth), pool);          // no waves where it is only a skin
+    float beaten = saturate(dist * 0.045 - 0.12) * 0.030;                    // rings too far off to draw still break a reflection into upright streaks
     float2 skin = mix(stone * 0.30, wave, pool);
     float3 n = normalize(ng + float3(skin, 0));
     float nv = saturate(dot(n, v)), flat_ = saturate(dot(v, ng));
@@ -94,21 +81,22 @@ fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
         float2 uv = in.position.xy * f.size.zw;
         float2 push = float2(dot(float3(skin, 0), f.right.xyz) * f.right.w, dot(float3(skin, 0), f.ahead.xyz) * f.ahead.w) * 0.7;
         push.y = clamp(push.y, -0.22, 0.22);
-        float2 bent = fwidth(push) * float2(mirror.get_width(), mirror.get_height());
-        float soft = clamp(log2(max(max(bent.x, bent.y), 1.0)) * 0.75, 0.0, 2.5);
-        if (pool > 0.98) image = float3(mirror.sample(smooth, uv + push, level(soft)).rgb);
+        float2 many = float2(mirror.get_width(), mirror.get_height()), bx = dfdx(uv + push) * many, by = dfdy(uv + push) * many;
+        float soft = clamp(0.5 * log2(max(max(dot(bx, bx), dot(by, by)), 1.0)) + min(length(wave) * 14.0, 1.6), 0.0, 5.0);     // small waves crowd many lamps into one pixel: take their mean, or it crawls
+        if (pool > 0.98 && beaten < 0.002) image = float3(mirror.sample(smooth, uv + push, level(soft)).rgb);
         else {
             float jitter = fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715))));
-            float smear = mix(0.11, 0.0, pool), lod = mix(2.6, soft, pool);
-            for (int i = 0; i < 4; i++) {
-                float k = (float(i) + jitter) / 4.0 * 2 - 1;
+            float smear = mix(0.11, beaten, pool), lod = max(mix(2.6, soft, pool), log2(max(1.0, smear * 0.25 * float(mirror.get_height()))) - 0.7);      // as wide as the gap between looks, or it shows as dots
+            for (int i = 0; i < 8; i++) {
+                float k = (float(i) + jitter) / 8.0 * 2 - 1;
                 image += float3(mirror.sample(smooth, uv + push * float2(0.35, 0.55 + 0.45 * pool) + float2(0, k * smear), level(lod)).rgb);
             }
-            image *= 0.25;
+            image *= 0.125;
         }
     }
     if (level_ < 1) image = mix(reflection(in.world, normalize(reflect(-v, n) + float3(0, 0, 0.02)), in.probe, mix(0.35, 0.05, pool), r, probes), image, level_);
     c = c * (1 - fresnel * film) + image * fresnel * film;
+    if (live.froth > 0.01) c += (glow * 0.10 + image * 0.10) * live.froth * smoothstep(0.35, 0.75, w.g * 0.4 + s.b * 0.8) * (0.3 + 0.7 * pool);    // air beaten into it
     float3 l = 0;
     float torch = torchLight(in.world, f, shadow, l);
     if (torch > 0) {
@@ -176,15 +164,36 @@ static float3 airAt(float3 p, float3 n, constant CityU &u, texture2d_array<half>
     for (int i = 0; i < 3; i++) c += k[i] * mix(float3(air.sample(smooth, uv, side[i]).rgb), float3(air.sample(smooth, uv, 6 + side[i]).rgb), up);
     return c;
 }
-static float beads(float2 q, float t, thread float2 &tilt) {                  // standing drops, and a few that run
+/// Water on lacquer. Drops of 1 to 4 mm stand still; the heavy ones let go, run down a door and leave a thin track, or creep back along the roof when the wind of driving pushes them.
+/// q: metres on the panel, y against the way they run; px: a pixel in metres; go: how readily they run, 0...1
+static float beads(float2 q, float t, float px, float go, thread float2 &tilt) {
     float wet = 0;
     for (int l = 0; l < 2; l++) {
-        float s = l == 0 ? 55.0 : 130.0;
-        float2 g = q * s, cell = floor(g), h = hash22(cell + l * 91.0);
-        if (h.x > 0.42) continue;
-        float2 d = (g - cell - 0.5 - 0.3 * (hash22(cell + 7.0) - 0.5)) / (0.16 + 0.26 * h.y);
-        float r2 = dot(d, d);
-        if (r2 < 1) { tilt = d * 0.55; wet = 1; }
+        float s = l == 0 ? 62.0 : 145.0, seen = smoothstep(0.75, 0.35, px * s);      // too small to draw one by one: leave them out rather than let them glitter
+        if (seen <= 0) continue;
+        float2 g = q * s, cell = floor(g), h = hash22(cell + l * 91.0), h2 = hash22(cell + 7.0 + l * 13.0);
+        if (h.x > (l == 0 ? 0.55 : 0.70)) continue;
+        float rad = l == 0 ? 0.10 + 0.20 * h.y * h.y : 0.12 + 0.16 * h.y, soft_ = max(px * s / rad, 0.08);
+        float2 d = (g - cell - 0.5 - 0.44 * (h2 - 0.5)) / rad;
+        d.x *= 1 + 0.25 * (h2.y - 0.5);
+        float r = length(d), k = smoothstep(1 + soft_ * 0.5, 1 - soft_ * 0.5, r) * seen;
+        tilt = mix(tilt, d * (0.30 + 0.45 * r * r), k);
+        wet = max(wet, k);
+    }
+    if (go > 0) {                                                             // one lane every 4 cm
+        float lane = floor(q.x / 0.04);
+        float2 h = hash22(float2(lane, 17.0)), h2 = hash22(float2(lane, 43.0));
+        float pace = (0.05 + 0.22 * h.x) * go, long_ = 1.3 + h2.x, trip = t * pace / long_ + h.y, n = floor(trip);
+        float2 h3 = hash22(float2(lane, fmod(n, 512.0) + 3.0));
+        float f = trip - n, y = (1 - f - 0.02 * sin(f * 40.0 + h3.y * 6.0)) * long_ + (h2.y - 0.5) - 0.3;      // it goes in little rushes
+        float mid = (lane + 0.3 + 0.4 * h3.x) * 0.04 + 0.0025 * sin(q.y * 31.0 + h3.y * 6.28) + 0.0012 * sin(q.y * 83.0 + h3.x * 6.28), up = q.y - y;
+        float seen = smoothstep(0.009, 0.003, px) * step(h3.y, 0.7);
+        float2 d = float2(q.x - mid, up < 0 ? up : up * 0.45) / (0.0022 + 0.0014 * h2.x);
+        float r = length(d), k = smoothstep(1.15, 0.85, r) * seen;
+        float w = (q.x - mid) / 0.0014, track = up > 0 ? smoothstep(1.4, 0.6, abs(w)) * exp(-up * 7.0) * seen : 0.0;
+        tilt = mix(tilt, float2(w * 0.25, 0), track * 0.8);
+        tilt = mix(tilt, d * (0.30 + 0.45 * r * r), k);
+        wet = max(wet, max(k, track * 0.7));
     }
     return wet;
 }
@@ -203,7 +212,7 @@ static float3 around(float3 p, float3 d, float rough, constant ThingU &q, consta
     if (q.probe.z > 0.01) c = mix(c, reflection(p, d, uint(q.probe.y), rough, rb, b), q.probe.z);
     return c;
 }
-fragment half4 thingFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]], constant CityU &u [[buffer(6)]], constant RoomU &rb [[buffer(7)]],
+fragment half4 thingFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]], constant CityU &u [[buffer(6)]], constant RoomU &rb [[buffer(7)]], constant RainU &rain [[buffer(10)]],
                              texture2d<half> open_ [[texture(0)]], texture2d<half> vary [[texture(6)]], texture2d<half> color [[texture(7)]], texture2d<half> shape [[texture(8)]],
                              texturecube_array<half> probes [[texture(9)]], depth2d<float> shadow [[texture(11)]], texture2d_array<half> air [[texture(14)]], texturecube_array<half> probes2 [[texture(15)]]) {
     half4 tex = color.sample(tiled, in.t), s = shape.sample(tiled, in.t);
@@ -239,7 +248,10 @@ fragment half4 thingFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]]
         if (close > 0) {                                                      // rain standing on the lacquer
             float3 flat = normalize(cross(dfdx(in.home), dfdy(in.home)));
             float2 g = abs(flat.z) > 0.6 ? in.home.xy : abs(flat.x) > abs(flat.y) ? in.home.yz : in.home.xz;
-            wet = beads(g, f.eye.w, tilt) * close;
+            bool top = abs(flat.z) > 0.6;
+            float back = top ? -1.0 : 1.0, px = length(fwidth(in.home)) * 0.55;
+            wet = beads(float2(g.x, g.y * back), f.eye.w, px, top ? smoothstep(12.0, 26.0, length(rain.go.xyz)) : 1.0, tilt) * close;
+            tilt.y *= back;
             nc = normalize(ng + (abs(ng.z) > 0.6 ? float3(tilt, 0) : abs(ng.x) > abs(ng.y) ? float3(0, tilt) : float3(tilt.x, 0, tilt.y)) * wet);
         }
         float cv = saturate(abs(dot(nc, v))) + 1e-4;
@@ -418,6 +430,18 @@ fragment half4 thingGlassFragment(In in [[stage_in]], constant Frame &f [[buffer
         }
         c += b * cover * (0.80 - 0.35 * dot(s, s));                          // dark where it is steepest
         veil = mix(veil, 1.0, cover * 0.93);
+        float3 out = which >= 0 ? normalize((node.m * float4(g.sheet[which].n.xyz, 0)).xyz) : dist > 1.8 ? n : -n;
+        if (dot(out, v) > 0) {                                               // from the street: its round face throws back the sky and the lamps
+            float3 h = normalize(out + (x * s.x + y * s.y) * 1.1), t = reflect(-v, h);
+            float shine = 0.03 + 0.97 * pow(1 - saturate(dot(h, v)), 5.0), wide = max(0.05, 2 * max(length(dfdx(h)), length(dfdy(h))));
+            float3 back = around(in.world, t, 0.08, q, r, rb, probes, probes2) * 1.5;
+            for (int k = 0; k < (g.info.w > 0.5 ? 5 : 10); k++) {
+                float3 l = g.lamp[k].xyz - in.world;
+                float far = length(l), a = length(cross(l / far, t));
+                if (g.glow[k].w > 0 && dot(l, t) > 0) back += g.glow[k].rgb * 26.0 * exp(-far * 0.012) * exp(-a * a / (wide * wide) * 2.0) * min(1.0, 0.09 / wide);
+            }
+            c += back * shine * cover;
+        }
     }
     if (dist < 1.8) {                                                        // from the seat
         if (film > 0.02 && which == 0 && g.info.w < 0.5) {                                     // the film the rubber leaves is grooved: lamps smear along the blade
@@ -586,105 +610,8 @@ fragment half4 seaFragment(SeaOut in [[stage_in]], constant Frame &f [[buffer(1)
 }
 
 // ---------------------------------------------------------------- rain
-struct DropOut { float4 position [[position]]; half3 color; float2 across; };
-static float3 lampAir(float3 p, constant CityU &u, constant Frame &f) {
-    float3 c = float3(0.030, 0.055, 0.085);
-    int n = int(u.info.x);
-    for (int i = 0; i < n; i++) {
-        float3 d = p - u.lamp[i].xyz;
-        float r2 = dot(d, d);
-        c += (u.lamp[i].w > 0.5 ? SODIUM * 1.6 * smoothstep(0.35, -0.6, d.z) : LANTERN * 1.0) / (0.4 + r2);
-    }
-    if (f.drive.x > 0.5) {                                                  // the headlamps' own weather
-        float3 e = p - f.torchAt.xyz;
-        float r = length(e), a = dot(e / r, f.torchDir.xyz);
-        c += TORCH * f.torchAt.w * 0.03 * smoothstep(0.80, 0.99, a) / (r * r + 6.0);
-    }
-    return c;
-}
-static float heightAt(float2 p, constant CityU &u, texture2d<float> hill, texture2d<float> edge) {
-    float2 uv = (p - u.map.xy) * u.map.zw;
-    return hill.sample(smooth, uv, level(0)).r + (edge.sample(smooth, uv, level(0)).r > 0.504 ? 0.16 : 0.0);
-}
-static bool under(float3 p, constant CityU &u, texture2d<float> roof) {      // a roof, an awning or a canopy keeps the rain off
-    constexpr sampler near(filter::nearest, address::clamp_to_edge);
-    return p.z < roof.sample(near, (p.xy - u.map.xy) * u.map.zw, level(0)).r;
-}
-vertex DropOut dropVertex(uint i [[vertex_id]], uint k [[instance_id]], constant Frame &f [[buffer(1)]], constant CityU &u [[buffer(6)]], texture2d<float> roof [[texture(2)]]) {
-    DropOut o;
-    float3 h = hash3(k * 3 + 11), h2 = hash3(k * 3 + 5003);
-    const float2 span = float2(24, 24);
-    float2 home = f.eye.xy + f.ahead.xy * 10.5;
-    float2 xy = home + (fract((h.xy * span - home) / span) - 0.5) * span;
-    float speed = 8.0 + 1.5 * h2.x, tall = 15.0;
-    float base = floor(f.eye.z / tall) * tall;
-    float z = base + fract(h.z - f.eye.w * speed / tall) * tall;
-    if (z > f.eye.z + 11) z -= tall;
-    // the streak is what one frame's exposure sees from a moving lens
-    float3 fall = float3(-0.09 * speed, -0.02 * speed, -speed) - u.wind.xyz;
-    float length_ = 0.17 + 0.17 * h2.y;
-    float3 p = float3(xy, z), q = p - fall * (length_ / speed);
-    float4 a = f.viewProj * float4(p, 1), b = f.viewProj * float4(q, 1);
-    float away = min(a.w, b.w);
-    float clear = u.info.z > 0.5 ? 2.2 : 0.7;                               // none inside the car
-    if (away < clear || float(k % 100) >= u.wind.w * 100 || under(p, u, roof)) { o.position = float4(2, 2, 2, 1); o.color = 0; o.across = 0; return o; }
-    float2 sa = a.xy / a.w, sb = b.xy / b.w;
-    float2 dir = normalize((sb - sa) * f.size.xy + 1e-5);
-    float wide = (0.0007 + 0.0006 * h2.z) * 2.0 * f.right.w / away * f.size.x * 0.5;
-    float drawn = max(wide, 0.7);
-    float2 side = float2(-dir.y, dir.x) * drawn * f.size.zw * 2.0;
-    float s = (i & 1) ? 1.0 : -1.0;
-    float4 c = (i & 2) ? b : a;
-    c.xy += side * s * c.w;
-    o.position = c;
-    o.across = float2(s, (i & 2) ? 1 : -1);
-    float longer = 1.0 / max(1.0, length(fall) / speed);                    // a longer streak is a fainter one
-    o.color = half3(lampAir(p, u, f) * min(1.0, wide / drawn) * smoothstep(1.5, 5.0, away) * exp(-away * 0.03) * 1.6 * longer);
-    return o;
-}
-vertex DropOut crownVertex(uint i [[vertex_id]], uint k [[instance_id]], constant Frame &f [[buffer(1)]], constant CityU &u [[buffer(6)]], texture2d<float> hill [[texture(0)]], texture2d<float> edge [[texture(1)]], texture2d<float> roof [[texture(2)]]) {
-    DropOut o;
-    float3 h = hash3(k * 5 + 21);
-    float beat = f.eye.w * (3.6 + 2 * h.x) + h.y, v = fract(beat);
-    float3 g = hash3(k * 5 + uint(floor(beat)) * 7919U + 3);
-    float reach = 1.2 + 15.0 * g.y * g.y;
-    float2 xy = f.eye.xy + f.ahead.xy * reach + f.right.xy * (g.x - 0.5) * reach * 1.4;
-    float a = 6.283 * g.z;
-    float3 p = float3(xy + float2(cos(a), sin(a)) * 0.045 * v, heightAt(xy, u, hill, edge) + 0.004 + 0.055 * sin(M_PI_F * v) * (0.4 + g.x));
-    float4 c = f.viewProj * float4(p, 1);
-    if (c.w < 0.6 || g.z > u.wind.w || under(p, u, roof)) { o.position = float4(2, 2, 2, 1); o.color = 0; o.across = 0; return o; }
-    float2 s = float2((i & 1) ? 1.0 : -1.0, (i & 2) ? 1.0 : -1.0);
-    float2 px = (0.0026 + 0.0022 * g.z) * float2(f.right.w, f.ahead.w) / c.w * f.size.xy * 0.5, drawn = max(px, 0.6);
-    c.xy += s * drawn * f.size.zw * 2.0 * c.w;
-    o.position = c;
-    o.across = s;
-    o.color = half3(max(lampAir(p, u, f) - float3(0.006, 0.011, 0.017), 0.0) * min(1.0, px.x / drawn.x) * min(1.0, px.y / drawn.y) * 1.1);
-    return o;
-}
-fragment half4 dropFragment(DropOut in [[stage_in]]) {
-    float k = (1 - in.across.x * in.across.x) * (1 - in.across.y * in.across.y);
-    return half4(in.color * half(k), 1);
-}
-
-// Water off the wheels: soft puffs that rise, drift and fall back.
-struct Puff { float4 at; float4 go; };                                      // w = born, w = strength
-vertex FlareOut puffVertex(uint i [[vertex_id]], uint k [[instance_id]], constant Frame &f [[buffer(1)]], constant CityU &u [[buffer(6)]], const device Puff *b [[buffer(4)]]) {
-    FlareOut o;
-    float age = f.eye.w - b[k].at.w;
-    if (b[k].go.w <= 0 || age < 0 || age > 0.9) { o.position = float4(2, 2, 2, 1); return o; }
-    float3 p = b[k].at.xyz + b[k].go.xyz * age * (1 - 0.45 * age) + float3(0, 0, -2.4) * age * age;
-    float2 s = float2((i & 1) ? 1.0 : -1.0, (i & 2) ? 1.0 : -1.0);
-    float size = 0.10 + 0.75 * age;
-    float4 c = f.viewProj * float4(p, 1);
-    c.xy += s * size * float2(f.right.w, f.ahead.w);
-    o.position = c.w < 0.8 ? float4(2, 2, 2, 1) : c;
-    o.st = s;
-    o.color = lampAir(p, u, f) * b[k].go.w * (1 - age / 0.9) * smoothstep(0.0, 0.05, age) * 0.32;
-    o.k = float2(hash1(k) * 6.28, 0);
-    return o;
-}
-fragment half4 puffFragment(FlareOut in [[stage_in]]) {
-    float r = length(in.st), a = atan2(in.st.y, in.st.x) + in.k.x;
-    float k = saturate(1 - r - 0.22 * (0.5 + 0.5 * sin(a * 5 + 3 * sin(a * 2 + in.k.x))));
-    return half4(half3(in.color * k * k), 1);
+vertex float4 folkLidVertex(uint i [[vertex_id]], uint k [[instance_id]], const device FolkPoint *v [[buffer(0)]], constant float4x4 &m [[buffer(1)]], constant FolkU *q [[buffer(4)]]) {
+    float3 p, n;                                                            // people as the rain sees them, from above; the rest is in Rain.metal
+    folkAt(i, q[k], v, p, n);
+    return m * float4(p, 1);
 }

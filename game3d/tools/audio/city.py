@@ -59,9 +59,12 @@ def placed(x, how):
 
 
 def hum_home(k):
-    """The one with no words, from somebody who has been at it all evening."""
-    q = 0.62; A = ((0, 52), (2, 55), (3, 60), (5, 59), (6, 57), (8, 53), (9, 55)) if k == 0 else ((0, 59), (2, 57), (3, 61), (5, 57), (6, 60), (7, 58), (8, 57), (9, 55)); v = [(0.1 + at * q * U(0.94, 1.08), n - 5, (0, 0, 1)[j % 3], U(0.6, 1)) for j, (at, n) in enumerate(A)]; v.append((11.4 * q, None, 0, 0))
-    return R.croon(v, 11.8 * q, ("m", "oo"), 26, 0.94, 1.0, 0.09)
+    """The one with no words, from somebody who has been at it all evening. He runs out of breath in the wrong places."""
+    q = 0.62; A = ((0, 52), (1.6, 55), (2.6, 60), (4.6, 59), (5.5, 57), (6.6, None), (7.3, 53), (8.8, 55), (10.6, None)) if k == 0 else ((0, 59), (1.7, 57), (2.5, None), (3.0, 61), (4.9, 57), (5.8, 60), (6.8, 58), (7.6, None), (8.3, 57), (9.2, 55), (11.0, None))
+    v = [(0.12 + at * q * U(0.97, 1.05), n and n - 5, (0, 0, 1)[j % 3], U(0.5, 1)) for j, (at, n) in enumerate(A)]; x = R.croon(v, 11.4 * q, ("m", "oo"), 30, 0.94, 0.55, 0.12, 0.7); x = x / np.abs(x).max() * 0.5
+    for at, n, *_ in v[:-1]:
+        if n is None: L.put(x, L.unit(L.band(L.noise(0.3), 500, 3200, 1) * L.ease(0.3, (0, 0), (0.2, 1), (0.3, 0))), at + 0.1, 0.03)      # in, through the nose
+    return x
 
 
 WHO = {A: "w", O: "w", Y: "w", D: "w", B: "m", G: "m", V: "m"}
