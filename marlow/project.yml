@@ -8,8 +8,8 @@ settings:
   base:
     PRODUCT_BUNDLE_IDENTIFIER: com.stillloggedin.marlow.freeroam
     PRODUCT_NAME: Marlow
-    MARKETING_VERSION: "0.4"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "0.5"
+    CURRENT_PROJECT_VERSION: "7"
     CLANG_CXX_LANGUAGE_STANDARD: c++17
     CLANG_ENABLE_OBJC_ARC: YES
     GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "SOKOL_METAL=1"]
@@ -46,7 +46,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleIconFile: Marlow
-        CFBundleDisplayName: Marlow Free Roam
+        CFBundleDisplayName: Marlow
         NSHighResolutionCapable: true
         LSApplicationCategoryType: public.app-category.games
         NSPrincipalClass: NSApplication
@@ -76,7 +76,7 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        CFBundleDisplayName: Free Roam
+        CFBundleDisplayName: Marlow
         UILaunchScreen: {}
         NSMotionUsageDescription: Tilt your phone to steer when tilt steering is enabled.
         UIFileSharingEnabled: true

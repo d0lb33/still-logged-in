@@ -11,7 +11,7 @@ namespace hud {
 namespace {
 using P=MapPoint;
 using Color=uint32_t;
-constexpr Color ivory=0xffedf2f7, gold=0xff78beff, dim=0xffabc0c9, panel=0xdf1a1510;
+constexpr Color ivory=0xffedf2f7, gold=0xff78beff, dim=0xffabc0c9;
 constexpr float pi=3.14159265f;
 struct Vertex {float x,y,u,v; Color c;};
 std::vector<Vertex> mesh;
@@ -49,6 +49,21 @@ void disk(float x,float y,float r,Color c,int steps=40){
         float a=2*pi*i/steps,b=2*pi*(i+1)/steps;
         mesh.insert(mesh.end(),{vertex({x,y},c),vertex({x+r*std::cos(a),y+r*std::sin(a)},c),
                      vertex({x+r*std::cos(b),y+r*std::sin(b)},c)});
+    }
+}
+constexpr Color rgba(uint32_t c){
+    return (c>>24)|((c>>8)&0xff00u)|((c<<8)&0xff0000u)|(c<<24);
+}
+void capsule(float x,float y,float width,float radius,Color c){
+    float span=std::max(0.f,width*.5f-radius);
+    rect(x-span,y-radius,2*span,2*radius,c);
+    for(float side:{-1.f,1.f}){
+        float cx=x+side*span;
+        auto point=[&](int i){
+            float a=(i/28.f-.5f)*pi;
+            return vertex({cx+side*radius*std::cos(a),y+radius*std::sin(a)},c);
+        };
+        for(int i=0;i<28;i++)mesh.insert(mesh.end(),{vertex({cx,y},c),point(i),point(i+1)});
     }
 }
 void line(P a,P b,float w,Color c){
@@ -158,8 +173,10 @@ void map(const Drive& d,const Roads& roads,bool full){
 }
 
 void hint(float x,float y,const std::string& label,float size,Color ink=ivory){
-    float w=measure(label,size)+24;
-    rect(x-w/2,y-size-4,w,2*size+8,panel);
+    float w=measure(label,size)+36;
+    float radius=small?21.f:size+6;
+    capsule(x,y,w+2,radius+1,rgba(MARLOW_EDGE));
+    capsule(x,y,w,radius,rgba(MARLOW_SURFACE));
     text(x,y,label,size,ink,true);
 }
 }
@@ -224,6 +241,7 @@ void toast(const std::string& t,float time){
 void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
     mesh.clear();
     controls.clear();
+    if(state.indoors || state.modal || (state.nativeHUD && state.parkedIntro))return;
     map(d,roads,state.mapOpen);
     if(!state.mapOpen){
         float x=miniX+radius+11,y=miniY;
@@ -244,20 +262,21 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
         }else label(y+8,small?"City map":"M   /   City map",gold,small?11:14);
         if(roads.navigating)label(y+28,std::to_string(int(roads.metres))+" m",ivory,small?11:14);
         if(time<until)hint(width/2,height*(small?.31f:.21f),message,small?12:16,gold);
-        if(!small){
+        if(!small && !state.story){
             if((!d.driving && state.canEnter) || (d.driving && state.canLeave))
                 hint(width/2,height-88,d.driving?"E    Get out":"E    Get in the Halden",16,gold);
             if(time<16 || state.canEnter || (d.driving && state.speedKmh<3))
                 hint(width/2,height-39,d.driving?"W S   Pedals       A D   Steer       Space   Handbrake       V   Camera       Q   Radio":
                      "W A S D   Walk       Click to look       Shift   Run       M   Map",14);
-        }else if(!nativeControls){
+        }else if(small && !nativeControls){
             auto button=[&](float bx,float by,const char* label,MarlowAction a){
-                disk(bx,by,26,panel);
+                disk(bx,by,27,rgba(MARLOW_EDGE));
+                disk(bx,by,26,rgba(MARLOW_SURFACE));
                 text(bx,by,label,11,ivory,true);
                 controls.push_back({bx,by,27,a});
             };
             if(state.canEnter || state.canLeave)button(width-63,height-159,d.driving?"Exit":"Get in",MarlowEnterExit);
-            if(d.driving){
+            if(d.driving && !state.parkedIntro){
                 button(width-63,height-78,"Gas",MarlowThrottle);
                 button(width-133,height-78,"Brake",MarlowBrake);
                 // Leave the rearview mirror unobstructed in landscape.

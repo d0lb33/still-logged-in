@@ -11,7 +11,7 @@ const chrome = process.env.CHROME || (process.platform === 'darwin'
 // Use the exact shader sources and combined sampler names in the C bindings.
 const programs = []
 const sources = {}
-for (const pass of ['street', 'vehicles', 'hud', 'pond', 'glass']) {
+for (const pass of ['street', 'vehicles', 'hud', 'pond', 'glass', 'story_ui', 'rooms', 'characters']) {
     const before = programs.length
     const header = readFileSync(new URL('../build/generated/' + pass + '.glsl.h', import.meta.url), 'utf8')
     for (const [, name, bytes] of header.matchAll(/static const uint8_t (\w+)_source_glsl300es\[\d+\] = \{([^}]+)\};/g)) {

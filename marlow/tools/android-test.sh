@@ -22,23 +22,31 @@ debug="$out/marlow-arm64-debug.apk"
 lib=lib/arm64-v8a/libmarlow.so
 mkdir -p "$out/payload/lib/arm64-v8a"
 "$llvm/llvm-strip" --strip-unneeded "$out/$lib" -o "$out/payload/$lib"
-# CMake refreshes existing assets but doesn't prune files removed by a new cook.
-# Package only current filenames using temporary links to their staged copies.
-python3 - "$bt/aapt2" "$jar" "$out" <<'PY'
+# CMake refreshes the mobile payload even when the shared library is current.
+mobile="$out/assets/content"
+python3 - "$bt/aapt2" "$jar" "$out" "$mobile" "$out/payload/$lib" <<'PY'
 import os, subprocess, sys, tempfile
 from pathlib import Path
-tool, jar, output = sys.argv[1:]
+tool, jar, output, mobile, library = sys.argv[1:]
 out = Path(output)
 with tempfile.TemporaryDirectory(dir=out/'tmp') as root:
     content = Path(root)/'content'
     content.mkdir()
-    for src in Path('build/content').iterdir():
+    for src in Path(mobile).iterdir():
         if src.is_file() and not src.name.startswith('.'):
-            os.link(out/'assets/content'/src.name, content/src.name)
+            os.link(src, content/src.name)
+    # AAssetManager supports compressed files. Keep full-resolution faces
+    # and check the actual aligned APK against the install size limit.
     subprocess.run([tool, 'link', '-I', jar, '--manifest', 'platforms/droid/AndroidManifest.xml',
-                    '-A', root, '--no-compress', '-o', out/'base.apk'], check=True)
+                    '-A', root, '-o', out/'base.apk'], check=True)
 PY
 (cd "$out/payload" && zip -0 -X "$out/base.apk" "$lib")
+base_bytes="$(stat -f %z "$out/base.apk")"
+echo "base.apk: $base_bytes bytes"
+if (( base_bytes >= 2147483648 )); then
+    echo "base.apk must be smaller than 2 GiB" >&2
+    exit 1
+fi
 "$bt/zipalign" -f -P 16 4 "$out/base.apk" "$unsigned"
 "$bt/zipalign" -c -P 16 4 "$unsigned"
 
@@ -54,11 +62,13 @@ export MARLOW_LOCAL_PASS="$(openssl rand -hex 32)"
 unset MARLOW_LOCAL_PASS
 "$bt/apksigner" verify --verbose "$debug"
 "$bt/zipalign" -c -P 16 4 "$debug"
-python3 - "$debug" "$out/payload/$lib" <<'PY'
+python3 - "$debug" "$out/payload/$lib" "$mobile" <<'PY'
 import sys, zipfile
 from pathlib import Path
+if Path(sys.argv[1]).stat().st_size >= 2**31:
+    raise SystemExit('Signed APK must be smaller than 2 GiB')
 with zipfile.ZipFile(sys.argv[1]) as apk:
-    content = {'assets/content/' + p.name: p for p in Path('build/content').glob('*') if p.is_file() and not p.name.startswith('.')}
+    content = {'assets/content/' + p.name: p for p in Path(sys.argv[3]).iterdir() if p.is_file() and not p.name.startswith('.')}
     packed = {name for name in apk.namelist() if name.startswith('assets/content/')}
     assert packed == set(content), set(content) ^ packed
     for name, file in content.items():

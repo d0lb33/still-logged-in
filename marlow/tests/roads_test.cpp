@@ -2,9 +2,51 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 static void require(bool ok,const char* message){
     if(!ok){std::fprintf(stderr,"Traffic test: %s\n",message);std::exit(1);}
+}
+
+// At about 223 s a taxi turning left from Park Street used to lock up
+// against a westbound hatchback. Keep the player well away from the junction.
+static void millStreet(Drive& d) {
+    Roads roads;
+    roads.load();
+    d.spawn(3,-6.25f,-1.5707963f);
+    d.camera.x=-100; d.camera.y=165;
+    // Include the queues on both approaches. Moving the deadlock back
+    // behind the stop lines would otherwise leave the intersection clear.
+    struct Stop { MapPoint at; int seconds; };
+    std::vector<Stop> waiting;
+    int longest=0;
+    bool east=false,west=false;
+    constexpr int hz=60;
+    for(int frame=0;frame<=360*hz;++frame) {
+        roads.update(d,1.f/hz,frame*(1.f/hz));
+        if(frame%hz) continue;
+        std::vector<Stop> next;
+        for(const auto& c:roads.visible) {
+            float radius=std::hypot(c.x+112,c.y-150);
+            if(radius>16) continue;
+            if(frame>224*hz && radius<5 && c.speed>2) {
+                east |= std::sin(c.yaw)>.8f;
+                west |= std::sin(c.yaw)<-.8f;
+            }
+            if(c.speed>=.2f) continue;
+            Stop stop{{c.x,c.y},1};
+            for(const auto& prev:waiting) {
+                if(std::hypot(c.x-prev.at.x,c.y-prev.at.y)<.5f)
+                    stop={prev.at,prev.seconds+1};
+            }
+            next.push_back(stop);
+            if(stop.seconds>longest) longest=stop.seconds;
+            require(stop.seconds<56,"Mill and Park blocked for two signal cycles");
+        }
+        waiting.swap(next);
+    }
+    require(east && west,"missing Park Street traffic after 224 s");
+    std::printf("Mill and Park: longest stationary queue position %d s, both directions moving\n",longest);
 }
 
 int main(){
@@ -52,4 +94,5 @@ int main(){
     require(moving && stopped && left && right && steering,"missing motion, brake, steering or signal behavior");
     std::printf("Roads: %d routes, %d drivers, %d visible poses, both indicators and steering verified\n",
                 destinations,roads.trafficCount(),checks);
+    millStreet(d);
 }

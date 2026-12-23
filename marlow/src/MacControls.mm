@@ -31,6 +31,14 @@ void controls(NSMenu* menu) {
     auto row=^(NSString* title) {
         [menu addItemWithTitle:title action:nil keyEquivalent:@""].enabled=NO;
     };
+    section(menu,@"Voicemail");
+    row(@"E    Interact");
+    row(@"P    Open or close phone");
+    row(@"C    Call or hang up");
+    row(@"T    Torch");
+    row(@"1 / 2 / 3    Choose a reply");
+    row(@"Space / arrows    Play or skip to a sound");
+    row(@"Esc    Close phone or pause");
     section(menu,@"On Foot");
     row(@"W A S D    Walk");
     row(@"Shift    Hold to run");
@@ -61,7 +69,7 @@ void controls(NSMenu* menu) {
 
 @implementation MRDriveMenus {
     NSMenuItem *_application, *_drive, *_navigate;
-    NSMenuItem *_status, *_enter, *_camera, *_radio, *_ultra, *_map, *_car, *_cancel;
+    NSMenuItem *_status, *_enter, *_camera, *_radio, *_ultra, *_map, *_car, *_cancel, *_reset;
     MarlowState _state;
 }
 
@@ -98,7 +106,7 @@ void controls(NSMenu* menu) {
     _ultra=action(menu,self,@selector(quality:),@"Ultra Graphics",@"sparkles");
     controls(submenu(menu,@"Controls").submenu);
     [menu addItem:[NSMenuItem separatorItem]];
-    button(@"Return to the Marlow",@"arrow.counterclockwise",MarlowReset);
+    _reset=button(@"Return to the Marlow",@"arrow.counterclockwise",MarlowReset);
 
     _navigate=submenu(bar,@"Navigate");
     NSMenu* routes=_navigate.submenu;
@@ -152,7 +160,10 @@ void controls(NSMenu* menu) {
     _enter.title=s.driving ? @"Get Out":@"Get In";
     _enter.enabled=!s.mapOpen && (s.driving ? s.canLeave:s.canEnter);
     _enter.toolTip=s.driving ? @"Stop before getting out.":@"Walk up to the Halden.";
-    _camera.enabled=_radio.enabled=s.driving && !s.mapOpen;
+    _camera.enabled=_radio.enabled=s.driving && !s.mapOpen && !s.modal;
+    _map.enabled=!s.modal && !s.indoors;
+    _reset.enabled=!s.modal;
+    _reset.title=s.story ? @"Reload Checkpoint":@"Return to the Marlow";
     _camera.title=s.view==0 ? @"Switch to Cabin":s.view==1 ? @"Switch to Bonnet":@"Switch to Chase Camera";
     _radio.title=s.station==0 ? @"Tune to Slack Water  ·  91.4 FM":
                  s.station==1 ? @"Tune to After Hours  ·  103.9 FM":@"Turn Off Radio";

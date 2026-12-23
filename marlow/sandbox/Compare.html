@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sam · Render comparison</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--accent:#ffe2b7;--line:50%}
+body{background:#0a0a0c;color:#eeeae5;margin:0;font:15px system-ui,sans-serif;display:flex;flex-direction:column;min-height:100dvh}
+header,footer,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer{padding:16px 4vw;justify-content:space-between}
+h1{margin:0;font:normal 27px Georgia,serif}
+button{cursor:pointer;appearance:none;border:1px solid #444149;background:#19191c;color:inherit;border-radius:40px;min-height:42px;padding:8px 16px}
+button[aria-pressed=true]{color:#18161a;background:var(--accent);border-color:transparent}
+main{position:relative;flex:auto;overflow:hidden;background:black;touch-action:none;cursor:ew-resize;min-height:62vh}
+img{position:absolute;width:100%;height:100%;object-fit:contain;pointer-events:none;user-select:none}
+#cpp{clip-path:inset(0 0 0 var(--line))}
+aside{position:absolute;top:12px;left:15px;right:15px;display:flex;justify-content:space-between;pointer-events:none}
+span{background:#0d0c0ddb;border-radius:8px;padding:7px 13px;font-weight:500;font-size:14px}
+#handle{position:absolute;left:var(--line);width:1px;height:100%;background:#ffedd6d6;box-shadow:0 0 3px #000}
+#handle:after{content:'↔';display:grid;place-content:center;position:absolute;top:50%;transform:translate(-50%,-50%);width:38px;height:38px;border-radius:50%;background:var(--accent);color:#171515;font-size:23px}
+p{margin:0;color:#bebbc1}
+a{color:var(--accent);text-decoration:none;padding:10px 0 10px 16px}
+footer{font-size:13px}
+input{accent-color:var(--accent);flex:1;min-width:75px;max-width:350px}
+@media(max-width:600px){header,footer{padding:10px 14px}main{min-height:48vh}h1{font-size:22px}span{font-size:12px}nav{gap:5px}button{padding:6px 12px}}
+</style>
+<header>
+  <h1>Sam · Render comparison</h1>
+  <nav aria-label="Camera"><button id="seat" aria-pressed="true">In the car</button><button id="studio" aria-pressed="false">Close-up</button><button id="talk" aria-pressed="false">Dialogue</button><button id="day" aria-pressed="false">Daylight</button><button id="dash" aria-pressed="false">Dashboard</button><button id="drive" aria-pressed="false">Streetlights</button></nav>
+</header>
+<main id="stage">
+  <img id="swift" src="swift-4k.png" alt="Swift reference">
+  <img id="cpp" src="cpp-4k.png" alt="C++ port">
+  <aside><span>Swift</span><span>C++</span></aside>
+  <div id="handle"></div>
+</main>
+<footer>
+  <p>Drag to compare at the same camera angle and lighting.</p>
+  <input id="slider" aria-label="Split position" type="range" min="0" max="100" value="50" step=".1">
+  <nav><a href="Sam-Swift-vs-CPP.mp4">Watch both at 60 fps ↗</a><a id="left" href="swift-4k.png">Full-size Swift ↗</a><a id="right" href="cpp-4k.png">Full-size C++ ↗</a></nav>
+</footer>
+<script>
+const byId=id=>document.getElementById(id)
+const stage=byId("stage"),bar=byId("slider")
+function move(){stage.style.setProperty("--line",bar.value+"%")}
+function drag(e){const a=stage.getBoundingClientRect();bar.value=100*(e.clientX-a.left)/a.width;move()}
+stage.onpointerdown=e=>{stage.setPointerCapture(e.pointerId);drag(e)}
+stage.onpointermove=e=>{if(stage.hasPointerCapture(e.pointerId))drag(e)}
+bar.oninput=move
+for(const [name,view] of [["seat","4k"],["studio","close"],["talk","portrait"],["day","day"],["dash","dash"],["drive","drive"]]){
+  byId(name).onclick=()=>{
+    for(const button of document.querySelectorAll("button"))button.setAttribute("aria-pressed",String(button.id===name))
+    byId("left").href=byId("swift").src="swift-"+view+".png"
+    byId("right").href=byId("cpp").src="cpp-"+view+".png"
+  }
+}
+</script>
+</html>

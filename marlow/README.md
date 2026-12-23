@@ -1,8 +1,24 @@
-# Marlow Free Roam
+# Marlow · The Last Showing
 
-A first-person C++17 sandbox on the original 28-block harbor map. You start by the yellow door next to the bakery, opposite the Marlow, with the Halden just to your left. Take the car up Signal Hill, head down past the cannery and park by the theater. You can also cover the streets on foot.
+**Voicemail** is the opening episode of The Last Showing. Begin in the parked Halden on closing night. Follow the calls, explore the Marlow, listen to the recording and choose how to handle the drive with Sam. The phone, doors, recording and dialogue respond to your actions. Pause for a hint about what to try next.
 
-The sandbox covers exterior exploration. The apartment and theater interiors, story interactions, characters and save system remain outside this build. It resets to the quay on launch. Traffic follows authored roads and signal timing. The Halden has a working instrument cluster, cabin lighting, steering, radio controls and synchronized wipers. Its three mirrors share a live rear camera in the cabin, so traffic moves in them but the angles are approximate.
+Choose **Begin** or **Continue** for the story (Enter), or **Explore the city** (X) for the 28-block free roam. Exploring leaves the story checkpoint intact. **Start over** asks for confirmation. Story progress saves at checkpoints in the app’s Library/Application Support/Marlow folder on Apple platforms, LocalAppData/Marlow on Windows and private app storage on Android. Browsers use local storage under `marlow.voicemail.1` for the current origin. Set `MARLOW_SAVE_DIR` on desktop to isolate a test run.
+
+The shared C++17 runtime handles the story, movement, voice timing, film grading, 3D characters and world. Traffic follows authored roads and signal timing. The Halden has a working cluster, opening window, cabin light, radio and synchronized wipers. Its three mirrors share one rear camera, so the angles are approximate.
+
+## Story controls
+
+| Action | Keyboard | Touch or mouse |
+| --- | --- | --- |
+| Inspect or use | E | Tap the nearby action |
+| Open or put away the phone | P | Phone or close button |
+| Call or hang up | C | Tap the call controls |
+| Answer, call or wind down the window when prompted | Enter | Tap the prompt |
+| Toggle the torch | T | Torch button |
+| Listen or jump between sounds | Space, left and right arrows | Drag either waveform or use playback buttons |
+| Choose a reply or evidence | Number keys | Tap an option |
+| Close, release pointer or pause | Esc | Close or Pause |
+| Reload story checkpoint | R | Settings → Reload checkpoint on iOS |
 
 ## Rain and reflections
 
@@ -13,7 +29,7 @@ Walk into the street facing the Marlow and look down at the reflected lettering.
 - [Glass](src/glass_water.hpp) tracks beads and trails on each pane in millimeters. Wiper sweeps follow the two modeled blades. Refraction uses the previous resolved image and nearby panoramas at the edges.
 - The renderer draws a reflected view of the city for level roads. Ultra also traces short rays against a precomputed half-meter grid of wall distances, heights and terrain. [Local reflections](shaders/local_rays.glsl) adjust the view into nearby panoramas using those hits. This gives wet paint, glass and sloping streets reflections outside the current view. The grid approximates the buildings. Thin props and moving cars can be absent in these lookups. This technique uses regular shaders and requires no hardware ray tracing.
 
-## Play
+## Walking and driving
 
 | Action | Mac or Windows | iPhone and iPad |
 | --- | --- | --- |
@@ -26,12 +42,16 @@ Walk into the street facing the Marlow and look down at the reflected lettering.
 | Chase, cabin, bonnet | V | Camera button |
 | Radio | Q | Radio button |
 | Route | M, then click a road. Scroll to zoom | Tap the round map, pinch to zoom, drag to pan and tap a road |
-| Return to the quay | R | Settings → Return to the quay |
+| Return to the quay in free roam | R | Settings → Return to the quay |
 | Full screen | F | Automatic |
 
 Mac also has native **Drive** and **Navigate** menus with destinations and a command to locate the car. The map pauses the simulation. A gold line follows the shortest road route and updates when you take another turn. It clears on approach. The red dot marks the theater and the blue dot marks your parked car.
 
 ### iPhone controls and performance logs
+
+In the story, tap **Pause** for the current hint or hold it for settings. In free roam, open the gear menu for settings or pause. The opening car stays parked until you step outside. Follow the phone prompts and tap **Get out** when it appears.
+
+On foot outdoors, tap the camera button to cycle through shoulder view, close orbit and first person. Stand still and drag on the right to orbit Jules. Indoor scenes stay in first person.
 
 The floating stick starts wherever your left thumb lands. A short drag walks. Full travel (52 points) ramps up to 4.05 m/s. Holding **Sprint** lets you reach the same speed without pushing that far. Drag with the other thumb to look.
 
@@ -40,20 +60,20 @@ In the car, slide your left thumb sideways to steer. Gas is the tall pedal on th
 - **Settings → Graphics** selects Ultra (the initial setting) or Balanced. The choice persists on iPhone. Ultra allows up to 2,880 pixels on the long edge and 3.9 million scene pixels. Balanced caps the long edge at 1,560 and the area at 1.6 million pixels, reduces reflection resolution and spray, and skips local rays. On Mac, toggle **Ultra Graphics** in the menu.
 - When iOS reports serious or critical thermal pressure, the renderer uses Balanced until the state returns to nominal. **Graphics · Cooling** indicates the override. The **graphics** column of the Metal log reports the active setting.
 - **Settings → Show measurements** displays FPS, 90th-percentile GPU frame time in milliseconds, render scale, iOS thermal state and Metal memory in MB.
-- **Settings → Share Metal log** exports a CSV snapshot of the current session. The game keeps recording locally while you play. The five latest sessions are available under **Files → On My iPhone → Free Roam → Metal Logs**.
+- **Settings → Share Metal log** exports a CSV snapshot of the current session. The game keeps recording locally while you play. The five latest sessions are available under **Files → On My iPhone → Marlow → Metal Logs**.
 - The first six columns match the Swift heat test. Filter on `event=sample` for one row per second. Separate rows mark interruptions, thermal changes, exports and memory warnings. Late frames are counted cumulatively using the original 60 fps threshold. The file also records battery, charging, brightness, device model, OS, process footprint, camera mode, speed and in-game street. Heat values are iOS thermal categories. No temperature in degrees is inferred.
 
 ## Browser build
 
-Run `tools/web.sh --verify` after preparing the city. Serve `build/web` over HTTP or HTTPS and choose **Enter city**. The browser runs the shared C++ game with WebAssembly, WebGL 2 and Web Audio. Desktop controls follow the table above. Press **G** to switch between Ultra and Balanced. On a touchscreen, use the left side to walk or steer, the right side to look and the on-screen controls to drive. Tap the minimap to plan a route.
+Run `tools/web.sh --verify` after preparing the city. Serve `build/web` over HTTP or HTTPS and choose **Play**. The browser runs the shared C++ game with WebAssembly, WebGL 2 and Web Audio. Desktop controls follow the table above. Press **G** to switch between Ultra and Balanced. On a touchscreen, use the left side to walk or steer, the right side to look and the on-screen controls to drive. Tap the minimap to plan a route.
 
-The first transfer includes the full collision map, distant city, audio, weather and four nearby detailed blocks. High-detail streets stream as you approach them. The current city needs about 334 MiB to start on desktop and 212 MiB on a phone. See [browser setup and tests](platforms/PORTS.md#web) for build tools, caching and hosting.
+The first transfer includes the cast, interiors, dialogue, collision map, distant city, weather and four nearby detailed blocks. High-detail streets stream as you approach them. The current city needs about 711 MiB to start on desktop and 588 MiB on a phone. See [browser setup and tests](platforms/PORTS.md#web) for build tools, caching and hosting.
 
 ## Apple builds
 
-Use an Apple silicon Mac, Xcode with the iOS and macOS SDKs, XcodeGen and a Python 3 environment with NumPy, Pillow and Matplotlib. Run from this directory. The first cook fetches a checksum-verified, pinned sokol-shdc executable or accepts an existing path via SHDC.
+Use an Apple silicon Mac, Xcode with the iOS and macOS SDKs, XcodeGen, FFmpeg and a Python 3 environment with NumPy, SciPy, Pillow and Matplotlib. Run from this directory. The first cook fetches a checksum-verified, pinned sokol-shdc executable or accepts an existing path via SHDC.
 
-The original baked city is required. The default source is the sibling checkout at `../../Still Logged In/game3d/packs/city`. Set CITY_PACK to an alternate complete directory with tiles, things, materials, terrain and street geometry. The scripts only read that directory. The illustrated maps, audio and hero textures come from this worktree's game3d and benchmark folders. Set COOK_PYTHON if the local Python path differs from /opt/miniconda3/bin/python3.
+For the initial asset cook use a full original game3d checkout with baked city, marlow and people packs, Slice, audio and listen assets. The default is `../../Still Logged In/game3d`. Set `CITY_PACK` to the path to packs/city and optionally `STORY_ROOT` to the project containing the story and cast. The game reads the original files during cooking and bundles independent runtime copies. Set `COOK_PYTHON` if the environment differs from /opt/miniconda3/bin/python3.
 
 ```sh
 tools/prepare.sh
@@ -62,11 +82,30 @@ open build/free-mac/Build/Products/Release/Marlow.app
 tools/package.sh
 ```
 
-- Prepare again after asset changes. The cook uses offline Swift/Metal for original ASTC textures and Apple audio tools for source recordings.
-- `tools/apple.sh` regenerates shaders, stages only mobile texture levels for iOS and generates the Xcode project. Use `mac` or `ios` for a single target.
+- Prepare again after asset changes. Use `tools/episode.sh --refresh` to refresh only the episode, cast and rooms. The cook uses offline Swift/Metal for original ASTC textures and Apple audio tools for source recordings.
+- `tools/apple.sh` regenerates shaders, stages mobile city levels and complete character maps for iOS and generates the Xcode project. Use `mac` or `ios` for a single target.
 - The Mac app is locally signed for Apple silicon, macOS 14+. The device build targets arm64 iOS/iPadOS 17+. Sign the IPA before installation. Use the independent bundle identifier `com.stillloggedin.marlow.freeroam` or another ID distinct from the main game and the street prototype.
-- `tools/package.sh` needs both Apple targets. It verifies platform, signature state, content and archive integrity. Outputs are grouped by build number, currently `build/releases/FreeRoam-04/`. Add `--all` after building [Windows and Android](platforms/PORTS.md) to include the Windows player and test APK.
+- `tools/package.sh` needs both Apple targets. It verifies platform, signature state, content and archive integrity. Outputs are grouped by build number, currently `build/releases/Voicemail-05/`. Add `--all` after building [Windows and Android](platforms/PORTS.md) to include the Windows player and test APK.
 - All runtime data is local. A complete build uses several GB of temporary space.
+
+## Sam and Jules studio
+
+Run `tools/sandbox.sh open` to build the separate Mac app in `build/sandbox/Sam.app`. Pick **Sam** or **Jules** under **Actor**. For a command-line capture, add `-who jules` to select Jules. Adjust the face controls, change the lighting, orbit the camera, play the included takes or export a still or dialogue clip. Custom **Say it** recording uses the original project’s configured voice service. Set `GAME3D` to that project if the studio moved. Playing and exporting bundled lines works offline.
+
+`tools/sandbox.sh --compare` also needs an existing Swift People.app or Sam.app in the original game3d/build/sandbox. With ffmpeg and ffprobe on the path, it renders five stills and a synchronized 60 fps take under moving streetlights. Open `build/sandbox/Compare.html` to drag the split across each view or watch `build/sandbox/Sam-Swift-vs-CPP.mp4` with Swift on the left and C++ on the right. Run `python3 tests/face_lighting.py` with NumPy installed to compare brightness over the whole take. Pass `--previous path/to/cpp-drive.mp4` to include an earlier capture.
+
+Both actors use two soft shadow maps, the original nine visibility coefficients for each skin vertex, and a two-pass diffusion filter scaled by the deformed skin's millimetres per texel. The regular mobile setting uses a 512² light map and Ultra uses 1024². Both keep the 4K material maps. The game skips the lighting passes when the head is outside both the camera and road reflection. Choose **Marlow marquee** in the studio to light Sam with the theater HDR panorama. The studio uses the same capture for the defocused backdrop and reflections. In the game, reflections use nearby façades and street panoramas, with the car windows controlling how much light enters the cabin.
+
+For assets cooked before the eye and rain update, run `python3 tools/cook_characters.py --mesh-only "/path/to/game3d/packs/city"` once to include the visibility, tangent, tear film and rain trail data. The original packed face remains untouched. Regenerate staged mobile assets before running `tools/test_samtex.sh`.
+
+For a local film export run
+
+```sh
+build/sandbox/Sam.app/Contents/MacOS/Sam -film s.clock build/sandbox/Sam-4K.mp4 -size 3840x2160 -light seat -round -22 -up 2 -zoom 1.25
+build/sandbox/Sam.app/Contents/MacOS/Sam -film s.clock build/sandbox/Sam-Marlow.mp4 -size 1920x1200 -light marquee -round -6 -up -2 -zoom 1.25 -wet .7
+```
+
+The game and studio share the 60-channel rig, 4096×4096 skin maps, expressions, hair, glasses and wet skin. Ultra draws the entire groom within 2.5 m. Apple GPUs use the original ASTC blocks. The portable fallback preserves the texture dimensions and stores color in sRGB. Shape and crease data remain linear. The vendored Sokol changes enable ASTC 4×4 on Apple silicon Macs and native 6×6 material and HDR light layers on Apple GPU family 6 or newer. The portable theater uses RGBA maps, including full-size labels, 2048 light maps and 1024×512 reflection panoramas.
 
 ## Native UI boundary
 
@@ -74,7 +113,30 @@ tools/package.sh
 
 The host reads a copied MarlowState and invokes MarlowInput for buttons, pedals and axes on the game thread. Send zero on release or cancellation. MarlowLook accepts deltas, MarlowDestination takes world metres east and north, and MarlowClearInput releases held controls on interruption. The engine owns player position, camera, collision and simulation. A host with a separate UI thread should marshal commands onto the game thread and publish snapshots back. No renderer or platform object crosses this interface. The Swift import check is in [BridgeCheck.swift](tests/BridgeCheck.swift).
 
+### Adding a story control
+
+Keep story rules in `episode.cpp`. [MarlowControls.h](src/MarlowControls.h) defines shared colors, press scale and release timing. The portable [button renderer](src/story_ui.cpp) draws the title, pause sheet, evidence and phones on every platform. It also draws gameplay controls on hosts without a native overlay. Give the control a stable action, label and icon. Use the original hit rectangle throughout the press animation.
+
+For a new in-world action, add availability to `MarlowDialogue` and dispatch it through `MarlowChoose`. Check eligibility again at release. On iPhone, [StoryOverlay.swift](src/ios/StoryOverlay.swift) uses [ButtonSurface.swift](src/ios/ButtonSurface.swift) and native accessibility labels. Copy the strings returned by `MarlowGetDialogue` immediately on the game thread. Set `nativeHUD` only while the native overlay owns the in-world controls. Let touches on subtitles pass through to the camera.
+
+Add the portable action to [handset.mm](tests/handset.mm) and check UIKit dispatch in [ControlsCheck.swift](tests/ControlsCheck.swift). The theater test walks the actual threshold, turns around, re-enters and checks continuous movement in both directions. Its captures are in `build/tour-story/entry-*.png`.
+
 ## Testing
+
+With a cooked checkout, run the story checks from this directory. The Metal tours use private test saves under `build/tour-story` and produce screenshots containing spoilers.
+
+```sh
+tools/test_episode.sh
+tools/test_quay.sh
+tools/test_handset.sh
+tools/test_samtex.sh
+tools/test_tour.sh
+MARLOW_TOUR_EARLY=1 MARLOW_TOUR_RELOAD=1 tools/test_tour.sh
+MARLOW_TOUR_FERRY=1 tools/test_tour.sh
+MARLOW_THRESHOLD=1 tools/test_tour.sh
+```
+
+The remaining checks exercise platform controls, logging, traffic and weather.
 
 ```sh
 tools/bridge-test.sh

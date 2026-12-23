@@ -191,7 +191,75 @@ struct ControlsCheck {
         state.mapOpen = 0
         update()
         tap("Get in", MarlowEnterExit)
-        print("UIKit controls OK on \(name)")
+        state.story = 1
+        state.nativeHUD = 1
+        state.canEnter = 0
+        state.indoors = 1
+        StubDialogue(1)
+        update()
+        let layer = controls.subviews.compactMap { $0 as? StoryOverlay }.first!
+        let tall = size.height > size.width
+        func checkLayout(_ tag: String) {
+            let cutout: CGFloat = size.width == 667 || size.width == 375 ? 0 : 59
+            layer.insets = tall ? .init(top: cutout, left: 0, bottom: 34, right: 0)
+                                : .init(top: 0, left: cutout, bottom: 21, right: cutout)
+            layer.layoutIfNeeded()
+            let visible = layer.subviews.filter { !$0.isHidden && ($0 is UIControl || $0 is UILabel) }
+            for (i, v) in visible.enumerated() {
+                require(layer.bounds.inset(by: layer.insets).contains(v.frame), "outside safe area \(v)")
+                for other in visible.dropFirst(i+1) {
+                    require(!other.frame.intersects(v.frame), "overlap \(v) and \(other)")
+                }
+                if let key = v as? UIControl {
+                    let point = CGPoint(x: key.frame.midX, y: key.frame.midY)
+                    require(key.frame.height >= 44 && key.frame.width >= 44, "small action \(key)")
+                    require(controls.hitTest(point, with: nil) === key, "blocked story action \(key)")
+                } else if let label = v as? UILabel {
+                    let needed = label.sizeThatFits(CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude))
+                    require(needed.height <= label.bounds.height + 1, "clipped line \(label)")
+                    let p = CGPoint(x: label.frame.midX, y: label.frame.midY)
+                    require(layer.hitTest(p, with: nil) == nil, "subtitle blocked a gesture")
+                }
+            }
+            let png = UIGraphicsImageRenderer(size: size).image { context in
+                UIColor(white: 0.24, alpha: 1).setFill()
+                context.fill(layer.bounds)
+                layer.layer.render(in: context.cgContext)
+            }
+            try! png.pngData()!.write(to: URL(fileURLWithPath: "build/controls-test/\(name)-\(tag).png"))
+        }
+        func choose(_ name: String, _ action: MarlowStoryAction) {
+            button(name).sendActions(for: .touchUpInside)
+            require(StubChoice() == Int32(action.rawValue), "wrong story action for \(name)")
+        }
+        checkLayout("lobby")
+        choose("Phone", MarlowPhone)
+        choose("Torch on", MarlowFlashlight)
+        choose("Call Maya", MarlowCall)
+        choose("Read fire notice", MarlowInteract)
+        button("Pause").sendActions(for: .primaryActionTriggered)
+        require(StubChoice() == Int32(MarlowPause.rawValue), "pause unreachable")
+        state.indoors = 0
+        state.driving = 1
+        StubDialogue(2)
+        update()
+        checkLayout("replies")
+        choose("Let it go", MarlowLetGo)
+        choose("Press", MarlowPress)
+        choose("Play it to him", MarlowPlayEvidence)
+        checkDriving(controls, require: require)
+        state.parkedIntro = 1
+        state.canLeave = 1
+        StubDialogue(3)
+        update()
+        checkLayout("parked")
+        let exitKey = layer.subviews.compactMap { $0 as? UIButton }.first { $0.currentTitle == "Get out" }!
+        exitKey.sendActions(for: .touchUpInside)
+        require(StubPresses(MarlowEnterExit) == 1, "parked exit not connected")
+        state.modal = 1
+        update()
+        require(controls.isHidden, "modal did not dismiss native controls")
+        print("UIKit controls and story OK on \(name)")
     }
 }
 

@@ -1,0 +1,51 @@
+STILL LOGGED IN
+Voicemail
+
+Voices
+
+Built with Fish Audio
+The character voices were generated for this game.
+
+People
+
+The facial models adapt ICT-FaceKit identity and expression shapes.
+Copyright (c) 2020 USC Institute for Creative Technologies
+MIT License, reproduced in ICT-FaceKit-LICENSE.txt
+https://github.com/ICT-VGL/ICT-FaceKit
+
+ICT-FaceKit contributors
+Kalle Bladin, Owen Ingraham, Yajie Zhao, Pratusha Prasad, Xinglei Ren,
+Bipin Kishore and Marcel Ramos
+Internships
+Yuka Murata, Tal Rastopchin and Xiang Li
+
+The 100STYLE Dataset - Ian Mason
+Ian Mason, Sebastian Starke and Taku Komura
+The original game’s motion work adapted this dataset by blending,
+slowing and looping movement and posing arms and hands by hand.
+https://zenodo.org/records/8127870
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The body models use Human Base Meshes from Blender Studio,
+Blender Foundation (CC0).
+
+Environment and phone
+
+Many surfaces use materials from Poly Haven (CC0).
+The lock screen and the portraits of Maya and Sam come from
+the original Marlow phone artwork.
+
+Typography
+
+Instrument Serif
+Copyright 2022 The Instrument Serif Project Authors
+SIL Open Font License 1.1, reproduced in InstrumentSerif-LICENSE.txt
+
+DejaVu Sans, DejaVu Sans Bold and DejaVu Sans Mono
+See DejaVu-LICENSE.txt for the Bitstream Vera and Arev notices.
+
+Engine libraries
+
+Sokol by Andre Weissflog
+See Sokol-LICENSE.txt for the zlib/libpng license.

@@ -29,7 +29,13 @@ public:
     void navigate(MapPoint at);
     int trafficCount() const { return int(actors.size()); }
 private:
-    struct Knot { float x,y,limit; int node,branch; float stop; };
+    struct Knot {
+        float x,y,limit;
+        int node,branch;
+        float stop;
+        int crossing=-1;
+        bool left=false;
+    };
     struct Driver { vehicles::Car car; int lane, index; float along; };
     std::vector<Driver> actors;
     std::vector<std::vector<Knot>> lanes;

@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "MarlowControls.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -16,9 +17,23 @@ typedef struct MarlowState {
     int gear, ultra;
     float x,y,yaw,carX,carY,waypointMetres;
     char street[64];
+    int story, modal, indoors, rings, nativeHUD, parkedIntro;
 } MarlowState;
 
+// The native overlay copies these UTF-8 strings on the UI thread before
+// sending input or advancing the game. No string is owned by the caller.
+typedef struct MarlowDialogue {
+    const char *speaker, *words, *caption, *hint, *prompt;
+    int phone, flashlight, lit, call, hangingUp, replies;
+} MarlowDialogue;
+typedef enum MarlowStoryAction {
+    MarlowPause, MarlowPhone, MarlowFlashlight, MarlowCall, MarlowHangUp,
+    MarlowLetGo, MarlowPress, MarlowPlayEvidence, MarlowInteract
+} MarlowStoryAction;
+MarlowDialogue MarlowGetDialogue(void);
+void MarlowChoose(MarlowStoryAction action);
 MarlowState MarlowGetState(void);
+int MarlowStoryHit(float nx, float ny);
 // Quality uses 0 for Balanced and 1 for Ultra. Buttons fire on positive value. Continuous inputs take 0..1, axes -1..1.
 // Always send zero on release/cancel for held pedals, horn and axes.
 void MarlowInput(MarlowAction action, float value);
@@ -30,6 +45,7 @@ void MarlowClearInput(void);
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS
 void MarlowSampleControls(float dt);
+void MarlowToggleGraphics(void);
 void MarlowCancelControls(void);
 #endif
 void MarlowInstallControls(void);

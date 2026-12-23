@@ -1,4 +1,6 @@
 #include "renderer.hpp"
+#include "rooms.hpp"
+#include "characters.hpp"
 #include "blocks.hpp"
 #include "atmosphere.hpp"
 #include "rays.hpp"
@@ -58,18 +60,31 @@ struct Texture {
         setup(desc);
     }
     void loadFilm() {
-        // The original 48-cube output transform is RGBA16 UNORM. Use the same
-        // curve at display precision, including on GLES without norm16.
+        // Keep the full native film LUT. GLES without norm16 uses a half-float
+        // representation of the same values, including the dark toe of the curve.
         const auto data=readAsset("film.lut");
         require(data.size()==48*48*48*8,"Invalid film.lut");
-        Bytes cube(data.size()/2);
-        for (size_t i=0;i<cube.size();++i)
-            cube[i]=uint8_t((unsigned(data[2*i])+unsigned(data[2*i+1])*256u+128u)/257u);
         sg_image_desc desc{};
         desc.type=SG_IMAGETYPE_3D;
         desc.width=desc.height=desc.num_slices=48;
-        desc.pixel_format=SG_PIXELFORMAT_RGBA8;
-        desc.data={cube.data(),cube.size()};
+        auto f=sg_query_pixelformat(SG_PIXELFORMAT_RGBA16);
+        std::vector<uint16_t> converted;
+        if(f.sample && f.filter){
+            desc.pixel_format=SG_PIXELFORMAT_RGBA16;
+            desc.data={data.data(),data.size()};
+        }else{
+            desc.pixel_format=SG_PIXELFORMAT_RGBA16F;
+            converted.resize(data.size()/2);
+            for(size_t i=0;i<converted.size();++i){
+                auto u=data[2*i]+256u*data[2*i+1];
+                if(u<4){converted[i]=uint16_t(u*256);continue;}
+                // The only subnormal values here are 1, 2 and 3 divided by 65535.
+                int e=0;
+                float m=std::frexp(float(u)/65535.f,&e);
+                converted[i]=uint16_t(((e+14)<<10)+std::lround((m*2-1)*1024));
+            }
+            desc.data={converted.data(),data.size()};
+        }
         setup(desc);
     }
     void clear() {
@@ -109,10 +124,10 @@ struct Target {
             attach.depth_stencil=sg_make_view(v);
         }
     }
-    void begin() const {
+    void begin(bool preserve=false) const {
         sg_pass pass{};
         pass.attachments=attach;
-        pass.action.colors[0].load_action=SG_LOADACTION_CLEAR;
+        pass.action.colors[0].load_action=preserve?SG_LOADACTION_LOAD:SG_LOADACTION_CLEAR;
         pass.action.colors[0].clear_value={0,0,0,1};
         if(multi.id) pass.action.colors[0].store_action=SG_STOREACTION_DONTCARE;
         pass.action.depth.load_action=SG_LOADACTION_CLEAR;
@@ -145,6 +160,19 @@ struct Mesh {
         for (unsigned i=0;i<np;i++){
             auto p=read<Part>(data,12+i*sizeof(Part));
             require(p.name[15]==0 && p.count>0 && p.start<=ni && p.count<=ni-p.start,"Bad submesh");
+            // The street bake includes a sealed copy of the foyer. Use the
+            // resident room mesh and its working hinges from every viewpoint.
+            if(!std::strcmp(p.name,"lobby"))continue;
+            if(!std::strcmp(p.name,"pane")){
+                // cook_mesh appends the static door panes after the city glass.
+                while(p.count>=3){
+                    auto id=read<uint32_t>(data,base+vsize+4*(p.start+p.count-1));
+                    require(id<nv,"Invalid window index");
+                    if(read<float>(data,base+id*32+24)<.5f)break;
+                    p.count-=3;
+                }
+                if(!p.count)continue;
+            }
             parts.push_back(p);
         }
         for(unsigned i=0;i<ni;i++) require(read<uint32_t>(data,base+vsize+i*4)<nv,"Bad triangle");
@@ -180,7 +208,7 @@ struct State {
     float mirrorZ=0, lastRear=-1, rearX=0, rearY=0, rearYaw=0;
     bool ultra=true;
     sg_sampler clamp{}, tiled{}, smooth{};
-    sg_pipeline city{}, glass{}, paving{}, solids{}, panes{}, skyPass{}, road{}, rain{}, spray{}, ripple{}, blur{}, grade{};
+    sg_pipeline city{}, glass{}, paving{}, solids{}, panes{}, skyPass{}, road{}, rain{}, spray{}, ripple{}, blur{}, reconstruct{}, grade{};
     sg_pixel_format hdr{};
     int samples=1;
     bool mobile=false;
@@ -202,7 +230,7 @@ struct State {
         p.depth.write_enabled=depth==Depth::write;
         if(additive){
             auto& b=p.colors[0].blend;
-            b.enabled=true; b.src_factor_rgb=SG_BLENDFACTOR_ONE; b.dst_factor_rgb=SG_BLENDFACTOR_ONE;
+            b.enabled=true; b.src_factor_rgb=SG_BLENDFACTOR_ONE; b.dst_factor_rgb=fn==restore_bloom_shader_desc?SG_BLENDFACTOR_SRC_ALPHA:SG_BLENDFACTOR_ONE;
         }
         if(geometry==Geometry::mesh){
             p.index_type=SG_INDEXTYPE_UINT32;
@@ -305,6 +333,7 @@ void setup(sg_pixel_format output,bool mobile){
     s.instances=sg_make_buffer(buffer);
     s.ripple=s.pipeline(rings_shader_desc,Geometry::particles,Depth::none,SG_PIXELFORMAT_RGBA16F,true);
     s.blur=s.pipeline(down_shader_desc,Geometry::screen,Depth::none,s.hdr);
+    s.reconstruct=s.pipeline(restore_bloom_shader_desc,Geometry::screen,Depth::none,s.hdr,true);
     s.grade=s.pipeline(film_shader_desc,Geometry::screen,Depth::none,output);
     int ringSize=mobile?768:1024;
     s.waves.create(ringSize,ringSize,SG_PIXELFORMAT_RGBA16F,false);
@@ -332,13 +361,15 @@ void setup(sg_pixel_format output,bool mobile){
     pond::load(mobile);
     glass::load(mobile);
     vehicles::load(s.hdr,s.samples);
+    if(!rooms::load(s.hdr,s.samples,mobile))throw std::runtime_error("Could not open the Marlow");
+    characters::load(s.hdr,s.samples,mobile,[](sg_bindings& b){rays::bind(b,vehicles::panoramas());});
     blocks::load(mobile);
     s.sky.load("sky.tex"); s.film.loadFilm();
 }
 
 vertex_frame_t camera(const Walk& p,float time,const Target& target,bool mirrored) {
     float w=float(target.w),h=float(target.h), aspect=w/h;
-    float halfWide=std::tan(p.fov*.008726646f)*std::max(1.f,aspect);
+    float halfWide=std::tan(p.fov*.008726646f)*std::max(1.f,aspect)/rooms::zoom();
     float sy=std::sin(p.yaw),cy=std::cos(p.yaw),sp=std::sin(p.pitch),cp=std::cos(p.pitch);
     float cr=std::cos(p.roll),sr=std::sin(p.roll);
     return {{p.x,p.y,p.z,time},{cy*cr-sy*sp*sr,-sy*cr-cy*sp*sr,cp*sr,1.f/halfWide},
@@ -372,6 +403,14 @@ bool inView(const vertex_frame_t& cam,const blocks::Surface& part){
         if(side<-.1f)return false;
     }
     return true;
+}
+// A conservative opening shared by the main and reflected views. Include
+// all six glass leaves, the transoms and the recess beneath the marquee.
+bool seesDoors(const vertex_frame_t& cam){
+    blocks::Surface doors{};
+    doors.lo[0]=-3.45f;doors.lo[1]=.45f;doors.lo[2]=.08f;
+    doors.hi[0]= 3.45f;doors.hi[1]=1.05f;doors.hi[2]=3.75f;
+    return inView(cam,doors);
 }
 void drawTiles(const vertex_frame_t& cam,bool glass){
     sg_apply_pipeline(glass?s.glass:s.city);
@@ -408,7 +447,7 @@ void drawTiles(const vertex_frame_t& cam,bool glass){
 }
 
 void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target,bool mirrored,const Walk* rear=nullptr) {
-    const auto& p=rear?*rear:d.camera;
+    const auto& p=rear?*rear:(rooms::active()?d.camera:d.lens());
     target.begin();
     vertex_frame_t cam=camera(p,time,target,mirrored);
     const auto eye=cam.eyeTime;
@@ -508,6 +547,12 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         uniforms(UB_vertex_frame,cam);
         if(theatre)for(const auto& part:s.mesh.parts) if(!std::strcmp(part.name,"pane"))drawPart(part,s.sky.view,3,0);
     }
+    if((!rear && rooms::active()) || (theatre && seesDoors(cam))){
+        float aspect=float(target.w)/target.h;
+        if(mirrored)rooms::mirror(p,time,aspect,s.mirrorZ);
+        else rooms::draw(p,time,aspect,!rear && s.mirrorZ==.16f?s.reflection.color.view:sg_view{});
+    }
+    if(!rear)characters::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.mirrorZ);
     vehicles::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.driver,roads.visible,s.mirrorZ,mirrored||rear ? sg_view{}:s.glow[0].color.view,rear!=nullptr,s.ultra);
     if(!mirrored && !rear){
         sg_apply_pipeline(s.rain);
@@ -541,8 +586,8 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
 
 void configure(sg_desc& desc){
     desc.buffer_pool_size=768;
-    desc.image_pool_size=768;
-    desc.view_pool_size=1024;
+    desc.image_pool_size=1152;
+    desc.view_pool_size=1536;
     desc.shader_pool_size=96;
     desc.pipeline_pool_size=128;
     desc.uniform_buffer_size=12*1024*1024;
@@ -552,12 +597,40 @@ bool isUltra(){return s.ultra;}
 void load(sg_pixel_format outputFormat, bool mobile) { setup(outputFormat,mobile); }
 
 void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_pass output,bool wait,void (*overlay)()){
-    const auto& p=d.camera;
+    const auto& p=rooms::active()?d.camera:d.lens();
     const auto& car=d.car;
     s.resize(width,height);
-    blocks::stream(d,wait);
     s.driver=vehicles::player(d,time);
-    s.mirrorZ=d.ground.rise(p.x,p.y);
+    characters::quality(s.ultra,s.scene.h);
+    float pavement=d.ground.rise(p.x,p.y);
+    float approach=std::clamp((p.y+4.f)/2.5f,0.f,1.f)*std::clamp((7.f-std::abs(p.x))/3.f,0.f,1.f);
+    if(rooms::active())approach=1;
+    else if(p.y>1.f)approach=0;
+    s.mirrorZ=approach==1?.16f:pavement+(.16f-pavement)*approach;
+    auto mainView=camera(p,time,s.scene,false);
+    characters::update(d,roads,time,{mainView.camRight,mainView.camFront,mainView.camUp,
+                                    s.mirrorZ,s.driver.dome,s.driver.door,rooms::active()});
+    const float aspect=float(s.scene.w)/s.scene.h;
+    if(rooms::active())rooms::prepare(p,time,aspect);
+    // Keep nearby blocks resident and complete pending uploads even when
+    // the player starts from a checkpoint facing away from the street.
+    blocks::stream(d,wait);
+    if(rooms::inside() && (p.z>=4.6f ||
+          (!seesDoors(mainView) && !seesDoors(camera(p,time,s.reflection,true))))){
+        // Reuse the street mirror only when neither view can see outside.
+        sg_view floor{};
+        if(rooms::inside() && !rooms::upstairs()){
+            s.reflection.begin();
+            rooms::mirror(p,time,aspect,.16f);
+            sg_end_pass();
+            floor=s.reflection.color.view;
+        }
+        s.scene.begin();
+        auto cam=camera(p,time,s.scene,false);
+        rooms::draw(p,time,aspect,floor);
+        characters::draw(cam.eyeTime,cam.camRight,cam.camFront,cam.camUp);
+        sg_end_pass();
+    }else{
     float sx=std::sin(car.yaw),sy=std::cos(car.yaw);
     s.beams={{car.x+2.21f*sx,car.y+2.21f*sy,car.z+.66f+2.21f*car.pitch,s.driver.lights},
              {sx,sy,car.pitch,s.ultra?1.f:0.f}};
@@ -662,6 +735,7 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
         }
     }else{vehicles::rearView({});s.lastRear=-1;}
     drawWorld(d,roads,time,s.scene,false);
+    }
     Target* previous=&s.scene;
     for(auto& t:s.glow){
         t.begin();
@@ -670,17 +744,33 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
         b.views[VIEW_sheet]=previous->color.view;
         b.samplers[SMP_linearSampler]=s.smooth;
         sg_apply_bindings(b);
-        uniforms(UB_blur_frame,blur_frame_t{{1.f/previous->w,1.f/previous->h,-s.orientation,0}});
+        uniforms(UB_blur_frame,blur_frame_t{{1.f/previous->w,1.f/previous->h,-s.orientation,previous==&s.scene?1.f:0.f}});
         sg_draw(0,3,1);
         sg_end_pass();
         previous=&t;
+    }
+    // Each upsample adds a filtered coarse image to the finer one already
+    // stored in this attachment. Source alpha supplies the destination weight.
+    constexpr float weights[6]={.36f,.14f,.18f,.10f,.12f,.10f};
+    for(int i=4;i>=0;--i){
+        auto& src=s.glow[i+1];
+        s.glow[i].begin(true);
+        sg_apply_pipeline(s.reconstruct);
+        sg_bindings b{};
+        b.views[VIEW_sheet]=src.color.view;
+        b.samplers[SMP_linearSampler]=s.smooth;
+        sg_apply_bindings(b);
+        uniforms(UB_reconstruct_frame,reconstruct_frame_t{{1.f/src.w,1.f/src.h,-s.orientation,0},
+                 {i==4?weights[5]:1.f,weights[i],0,0}});
+        sg_draw(0,3,1);
+        sg_end_pass();
     }
     output.action.colors[0].load_action=SG_LOADACTION_DONTCARE;
     sg_begin_pass(output);
     sg_apply_pipeline(s.grade);
     sg_bindings b{};
     b.views[VIEW_sheet]=s.scene.color.view;
-    for(int i=0;i<6;i++)b.views[i+1]=s.glow[i].color.view;
+    b.views[VIEW_glow1]=s.glow[0].color.view;
     b.views[VIEW_response]=s.film.view;
     b.samplers[SMP_linearSampler]=s.smooth;
     sg_apply_bindings(b);
@@ -700,6 +790,7 @@ void release() {
     for(auto& t:s.plates)t.clear();
     for(auto& t:s.ground)t.clear();
     s.sky.clear(); s.film.clear(); s.weather.clear();
+    characters::release();rooms::release();
     rays::release();vehicles::release();glass::release();pond::release();blocks::release();
     sg_destroy_buffer(s.mesh.vertices); sg_destroy_buffer(s.mesh.indices);
     sg_destroy_sampler(s.clamp); sg_destroy_sampler(s.tiled); sg_destroy_sampler(s.smooth);

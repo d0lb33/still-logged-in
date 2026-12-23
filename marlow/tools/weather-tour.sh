@@ -7,13 +7,13 @@ cd "$(dirname "$0")/.."
 tool="${SHDC:-build/tools/sokol-shdc}"
 [[ -x "$tool" ]] || { echo 'Set SHDC to sokol-shdc or run tools/shaders.sh first.' >&2; exit 1; }
 mkdir -p build/weather-tour-shaders
-for pass in street vehicles pond glass; do
+for pass in street vehicles pond glass characters rooms; do
     "$tool" -i "shaders/$pass.glsl" -o "build/weather-tour-shaders/$pass.glsl.h" \
         --ifdef --no-log-cmdline -l metal_macos
 done
 clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG \
     -Ithird_party/sokol -Ibuild/weather-tour-shaders -Isrc tests/weather-tour.mm \
-    src/{walk,assets,renderer,roads,ambience,vehicles,drive,blocks,atmosphere,pond,glass,rays}.cpp \
+    src/{walk,assets,renderer,rooms,characters,roads,narration,ambience,vehicles,drive,blocks,atmosphere,pond,glass,rays}.cpp \
     -framework AppKit -framework Metal -framework QuartzCore -o build/weather-tour
 cd build
 exec ./weather-tour "$@"

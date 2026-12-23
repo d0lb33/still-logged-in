@@ -14,11 +14,11 @@ tools/web.sh --verify
 python3 -m http.server 8058 --bind 127.0.0.1 --directory build/web
 ```
 
-Open [the local player](http://127.0.0.1:8058/). Use a browser with WebGL 2, floating-point color attachments, WebAssembly exception handling and gzip DecompressionStream. On desktop, click in the city for mouse look or use the arrow keys. The Controls dialog covers keyboard and touch input. Selecting **Enter city** starts Sokol on the canvas.
+Open [the local player](http://127.0.0.1:8058/). Use a browser with WebGL 2, floating-point color attachments, WebAssembly exception handling and gzip DecompressionStream. On desktop, click in the city for mouse look or use the arrow keys. The Controls dialog covers keyboard and touch input. Selecting **Play** starts the game and opens the story menu. Choose **Begin** for Voicemail or **Explore the city** for free roam.
 
 To host the game, deploy only the files inside `build/web/`. Keep both manifests under `assets/`. Serve `.wasm` as `application/wasm`. The player decodes the gzip payload of each `.pak` itself, so serve those bytes as ordinary binary files without a gzip Content-Encoding header. Pack filenames are content hashes and can be cached long term. Revalidate the player scripts, Wasm and manifests after updates. The client uses no virtual filesystem or shared memory.
 
-A coarse pointer selects the mobile pack. Its textures omit the levels the mobile renderer skips. The player fetches the base pack and four starting blocks before enabling the start button. As you drive, the renderer requests up to two additional blocks at once, keeps distant meshes visible and uploads new detail on the render thread. A failed transfer retries once. A failed block stays at distant detail and can retry after 15 seconds.
+A coarse pointer selects the mobile pack. It omits unused high-detail exterior levels and retains the complete character maps. The player fetches the base pack and four starting blocks before enabling the start button. As you drive, the renderer requests up to two additional blocks at once, keeps distant meshes visible and uploads new detail on the render thread. A failed transfer retries once. A failed block stays at distant detail and can retry after 15 seconds.
 
 With Node 22+ and Chrome installed, test both pack profiles, interrupted transfers, block revisits and the generated WebGL shaders. Set `CHROME` to override the browser path.
 
@@ -53,7 +53,7 @@ For distribution, put `build/windows/marlow.exe` and the entire `build/content` 
 
 ## Android
 
-The APK runs a single native library through Android's `NativeActivity`. It uses OpenGL ES 3 and AAudio. Set `ANDROID_NDK_HOME` to your NDK folder, `ANDROID_HOME` to the SDK root and `KEYSTORE` to an existing Android signing keystore. Use a POSIX shell with Ninja, zip and a JDK available. Adjust the two SDK paths below to match installed versions.
+The APK runs a single native library through Android's `NativeActivity`. It uses OpenGL ES 3 and AAudio. Set `ANDROID_NDK_HOME` to your NDK folder, `ANDROID_HOME` to the SDK root and `KEYSTORE` to an existing Android signing keystore. Use a POSIX shell with Python 3, Ninja, zip and a JDK available. Adjust the two SDK paths below to match installed versions.
 
 ```sh
 cmake -S . -B build/droid -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -72,7 +72,7 @@ jar="$ANDROID_HOME/platforms/android-36.1/android.jar"
 "$ANDROID_HOME/platform-tools/adb" install -r build/droid/marlow.apk
 ```
 
-For an x86-64 emulator, use `x86_64` in both ABI paths and configure a separate build directory. CMake stages the files in `assets/content/` so the same asset names work through `AAssetManager`.
+For an x86-64 emulator, use `x86_64` in both ABI paths and configure a separate build directory. CMake runs `tools/stage_mobile.py` to place the mobile payload in `assets/content/` for `AAssetManager`. Keep the signed package under 2 GiB. The uncompressed desktop directory exceeds that limit.
 
 ### Local Android test package on a Mac
 

@@ -59,11 +59,21 @@ class Drive {
 public:
     Drive();
     ~Drive();
-    Walk camera;
+    Walk camera; // Physical eye and interaction origin.
+    Walk shoulder;
+    int onFoot=0; // First person, over shoulder, close orbit.
+    float facing=0,walked=0,rest=1,arm=0;
+    bool orbit=false;
+    const Walk& lens() const { return !driving && orbit && onFoot ? shoulder : camera; }
+    void cycleFoot();
     Car car;
     CityGround ground;
     bool driving = false;
     int view = 0; // Chase, cabin, bonnet.
+    // Story controls persist across spawns. A cold car can still be occupied.
+    float window = 0, lamp = 0;
+    bool cold = false;
+    bool wipersReady() const;
 
     bool load();
     void reset();

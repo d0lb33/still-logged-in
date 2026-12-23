@@ -1,3 +1,4 @@
+@include cabin_windows.glsl
 @include local_rays.glsl
 // Rigid parts share a palette. A complete car, cockpit included, costs two
 // draws regardless of the number of moving parts and paint materials.
@@ -8,7 +9,7 @@ layout(binding=0) uniform car_transform {
     vec4 camFront;
     vec4 camUp;
     vec4 plane;
-    vec4 joints[60];
+    vec4 joints[66]; // 20 packed joints, driver's glass and window crank
 };
 layout(location=0) in vec3 position;
 layout(location=1) in vec4 axisJoint;
@@ -55,7 +56,7 @@ layout(binding=1) uniform car_light {
     vec4 colorBrake;
     vec4 lamp;           // running lights, turn signal, view, speed
     vec4 weather;        // stroke phase, player car, mirror sign, mirror height
-    vec4 probes;         // local tracing, spare, second probe weight, history orientation
+    vec4 probes;         // local tracing, driver window opening, second probe weight, history orientation
     vec4 bulbs[4];       // local streetlights + lamp type
     vec4 glassX, glassY, glassZ;  // car axes and translation in w
     vec4 screenX, screenY, screenZ;
@@ -143,7 +144,8 @@ float cabinDrops(vec3 h,float farM) {
         float gap=min(bladeGap(mm,0),bladeGap(mm,1));
         c*=mix(1.,smoothstep(0.,9.+soft,gap+2.),9./(9.+soft*.35));
     }
-    return c;
+    // A lowered driver's pane lets light through without a rain shadow.
+    return k==2 && h.y<.26 ? mix(c,1.,probes.y) : c;
 }
 @end
 
@@ -197,34 +199,9 @@ float ggx(float nh,float nv,float nl,float rough){
     return a2*.07957747/(d*d*(nv*(1.-k)+k)*(nl*(1.-k)+k));
 }
 
-// Intersect the ray with the raked windshield, side or rear window.
-// Return the crossing position and its transmission. The pillars,
-// quarter lights, window sills and rounded corners all break up light.
+@include_block cabin_windows
 vec4 throughPane(vec3 p,vec3 dir,float blur){
-    float side=dir.x<0.?-1.:1.;
-    vec3 a=vec3(p.x*side,p.yz),b=vec3(abs(dir.x),dir.yz);
-    vec3 nf=vec3(0.,-.6972,.7169),ns=vec3(.936,0.,.352),nb=vec3(0.,.7695,.6386);
-    float tf=dot(b,nf)>.001?dot(vec3(0.,-.475,1.1431)-a,nf)/dot(b,nf):1000.;
-    float ts=dot(b,ns)>.001?dot(vec3(.72,.2,1.123)-a,ns)/dot(b,ns):1000.;
-    float tb=dot(b,nb)>.001?dot(vec3(0.,1.3647,1.1502)-a,nb)/dot(b,nb):1000.;
-    float t=min(tf,min(ts,tb));
-    if(t>50.)return vec4(p,0.);
-    vec3 h=a+b*max(0.,t);
-    float edge;
-    if(t==ts){
-        float y=h.y,z=h.z;
-        float nearEdge=min(min(y-mix(-.475,-.165,sat((z-.945)/.36)),.228-y),min(z-.942,1.306-z));
-        float farEdge=min(min(y-.315,mix(1.015,.86,sat((z-.95)/.36))-y),min(z-.95,1.306-z));
-        if(side>0. && cabinState.z>.25)nearEdge=max(nearEdge,min(min(y+.55,.26-y),min(z-.34,1.33-z)));
-        edge=max(nearEdge,min(farEdge,abs(y-.8)-.012));
-    }else{
-        bool front=tf<tb;
-        float foot=front?.944:.968;
-        float hw=mix(front?.715:.690,front?.590:.600,sat((h.z-foot)/(1.336-foot)));
-        vec2 q=vec2(h.x-hw,abs(h.z-(1.336+foot)*.5)-(1.336-foot)*.5)+.05;
-        edge=.05-length(max(q,vec2(0.)))-min(0.,max(q.x,q.y));
-    }
-    return vec4(h.x*side,h.yz,smoothstep(-blur,blur,edge));
+    return throughPane(p,dir,blur,cabinState.z);
 }
 float seatShadow(vec3 p,vec3 d,vec3 c,vec3 h){
     vec3 q=p-c;

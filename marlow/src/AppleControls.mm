@@ -14,6 +14,7 @@ void MarlowInstallControls(void) {
     [root addSubview:overlay];
     [overlay refresh:MarlowGetState()];
 }
+void MarlowToggleGraphics(void) { [overlay toggleGraphics]; }
 void MarlowSampleControls(float dt) { [overlay sample:dt]; }
 void MarlowCancelControls(void) { [overlay releaseInputs]; }
 void MarlowRefreshControls(MarlowState state) {

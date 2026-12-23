@@ -33,6 +33,13 @@ vec3 haze(vec3 c, vec3 p, vec3 eye) {
 vec2 skyUV(vec3 ray) {
     return vec2(0.5+atan(ray.x,ray.y)/6.283185,0.5-asin(clamp(ray.z,-1.0,1.0))/3.141593);
 }
+vec3 cityGlow(vec3 ray,vec3 eye){
+    vec2 to=vec2(0.,90.)-eye.xy;
+    float dist=length(to);
+    float facing=dot(normalize(ray.xy+vec2(.0001)),to/max(dist,1.));
+    float over=mix(.55+.45*facing,1.,clamp(1.-dist/260.,0.,1.));
+    return (vec3(.030,.0165,.0085)*exp(-max(ray.z,0.)*4.2)+vec3(.0042,.0036,.0036))*over;
+}
 vec3 skyTone(vec3 t) {
     vec3 c=radiance(t);
     return c/(1.0+7.0*dot(c,vec3(.3,.5,.2)));
@@ -87,6 +94,8 @@ in vec2 coord;
 out vec4 color;
 void main(){
     if(mode.z<0.0 && world.z<mode.w+.01) discard;
+    // The shell's old east storefront would poke through the ticket hall.
+    if(world.x>4.40 && world.x<7.80 && world.y>.76 && world.y<6.0 && world.z<3.5)discard;
     vec3 v=normalize(observer.xyz-world);
     vec3 n=normalize(surface+vec3(.00001));
     float facing=clamp(abs(dot(n,v)),0.0,1.0);
@@ -151,7 +160,9 @@ out vec4 color;
 void main(){
     vec3 ray=normalize(skyFront.xyz+skyRight.xyz*(screen.x/skyRight.w)+skyUp.xyz*(screen.y/skyFront.w));
     ray.z=max(ray.z*skyUp.w,.004);
-    vec3 c=skyTone(textureLod(sampler2D(sheet,linearSampler),skyUV(normalize(ray)),0.0).rgb);
+    vec3 night=radiance(textureLod(sampler2D(sheet,linearSampler),skyUV(normalize(ray)),0.).rgb);
+    float cloud=dot(night,vec3(.3,.5,.2));
+    vec3 c=night/(1.+7.*cloud)+cityGlow(ray,skyEye.xyz)*(.7+.6*smoothstep(.004,.05,cloud));
     vec2 d=(vec2(atan(ray.x,ray.y),ray.z)-vec2(atan(-skyEye.x,-3.0-skyEye.y),.33))*vec2(2.2,2.6);
     c+=(warm*.0035+red*.0045)*exp(-dot(d,d));
     color=vec4(c,1);
@@ -294,6 +305,9 @@ float bank(vec2 uv){
 }
 void main(){
     vec2 p=world.xy;
+    // The city pavement runs beneath the Marlow. The terrazzo owns this
+    // patch of the shared kerb plane, including on the reflected view.
+    if(p.x> -4.4 && p.x<7.8 && p.y>.70 && p.y<6.0 && abs(world.z-.16)<.04)discard;
     vec3 v=roadEye.xyz-world;
     float dist=max(.01,length(v));
     v/=dist;
@@ -746,6 +760,7 @@ void main(){
     vec4 clip=project(p);
     if(clip.w<.30 || abs(clip.x)>clip.w+.65 || abs(clip.y)>clip.w+.72)return;
     vec4 base=field(xy);
+    if(abs(xy.x)<8.4 && xy.y>.65 && xy.y<13.0 && z<11.5)return;
     if(z<max(base.y,base.x) || (motion.w==1.0 && dist<1.0))return;
     float n=textureLod(sampler2D(sheets,airRepeat),(xy-gust.xy*1.58)*.044+z*.003,0.0).b;
     float gustWeight=.33+1.2*smoothstep(.24,.69,n+.13*(h2.z-.5));
@@ -919,37 +934,51 @@ void main(){
 @program rain rain_vs rain_fs
 @program spray spray_vs rain_fs
 
-// Each reduction acts as a low-pass filter. Sampling a few scales in the
-// final pass yields both the hard neon core and soft halation in wet air.
+// Match the native film path. Cap hot samples only on the first reduction,
+// then reconstruct the six weighted levels from coarse to fine.
 @fs down_fs
 layout(binding=0) uniform texture2D sheet;
 layout(binding=0) uniform sampler linearSampler;
 layout(binding=1) uniform blur_frame { vec4 scale; };
 in vec2 screen;
 out vec4 color;
+vec3 sourceAt(vec2 p){
+    vec3 v=texture(sampler2D(sheet,linearSampler),p).rgb;
+    return scale.w>.5?min(v,vec3(40.)):v;
+}
 void main(){
     vec2 uv=vec2(screen.x,screen.y*scale.z)*.5+.5;
-    vec2 d=scale.xy;
-    vec3 s=texture(sampler2D(sheet,linearSampler),uv).rgb*.25;
-    s+=.1875*texture(sampler2D(sheet,linearSampler),uv+d).rgb;
-    s+=.1875*texture(sampler2D(sheet,linearSampler),uv-d).rgb;
-    s+=.1875*texture(sampler2D(sheet,linearSampler),uv+vec2(d.x,-d.y)).rgb;
-    s+=.1875*texture(sampler2D(sheet,linearSampler),uv+vec2(-d.x,d.y)).rgb;
-    color=vec4(s,1);
+    vec2 d=scale.xy, other=vec2(d.x,-d.y);
+    vec3 corners=sourceAt(uv-d)+sourceAt(uv+d)+sourceAt(uv-other)+sourceAt(uv+other);
+    color=vec4(.25*sourceAt(uv)+.1875*corners,1);
 }
 @end
 @program down fullscreen down_fs
+
+@fs restore_fs
+layout(binding=0) uniform texture2D sheet;
+layout(binding=0) uniform sampler linearSampler;
+layout(binding=1) uniform reconstruct_frame { vec4 stepUV; vec4 weights; };
+in vec2 screen;
+out vec4 color;
+vec3 bloomSample(vec2 p){
+    return texture(sampler2D(sheet,linearSampler),p).rgb;
+}
+void main(){
+    vec2 uv=vec2(screen.x,screen.y*stepUV.z)*.5+.5;
+    vec2 a=vec2(stepUV.x,0.), b=vec2(0.,stepUV.y);
+    vec3 nearAxis=bloomSample(uv-a)+bloomSample(uv+a)+bloomSample(uv-b)+bloomSample(uv+b);
+    vec3 corners=bloomSample(uv-a-b)+bloomSample(uv+a+b)+bloomSample(uv-a+b)+bloomSample(uv+a-b);
+    color=vec4((4.*bloomSample(uv)+2.*nearAxis+corners)*(weights.x/16.),weights.y);
+}
+@end
+@program restore_bloom fullscreen restore_fs
 
 @fs film_fs
 @include_block randoms
 layout(binding=0) uniform texture2D sheet;
 layout(binding=1) uniform texture2D glow1;
-layout(binding=2) uniform texture2D glow2;
-layout(binding=3) uniform texture2D glow3;
-layout(binding=4) uniform texture2D glow4;
-layout(binding=5) uniform texture2D glow5;
-layout(binding=6) uniform texture2D glow6;
-layout(binding=7) uniform texture3D response;
+layout(binding=2) uniform texture3D response;
 layout(binding=0) uniform sampler linearSampler;
 layout(binding=1) uniform lens_frame {
     vec4 lens; // time, origin, width, height
@@ -960,17 +989,12 @@ out vec4 color;
 void main(){
     vec2 uv=vec2(screen.x,screen.y*lens.y)*.5+.5;
     vec3 c=texture(sampler2D(sheet,linearSampler),uv).rgb;
-    vec3 glow=.36*texture(sampler2D(glow1,linearSampler),uv).rgb;
-    glow+=.14*texture(sampler2D(glow2,linearSampler),uv).rgb;
-    glow+=.18*texture(sampler2D(glow3,linearSampler),uv).rgb;
-    glow+=.10*texture(sampler2D(glow4,linearSampler),uv).rgb;
-    glow+=.12*texture(sampler2D(glow5,linearSampler),uv).rgb;
-    glow+=.10*texture(sampler2D(glow6,linearSampler),uv).rgb;
+    vec3 glow=texture(sampler2D(glow1,linearSampler),uv).rgb;
     c=mix(c,glow,.085)*(1.0-.125*dot(screen,screen));
     uvec2 px=uvec2(gl_FragCoord.xy);
     float g=noise1(px.x+px.y*4099u+uint(lens.x*24.0)*7919u)
            +noise1(px.x*3u+px.y*8191u+uint(lens.x*24.0)*104729u)-1.0;
-    c*=1.0+g*.022;
+    c=c*(1.0+g*.022)+g*.0006;
     vec3 e=(log2(max(c,vec3(1e-6)))+11.0)/17.0;
     e=clamp(e,0.0,1.0)*(47.0/48.0)+.5/48.0;
     vec3 result=texture(sampler3D(response,linearSampler),e).rgb;
@@ -1042,6 +1066,7 @@ vec3 windowLight(vec3 n,vec3 view){
 }
 void main(){
     if(flags.z<0.0 && world.z<flags.w+.005)discard;
+    if(world.x> -4.4 && world.x<7.8 && world.y>.70 && world.y<6.0 && abs(world.z-.16)<.04)discard;
     vec4 lm=texture(sampler2D(sheet,linearSampler),lightCoord);
     vec3 lit=radiance(lm.rgb);
     int kind=int(tint.w+.5);

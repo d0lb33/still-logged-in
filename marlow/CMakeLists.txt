@@ -39,19 +39,23 @@ elseif(ANDROID)
     set_target_properties(marlow PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib/${ANDROID_ABI}")
     set(content_dir "${CMAKE_CURRENT_BINARY_DIR}/assets/content")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
 else()
     message(STATUS "Only the standalone walking test is available on this host.")
     return()
 endif()
 
 set(cooked "${CMAKE_CURRENT_SOURCE_DIR}/build")
-if(NOT EXISTS "${cooked}/generated/street.glsl.h" OR NOT EXISTS "${cooked}/content/street.bin"
+if(NOT EXISTS "${cooked}/generated/story_data.hpp" OR NOT EXISTS "${cooked}/content/episode.ui"
+   OR NOT EXISTS "${cooked}/generated/things.hpp" OR NOT EXISTS "${cooked}/content/actor_jules_face.bin"
+   OR NOT EXISTS "${cooked}/content/actor_walker.bin" OR NOT EXISTS "${cooked}/content/actor_jules_groom.bin"
+   OR NOT EXISTS "${cooked}/generated/street.glsl.h" OR NOT EXISTS "${cooked}/content/street.bin"
    OR NOT EXISTS "${cooked}/content/tiles.bin")
     message(FATAL_ERROR "Missing cooked Marlow assets or shader header. See platforms/PORTS.md.")
 endif()
 
 target_sources(marlow PRIVATE
-    src/main.cpp src/renderer.cpp src/assets.cpp src/ambience.cpp src/walk.cpp src/drive.cpp src/roads.cpp src/blocks.cpp src/vehicles.cpp src/atmosphere.cpp src/pond.cpp src/glass.cpp src/rays.cpp src/hud.cpp src/sokol.c)
+    src/main.cpp src/rooms.cpp src/characters.cpp src/narration.cpp src/story.cpp src/story_ui.cpp src/episode.cpp src/renderer.cpp src/assets.cpp src/ambience.cpp src/walk.cpp src/drive.cpp src/roads.cpp src/blocks.cpp src/vehicles.cpp src/atmosphere.cpp src/pond.cpp src/glass.cpp src/rays.cpp src/hud.cpp src/sokol.c)
 target_compile_features(marlow PRIVATE c_std_11 cxx_std_17)
 target_include_directories(marlow PRIVATE third_party/sokol "${cooked}/generated")
 
@@ -61,7 +65,18 @@ if(EMSCRIPTEN)
 endif()
 
 # Refresh changed assets even when no code needs relinking.
+if(ANDROID)
+    # Keep the flat APK payload within aapt2's size limit. Do not include the
+    # Apple-only HDR theater directory or local tests in build/mobile.
+    add_custom_target(marlow_content
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/stage_mobile.py"
+            --android-dir "${content_dir}"
+        VERBATIM)
+    add_dependencies(marlow marlow_content)
+    return()
+endif()
 file(GLOB content CONFIGURE_DEPENDS LIST_DIRECTORIES false "${cooked}/content/*")
+list(FILTER content EXCLUDE REGEX "[.]astc$")
 add_custom_target(marlow_content
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${content_dir}"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${content} "${content_dir}"

@@ -17,9 +17,12 @@ START = ("base", "t_quay", "t_marlow", "t_gusset", "t_terrace")
 
 
 def bundles(source):
-    files = {p.name: p for p in source.iterdir() if p.is_file() and not p.name.startswith(".")}
+    files = {p.name: p for p in source.iterdir() if p.is_file() and p.suffix != ".astc" and not p.name.startswith(".")}
     for name in ("tiles.bin", "street.bin", "ground.bin", "roads.dat", "rays.bin",
-                 "vehicles.bin", "v-cabin.array", "wind.tex", "rain.pcm", "hud.font"):
+                 "vehicles.bin", "v-cabin.array", "wind.tex", "rain.pcm", "hud.font",
+                 "room_lobby.bin", "room_upstairs.bin", "actor_sam.bin", "actor_jules.bin",
+                 "actor_jules_face.bin", "actor_jules_groom.bin", "actor_walker.bin", "actor_walker_maps.bin",
+                 "episode.ui", "episode.pcm", "episode.ima"):
         if name not in files:
             raise SystemExit(f"Missing {source / name}. Run tools/prepare.sh first.")
     index = files["tiles.bin"].read_bytes()

@@ -1,3 +1,4 @@
+#include "narration.hpp"
 #include "ambience.hpp"
 #include "assets.hpp"
 #include "drive.hpp"
@@ -216,6 +217,7 @@ struct Mix {
 
 void mix(float* out, int frames, int channels) {
     auto& m = mixState;
+    float* stereo=out;
     const bool muted = paused.load();
     while (mail.take(m.target)) {
         if (!muted)
@@ -303,6 +305,7 @@ void mix(float* out, int frames, int channels) {
         *out++ = clamp(l, -1.f, 1.f) * m.volume;
         *out++ = clamp(r, -1.f, 1.f) * m.volume;
     }
+    if (!muted) narration::mix(stereo,frames,outputRate.load(std::memory_order_relaxed));
     if (muted)
         for (auto& voice : m.voices)
             voice = {};
@@ -311,7 +314,7 @@ void mix(float* out, int frames, int channels) {
 bool active = false;
 int station = 0;
 struct Listener {
-    bool known = false, seated = false, left = false;
+    bool known = false, seated = false, running = false, left = false;
     float x = 0, y = 0, gait = .5f, starter = 0, door = 0, knock = 0, splash = 0;
     float lastLoad = 0, lastWipe = -1, tune = 0, lastEdge = 0;
     int gear = 0;
@@ -336,7 +339,14 @@ void motor(Frame& f, const Drive& drive, float dt, bool horn, float wipe) {
     const auto& car = drive.car;
     float speed = std::abs(car.speed);
     bool inside = drive.view == 1;
-    f.cabin = inside ? 1.f : 0.f;
+    // Keep the roof patter while the open window lets the rain, passing
+    // traffic and street sounds through the cabin filter.
+    f.cabin = inside ? 1.f - (.4f / .55f) * clamp(drive.window, 0.f, 1.f) : 0.f;
+    f.tone[Roof].volume = inside ? .86f : 0.f;
+    if (drive.cold) {
+        ear.lastWipe = wipe;
+        return;
+    }
     f.rpm = clamp(car.rpm, 300.f, 7000.f);
 
     // The starter clip has its own few turns at idle.
@@ -352,8 +362,8 @@ void motor(Frame& f, const Drive& drive, float dt, bool horn, float wipe) {
             float weight = (i ? t : 1 - t) * (j ? load : 1 - load);
             f.tone[(low + i) * 2 + j].volume = gain * std::sqrt(weight);
         }
-    if (ear.seated && car.gear != ear.gear) f.hit(Gear, .55f);
-    if (ear.seated && ear.lastLoad > .25f && load <= .25f && f.rpm > 2400) f.hit(Pop, .52f);
+    if (ear.running && car.gear != ear.gear) f.hit(Gear, .55f);
+    if (ear.running && ear.lastLoad > .25f && load <= .25f && f.rpm > 2400) f.hit(Pop, .52f);
     ear.gear = car.gear;
     ear.lastLoad = load;
     if (inside && wipe >= 0) {
@@ -362,7 +372,6 @@ void motor(Frame& f, const Drive& drive, float dt, bool horn, float wipe) {
         if (wipe >= 1 && wipe < 2 && ear.lastWipe >= 0 && ear.lastWipe < 1) f.hit(WipeBack, .31f, pace);
     }
     ear.lastWipe = wipe;
-    f.tone[Roof].volume = inside ? .86f : 0.f;
     f.tone[Horn].volume = horn ? .87f : 0.f;
     float slip = 0, spray = 0;
     for (auto& w : car.wheels) {
@@ -478,11 +487,14 @@ void start() {
     station = 0;
     suspend(false);
     saudio_desc desc{};
-    desc.sample_rate = 44100;
+    desc.sample_rate = 48000;
     desc.num_channels = 2;
 #ifdef __EMSCRIPTEN__
     // WebAudio pulls on the main thread. Leave room for scene uploads.
     desc.buffer_frames = 2048;
+#elif defined(__APPLE__)
+    // Two Core Audio buffers. Give the callback headroom during streaming.
+    desc.buffer_frames = 1024;
 #else
     desc.buffer_frames = 512;
 #endif
@@ -496,13 +508,16 @@ void start() {
         saudio_shutdown();
 }
 
-void update(float dt, const Drive& drive, bool horn, const Roads* traffic, float wipePhase) {
+void update(float dt, const Drive& drive, bool horn, const Roads* traffic, float wipePhase, bool indoors) {
     if (!active || paused.load() || dt <= 0) return;
     Frame frame;
     if (ear.known && ear.seated != drive.driving) {
         frame.hit(Open, .8f);
         ear.door = .47f;
-        if (drive.driving) {
+    }
+    const bool running = drive.driving && !drive.cold;
+    if (ear.known && ear.running != running) {
+        if (running) {
             ear.starter = 1.62f;
             frame.hit(Start, .95f);
         } else
@@ -511,7 +526,7 @@ void update(float dt, const Drive& drive, bool horn, const Roads* traffic, float
     if (ear.door > 0 && (ear.door -= dt) <= 0) frame.hit(Close, .85f);
     if (drive.driving)
         motor(frame, drive, dt, horn, wipePhase);
-    else
+    else if(!indoors)
         footfalls(frame, drive, dt);
     streetSounds(frame, drive);
     if (traffic) trafficSound(frame, drive, *traffic);
@@ -519,6 +534,7 @@ void update(float dt, const Drive& drive, bool horn, const Roads* traffic, float
     ear.y = drive.camera.y;
     ear.known = true;
     ear.seated = drive.driving;
+    ear.running = running;
     mail.post(frame);
 }
 

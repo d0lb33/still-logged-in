@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build/content
 exec python3 - "$@" <<'PY'
-import json
+import json, os
 import math
 from pathlib import Path
 import struct
@@ -14,9 +14,10 @@ import sys
 import tempfile
 import wave
 
-audio = Path("../game3d/audio")
+root = Path(os.environ.get("STORY_ROOT","../game3d"))
+audio = root/"audio"
 content = Path("build/content")
-catalog = json.loads(Path("../game3d/Engine/sounds.json").read_bytes())["sounds"]
+catalog = json.loads((root/"Engine/sounds.json").read_bytes())["sounds"]
 
 
 def decode(name, channels, rate=44100):

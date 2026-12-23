@@ -159,8 +159,8 @@ struct Trim {
             slip(along,0,22);
             if(std::abs(along)<1.5f)slip(across,tx,26);
         }else{across=tx;slip(along,ty,20);}
-        slip(hand,d.driving?1-held:0,9);
-        slip(wiping,d.driving && car.wipePhase<1 ? 1:0,16);
+        slip(hand,d.driving && !d.cold?1-held:0,9);
+        slip(wiping,d.wipersReady() && car.wipePhase<1 ? 1:0,16);
         slip(volume,station?.35f:0,10);
         slip(tune,station==2?.54f:station==1?-.46f:0,12);
         // Fourteen centimetres of elastic. Body acceleration uses right
@@ -200,6 +200,24 @@ struct State {
     bool seated=false;
 } s;
 
+// CAR2 groups the glass and crank with the driver's door (joint 13).
+// Split them into two extra pose slots at upload, leaving the pack unchanged.
+void splitDoor(unsigned char* vertices,size_t count){
+    for(size_t i=0;i<count;i++){
+        auto v=vertices+48*i;
+        auto& joint=v[15];
+        if(joint!=13)continue;
+        if(v[36]==2){joint=20;continue;} // Car glass
+        // The plastic arm and chrome handle share this bounding box with
+        // the rough rubber mounting ring, which must stay on the door.
+        if(v[32]>127)continue;
+        Vec p;
+        std::memcpy(&p,v,sizeof p);
+        if(p.x>.750f && p.x<.796f && p.y>-.377f && p.y<-.263f && p.z>.540f && p.z<.630f)
+            joint=21;
+    }
+}
+
 void geometry(){
     Reader file{readAsset("vehicles.bin")};
     check(std::memcmp(file.take(4),"CAR2",4)==0,"Incorrect vehicle geometry version");
@@ -212,7 +230,9 @@ void geometry(){
         check(m.name[15]==0 && m.start<m.glass && m.glass<=m.end && m.end<=ni,"Invalid vehicle mesh");
     }
     sg_buffer_desc b{};
+    auto vertices=file.bytes.data()+file.at;
     b.data={file.take(nv*48),nv*48}; b.label="Vehicle vertices";
+    splitDoor(vertices,nv);
     s.vertices=sg_make_buffer(b);
     b.usage.index_buffer=true;
     b.data={file.take(ni*4),ni*4}; b.label="Vehicle triangles";
@@ -243,6 +263,17 @@ template<typename T> void bind(int slot,const T& u){
     sg_range data{&u,sizeof u};
     sg_apply_uniforms(slot,data);
 }
+Frame driverWindow(float open){
+    // The glass initially slides along its rake, then the bottom guide
+    // straightens it to fit inside the door skin.
+    constexpr float lean=.365f;
+    float down=open*.447f;
+    float depth=std::max(.001f,down-.028f);
+    float angle=lean-std::min(lean,std::asin(std::min(1.f,.049f/depth)));
+    Frame pane=rotate({{.795f,0,.905f},{0,1,0}},angle);
+    pane.p=pane.p+pane.apply({std::sin(lean)*down,0,-std::cos(lean)*down});
+    return pane;
+}
 void articulate(Instance& e){
     auto& c=*e.car;
     constexpr float deg=pi/180;
@@ -252,17 +283,23 @@ void articulate(Instance& e){
         -1.5f*pi*std::min(1.f,c.rpm/7000),-c.wiper*pi*.5f,-c.wiper*pi*.5f,
         -t.sway[0],deg*t.along,deg*17*t.hand,-c.door*1.08f,
         0,-deg*280*t.volume,-deg*140*(t.tune+1),deg*11*t.wiping,
-        c.door>.01f?deg*14:0,deg*28*std::min(1.f,c.door*3)};
-    int num=c.individual || c.model=="halden" ? 20:5;
+        c.dome>.02f?deg*14:0,deg*28*std::min(1.f,c.door*3)};
+    int num=c.individual || c.model=="halden" ? 22:5;
     for(int i=0;i<num;++i){
         Frame f=e.frame;
-        Pivot pivot=e.model->joints[i];
-        if(i>0 && i<=4){
+        if(i>=20){
+            Frame door=rotate(e.model->joints[13],angles[13]);
+            Frame part=i==20?driverWindow(c.window):
+                rotate({{.7977f,-.288f,.565f},{-1,0,0}},deg*1150*c.window);
+            f=f*door*part;
+        } else if(i>0 && i<=4){
+            Pivot pivot=e.model->joints[i];
             auto tire=c.individual?c.tires[i-1]:Car::Tire{i<3?c.steer:0.f,c.spin,0.f};
             Frame joint=rotate({pivot.p,{0,0,1}},-tire.steer)*rotate(pivot,tire.spin);
             joint.p.z+=tire.travel;
             f=f*joint;
         } else if(i>4){
+            Pivot pivot=e.model->joints[i];
             Frame joint=rotate(pivot,angles[i]);
             if(i==10)joint=rotate({pivot.p,{1,0,0}},t.sway[1])*joint;
             if(i==11)joint=joint*rotate({pivot.p,{0,1,0}},deg*t.across);
@@ -295,7 +332,7 @@ void lights(Instance& e,bool mine,const std::vector<Car>& others,bool rearPass){
     auto probes=closest<2>(s.probes,roof);
     float w=std::max(0.f,1.f-(std::sqrt(probes[1].d2)-std::sqrt(probes[0].d2))*.125f);
     float blend=.5f*w*w*(3-2*w);
-    put(q.probes,{0,0,blend},0);
+    put(q.probes,{0,c.window,blend},0);
     for(int k=0;k<2;k++){
         auto probe=probes[k].point;
         auto& box=s.boxes[size_t(probe.w)];
@@ -309,7 +346,7 @@ void lights(Instance& e,bool mine,const std::vector<Car>& others,bool rearPass){
     glass::blade(0,q.blade[0]);glass::blade(1,q.blade[1]);
     float flip=!rearPass && c.view==1 && q.weather[2]>0 && s.rear.id ?
         (sg_query_features().origin_top_left?-1.f:1.f):0.f;
-    put(q.cabinState,{std::min(1.f,c.door*3),c.gear?c.lights:0.f,c.door*1.08f},flip);
+    put(q.cabinState,{c.dome,c.gear?c.lights:0.f,c.door*1.08f},flip);
     // Passing headlights cast moving bands across the dashboard through
     // the actual window apertures. Light falls off outside the beam cone.
     int j=0;
@@ -386,10 +423,12 @@ Car player(const Drive& d,float time){
     const auto& a=d.car;
     c.x=a.x; c.y=a.y; c.z=a.z; c.yaw=a.yaw; c.pitch=a.pitch; c.roll=a.roll;
     c.speed=a.speed; c.steer=a.steer; c.spin=a.spin;
-    c.gear=d.driving?a.gear:0;
-    c.rpm=d.driving?a.rpm:0;
-    c.lights=(d.driving || std::hypot(d.camera.x-c.x,d.camera.y-c.y)<32)?1:0;
-    c.brake=d.driving && a.braking?1:0;
+    const bool running=d.driving && !d.cold;
+    c.gear=running?a.gear:0;
+    c.rpm=running?a.rpm:0;
+    c.lights=!d.cold && (d.driving || std::hypot(d.camera.x-c.x,d.camera.y-c.y)<32)?1:0;
+    c.brake=running && a.braking?1:0;
+    c.window=std::clamp(d.window,0.f,1.f);
     c.view=d.driving?d.view:0;
     c.individual=true;
     for(int i=0;i<4;i++) c.tires[i]={a.wheels[i].steer,a.wheels[i].turned,a.wheels[i].travel};
@@ -407,6 +446,7 @@ Car player(const Drive& d,float time){
         float t=(time-s.doorTime)/.47f;
         c.door=.68f*std::sin(t*pi);
     }
+    c.dome=std::clamp(std::max(d.lamp,c.door*3),0.f,1.f);
     s.lastTime=time;
     if(s.stroke>0) {
         s.stroke+=dt/s.strokeDuration;
@@ -414,7 +454,7 @@ Car player(const Drive& d,float time){
     } else {
         s.pause+=dt;
         float v=std::abs(c.speed);
-        if(d.driving && s.pause>(v<3?1.7f:v<19?.12f:0.f)){
+        if(d.wipersReady() && s.pause>(v<3?1.7f:v<19?.12f:0.f)){
             s.strokeDuration=v<3?.72f:v<19?.58f:.40f;
             s.stroke=.0001f;
         }

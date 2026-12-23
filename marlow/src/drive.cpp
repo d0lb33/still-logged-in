@@ -257,13 +257,14 @@ struct Drive::State {
         omega+=inverseInertia(cross(arm,impulse));
     }
     float bank=0, engine=idle, shift=0, sinceShift=1, reverseWait=0;
+    float ignition=2; // Seconds since turning the key. Sandbox starts ready.
     float thumb=0, aid=0, cut=1, pedal=0, brake=0, hand=0, mood=0, sinceHand=9, pulled=0;
     float still=0, quiet=9, room=0, lastJump=0, air=0, fall=0;
     bool asleep=true;
     std::vector<Obstacle> traffic;
     DoorMotion door;
 
-    V pace, head, headVelocity;
+    V head, headVelocity;
     float walkTime=0, bob=0;
     float aspect=1, lookX=0, lookY=0, looked=9, arm=0, armSpeed=0, back=0, backing=0;
     float reach=6.2f, fraction=1, lift=0, sink=0, sinkSpeed=0, lead=0, wide=0, time=0, kick=0;
@@ -741,6 +742,7 @@ void Drive::reset() {
 }
 
 void Drive::spawn(float x,float y,float yaw,bool inside) {
+    facing=yaw;walked=0;rest=1;arm=0;orbit=false;onFoot=0;
     auto traffic=std::move(s->traffic);
     const float aspect=s->aspect;
     *s=State{};
@@ -763,6 +765,7 @@ void Drive::spawn(float x,float y,float yaw,bool inside) {
     const float z=((fr+fl)*(-rear)+(rr+rl)*front)*.5f/wheelbase;
     s->at=V{x,y,z}+s->F*.13f+s->U*.53f;
     s->publish(car);
+    if (cold) { s->ignition=0; car.rpm=0; }
     for (auto& w : car.wheels) w.load=mass*gravity*.25f;
     if (driving) rig(0,true);
     else {
@@ -834,7 +837,8 @@ bool Drive::toggleCar() {
         clearInput();
         driving=true;
         s->lookX=s->lookY=0;
-        s->engine=idle; car.rpm=820;
+        s->engine=idle; car.rpm=cold?0:820;
+        s->ignition=cold?0:2;
         rig(0,true);
         if (view==0) s->door.begin(from,camera,ground);
         return true;
@@ -881,9 +885,15 @@ void Drive::touch(std::uintptr_t id,int phase,float nx,float ny,float aspect) {
 
 void Drive::clearInput() {
     camera.clearInput();
-    s->pace={};
 }
 
+void Drive::cycleFoot(){
+    if(driving)return;
+    onFoot=(onFoot+1)%3;
+    if(onFoot==1){facing=camera.yaw;arm=0;camera.pitch=-.10f;}
+    if(onFoot==2)camera.pitch=-.025f;
+    orbit=false;
+}
 void Drive::walk(float elapsed,const Controls& controls) {
     const float x=controls.right+camera.rightAxis(), y=controls.forward+camera.forwardAxis();
     const float amount=std::hypot(x,y);
@@ -897,7 +907,9 @@ void Drive::walk(float elapsed,const Controls& controls) {
     const V f=forward(camera.yaw),r=right(f);
     const float reverse=y<-.2f*max(1.f,amount) ? .7f:1.f;
     const V target=(f*y+r*x)*(speed*reverse/max(.05f,amount));
-    s->pace+=(target-s->pace)*min(1.f,elapsed*(moving ? 7.f:11.f));
+    V motion{camera.paceX,camera.paceY};
+    motion+=(target-motion)*min(1.f,elapsed*(moving ? 7.f:11.f));
+    camera.paceX=motion.x;camera.paceY=motion.y;
     const int steps=int(std::ceil(elapsed*120));
     const float h=elapsed/steps;
     constexpr float size=.29f;
@@ -905,7 +917,7 @@ void Drive::walk(float elapsed,const Controls& controls) {
     V pos{camera.x,camera.y};
     float distance=0;
     for (int step=0;step<steps;step++) {
-        V p=pos+s->pace*h;
+        V p=pos+motion*h;
         for (int pass=0;pass<3;pass++) {
             const float gap=ground.clearance(p.x,p.y);
             if (gap<size) p+=away(ground,p)*(size-gap+.001f);
@@ -927,6 +939,48 @@ void Drive::walk(float elapsed,const Controls& controls) {
     camera.z+=(high-camera.z)*(1-std::exp(-elapsed*15));
     camera.roll=std::sin(s->walkTime)*.0035f*s->bob;
     camera.fov=s->aspect<1 ? 57:52;
+    walked+=distance;
+    rest=clamp(rest+(pace>.2f?-1:1)*elapsed*3.5f,0.f,1.f);
+    if(pace>.2f)facing+=wrap(std::atan2(motion.x,motion.y)-facing)*min(1.f,elapsed*9);
+    orbit=false;
+    if(!onFoot)return;
+    // Keep interaction tests at the player, even when the lens meets a wall.
+    const bool close=onFoot==2;
+    const float angle=clamp(camera.pitch,-.75f,.85f);
+    const float reach=close?.86f:(s->aspect<1?3.35f:2.75f);
+    const V pivot{pos.x,pos.y,ground.height(pos.x,pos.y)+(close?1.58f:1.43f)};
+    const V ray=f*(-std::cos(angle))+V{0,0,-std::sin(angle)};
+    auto blocked=[&](V q){
+        if(ground.clearance(q.x,q.y)<.16f || q.z<ground.height(q.x,q.y)+.26f)return true;
+        if(q.z<car.z+1.62f && len(pedestrianPush(q,parked,.16f))>.001f)return true;
+        for(const auto& o:s->traffic)if(len(pedestrianPush(q,o,.16f))>.001f)return true;
+        return false;
+    };
+    V hub=pivot;
+    for(int j=0;j<(close?1:6);++j){
+        V next=hub+r*.065f;
+        if(blocked(next))break;
+        hub=next;
+    }
+    float free=reach;
+    for(float t=.10f;t<reach+.08f;t+=.08f)if(blocked(hub+ray*t)){free=max(0.f,t-.1f);break;}
+    arm=arm==0?free:min(free,arm+(free-arm)*min(1.f,elapsed*4));
+    if(arm<.62f)return;
+    // Draw the shoulder camera in before entering the narrow doorway.
+    // Keep the user's chosen view and ease it back out on the pavement.
+    float gap=std::hypot(max(0.f,abs(pos.x)-3.7f),max(0.f,-1.4f-pos.y));
+    float blend=pos.y<1.f?smooth(0.f,3.f,gap):1.f;
+    if(blend<.001f)return;
+    V eye=V{camera.x,camera.y,camera.z}*(1-blend)+(hub+ray*arm)*blend;
+    shoulder.x=eye.x;shoulder.y=eye.y;shoulder.z=eye.z;
+    shoulder.yaw=camera.yaw;shoulder.pitch=angle;shoulder.roll=0;
+    shoulder.fov=mix(camera.fov,close?38.f:(s->aspect<1?62.f:55.f),blend);
+    shoulder.pitch=mix(camera.pitch,angle,blend);shoulder.roll=camera.roll*(1-blend);
+    orbit=true;
+}
+
+bool Drive::wipersReady() const {
+    return driving && !cold && s->ignition>1.6f;
 }
 
 void Drive::update(float elapsed,const Controls& input) {
@@ -940,6 +994,27 @@ void Drive::update(float elapsed,const Controls& input) {
         s->door.show(camera,elapsed);
         return;
     }
+    if (cold) {
+        // Park without resetting the view or the player's look input.
+        if (s->ignition>0) {
+            s->ignition=0;
+            s->asleep=true;
+            s->velocity=s->omega={};
+            s->engine=idle;
+            s->pedal=s->brake=s->shift=s->reverseWait=s->still=0;
+            car.gear=1;
+            car.load=car.ahead=car.aside=car.slide=car.scrape=0;
+            car.braking=false;
+            for (auto& w:car.wheels) w.speed=w.spray=w.slip=0;
+            for (auto& t:s->tires) t.lift=0;
+            s->publish(car);
+        }
+        car.rpm=0;
+        rig(elapsed,false);
+        s->door.show(camera,elapsed);
+        return;
+    }
+    s->ignition=min(2.f,s->ignition+elapsed);
     Controls controls=input;
     controls.steer=clamp(controls.steer+camera.rightAxis(),-1.f,1.f);
     // Dedicated pedals override incidental vertical travel of the steering thumb.
@@ -947,6 +1022,8 @@ void Drive::update(float elapsed,const Controls& input) {
         controls.throttle=max(0.f,camera.forwardAxis());
         controls.brake=max(0.f,-camera.forwardAxis());
     }
+    // Let the starter catch before either pedal can engage a gear.
+    if (s->ignition<=1) controls.throttle=controls.brake=0;
     const V before=s->velocity;
     s->bank+=elapsed;
     int ticks=0;
@@ -997,6 +1074,7 @@ void Drive::rig(float elapsed,bool cut) {
     const bool tall=a.aspect<1;
     a.looked+=elapsed;
     const float wait=speed>2 ? 1.3f:3.5f;
+    if (cold) a.looked=0;
     if (a.looked>wait) {
         const float decay=std::exp(-elapsed*3.2f*min(1.f,(a.looked-wait)*2));
         a.lookX*=decay; a.lookY*=decay;

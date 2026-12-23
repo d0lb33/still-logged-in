@@ -13,6 +13,7 @@ if [[ -e "$phone/embedded.mobileprovision" ]] || codesign -d "$phone" 2>/dev/nul
     echo "Build the unsigned device target with tools/apple.sh ios" >&2
     exit 1
 fi
+python3 tests/cast_quality.py
 diff -rq build/mobile/content "$phone/content"
 diff -rq build/content "$mac/Contents/Resources/content"
 
@@ -32,7 +33,7 @@ if sys.argv[3:] and not ports:
     sys.exit('Usage: tools/package.sh [--all]')
 with (phone/'Info.plist').open('rb') as info:
     build = int(plistlib.load(info)['CFBundleVersion'])
-out = Path(f'build/releases/FreeRoam-{build:02d}')
+out = Path(f'build/releases/Voicemail-{build:02d}')
 out.mkdir(parents=True,exist_ok=True)
 
 def archive(name, entries):
@@ -46,6 +47,8 @@ def archive(name, entries):
                     if not src.is_dir():
                         raise FileNotFoundError(src)
                     for path in sorted(src.rglob('*')):
+                        if base == 'content' and (path.suffix == '.astc' or path.parent.name == 'metal'):
+                            continue
                         if path.is_file() and not path.name.startswith('.'):
                             z.write(path, Path(base)/path.relative_to(src))
         with zipfile.ZipFile(target) as z:
@@ -56,20 +59,20 @@ def archive(name, entries):
 
 with ThreadPoolExecutor(max_workers=3) as pool:
     packages = [
-        pool.submit(archive, f'Marlow-Free-Roam-{build:02d}-unsigned.ipa', [(phone,'Payload/Marlow.app')]),
-        pool.submit(archive, 'Marlow-Free-Roam-macOS.zip', [(mac,'Marlow.app')]),
+        pool.submit(archive, f'Marlow-Voicemail-{build:02d}-unsigned.ipa', [(phone,'Payload/Marlow.app')]),
+        pool.submit(archive, 'Marlow-Voicemail-macOS.zip', [(mac,'Marlow.app')]),
     ]
     if ports:
-        packages.append(pool.submit(archive,'Marlow-Free-Roam-Windows-x64.zip',[
+        packages.append(pool.submit(archive,'Marlow-Voicemail-Windows-x64.zip',[
             (Path('build/windows/marlow.exe'),'marlow.exe'),(Path('build/content'),'content')]))
     files = [job.result() for job in packages]
 if ports:
     apk = Path('build/droid/marlow-arm64-debug.apk')
     with zipfile.ZipFile(apk) as z:
         if z.testzip() or any(z.read('assets/content/'+p.name) != p.read_bytes()
-                             for p in Path('build/content').glob('*') if p.is_file() and not p.name.startswith('.')):
+                             for p in Path('build/mobile/content').glob('*') if p.is_file() and not p.name.startswith('.')):
             raise ValueError('Rebuild the Android package with tools/android-test.sh')
-    files.append(shutil.copyfile(apk, out/'Marlow-Free-Roam-Android-arm64.apk'))
+    files.append(shutil.copyfile(apk, out/'Marlow-Voicemail-Android-arm64.apk'))
 with (out/'SHA256SUMS').open('w') as checksums:
     for file in files:
         digest = hashlib.sha256()

@@ -1,0 +1,67 @@
+# tools/sandbox.sh stages resources and generates this project under build/sandbox.
+name: Sam
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+targets:
+  Sam:
+    type: application
+    platform: macOS
+    sources:
+      - path: ../../sandbox/App.swift
+      - path: ../../sandbox/Stage.swift
+      - path: ../../sandbox/Lips.swift
+      - path: ../../sandbox/Bridge.mm
+      - path: ../../sandbox/Bridge.h
+      - path: ../../src/characters.cpp
+      - path: ../../src/assets.cpp
+      - path: ../../src/drive.cpp
+      - path: ../../src/walk.cpp
+      - path: ../../credits
+        type: folder
+        buildPhase: resources
+      - path: resources/content
+        type: folder
+        buildPhase: resources
+      - path: resources/voice
+        type: folder
+        buildPhase: resources
+      - path: resources/face.json
+        buildPhase: resources
+      - path: resources/lips.json
+        buildPhase: resources
+      - path: resources/voices.json
+        buildPhase: resources
+      - path: resources/project
+        buildPhase: resources
+    dependencies:
+      - sdk: AppKit.framework
+      - sdk: AVFoundation.framework
+      - sdk: MetalKit.framework
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stillloggedin.marlow.sandbox
+        PRODUCT_NAME: Sam
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_ENABLE_OBJC_ARC: YES
+        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "SOKOL_METAL=1"]
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/../../third_party/sokol"
+          - "$(SRCROOT)/../../src"
+          - "$(SRCROOT)/generated"
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/../../sandbox/Bridge.h"
+        ENABLE_HARDENED_RUNTIME: YES
+    info:
+      path: Sam-Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSPrincipalClass: NSApplication
+        NSHighResolutionCapable: true
+        NSLocalNetworkUsageDescription: Record new dialogue using your voice studio.

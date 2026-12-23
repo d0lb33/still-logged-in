@@ -1,0 +1,45 @@
+#pragma once
+
+#include "sokol_gfx.h"
+
+struct Walk;
+struct Controls;
+
+// Both sides of the theatre entrance use the same world coordinates.
+namespace rooms {
+enum class Spawn { approach, entrance, stairs, landing, booth };
+enum class Event {
+    none, doorStuck, frontLift, frontOpen, exit, stairOpen, boothOpen,
+    seats, fire, paper, jamb, phone, examine
+};
+
+bool load(sg_pixel_format hdr, int samples, bool mobile);
+void release();
+// Update the flashlight depth image outside any active render pass.
+void prepare(const Walk& eye, float time, float aspect);
+// Render the lobby into the scene's reflection pass. The resolved texture
+// is optional when drawing the main pass, e.g. with the low-cost preset.
+void mirror(const Walk& eye, float time, float aspect, float plane);
+void draw(const Walk& eye, float time, float aspect, sg_view reflection={});
+
+// 'approach' retains the street pose. All others place the player inside.
+// Forward look/touch to Walk as usual. Call end() to return to street.
+void begin(Walk& eye, Spawn where);
+void end();
+void leave();
+void settleDoors(float dt);
+float zoom();
+bool active();
+bool inside();    // Past the front doors
+bool upstairs();  // Includes stairwell
+float height();   // Feet above sea level
+
+// Consumes Controls, including left stick if present in right/forward.
+// Returns frontOpen on entry, exit when back out on the pavement.
+Event tick(Walk& eye, float dt, const Controls& input, bool torch,
+           bool dark, bool picked, float glow=0, float swing=0);
+Event focus();
+const char* prompt(); // Empty if no action is available
+Event use();
+const char* examined();
+}

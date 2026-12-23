@@ -19,4 +19,5 @@ export MPLCONFIGDIR="$PWD/build/matplotlib"
 "$python" tools/cook_cars.py "$city"
 tools/cook_textures.sh
 tools/cook_audio.sh "$city"
+tools/episode.sh --refresh
 tools/shaders.sh

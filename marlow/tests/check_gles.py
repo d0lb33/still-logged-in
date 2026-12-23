@@ -30,7 +30,7 @@ surf=f(e,'eglCreatePbufferSurface',p,p,p,p)(display,cfg,attrs(0x3057,2,0x3056,2)
 assert surf and f(e,'eglMakeCurrent',i,p,p,p,p)(display,surf,surf,ctx)
 for token in (0x1f01,0x1f02):
     print(f(g,'glGetString',s,i)(token),flush=True)
-text='\n'.join(Path('build/generated/'+name+'.glsl.h').read_text() for name in ['street','vehicles','hud','pond','glass'])
+text='\n'.join(Path('build/generated/'+name+'.glsl.h').read_text() for name in ['street','vehicles','hud','pond','glass','story_ui','rooms','characters'])
 programs=re.findall(r'desc.vertex_func.source = \(const char\*\)(\w+)_source_glsl300es;.*?desc.fragment_func.source = \(const char\*\)(\w+)_source_glsl300es;',text,re.S)
 assert programs
 ids={}
@@ -45,7 +45,7 @@ for name,raw in re.findall(r'static const uint8_t (\w+)_source_glsl300es\[\d+\] 
     shader=bytes(int(x,16) for x in re.findall(r'0x([a-f0-9A-F]{2})',raw)).rstrip(b'\0')
     assert shader.startswith(b'#version 300 es')
     code=s(shader)
-    index=g.glCreateShader(0x8b30 if name.endswith('_fs') else 0x8b31)
+    index=g.glCreateShader(0x8b30 if any(fs==name for _,fs in programs) else 0x8b31)
     f(g,'glShaderSource',None,i,i,p,p)(index,1,byref(code),None)
     g.glCompileShader(index)
     check('Shader',index,0x8b81)

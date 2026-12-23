@@ -20,11 +20,13 @@ struct WalkStick {
 }
 
 @objc(MRFreeRoamControls) final class FreeRoamControls: UIView {
+    private let dialogue = StoryOverlay(frame: .zero)
     private let drive = DriveControls(frame: .zero)
-    private let enter = UIButton(configuration: .filled())
-    private let sprint = UIButton(configuration: .filled())
+    private let enter = MarlowButton(frame: .zero)
+    private let sprint = MarlowButton(frame: .zero)
+    private let walkCamera = RoundButton("camera.rotate", "Change walking camera")
     private let radio = RoundButton("radio", "Radio")
-    private let settings = UIButton(type: .system)
+    private let settings = MarlowButton(frame: .zero)
     private let stats = UILabel()
     private let ring = CAShapeLayer(), knob = CAShapeLayer()
     private var walker: ObjectIdentifier?
@@ -48,15 +50,21 @@ struct WalkStick {
             layer.opacity = 0
             self.layer.addSublayer(layer)
         }
-        for view in [drive, enter, sprint, radio, settings, stats] { addSubview(view) }
+        for view in [drive, enter, sprint, radio, walkCamera, settings, stats] { addSubview(view) }
+        addSubview(dialogue)
+        dialogue.onLeave = { [weak self] in self?.changeSeat(entering: false) }
+        settings.addAction(UIAction { [weak self] _ in
+            if self?.state.story != 0 { MarlowChoose(MarlowPause) }
+        }, for: .primaryActionTriggered)
         drive.onCamera = { MarlowInput(MarlowCamera, 1) }
         drive.onHorn = { MarlowInput(MarlowHorn, $0 ? 1 : 0) }
         drive.onMap = { MarlowInput(MarlowMap, 1) }
         drive.onGetOut = { [weak self] in self?.changeSeat(entering: false) }
+        walkCamera.go = { MarlowInput(MarlowCamera, 1) }
         radio.go = { MarlowInput(MarlowRadio, 1) }
-        configure(enter, "Get in", icon: "car.side", size: 17)
+        enter.caption("Get in", symbol: "car.side", size: 17)
         enter.addAction(UIAction { [weak self] _ in self?.changeSeat(entering: true) }, for: .touchUpInside)
-        configure(sprint, "Sprint", icon: "figure.run", size: 15)
+        sprint.caption("Sprint", symbol: "figure.run", size: 15)
         sprint.accessibilityHint = "Hold while moving, or push the left stick all the way."
         sprint.addAction(UIAction { [weak self] _ in self?.setSprint(true) }, for: [.touchDown, .touchDragEnter])
         sprint.addAction(UIAction { [weak self] _ in self?.setSprint(false) },
@@ -64,8 +72,6 @@ struct WalkStick {
         settings.accessibilityLabel = "Settings"
         settings.setImage(UIImage(systemName: "gearshape.fill"), for: .normal)
         settings.tintColor = CityInk.cream
-        settings.backgroundColor = UIColor.black.withAlphaComponent(0.38)
-        settings.layer.cornerRadius = 25
         settings.showsMenuAsPrimaryAction = true
         settings.addAction(UIAction { _ in MarlowClearInput() }, for: .menuActionTriggered)
         stats.textColor = CityInk.cream
@@ -84,23 +90,6 @@ struct WalkStick {
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    private func configure(_ button: UIButton, _ title: String, icon: String, size: CGFloat) {
-        var c = UIButton.Configuration.filled()
-        c.baseBackgroundColor = UIColor.black.withAlphaComponent(0.55)
-        c.baseForegroundColor = CityInk.cream
-        c.cornerStyle = .capsule
-        c.image = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium))
-        c.imagePadding = 10
-        c.contentInsets = .init(top: 14, leading: 20, bottom: 14, trailing: 22)
-        c.title = title
-        c.titleTextAttributesTransformer = .init { var a = $0
-            a.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: size, weight: .semibold), maximumPointSize: 26)
-            return a
-        }
-        button.configuration = c
-        button.accessibilityLabel = title
-    }
 
     private func changeSeat(entering: Bool) {
         let now = MarlowGetState()
@@ -131,6 +120,12 @@ struct WalkStick {
         }
         MarlowInput(MarlowQuality, ultra && !cooling ? 1 : 0)
         rebuildMenu()
+    }
+
+    @objc func toggleGraphics() {
+        ultra.toggle()
+        UserDefaults.standard.set(ultra, forKey: "marlow.ultra")
+        thermalChange()
     }
 
     private func rebuildMenu() {
@@ -170,9 +165,13 @@ struct WalkStick {
         let share = UIAction(title: "Share Metal log", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
             if let self { MarlowDiagnosticsShare(self.settings) }
         }
-        let reset = UIAction(title: "Return to the quay", image: UIImage(systemName: "arrow.counterclockwise"),
+        let reset = UIAction(title: state.story != 0 ? "Reload checkpoint" : "Return to the quay", image: UIImage(systemName: "arrow.counterclockwise"),
                              attributes: .destructive) { _ in MarlowInput(MarlowReset, 1) }
-        settings.menu = UIMenu(children: [
+        var menu: [UIMenuElement] = []
+        if state.story == 0 {
+            menu.append(UIAction(title: "Pause", image: UIImage(systemName: "pause.fill")) { _ in MarlowChoose(MarlowPause) })
+        }
+        settings.menu = UIMenu(children: menu + [
             UIMenu(title: "Steering", options: .singleSelection, children: steering),
             UIMenu(title: "Steering speed", options: .singleSelection, children: feel),
             UIMenu(title: cooling && ultra ? "Graphics · Cooling" : "Graphics", image: UIImage(systemName: "sparkles"),
@@ -188,8 +187,11 @@ struct WalkStick {
         let right = bounds.width - max(s.right, 16) - (wide ? 2 : 0)
         let top = wide ? max(s.top, 14) : max(s.top + 4, 16)
         drive.frame = bounds
+        dialogue.frame = bounds
+        dialogue.insets = s
         settings.frame = CGRect(x: right - 50, y: top, width: 50, height: 50)
         radio.center = CGPoint(x: right - (wide ? 87 : 25), y: top + (wide ? 25 : 87))
+        walkCamera.center = radio.center
         let bottom = bounds.height - s.bottom - 10
         for (button, y) in [(enter, bottom - 64), (sprint, bottom)] {
             let fit = button.sizeThatFits(CGSize(width: 260, height: 90))
@@ -206,6 +208,7 @@ struct WalkStick {
 
     // Let Sokol handle its illustrated minimap and full-screen map exclusively.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if MarlowStoryHit(Float(point.x / max(1,bounds.width)), Float(point.y / max(1,bounds.height))) != 0 { return nil }
         guard let hit = super.hitTest(point, with: event) else { return nil }
         if (hit === self || hit === drive) && MarlowOverMinimap(Float(point.x / max(1,bounds.width)),
                                                                Float(point.y / max(1,bounds.height))) != 0 { return nil }
@@ -213,17 +216,35 @@ struct WalkStick {
     }
 
     @objc(refresh:) func refresh(_ next: MarlowState) {
-        let changed = state.driving != next.driving || state.mapOpen != next.mapOpen
+        let changed = state.driving != next.driving || state.mapOpen != next.mapOpen || state.modal != next.modal || state.parkedIntro != next.parkedIntro
         let stationChanged = next.station != state.station || changed
+        let storyChanged = state.story != next.story
+        if next.story != 0 && next.rings > state.rings {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
         if changed { releaseInputs() }
         state = next
-        if isHidden != (next.mapOpen != 0) { isHidden = next.mapOpen != 0 }
+        if storyChanged {
+            let story = next.story != 0
+            settings.showsMenuAsPrimaryAction = !story
+            settings.setImage(UIImage(systemName: story ? "pause.fill" : "gearshape.fill"), for: .normal)
+            settings.accessibilityLabel = story ? "Pause" : "Settings"
+            settings.accessibilityHint = story ? "Hold for settings" : nil
+            rebuildMenu()
+        }
+        let hide = next.mapOpen != 0 || next.modal != 0
+        if isHidden != hide { isHidden = hide }
         guard !isHidden else { return }
-        let driving = next.driving != 0
+        dialogue.isHidden = next.nativeHUD == 0
+        if !dialogue.isHidden { dialogue.update(next, MarlowGetDialogue()) }
+        let driving = next.driving != 0 && next.parkedIntro == 0
+        walkCamera.isHidden = next.driving != 0 || next.indoors != 0
+        // The same touch must keep moving the player through the doors.
+        if next.indoors != 0 && sprintHeld { setSprint(false) }
+        sprint.isHidden = next.driving != 0 || next.indoors != 0
         if needsBegin {
             drive.isHidden = !driving
             radio.isHidden = !driving
-            sprint.isHidden = driving
             if driving { drive.begin() }
             needsBegin = false
             setNeedsLayout()
@@ -246,7 +267,7 @@ struct WalkStick {
             statsTime -= dt
             if statsTime <= 0 { statsTime = 0.5; stats.text = MarlowDiagnosticsText() }
         }
-        guard !needsBegin, state.mapOpen == 0, state.driving != 0 else { return }
+        guard !needsBegin, state.mapOpen == 0, state.driving != 0, state.parkedIntro == 0 else { return }
         let wheel = drive.tick(dt, speed: state.speedKmh / 3.6)
         MarlowInput(MarlowSteer, wheel.steer)
         MarlowInput(MarlowThrottle, wheel.throttle)
@@ -286,10 +307,10 @@ struct WalkStick {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard state.driving == 0, state.mapOpen == 0 else { return }
+        guard state.driving == 0 || state.parkedIntro != 0, state.mapOpen == 0 else { return }
         for touch in touches {
             let point = touch.location(in: self), id = ObjectIdentifier(touch)
-            if point.x < bounds.width * 0.45 && walker == nil {
+            if state.parkedIntro == 0 && point.x < bounds.width * 0.45 && walker == nil {
                 walker = id
                 stick = WalkStick(start: point)
             } else { eyes[id] = point }

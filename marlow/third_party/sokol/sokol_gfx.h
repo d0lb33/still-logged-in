@@ -2745,6 +2745,10 @@ typedef enum sg_pixel_format {
 
     SG_PIXELFORMAT_ASTC_4x4_RGBA,
     SG_PIXELFORMAT_ASTC_4x4_SRGBA,
+    // Marlow: native 6x6 theater materials and HDR bakes on Metal.
+    SG_PIXELFORMAT_ASTC_6x6_RGBA,
+    SG_PIXELFORMAT_ASTC_6x6_SRGBA,
+    SG_PIXELFORMAT_ASTC_6x6_HDR,
 
     _SG_PIXELFORMAT_NUM,
     _SG_PIXELFORMAT_FORCE_U32 = 0x7FFFFFFF
@@ -9981,6 +9985,9 @@ _SOKOL_PRIVATE bool _sg_is_compressed_pixel_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_EAC_RG11SN:
         case SG_PIXELFORMAT_ASTC_4x4_RGBA:
         case SG_PIXELFORMAT_ASTC_4x4_SRGBA:
+        case SG_PIXELFORMAT_ASTC_6x6_RGBA:
+        case SG_PIXELFORMAT_ASTC_6x6_SRGBA:
+        case SG_PIXELFORMAT_ASTC_6x6_HDR:
             return true;
         default:
             return false;
@@ -10205,6 +10212,7 @@ _SOKOL_PRIVATE int _sg_pixelformat_bytesize(sg_pixel_format fmt) {
 
 // return the texture block width/height of an image format
 _SOKOL_PRIVATE int _sg_block_dim(sg_pixel_format fmt) {
+    if (fmt == SG_PIXELFORMAT_ASTC_6x6_RGBA || fmt == SG_PIXELFORMAT_ASTC_6x6_SRGBA || fmt == SG_PIXELFORMAT_ASTC_6x6_HDR) return 6;
     if (_sg_is_compressed_pixel_format(fmt)) {
         return 4;
     } else {
@@ -10239,6 +10247,9 @@ _SOKOL_PRIVATE int _sg_block_bytesize(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_EAC_RG11SN:
         case SG_PIXELFORMAT_ASTC_4x4_RGBA:
         case SG_PIXELFORMAT_ASTC_4x4_SRGBA:
+        case SG_PIXELFORMAT_ASTC_6x6_RGBA:
+        case SG_PIXELFORMAT_ASTC_6x6_SRGBA:
+        case SG_PIXELFORMAT_ASTC_6x6_HDR:
             return 16;
         default:
             return _sg_pixelformat_bytesize(fmt);
@@ -17201,6 +17212,9 @@ _SOKOL_PRIVATE MTLPixelFormat _sg_mtl_pixel_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_BC6H_RGBUF:             return MTLPixelFormatBC6H_RGBUfloat;
         case SG_PIXELFORMAT_BC7_RGBA:               return MTLPixelFormatBC7_RGBAUnorm;
         case SG_PIXELFORMAT_BC7_SRGBA:              return MTLPixelFormatBC7_RGBAUnorm_sRGB;
+        // Marlow: Apple-silicon Macs can consume the same ASTC blocks as iOS.
+        case SG_PIXELFORMAT_ASTC_4x4_RGBA:          return MTLPixelFormatASTC_4x4_LDR;
+        case SG_PIXELFORMAT_ASTC_4x4_SRGBA:         return MTLPixelFormatASTC_4x4_sRGB;
         #else
         case SG_PIXELFORMAT_ETC2_RGB8:              return MTLPixelFormatETC2_RGB8;
         case SG_PIXELFORMAT_ETC2_SRGB8:             return MTLPixelFormatETC2_RGB8_sRGB;
@@ -17214,6 +17228,9 @@ _SOKOL_PRIVATE MTLPixelFormat _sg_mtl_pixel_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_ASTC_4x4_RGBA:          return MTLPixelFormatASTC_4x4_LDR;
         case SG_PIXELFORMAT_ASTC_4x4_SRGBA:         return MTLPixelFormatASTC_4x4_sRGB;
         #endif
+        case SG_PIXELFORMAT_ASTC_6x6_RGBA:          return MTLPixelFormatASTC_6x6_LDR;
+        case SG_PIXELFORMAT_ASTC_6x6_SRGBA:         return MTLPixelFormatASTC_6x6_sRGB;
+        case SG_PIXELFORMAT_ASTC_6x6_HDR:           return MTLPixelFormatASTC_6x6_HDR;
         default: return MTLPixelFormatInvalid;
     }
 }
@@ -17691,6 +17708,13 @@ _SOKOL_PRIVATE void _sg_mtl_init_caps(void) {
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_BC6H_RGBUF]);
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_BC7_RGBA]);
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_BC7_SRGBA]);
+        // Marlow: keep the portable fallback for non-Apple GPUs.
+        if (@available(macOS 11.0, *)) {
+            if ([_sg.mtl.device supportsFamily:MTLGPUFamilyApple1]) {
+                _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_RGBA]);
+                _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_SRGBA]);
+            }
+        }
     #else
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ETC2_RGB8]);
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ETC2_SRGB8]);
@@ -17704,6 +17728,13 @@ _SOKOL_PRIVATE void _sg_mtl_init_caps(void) {
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_RGBA]);
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_SRGBA]);
     #endif
+    if (@available(macOS 11.0, iOS 13.0, *)) {
+        if ([_sg.mtl.device supportsFamily:MTLGPUFamilyApple6]) {
+            _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_RGBA]);
+            _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_SRGBA]);
+            _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_HDR]);
+        }
+    }
 
     // compute shader access
     _sg_pixelformat_compute_all(&_sg.formats[SG_PIXELFORMAT_R8]);

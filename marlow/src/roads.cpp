@@ -60,6 +60,24 @@ void Roads::load() {
         lane.resize(count);
         for(auto& q:lane)in>>q.x>>q.y>>q.limit>>q.node>>q.branch>>q.stop;
         if(!in)throw std::runtime_error("Truncated traffic route");
+        // cook_world connects the two stop lines with a 12-segment curve.
+        // Mark its interior separately: signals only apply on the approach.
+        constexpr int curve=12;
+        for(int i=0;i<count;++i) {
+            const auto& entry=lane[i];
+            if(entry.node<0 || entry.stop!=0) continue;
+            const auto& prev=lane[(i+count-1)%count];
+            const auto& exit=lane[(i+curve)%count];
+            float in=std::atan2(entry.x-prev.x,entry.y-prev.y);
+            float out=std::atan2(exit.x-entry.x,exit.y-entry.y);
+            bool left=std::remainder(out-in,6.283185307f)<-.3f;
+            for(int j=1;j<curve;++j) {
+                auto& point=lane[(i+j)%count];
+                point.crossing=entry.node;
+                point.left=left;
+            }
+            for(int j=i;j>=0 && lane[j].node==entry.node;--j) lane[j].left=left;
+        }
         for(int j=0;j<3;j++) {
             int i=(count*(j*13+2+(k*7)%9)/39)%count;
             auto& a=lane[i];
@@ -148,8 +166,7 @@ void Roads::update(Drive& d,float dt,float time){
         const auto& now=lane[driver.index];
         if(c.spin==0) c.yaw=tangent(driver.index);
         float goal=now.limit;
-        if(now.node>=0 && light(now.node,now.branch,time)!=2)
-            goal=std::min(goal,std::max(0.f,(now.stop-3)*.85f));
+        bool yield=now.node>=0 && light(now.node,now.branch,time)!=2;
         float sx=std::sin(c.yaw), sy=std::cos(c.yaw);
         auto follow=[&](float x,float y,float half){
             float dx=x-c.x,dy=y-c.y;
@@ -157,7 +174,28 @@ void Roads::update(Drive& d,float dt,float time){
             if(ahead>0 && ahead<26 && std::abs(dx*sy-dy*sx)<half)
                 goal=std::min(goal,std::max(0.f,(ahead-6)*.92f));
         };
-        for(auto& other:actors) if(&other!=&driver) follow(other.car.x,other.car.y,1.85f);
+        const Driver* oncoming=nullptr;
+        float nearestStop=1e9f;
+        for(const auto& other:actors) if(&other!=&driver) {
+            follow(other.car.x,other.car.y,1.85f);
+            if(now.node<0 || yield) continue;
+            const auto& peer=lanes[other.lane][other.index];
+            // Opposing approaches share green. Hold a left turn outside
+            // until through traffic passes, then let it finish crossing.
+            if(peer.crossing==now.node && (now.left || peer.left)) yield=true;
+            if(now.left && peer.node==now.node && peer.branch==now.branch &&
+               peer.stop<nearestStop && std::cos(other.car.yaw-c.yaw)<-.5f) {
+                nearestStop=peer.stop;
+                oncoming=&other;
+            }
+        }
+        // Only the front vehicle can enter. A through car queued behind a
+        // left-turner must not make both front drivers wait for each other.
+        if(oncoming) {
+            const auto& first=lanes[oncoming->lane][oncoming->index];
+            if(!first.left || oncoming->lane<driver.lane) yield=true;
+        }
+        if(yield) goal=std::min(goal,std::max(0.f,(now.stop-3)*.85f));
         follow(d.car.x,d.car.y,2.15f);
         if(!d.driving)follow(eye.x,eye.y,1.35f);
         c.brake=goal<c.speed-.35f || c.speed<.4f;

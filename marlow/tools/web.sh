@@ -14,6 +14,7 @@ set -u
 if [[ ! -s build/content/street.bin || ! -s build/content/rays.bin || ! -s build/content/v-cabin.array ]]; then
     tools/prepare.sh
 else
+    tools/episode.sh
     tools/shaders.sh
 fi
 mkdir -p build/web

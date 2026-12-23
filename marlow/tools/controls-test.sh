@@ -14,6 +14,6 @@ xcrun --sdk macosx clang -target "$target" -isysroot "$sdk" \
 xcrun --sdk macosx swiftc -target "$target" -sdk "$sdk" \
     -Fsystem "$support/System/Library/Frameworks" -I "$support/usr/include" -L "$support/usr/lib" \
     -module-cache-path "$out/modules" -swift-version 5 -parse-as-library \
-    -import-objc-header tests/ControlsStub.h src/ios/DriveControls.swift src/ios/FreeRoamControls.swift \
+    -import-objc-header tests/ControlsStub.h src/ios/ButtonSurface.swift src/ios/DriveControls.swift src/ios/StoryOverlay.swift src/ios/FreeRoamControls.swift \
     tests/ControlsCheck.swift "$out/ControlsStub.o" -o "$out/ControlsCheck"
 "$out/ControlsCheck"

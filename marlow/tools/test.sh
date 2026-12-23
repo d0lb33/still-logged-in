@@ -10,5 +10,5 @@ clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/drive_test.cpp src/{walk,drive,
 (cd build && ./drive_test)
 clang++ -std=c++17 -O2 -Wall -Wextra -Ithird_party/sokol -Isrc tests/roads_test.cpp src/{roads,walk,drive,assets}.cpp -framework CoreFoundation -o build/roads_test
 (cd build && ./roads_test)
-clang++ -std=c++17 -O1 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG -Ithird_party/sokol -Ibuild/generated -Isrc tests/capture.mm src/{walk,assets,renderer,roads,vehicles,drive,blocks,atmosphere,pond,glass,rays,hud}.cpp -framework AppKit -framework Metal -framework QuartzCore -o build/capture
+clang++ -std=c++17 -O1 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG -Ithird_party/sokol -Ibuild/generated -Isrc tests/capture.mm src/{walk,assets,renderer,rooms,characters,roads,vehicles,drive,blocks,atmosphere,pond,glass,rays,hud}.cpp -framework AppKit -framework Metal -framework QuartzCore -o build/capture
 (cd build && ./capture "$@")

@@ -13,6 +13,7 @@ struct Car {
     float paint[3]={-1,-1,-1};
     int view=0; // 0 outside, 1 cabin, 2 bonnet
     float rpm=0, wipePhase=-1, door=0;
+    float window=0, dome=0;
     int gear=0;
     bool individual=false;
     struct Tire { float steer=0, spin=0, travel=0; } tires[4];

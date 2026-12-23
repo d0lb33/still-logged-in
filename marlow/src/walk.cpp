@@ -65,7 +65,7 @@ void Walk::reset() {
 }
 
 void Walk::clearInput() {
-    vx = vy = stickRight = stickForward = 0;
+    paceX = paceY = vx = vy = stickRight = stickForward = 0;
     fast = stickActive = looking = false;
 }
 
