@@ -322,7 +322,7 @@ final class City {
         crowd = []
         for (k, who) in people.enumerated() {
             for level in 0...2 {
-            let list: [FolkU] = folk.filter { $0.figure != Jules.figure && $0.figure % people.count == k && Self.level(simd_distance($0.at, eye), 1) == level && simd_distance_squared($0.at, eye) < 85 * 85 }.map { w in
+            let list: [FolkU] = folk.filter { $0.figure < Jules.figure && $0.figure % people.count == k && Self.level(simd_distance($0.at, eye), 1) == level && simd_distance_squared($0.at, eye) < 85 * 85 }.map { w in
                 let l = close.enumerated().map { ($0.offset, simd_distance_squared($0.element.xyz, w.at)) }.sorted { $0.1 < $1.1 }
                 var near = SIMD4<UInt32>(repeating: 15)
                 for i in 0..<min(4, l.count) { near[i] = UInt32(l[i].0) }
