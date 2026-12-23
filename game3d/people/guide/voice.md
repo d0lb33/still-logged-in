@@ -2,6 +2,16 @@
 
 How somebody gets a voice, how their lines are recorded, and how the face moves to them. Back to [the index](README.md).
 
+## Voicemail opening · Jules E
+
+The opening uses Jules 01 E, source 14, with Sam. This edit has 214 playable IDs, including 140 Jules lines, and 200 stereo room returns. The direct and room clips start together. Use the checked-in dialogue, face data and evidence recording as a set. The first 15 minutes are interactive, with optional lines and mutually exclusive branches.
+
+The street scene now plays `s.maya`, **`j.reply`**, then `s.jules`. The gaps in `Slice/voices.json` give Jules 170 ms to answer and Sam 330 ms before he repeats her name. The Swift sequence includes this turn. On the C++ branch, check `marlow/src/story.cpp` for `j.reply`. If absent, run `git apply --check game3d/tools/audio/Street-CPP.patch` from the repository root and apply [the patch](../../tools/audio/Street-CPP.patch) once. Recook dialogue, audio and handset data from the same updated game3d tree. Check the street exchange, the kettle, the release and Take Seven during playback.
+
+### Future recordings
+
+The original reference pair and legacy take numbers below predate this edit. Keep the original files intact. The selected performance uses composite cuts. Running the old batch commands directly can restore the earlier Jules or lose the edits. The private production workspace is **Voicemail Audio / E Production**. Start with its README, Takes.csv and build.py. Use its raw/pair.wav and pair.txt in an isolated take folder, with Sam as speaker 0 and Jules as speaker 1 for both j. and x. IDs. For solo Jules, use the matching raw/solo pair. The clean WAVs, studio references and raw sessions stay outside this repository.
+
 ## 1. What you get
 
 | File | What it is |

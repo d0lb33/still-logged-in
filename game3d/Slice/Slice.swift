@@ -722,7 +722,7 @@ struct Spoken: Decodable {
         ear?.hangUp(); advise(nil)
         r.bystander?.thing = Roam.figure(r.has(Roam.figure("sam_look")) ? "sam_look" : "sam_stand")
         try await wait(0.9)
-        try await lines([("s.maya", 1.6), ("s.jules", 0.9), ("s.rang", 0.8), ("j.upstairs", 0.9), ("s.message", 1.4), ("j.soaked", 0.5), ("s.walked", 1.1), ("j.getin", 0.7)])
+        try await lines([("s.maya", 1.6), ("j.reply", 0.17), ("s.jules", 0.9), ("s.rang", 0.8), ("j.upstairs", 0.9), ("s.message", 1.4), ("j.soaked", 0.5), ("s.walked", 1.1), ("j.getin", 0.7)])
         game.sound?.music(nil, fade: 1.5)
         set { $0.said.insert("j.getin") }
         try await together(r)
