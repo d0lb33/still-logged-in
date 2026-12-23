@@ -13,9 +13,15 @@ struct SliceView: View {
     private var held: Bool { self.set.raised }                                    // a phone is up, right of the middle, or on its side across it
     private var side: Bool { held && set.wide }
 
+    /// The measure is taken from outside. Taken from within, what is drawn could move it, and it what is drawn, without end.
     var body: some View {
+        GeometryReader { b in
+            let all = Room4(size: b.size, edge: b.safeAreaInsets)
+            glass.frame(width: b.size.width, height: b.size.height).onAppear { size(all) }.onChange(of: all) { size(all) }
+        }
+    }
+    private var glass: some View {
         ZStack {
-            GeometryReader { b in let all = Room4(size: b.size, edge: b.safeAreaInsets); Color.clear.onAppear { size(all) }.onChange(of: all) { size(all) } }.allowsHitTesting(false)
             if slice.black { Color.black.ignoresSafeArea().transition(.opacity) }
             Ripples(count: slice.ripples, side: slice.side, still: still)
             if !slice.black { HandsetTouch(slice: slice, set: set) }
@@ -35,7 +41,11 @@ struct SliceView: View {
     }
 
     private struct Room4: Equatable { var size: CGSize, edge: EdgeInsets }
-    private func size(_ r: Room4) { edge = r.edge; box = CGSize(width: r.size.width + r.edge.leading + r.edge.trailing, height: r.size.height + r.edge.top + r.edge.bottom); self.set.edge = edge; self.set.box = box }
+    private func size(_ r: Room4) {
+        let all = CGSize(width: r.size.width + r.edge.leading + r.edge.trailing, height: r.size.height + r.edge.top + r.edge.bottom), e = r.edge
+        guard abs(all.width - box.width) > 0.5 || abs(all.height - box.height) > 0.5 || abs(e.top - edge.top) > 0.5 || abs(e.bottom - edge.bottom) > 0.5 || abs(e.leading - edge.leading) > 0.5 || abs(e.trailing - edge.trailing) > 0.5 || self.set.box != box else { return }
+        edge = e; box = all; self.set.edge = e; self.set.box = all
+    }
     /// The left side of the phone on the dash. What there is to answer ends before it.
     private var dash: CGFloat { max(0, box.width * 0.5 - box.height * 0.262 + 8 - edge.trailing) }
     /// What the glass offers, in letters: beside the phone, or at the foot of the picture when there is no room beside it.
