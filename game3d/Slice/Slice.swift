@@ -147,7 +147,7 @@ struct Spoken: Decodable {
         if l.who == "Sam", roam?.city.beside != nil { talk = .init(id: id, zero: now + 0.35, cut: nil); do { try await wait(0.35) } catch { talk?.cut = now; if uttered == mine { hushed() }; throw error }; speech = (l, now, nil) }
         aim()
         ear?.speak(id, side: pan, loud)
-        game.sound?.hush(l.who == "Jules" ? 0.34 : 0.46)
+        game.sound?.hush(l.who == "Jules" ? 0.47 : 0.57)
         if UIAccessibility.isVoiceOverRunning, !game.settings.sound { UIAccessibility.post(notification: .announcement, argument: l.words.map(\.text).joined(separator: " ")) }
         do { try await wait(l.spoken) } catch { if talk?.id == id { talk?.cut = now }; if uttered == mine { ear?.quieten(); hushed() }; throw error }
         hushed()
