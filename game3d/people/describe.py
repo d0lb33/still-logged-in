@@ -27,13 +27,21 @@ def person(name):
 
 
 # the body of somebody about whom nothing is said
-PLAIN = dict(tall=1.75, cloth="plain", hands="hero", walk=dict(Neutral=1), stand=dict(Neutral=1), stoop=dict(mid=1, chest=1, neck=2, head=0), weight=None, walk_pockets=False,
+PLAIN = dict(tall=1.75, cloth="plain", hands="hero", coat="parka", hood="down", trousers="jeans", shoes="boots", hat=None, carry=None, walk=dict(Neutral=1), stand=dict(Neutral=1), stoop=dict(mid=1, chest=1, neck=2, head=0), weight=None, walk_pockets=False,
              pockets=dict(L=dict(wrist=[0.150, -0.150, 1.020], elbow=[0.5, 1.0, -0.15]), R=dict(wrist=[0.150, -0.150, 1.010], elbow=[0.35, 1.0, -0.2])), dye={},
              build=dict(wide=0.97, arm=0.08, leg=0.06, trunk=0.04, waist=0.0, deep=0.02, belly=0.0, roomy=1.0))
+WEAR = dict(coat=("parka", "blouson", "wool", "hoodie"), hood=("down", "up"), trousers=("jeans", "chinos", "suit"), shoes=("boots", "trainers", "shoes"), hat=(None, "beanie", "cap", "flatcap"), carry=(None, "bag", "backpack", "umbrella"))
+HOODED = ("parka", "hoodie")                                              # the coats that have one
 def body(name=None):
     """Everything about somebody's body, with PLAIN for what is not said. Without a name: whoever PERSON names."""
     name = name or os.environ.get("PERSON"); d = person(name).all.get("body", {}) if name else {}; bad = set(d) - set(PLAIN) | set(d.get("build", {})) - set(PLAIN["build"])
     if bad: raise SystemExit(f"people/cast/{name}.json, body: nobody knows {', '.join(sorted(bad))}; there are: {', '.join(PLAIN)}; build: {', '.join(PLAIN['build'])}")
+    odd = [f"{k} is {d[k]}; there are: {', '.join(str(x) for x in v)}" for k, v in WEAR.items() if k in d and d[k] not in v]
+    if d.get("hood") == "up" and d.get("coat", "parka") not in HOODED: odd.append(f"hood is up, but a {d['coat']} has none; coats with one: {', '.join(HOODED)}")
+    if d.get("hood") == "up" and d.get("hat"): odd.append("a hat and a hood that is up: one of them")
+    lost = set(d.get("dye", {})) - {"coat", "trousers", "shirt", "shoes", "hat", "bag", "backpack", "umbrella"}
+    if lost: odd.append(f"dye: nobody knows {', '.join(sorted(lost))}; there are: coat, trousers, shirt, shoes, hat, bag, backpack, umbrella")
+    if odd: raise SystemExit(f"people/cast/{name}.json, body: " + "; ".join(odd))
     return {**PLAIN, **d, "build": {**PLAIN["build"], **d.get("build", {})}}
 def moves(name): return name, f"{name}_idle_pocket" if body(name)["pockets"] else f"{name}_idle"          # their walk and their standing
 

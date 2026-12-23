@@ -14,6 +14,8 @@
  },
  "body": {
   "tall": 1.8,
+  "coat": "parka",
+  "hood": "up",
   "walk": {
    "HandsInPockets": 0.7,
    "Neutral": 0.3

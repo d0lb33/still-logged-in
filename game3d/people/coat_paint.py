@@ -1,5 +1,5 @@
-"""Paints the parka and the jeans everybody wears (somebody's own colours: "dye" in their description) on their own paper patterns: seams, stitches, puckers, wear, rain. /opt/miniconda3/bin/python3 people/coat_paint.py
--> art/people/{parka,jeans}_{color,rough,height}.png (4096; height 16 bit, mm / 4 + 0.5). sheet(cut) says where each piece lies on the picture; the game's mesh uses the same sheet."""
+"""Paints everybody's clothes (somebody's own colours: "dye" in their description) on their own paper patterns: seams, stitches, puckers, wear, rain. /opt/miniconda3/bin/python3 people/coat_paint.py [CUT ...]
+-> art/people/CUT_{color,rough,height}.png, one for every coat and pair of trousers in _j_cut.py, (4096; height 16 bit, mm / 4 + 0.5). sheet(cut) says where each piece lies on the picture; the game's mesh uses the same sheet."""
 import sys
 from pathlib import Path
 import numpy as np
@@ -89,6 +89,50 @@ def jeans(cut):
     R = 0.80 - 0.42 * wet + 0.05 * (mid - 0.5); save("jeans", np.where(on[..., None], C, [0.03, 0.045, 0.08]), R, H * on)
 
 
+# the plainer cloths. cloth: its colour, how rough it is dry, how much the rain darkens it
+CLOTH = dict(blouson=((0.090, 0.082, 0.066), 0.60, 0.45), wool=((0.070, 0.068, 0.066), 0.92, 0.42), hoodie=((0.110, 0.108, 0.106), 0.94, 0.55), chinos=((0.110, 0.092, 0.066), 0.84, 0.55), suit=((0.040, 0.041, 0.046), 0.80, 0.40))
+def plain(cut):
+    """Seams pressed open or stitched over, a zip or buttons, ribs, pockets, the weave, and where the rain has soaked it."""
+    import _j_cut as K
+    k = cut.kind; base, dry, dark = CLOTH[k]; sew = {e for s in cut.S for e in s}; every = {f"{p}.{e}" for p in cut.P for e in cut.P[p]}; side, pid, U, ds, df, al = layers(cut, sew, every - sew); n = lambda s, seed, **q: noise(N, s / side * N, seed, **q); on = pid >= 0; u, v = U[..., 0], U[..., 1]; au = np.abs(u); is_ = lambda *p: np.isin(pid, [cut.names.index(x) for x in p if x in cut.names]); big, mid, fine = n(0.30, 61), n(0.045, 62), n(0.007, 63); H = np.zeros((N, N), np.float32); st = np.zeros_like(H); C = np.zeros((N, N, 3), np.float32) + np.array(base, np.float32); shade = np.ones_like(H); R = np.full_like(H, dry); wob = np.sin(al * 2 * np.pi / 0.014 + 9 * mid) * 0.6 + np.sin(al * 2 * np.pi / 0.0085 + 12 * big) * 0.4; px = side / N
+    coat = k in ("blouson", "wool", "hoodie"); body, front, back = is_("frontL", "frontR", "back"), is_("frontL", "frontR"), is_("back", "backL", "backR"); sl, cf, hd, col = is_("sleeveL", "sleeveR"), is_("cuffL", "cuffR"), is_("hoodL", "hoodR", "hoodM"), is_("collar"); hem = K.HEM[k] if coat else -1.010; yy, xx = np.mgrid[0:N, 0:N] * px
+    rib = np.zeros_like(H)
+    def patch(d, up, line=0.0030, stitched=True):            # a piece sewn on: d < 0 inside
+        nonlocal H, st, shade
+        H += up * ramp(d, 0.0006, -0.0010); shade *= 1 - 0.45 * bell(d, 0.0012, 0.0022) * (d < 9)
+        if stitched: st = np.maximum(st, stitch(-d, u + v, line) * (d < 0.001))
+    if k == "blouson":
+        H += 0.45 * ramp(ds, 0.0080, 0.0072) - 0.7 * bell(ds, 0, 0.0011) + 0.40 * wob * np.exp(-((ds - 0.004) / 0.008) ** 2); st = np.maximum(st, stitch(ds, al, 0.0060)); rib = np.maximum(cf * 1.0, body * (v < hem + 0.052)) + 0.0 * col
+        yoke = np.where(back, -(v + 0.150 + 0.10 * u**2), 9); H += (np.abs(yoke) < 0.02) * (-0.6 * bell(yoke, 0, 0.001) + 0.4 * ramp(yoke, 0.0002, 0.001) * ramp(yoke, 0.008, 0.007)); st = np.maximum(st, back * stitch(yoke, u, 0.0055)); s_ = (au - 0.115) * 0.94 + (v + 0.470) * 0.34; t_ = -(au - 0.115) * 0.34 + (v + 0.470) * 0.94; d = np.where(front, np.maximum(np.abs(s_) - 0.011, np.abs(t_) - 0.080), 9); patch(d, 0.8)          # slanting pockets with a welt
+        H += 0.10 * np.sin((xx + yy) * 2 * np.pi / 0.0011) + 0.45 * (n(0.020, 64, stretch=(1.6, 1)) - 0.5) + 0.4 * (mid - 0.5)
+    elif k == "wool":
+        H += -0.55 * bell(ds, 0, 0.0014) + 0.30 * wob * np.exp(-((ds - 0.006) / 0.012) ** 2) + 0.5 * ramp(df, 0.030, 0.026) - 0.3 * bell(df, 0.0, 0.002); st = np.maximum(st, 0.35 * stitch(df, al, 0.0060)); d = np.where(front, np.maximum(np.abs(au - 0.170) - 0.082, np.abs(v + 0.560 + 0.05 * (au - 0.17)) - 0.030), 9); patch(d, 1.6, stitched=False); d = np.where(is_("frontL"), np.maximum(np.abs(u - 0.120) - 0.052, np.abs(v + 0.250) - 0.012), 9); patch(d, 0.8, stitched=False)
+        nap = n(0.0035, 65, k=3); fleck = n(0.0018, 66, k=1); H += 0.45 * (nap - 0.5) + 0.7 * (mid - 0.5) + 0.25 * (n(0.012, 67) - 0.5); tw = np.sin((np.where((xx / 0.013) % 2 < 1, xx, -xx) + yy) * 2 * np.pi / 0.0024); shade *= 1 + 0.10 * tw * ramp(px, 0.0012, 0.0004) + 0.30 * (nap - 0.5); C += np.array([0.09, 0.09, 0.09]) * (ramp(fleck, 0.80, 0.95) * 0.35)[..., None]
+        for vv in WOOLB: r = np.hypot(np.where(is_("frontL"), u - 0.004, 9), v - vv); shade *= 1 - 0.4 * bell(r, 0.016, 0.005); H -= 0.5 * bell(r, 0.006, 0.010)          # the cloth is drawn in under each button
+    elif k == "hoodie":
+        H += -0.6 * bell(ds, 0, 0.0012) + 0.30 * ramp(ds, 0.0068, 0.0060) + 0.35 * wob * np.exp(-((ds - 0.004) / 0.008) ** 2); st = np.maximum(st, 0.6 * np.maximum(stitch(ds, al, 0.0028), stitch(ds, al, 0.0064))); rib = np.maximum(cf * 1.0, body * (v < hem + 0.062)); H += 0.5 * hd * ramp(df, 0.026, 0.024); st = np.maximum(st, 0.6 * hd * stitch(df, al, 0.0240)); d = np.where(front, np.maximum(np.maximum(au - 0.185, 0.018 - au), np.maximum(-(v + 0.622), np.maximum(v + 0.420, (au - 0.120) * 0.80 + (v + 0.470) * 0.60))), 9); patch(d, 1.1, 0.0035)
+        knit = np.sin(xx * 2 * np.pi / 0.0016) * np.sin(yy * 2 * np.pi / 0.0022 + 2.5 * np.abs(np.sin(xx * np.pi / 0.0016))); H += 0.12 * knit + 0.5 * (mid - 0.5) + 0.3 * (n(0.014, 68) - 0.5); melange = n(0.004, 69, k=2, stretch=(2.2, 0.8)); shade *= 0.80 + 0.40 * melange
+    else:
+        wide = 0.0085 if k == "chinos" else 0.0; H += -0.7 * bell(ds, 0, 0.0011) + 0.35 * wob * np.exp(-((ds - 0.004) / 0.009) ** 2)
+        if wide: H += 0.45 * ramp(ds, wide, wide - 0.0008); st = np.maximum(st, 0.7 * stitch(ds, al, 0.0068)); 
+        st = np.maximum(st, (0.6 if wide else 0.0) * stitch(df, al, 0.030)); H += 0.5 * ramp(df, 0.033, 0.031); d = np.where(back & (v < -0.02), np.maximum(np.abs(au - 0.140) - 0.066, np.abs(v + 0.105) - 0.006), 9); patch(d, 0.7, stitched=False)
+        if k == "suit": cr = np.where(front, au - 0.090, au - 0.100); H += 1.3 * bell(cr, 0, 0.0022) * ramp(-v, 0.12, 0.30); shade *= 1 + 0.10 * bell(cr, 0, 0.003); stripe = np.sin(xx * 2 * np.pi / 0.0032) * 0.03 + 0.10 * (n(0.0028, 71, k=2, stretch=(4, 0.5)) - 0.5); shade *= 1 + stripe; bag = 0.7 * bell(v, -0.52, 0.06) * bell(au, 0.09, 0.05); H += bag * np.sin(v * 2 * np.pi / 0.030 + 5 * mid) * 0.5
+        else: H += 0.11 * np.sin((xx + 1.7 * yy) * 2 * np.pi / 0.0016) + 0.6 * bell(v, -0.52, 0.06) * np.sin(v * 2 * np.pi / 0.024 + 6 * mid) * bell(au, 0.09, 0.06); shade *= 1 + 0.16 * bell(au, 0.10, 0.05) * bell(v, -0.40, 0.22)
+        H += on * 0.45 * (mid - 0.5)
+    if rib.any(): w = np.sin(u * 2 * np.pi / 0.0050); H = np.where(rib > 0, 0.85 * w + 0.3 * (mid - 0.5) - 0.8 * bell(ds, 0, 0.0015), H); shade = np.where(rib > 0, (0.78 + 0.22 * ramp(w, -0.8, 0.5)) * (0.9 + 0.2 * mid), shade); st = np.where(rib > 0, 0, st); edge = np.abs(v - (hem + (0.052 if k == "blouson" else 0.062))); shade *= 1 - 0.4 * body * bell(edge, 0, 0.0016); H -= 0.6 * body * bell(edge, 0, 0.0014)
+    if k in ("blouson", "hoodie"):                           # the zip: his left edge carries it; tape, then teeth
+        z = is_("frontL") & (v < -0.090); t_ = np.sin(v * 2 * np.pi / 0.0050); tape = z * ramp(np.abs(u + 0.001), 0.0100, 0.0094); teeth = z * ramp(np.abs(u + 0.001), 0.0032, 0.0026); H = H * (1 - tape) + tape * (-0.3 + 0.0 * H) + teeth * (0.9 + 0.5 * t_); st = st * (1 - tape); st = np.maximum(st, z * stitch(np.abs(u + 0.001), v, 0.0125)); C = C * (1 - tape)[..., None] + np.array([0.020, 0.020, 0.021]) * tape[..., None]; metal = teeth * ramp(t_, -0.4, 0.3); C = C * (1 - metal)[..., None] + np.array([0.18, 0.17, 0.15]) * metal[..., None]; R = np.where(metal > 0.5, 0.35, R)
+    C *= (shade * (0.80 + 0.40 * big) * (0.88 + 0.24 * mid) * (0.94 + 0.12 * fine))[..., None]; e = ((np.exp(-ds / 0.003) * 0.25 + np.exp(-df / 0.004) * 0.45) * ramp(fine, 0.3, 0.65)).clip(0, 1); C = C * (1 - e)[..., None] + C * 1.5 * e[..., None]; C *= (1 - 0.45 * bell(ds, 0, 0.0014))[..., None]
+    # rain: soaked on the shoulders, the hood and the outside of the arms; trousers from below
+    streak = n(0.013, 81, k=3, stretch=(8, 1)); w = np.zeros_like(H)
+    if coat: w = np.where(body, ramp(v + 0.24 * streak + 0.16 * (big - 0.5), -0.40, -0.03) * (1 - 0.85 * ramp(au + 0.05 * (big - 0.5), 0.19, 0.27) * ramp(v, -0.62, -0.34)), w); w = np.where(body, np.maximum(w, 0.7 * ramp(-v + 0.16 * (streak - 0.5), -hem - 0.12, -hem)), w); w = np.where(sl, np.maximum(ramp(v + 0.22 * streak + 0.6 * (0.10 - au), -0.32, -0.02), 0.6 * ramp(-v + 0.1 * streak, 0.54, 0.64)) * (1 - 0.85 * ramp(au, 0.105, 0.175)), w); w = np.where(hd | col, 0.95, w); w = np.where(cf, 0.75, w)
+    else: w = np.maximum(ramp(-v + 0.22 * (streak - 0.5) + 0.12 * (big - 0.5), 0.45, 0.70), 0.5 * ramp(big, 0.48, 0.62)); mud = ramp(-v + 0.10 * (mid - 0.5), 0.88, 0.98) * ramp(fine, 0.35, 0.7) * 0.4; C = C * (1 - mud)[..., None] + np.array([0.035, 0.028, 0.020]) * mud[..., None]
+    w = np.clip(w + 0.15 * ramp(streak, 0.58, 0.76), 0, 1); C *= (1 - dark * w**0.8)[..., None]; C = C * (1 - 0.6 * st)[..., None] + (np.array(base) * 1.6)[None, None] * (0.6 * st * (1 - 0.4 * w))[..., None]; H += 0.25 * st; metal_ = R < 0.4
+    wetr = dict(blouson=0.30, wool=0.16, hoodie=0.16, chinos=0.28, suit=0.24)[k]; R = np.where(metal_, R, R - wetr * w * (0.75 + 0.5 * ramp(n(0.016, 91, k=3, stretch=(5, 1)), 0.50, 0.66)) + 0.05 * (mid - 0.5)); save(k, np.where(on[..., None], C, np.array(base) * 0.7), R, H * on); print(k, "average colour", C[on].mean(0).round(4))
+WOOLB = (-0.140, -0.265, -0.390, -0.515, -0.640)                          # where the coat's buttons are
+
+
 if __name__ == "__main__":
     import _j_cut as K
-    for g, f in (("jacket", parka), ("trousers", jeans)): c = K.Cut(g, 0.012); print(g, "sheet", sheet(c)[0], "m,", round(N / sheet(c)[0] / 1000, 2), "pixels a mm"); f(c)
+    want = sys.argv[1:] or [*K.COATS, *K.LEGS]
+    for k in want: c = K.Cut("jacket" if k in K.COATS else "trousers", 0.012, kind=k); print(k, "sheet", sheet(c)[0], "m,", round(N / sheet(c)[0] / 1000, 2), "pixels a mm"); dict(parka=parka, jeans=jeans).get(k, plain)(c)

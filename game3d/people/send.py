@@ -8,14 +8,14 @@ from scipy.spatial import cKDTree
 H = Path(__file__).resolve().parent; sys.path[:0] = [str(H), str(H / "cloth")]; Image.MAX_IMAGE_PIXELS = None
 if __name__ == "__main__": os.environ["PERSON"] = sys.argv[1]
 from describe import body, moves, person
-import _j_cut as K, _j_rig as S, boots as BO, coat_paint as CP, dress as DR
+import _j_cut as K, _j_rig as S, boots as BO, coat_paint as CP, dress as DR, worn as WO
 from _j_rig import REST, V, ramp, unit
 from dress import normals, lay
 B, ART, OUT = H.parent / "build/people", H.parent / "art/people", Path(os.environ.get("PACKS", H.parent / "packs")) / "people/walkers";          # PACKS: another folder, to try something without touching the game's
 Q = 16000.0; f32 = np.float32
 # how much of everything somebody gets: pictures of the walk and of the standing, how fine the cloth is (metres), hairs, dots of the skin's and the neck's picture
 FINE = dict(fine=dict(walk=48, stand=24, cloth=(0.0080, 0.0110, 0.0085), hair=20000, skin=2048, neck=1024), plain=dict(walk=32, stand=12, cloth=(0.0125, 0.0165, 0.0125), hair=9000, skin=1024, neck=512))
-PAINTED = dict(parka=(0.083, 0.080, 0.043), jeans=(0.026, 0.034, 0.055))          # the colours the shared pictures of the cloth were painted in (coat_paint.py)
+PAINTED = {**dict(parka=(0.083, 0.080, 0.043), jeans=(0.026, 0.034, 0.055)), **{k: v[0] for k, v in CP.CLOTH.items()}}          # the colours the shared pictures of the cloth were painted in (coat_paint.py)
 BONES = ["head", "neck", "chest", "handL", "handR", "footL", "footR", "toeL", "toeR"]
 quat = lambda R: np.array([S._quat(r) for r in R]); say = lambda *a: print(*a, flush=True)
 
@@ -78,18 +78,23 @@ def make(name, maps=()):
     # ---- cloth: the fine fall read at the corners of a coarser cutting, with a turned edge all round
     trims = {}
     coat_ = None
-    for g, h2, mat in zip(("jacket", "trousers", "shirt"), fine["cloth"], ("parka", "jeans", "tint")):
+    for g, h2, mat in zip(("jacket", "trousers", "shirt"), fine["cloth"], (about["coat"], about["trousers"], "tint")):
         c2 = K.Cut(g, h2); T = c2.T; got = []
         for c in clips:                                      # each movement may have fallen at a fineness of its own
             c1 = K.Cut(g, float(c.d[g + "_h"])); X1 = c.cloth(g); m = len(X1); N1 = np.stack([normals(x, c1.T) for x in X1])
             if g == "jacket": pc, u = np.zeros(c1.n, int), np.zeros(c1.n); pc[c1.weld] = c1.piece; u[c1.weld] = c1.uv[:, 0]; near = ramp(0.060 - np.abs(u), 0, 0.02); X1 = X1 + N1 * (near * np.where(pc == c1.names.index("frontL"), 0.0022, np.where(pc == c1.names.index("frontR"), -0.0016, 0)))[None, :, None]; trims.setdefault("got", []).extend(DR.trim(c1, x, 14, 6) for x in X1)
             Y = c2.take(c1, np.concatenate([X1, N1], 2).transpose(1, 0, 2).reshape(c1.n, -1)); Y = Y if len(Y) == c2.n else c2.sew(Y); got.append(Y.reshape(c2.n, m, 6).transpose(1, 0, 2))
         Y = np.concatenate(got); m = len(Y); X, N = Y[..., :3], unit(Y[..., 3:])
-        if g == "jacket":                                    # the back stays behind the hood that lies on it
+        if g == "jacket" and "hoodL" in c2.names and not c2.up:                                    # the back stays behind the hood that lies on it
             pc = np.zeros((c2.n, 2), bool); hood = np.array(["hood" in q for q in c2.names])[c2.piece]; pc[c2.weld[hood], 0] = True; pc[c2.weld[~hood], 1] = True; ho, bo = np.where(pc[:, 0])[0], np.where(pc[:, 1] & ~pc[:, 0])[0]; both = np.where(pc.all(1))[0]; most = 0
             for i in range(m):
                 bo_ = bo[X[i, bo, 2] > X[i, both, 2].min() - 0.10]; free = ramp(cKDTree(X[i, both]).query(X[i, bo_])[0], 0.0, 0.010); dd, ii = cKDTree(X[i, ho]).query(X[i, bo_], k=3); nn = unit(N[i, ho[ii]].mean(1)); s_ = ((X[i, bo_] - X[i, ho[ii]].mean(1)) * nn).sum(1); up = np.maximum(0.0022 - s_, 0) * (dd[:, 0] < 0.014) * (s_ > -0.014) * ((N[i, bo_] * nn).sum(1) < 0.2) * free; X[i, bo_] += nn * up[:, None]; most = max(most, up.max())
-            say("back pushed behind the hood by at most, mm", round(most * 1000, 1)); coat_ = (X, N)
+            say("back pushed behind the hood by at most, mm", round(most * 1000, 1))
+        if g == "jacket":
+            if about["carry"] in ("bag", "backpack"):
+                on = np.zeros(c2.n, bool); on[c2.weld[c2.of("frontL", "frontR", "back")]] = True; JJ, RR = ([{a: x[a][k] for a in x} for c in clips for x in ((c.J if w_ else c.R),) for k in range(len(c.J["neck"]))] for w_ in (1, 0))
+                bv, bt_, bc, br_, X = WO.carried(about["carry"], dye.get(about["carry"], [0.03, 0.03, 0.032]), X, N, T, on, JJ, RR, [walk, stand]); bag_ = (bv, np.stack([normals(x, bt_) for x in bv]), bt_, bc, br_)
+            coat_ = (X, N)
         if g == "shirt":                                     # nothing of it comes through the coat
             for i in range(m): dd, ii = cKDTree(coat_[0][i]).query(X[i]); s = ((X[i] - coat_[0][i][ii]) * coat_[1][i][ii]).sum(1); X[i] -= coat_[1][i][ii] * (np.maximum(s + 0.004, 0) * (dd < 0.03))[:, None]
         keep = np.ones(len(T), bool)
@@ -105,6 +110,7 @@ def make(name, maps=()):
         if g == "trousers": left = np.array([q[-1] == "L" for q in piece]); say("left leg at x", round(float(x[left & (z < 0.5)].mean()), 3)); leg = np.stack([low * left, low * ~left], 1)
         if g == "jacket": k = ramp(x, -0.12, 0.12); arm = np.array([q[:4] in ("slee", "cuff") for q in piece]); leg = np.stack([low * k, low * (1 - k)], 1) * ~arm[:, None]
         part(g, mat, UV, T2, lists, X=PX, N=PN, leg=leg, tint=np.tile(dye.get("shirt", [0.030, 0.030, 0.033]), (len(used), 1)) if mat == "tint" else None, rough=np.full(len(used), 0.85)); say(g, len(used), "points", [len(l) for l in lists], "triangles")
+    if about["carry"] in ("bag", "backpack"): BX, BN, BT_, BC, BR = bag_; part("carry", "tint", np.zeros((BX.shape[1], 2)), BT_, [BT_] + [lighter(BX[0], BT_, c_) for c_ in (0.012, 0.030, 0.060)], X=BX, N=BN, tint=BC, rough=BR); say(about["carry"], BX.shape[1], "points", len(BT_), "triangles")
     # ---- snaps, cords and their tips ride on the coat
     got = trims["got"]; n = len(got[0][0]); TX = np.stack([g[0] for g in got]); T = got[0][1]; T = np.concatenate([T[:, [0, 1, 2]], T[:, [0, 2, 3]]]); TN = np.stack([normals(x, T) for x in TX]); part("trim", "tint", np.zeros((n, 2)), T, [T] + [T[:0]] * 3, X=TX, N=TN, tint=got[0][2], rough=got[0][3])
     # ---- stiff things
@@ -126,9 +132,12 @@ def make(name, maps=()):
         ax = REST["elbow" + n] - REST["wrist" + n]; ax = ax / np.linalg.norm(ax)
         def slim(X): h_ = (X - REST["wrist" + n]) @ ax; on = REST["wrist" + n] + h_[:, None] * ax; return on + (X - on) * (1 - 0.32 * ramp(h_, 0.012, 0.034))[:, None]          # thinner where the cuff has it, so that nothing comes through
         for g, mat in (("hand", "hand"), ("nail", "hand")): P, uv, T = th[g + n + "_V"].astype(float), th[g + n + "_UV"], th[g + n + "_T"]; stiff(g + n, mat, slim(to(P)), uv, T, level(g + n, P, T), np.tile(one, (len(P), 1)), rough=np.full(len(P), 0.5 if g == "hand" else 0.32))
-        bt = np.load(B / "boots.npz")
+        bt = np.load(B / f"{about['shoes']}.npz"); own = lambda p, c: c * (np.array(dye["shoes"]) / np.median(bt["upper|C"][:20000], 0)) if p in ("upper", "loop") and "shoes" in dye else c
         for p in ("upper", "sole", "lace", "loop"):
-            P, T = th[f"boot_{p}_V"].astype(float), th[f"boot_{p}_T"]; i = cKDTree(bt[p + "|V"]).query(P)[1]; Xb = (P * [s, 1, 1]) @ S.rz(18.8 * s).T + REST["ankle" + n]; k = ramp(-P[:, 1], 0.095, 0.145); T = T if (normals(P, T)[:, :2] * (P - bt[p + "|V"].mean(0))[:, :2]).sum() > 0 else T[:, ::-1]; W = np.zeros((len(P), 9)); W[:, bi("foot" + n)], W[:, bi("toe" + n)] = 1 - k, k; fl = (lambda t: t) if s == 1 else (lambda t: t[:, ::-1]); stiff(f"boot{n}_{p}", "tint", Xb, np.zeros((len(P), 2)), fl(T), [fl(t) for t in level("boot_" + p, P, T)], W, tint=bt[p + "|C"][i], rough=bt[p + "|R"][i] if bt[p + "|R"].max() <= 1 else bt[p + "|R"][i] / 255)
+            P, T = th[f"boot_{p}_V"].astype(float), th[f"boot_{p}_T"]; i = cKDTree(bt[p + "|V"]).query(P)[1]; Xb = (P * [s, 1, 1]) @ S.rz(18.8 * s).T + REST["ankle" + n]; k = ramp(-P[:, 1], 0.095, 0.145); T = T if (normals(P, T)[:, :2] * (P - bt[p + "|V"].mean(0))[:, :2]).sum() > 0 else T[:, ::-1]; W = np.zeros((len(P), 9)); W[:, bi("foot" + n)], W[:, bi("toe" + n)] = 1 - k, k; fl = (lambda t: t) if s == 1 else (lambda t: t[:, ::-1]); stiff(f"boot{n}_{p}", "tint", Xb, np.zeros((len(P), 2)), fl(T), [fl(t) for t in level("boot_" + p, P, T)], W, tint=own(p, bt[p + "|C"][i]), rough=bt[p + "|R"][i] if bt[p + "|R"].max() <= 1 else bt[p + "|R"][i] / 255)
+    # ---- a hat, an umbrella
+    if about["hat"]: from skull import Skull; h_ = WO.Hat(about["hat"], Skull(name, 0.005), dye.get("hat", [0.03, 0.03, 0.035])); W = np.zeros((len(h_.P), 9)); W[:, 0] = 1; stiff("hat", "tint", h_.P, np.zeros((len(h_.P), 2)), h_.T, [h_.T] + [lighter(h_.P, h_.T, c_) for c_ in (0.011, 0.024, 0.045)], W, tint=h_.C, rough=h_.R)
+    if about["carry"] == "umbrella": P, T, C_, R_ = WO.umbrella(dye.get("umbrella", [0.012, 0.012, 0.014])); P = (P + WO.GRIP) @ S.HANDREST["R"].T + REST["wristR"]; W = np.zeros((len(P), 9)); W[:, bi("handR")] = 1; stiff("umbrella", "tint", P, np.zeros((len(P), 2)), T, [T, T, lighter(P, T, 0.02), lighter(P, T, 0.05)], W, tint=C_, rough=R_)
     # ---- eyes
     k = np.load(B / f"{name}_rest.npz")
     for n in "LR":
@@ -160,7 +169,10 @@ def make(name, maps=()):
         full = np.zeros_like(H); full[low] = up_; full = full.reshape(G[n_].shape)
         for _ in range(2): full[:, 1:-1] = full[:, 1:-1] * 0.6 + (full[:, :-2] + full[:, 2:]) * 0.2
         say("hair lifted out of the skin by at most, mm", (most.max() * 1000).round(1), "points", int((most > 0).sum())); G[n_] = G[n_] + full
-    want = min(fine["hair"], len(G[0])); hs = [("hair", G[0], G[1], want, 15, 0.000105 * (20000 / want) ** 0.5, 0.000050 * (20000 / want) ** 0.5), ("brow", None, None, 1300, 6, 5.0e-5, 1.4e-5), ("lash", None, None, 380, 6, 5.5e-5, 1.0e-5)] + [(k[2:], None, None, 6000, min(8, kit[k].shape[1]), 6.5e-5, 3.0e-5) for k in kit.files if k[:2] == "s_" and k not in ("s_hair", "s_loose", "s_brow", "s_lash", "s_stub")]; sv = []; cell = 0.004; allp = G[0].reshape(-1, 3); lo = allp.min(0) - 0.012; n3 = np.ceil((allp.max(0) + 0.012 - lo) / cell).astype(int); D = np.zeros(n3, f32); g = ((allp - lo) / cell).astype(int); np.add.at(D, tuple(g.T), 1.0); D *= 0.16 / 30 * 7e-5 * 0.78 * 98000 / len(G[0]) / cell**3          # how much hair a ray meets in a metre
+    want = min(fine["hair"], len(G[0]))
+    if about["hat"] or about["hood"] == "up":              # hair that nobody can see is not sent
+        XN = [world(p, 0, 0) for p in parts]; off = np.r_[0, np.cumsum([len(x) for x, _ in XN])]; HV = np.concatenate([x for x, _ in XN]); HT = np.concatenate([p["lists"][0] + o_ for p, o_ in zip(parts, off)]); some = rng.permutation(len(G[0]))[:36000]; pick_ = np.linspace(1, G[0].shape[1] - 1, 6).astype(int); PP = (G[0][some][:, pick_].reshape(-1, 3) - rest[0]) @ _mat(q[0, 0]).T + j[0, 0]; out_ = unit(PP - (S.EYES + [0, 0.09, 0.02] - rest[0]) @ _mat(q[0, 0]).T - j[0, 0]); sees = seen(HV, HT, PP + out_ * 0.001, out_, 0.0).mean(1).reshape(len(some), -1); ok_ = (sees > 0.03).any(1); say("hair that shows:", round(float(ok_.mean()), 2)); want = max(300, int(want * ok_.mean())); G = [g[some[ok_]] for g in G]
+    hs = [("hair", G[0], G[1], want, 15, 0.000105 * (20000 / want) ** 0.5, 0.000050 * (20000 / want) ** 0.5), ("brow", None, None, 1300, 6, 5.0e-5, 1.4e-5), ("lash", None, None, 380, 6, 5.5e-5, 1.0e-5)] + [(k[2:], None, None, 6000, min(8, kit[k].shape[1]), 6.5e-5, 3.0e-5) for k in kit.files if k[:2] == "s_" and k not in ("s_hair", "s_loose", "s_brow", "s_lash", "s_stub")]; sv = []; cell = 0.004; allp = G[0].reshape(-1, 3); lo = allp.min(0) - 0.012; n3 = np.ceil((allp.max(0) + 0.012 - lo) / cell).astype(int); D = np.zeros(n3, f32); g = ((allp - lo) / cell).astype(int); np.add.at(D, tuple(g.T), 1.0); D *= 0.16 / 30 * 7e-5 * 0.78 * 98000 / len(G[0]) / cell**3          # how much hair a ray meets in a metre
     from scipy.ndimage import map_coordinates
     def through(P):
         o = np.zeros((len(P), nd), f32)
@@ -185,17 +197,17 @@ def make(name, maps=()):
     for a in np.linspace(-np.pi, np.pi, 40, endpoint=False) + rng.uniform(0, 0.12, 40): d = (X0[:, 0] - X0[:, 0].mean()) * np.cos(a) + (X0[:, 1] - 0.0) * np.sin(a); s_ = np.where((np.abs(X0[:, 2]) < 0.85) & (np.abs(X0[:, 0]) < 0.24))[0]; k = s_[np.argmax(d[s_] - 6.0 * np.maximum(X0[s_, 2] - X0[:, 2].min() - 0.05, 0))]; pick.append(int(k))
     meta["drips"] = [put(np.array(sorted(set(pick)), np.uint32)), len(set(pick))]
     # ---- write
-    tot = [0] * 4; hands = about["hands"]; over = {m: np.round(np.array(dye[k]) / PAINTED[m], 3).tolist() for k, m in (("coat", "parka"), ("jeans", "jeans")) if k in dye}
+    tot = [0] * 4; hands = about["hands"]; over = {m: np.round(np.array(dye[k]) / PAINTED[m], 3).tolist() for k, m in (("coat", about["coat"]), ("trousers", about["trousers"])) if k in dye}
     if hands != name: tone = lambda f, x: np.median((np.asarray(Image.open(ART / f"{f}_color.png").convert("RGB").resize((256, 256), Image.BOX), f32)[x] / 255).reshape(-1, 3), 0) ** 2.2; mid = np.s_[96:160, 96:160]; over["hand"] = np.round(np.array(me("skin.skin")) / np.array(person(hands)("skin.skin") if hands != "hero" else tone("hero_hand", mid)), 3).tolist()
     for p in parts:
-        n = len(p["uv"]); L = np.zeros(n, np.dtype([("uv", "<u2", 2), ("c", "u1", 4), ("g", "u1", 4)])); L["uv"] = np.round(np.c_[p["uv"][:, 0], 1 - p["uv"][:, 1]].clip(0, 1) * 65535); L["c"] = np.round(np.c_[np.sqrt(p["tint"].clip(0, 1)), p["rough"]].clip(0, 1) * 255); L["g"][:, 0] = np.round(p["open"].clip(0, 1) * 255); L["g"][:, 1:3] = 0 if p["leg"] is None else np.round(p["leg"].clip(0, 1) * 255); d = dict(name=p["tag"], material=p["mat"], points=n, look=put(L)); d.update(dict(dye=over[p["mat"]]) if p["mat"] in over else {})
+        n = len(p["uv"]); L = np.zeros(n, np.dtype([("uv", "<u2", 2), ("c", "u1", 4), ("g", "u1", 4)])); L["uv"] = np.round(np.c_[p["uv"][:, 0], 1 - p["uv"][:, 1]].clip(0, 1) * 65535); L["c"] = np.round(np.c_[np.sqrt(p["tint"].clip(0, 1)), p["rough"]].clip(0, 1) * 255); L["g"][:, 0] = np.round(p["open"].clip(0, 1) * 255); L["g"][:, 1:3] = 0 if p["leg"] is None else np.round(p["leg"].clip(0, 1) * 255); d = dict(name=p["tag"], material=p["mat"], points=n, look=put(L)); d.update(dict(dye=over[p["mat"]]) if p["mat"] in over else {}); d.update(dict(base=PAINTED[p["mat"]]) if p["tag"] == "jacket" else {})
         if p["bone"] is None: d["cloth"] = put(pack(p["X"] * size_, p["N"]))
         else:
             o = np.argsort(-p["bone"], 1)[:, :4]; w_ = np.take_along_axis(p["bone"], o, 1); w_ = np.round(w_ / w_.sum(1, keepdims=True) * 255); w_[:, 0] += 255 - w_.sum(1); st = np.zeros(n, np.dtype([("p", "<i2", 3), ("n", "<i2", 2), ("b", "u1", 4), ("w", "u1", 4), ("z", "<u2")])); a = pack(p["X"][0] * size_, p["N"][0]); st["p"], st["n"], st["b"], st["w"] = a["p"], a["n"], o, w_; d["stiff"] = put(st)
         d["index"] = []
         for i, l in enumerate(p["lists"]): d["index"].append([put(l.astype(np.uint32)), int(len(l) * 3)]); tot[i] += len(l)
         meta["parts"].append(d)
-    meta["figures"] = {name: [d["name"] for d in meta["parts"]]}; file = pictures_of(name); meta["pictures"] = {m: [f"{f}-c.ktx", f"{f}-s.ktx"][:1 if m == "eye" else 2] for m, f in file.items()}; meta["metres"] = dict(parka=1.72, jeans=1.32, skin=0.35, neck=0.3, hand=0.25)
+    meta["figures"] = {name: [d["name"] for d in meta["parts"]]}; file = pictures_of(name); meta["pictures"] = {m: [f"{f}-c.ktx", f"{f}-s.ktx"][:1 if m == "eye" else 2] for m, f in file.items()}; meta["kinds"] = {m: 0 if m in ("parka", "blouson") else 1 for m in (about["coat"], about["trousers"])}; meta["metres"] = dict({m: round(CP.sheet(K.Cut(g, 0.03))[0], 2) for g, m in (("jacket", about["coat"]), ("trousers", about["trousers"]))}, skin=0.35, neck=0.3, hand=0.25)
     (OUT / f"{name}.bin").write_bytes(b"".join(blob)); (OUT / f"{name}.json").write_text(json.dumps(meta, separators=(",", ":"), allow_nan=False)); say("triangles, full and light:", tot, " file", round(size / 1e6, 1), "MB  loop", meta["loop"], "m")
     pictures(name, fine, maps)
 def _mat(q): w, x, y, z = q; return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
@@ -222,9 +234,10 @@ def hairy(me, what="hair"):
     if own is not None: return np.round(np.minimum(c * 0.6, 1) * own + np.array([0.02, 0.012, 0.008]) * 0.31 * (1 - own), 5).tolist()
     if e is not None: return np.round(np.minimum(c * 0.75 * e, 1), 5).tolist()
     return np.round(c * min(0.31 + 2.5 * max(c.mean() - 0.12, 0), 1.1), 5).tolist()
-def pictures_of(name): return dict(parka="parka", jeans="jeans", hand="hand_" + body(name)["hands"], eye="eye_" + person(name)("eyes.colour", "dark"), skin=name + "_skin", neck=name + "_neck")          # cloth, hands and eyes are shared: made once, used by everybody
+def pictures_of(name): b = body(name); return dict({b["coat"]: b["coat"], b["trousers"]: b["trousers"]}, hand="hand_" + body(name)["hands"], eye="eye_" + person(name)("eyes.colour", "dark"), skin=name + "_skin", neck=name + "_neck")          # cloth, hands and eyes are shared: made once, used by everybody
 
 
+CLOTHPIC = dict(parka=(4096, 4.0, 2.38), jeans=(4096, 4.0, 3.10))          # points across, mm of height, points a mm; the others are painted at 4096 and sent at 2048
 SRGB = ("--srgb_format", "--gamma_in=sRGB", "--gamma_out=sRGB")
 def ladder(jobs, tag, levels, fmt, *args):
     fs = []
@@ -235,10 +248,10 @@ def ladder(jobs, tag, levels, fmt, *args):
 def pictures(name, fine, again=()):
     """The skin and neck are made every time their own pictures are newer; the shared ones when they are not there or are asked for."""
     file = pictures_of(name); hands = body(name)["hands"]; jobs = []; tmp = B / "tmp"; tmp.mkdir(exist_ok=True)
-    for m, src, want, scale, px in (("parka", "parka", 4096, 4.0, 2.38), ("jeans", "jeans", 4096, 4.0, 3.10), ("skin", name, fine["skin"], 1.0, 11.0), ("neck", f"{name}_neck", fine["neck"], 1.0, 11.0), ("hand", f"{hands}_hand", 2048, 1.0, 16.0)):
+    for m, src, want, scale, px in (*[(m, m, *CLOTHPIC.get(m, (2048, 4.0, 2.5))) for m in (body(name)["coat"], body(name)["trousers"])], ("skin", name, fine["skin"], 1.0, 11.0), ("neck", f"{name}_neck", fine["neck"], 1.0, 11.0), ("hand", f"{hands}_hand", 2048, 1.0, 16.0)):
         to = OUT / f"{file[m]}-s.ktx"
         if to.exists() and to.stat().st_mtime > (ART / f"{src}_color.png").stat().st_mtime and "maps" not in again and not (m in PAINTED and "clothmaps" in again): continue
-        c = Image.open(ART / f"{src}_color.png").convert("RGB"); r = Image.open(ART / f"{src}_rough.png").convert("L"); h = np.asarray(Image.open(ART / f"{src}_height.png")).astype(f32) / 65535 * scale; k = c.width // want; h = h.reshape(h.shape[0] // k, k, h.shape[1] // k, k).mean((1, 3)) if k > 1 else h; c, r = (i.resize((want, want), Image.BOX) if k > 1 else i for i in (c, r)); p = px / k; sx = np.gradient(h, axis=1) * p; sy = np.gradient(h, axis=0) * p; say(m, "slopes", np.percentile(np.hypot(sx, sy), [50, 95, 99.5]).round(2)); fmt = "ASTC6x6" if m in ("parka", "jeans") else "ASTC5x5"
+        c = Image.open(ART / f"{src}_color.png").convert("RGB"); r = Image.open(ART / f"{src}_rough.png").convert("L"); h = np.asarray(Image.open(ART / f"{src}_height.png")).astype(f32) / 65535 * scale; k = c.width // want; h = h.reshape(h.shape[0] // k, k, h.shape[1] // k, k).mean((1, 3)) if k > 1 else h; c, r = (i.resize((want, want), Image.BOX) if k > 1 else i for i in (c, r)); p = px / k; sx = np.gradient(h, axis=1) * p; sy = np.gradient(h, axis=0) * p; say(m, "slopes", np.percentile(np.hypot(sx, sy), [50, 95, 99.5]).round(2)); fmt = "ASTC6x6" if m in PAINTED else "ASTC5x5"
         half = lambda x: x.reshape(x.shape[0] // 2, 2, x.shape[1] // 2, 2, -1).mean((1, 3)); lin = lambda c: np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4); srgb = lambda c: np.where(c <= 0.0031308, c * 12.92, 1.055 * np.maximum(c, 1e-9) ** (1 / 2.4) - 0.055)
         co, sl = lin(np.asarray(c, f32) / 255), np.stack([-sx, sy], -1).clip(-2.5, 2.5); ss, a4 = (sl**2).sum(-1, keepdims=True), (np.asarray(r, f32)[..., None] / 255) ** 4; Lc, Ls = [], []
         while True:                                                         # what the bumps can no longer show in a smaller copy becomes a duller shine

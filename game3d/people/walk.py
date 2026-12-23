@@ -88,7 +88,11 @@ def body(R, pos, k):
     if POCKET:                                             # hands in the coat's pockets: the wrist rests at the pocket's mouth, the elbow goes out and back
         from _j_rig import hand
         for n, s in (("L", 1), ("R", -1)):
+            if n == "R" and BODY["carry"] == "umbrella": continue
             g = BODY["pockets"][n]; w = V(s * g["wrist"][0], g["wrist"][1], g["wrist"][2]) - REST["pelvis"]; to = Q["pelvis"] @ w * 0.5 + w * 0.5 + J["pelvis"] + V(0, 0, REST["pelvis"][2] - POCKET[1]); S.limb(J, Q, n, "arm", to, V(s * g["elbow"][0], g["elbow"][1], g["elbow"][2]), hand(n, (0.62 * s, -0.78, 0.05), (-0.30 * s, -0.10, -1.0)))
+    if BODY["carry"] == "umbrella":                         # the right hand holds it up before the shoulder: it rocks a little with the chest, no more
+        up = unit(0.30 * (Q["chest"] @ V(0, 0, 1)) + 0.70 * V(0.10, 0.16, 1.0)); f = unit(V(0.80, -0.55, 0.0)); f = unit(f - up * (f @ up)); mid = J["chest"] + 0.35 * (Q["chest"] @ V(-0.150, -0.265, 0.055)) + 0.65 * V(-0.150, -0.265, 0.055)
+        hand_ = np.stack([up, np.cross(f, up), f], 1); S.limb(J, Q, "R", "arm", mid, V(-0.55, 0.55, -1.0), hand_, 0.004, 0.012)          # columns: toward the thumb, out of the back of the hand, along the fingers
     return J, Q
 
 
@@ -96,7 +100,7 @@ POCKET = None
 def ground(R, pos):
     """Whole-body height so the lower foot stands on the floor, and no foot goes through it."""
     from boots import stand
-    low = np.zeros((N, 2)); X = np.load(H.parent / "build/people/boots.npz")["sole|V"].astype(float)
+    low = np.zeros((N, 2)); X = np.load(H.parent / f"build/people/{BODY['shoes']}.npz")["sole|V"].astype(float)
     for k in range(N): J, Q = body(R, pos, k); low[k] = [stand(X, J, Q, n)[:, 2].min() for n in "LR"]
     return low
 
@@ -121,6 +125,7 @@ if __name__ == "__main__":
         for b, a, f in zip(("up", "fore", "hand"), at, on): R[b + n] = np.array([S.rx(-f) @ S.ry(-s * (a - have)) @ x for x in R[b + n]])
         b = np.mean([x @ S.HANDREST[n][:, 1] for x in R["hand" + n]], 0); a = math.degrees(math.atan2(b[0] * s, -b[1])); print("back of hand", n, "faces", round(a), "degrees from ahead"); R["hand" + n] = np.array([S.rz(s * (84 - a)) @ x for x in R["hand" + n]]); b = np.mean([x @ S.HANDREST[n][:, 1] for x in R["hand" + n]], 0); print("   now", round(math.degrees(math.atan2(b[0] * s, -b[1]))))          # palms toward the thighs
         R["clav" + n] = np.array([S.ry(-s * 7) @ S.rz(-s * 5) @ x for x in R["clav" + n]])          # shoulders up against the rain, and a little forward
+    BODY["carry"] == "umbrella" and print("holds an umbrella")
     if "pocket" in name or BODY["walk_pockets"] and not STAND: POCKET = (1, REST["pelvis"][2])
     for b, a in BODY["stoop"].items(): R[b] = np.array([S.rx(a) @ x for x in R[b]])
     if STAND and BODY.get("weight"):                       # on one leg: that hip out and up, the other knee loose, the shoulders the other way

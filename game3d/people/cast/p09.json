@@ -14,14 +14,19 @@
  },
  "body": {
   "tall": 1.86,
+  "coat": "wool",
+  "trousers": "suit",
+  "shoes": "shoes",
+  "carry": "umbrella",
   "walk": {
    "Neutral": 0.9,
    "Depressed": 0.1
   },
   "dye": {
    "coat": [0.034, 0.033, 0.036],
-   "jeans": [0.02, 0.027, 0.046],
-   "shirt": [0.06, 0.065, 0.055]
+   "trousers": [0.02, 0.027, 0.046],
+   "shirt": [0.06, 0.065, 0.055],
+   "umbrella": [0.011, 0.011, 0.013]
   },
   "build": {
    "wide": 1.03,

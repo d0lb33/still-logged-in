@@ -4,9 +4,9 @@ You write one small file about a person. One command makes the body, lets the cl
 
 ## 1. What you get at the end
 
-![Ten strangers from ten descriptions: 68, 55, 30, 35, 72, 45, 18, 27, 42 and 24 years old, from the front and from behind](body.jpg)
+![Ten strangers from ten descriptions: 68, 55, 30, 35, 72, 45, 18, 27, 42 and 24 years old, from the front, the side and behind](body.jpg)
 
-Somebody who walks and stands in the wet street, in a parka, jeans, T-shirt and boots, drawn by `Engine/Jules.swift` and `Engine/Jules.metal` (the names are those of the first person made this way; they draw everybody). In `packs/people/walkers`:
+Somebody who walks and stands in the wet street, in one of four coats, three kinds of trousers and three kinds of shoes, with a hood up, a hat, a bag or an umbrella, drawn by `Engine/Jules.swift` and `Engine/Jules.metal` (the names are those of the first person made this way; they draw everybody). In `packs/people/walkers`:
 
 | File | Size | What it is |
 |---|---|---|
@@ -14,12 +14,13 @@ Somebody who walks and stands in the wet street, in a parka, jeans, T-shirt and 
 | `NAME.bin` | 14 MB plain, 40 MB fine | the cloth in every picture of the movement, head, hands and boots on nine bones, hair, four versions for distance |
 | `NAME_skin-*.ktx`, `NAME_neck-*.ktx` | 2 MB plain, 9 MB fine | the skin |
 | `parka-*`, `jeans-*`, `hand_*`, `eye_*` | 47 MB together | shared by everybody, made once |
+| `blouson-*`, `wool-*`, `hoodie-*`, `chinos-*`, `suit-*` | 5 MB each | the other cloths, shared too |
 
 "Fine" is for somebody the player looks at for a long time. "Plain" is for passers-by. Both come out of the same steps.
 
 | | fine | plain |
 |---|---|---|
-| triangles within 7 m, 18 m, 38 m, beyond | 127,000 / 16,000 / 8,400 / 1,600 | 82,000 / 16,000 / 8,400 / 1,600 |
+| triangles within 7 m, 18 m, 38 m, beyond | 127,000 / 16,000 / 8,400 / 1,600 | 77,000 to 113,000 / 14,000 to 22,000 / 8,000 to 12,000 / 1,500 to 3,500; bag, hat and umbrella are the difference |
 | pictures of the walk and of standing | 48 and 24 | 32 and 12 |
 | cloth cut every | 4.8 mm, sent every 8 mm | 8.5 mm, sent every 12.5 mm |
 | hairs | 20,000 | 9,000 |
@@ -35,10 +36,11 @@ Shared by everybody, made once, never again:
 | File | Made by |
 |---|---|
 | `build/people/bodies.npz`, the measured body everybody is bent from | `people/bodies.py`, from the download named in PEOPLE.md |
-| `build/people/boots.npz` | `people/boots.py` |
-| `art/people/parka_*.png`, `jeans_*.png`: colour, shine and height of the cloth, wet | `people/coat_paint.py` |
+| `build/people/{boots,trainers,shoes}.npz` | `people/boots.py`; `body.sh` does it if one is missing |
+| `art/people/{parka,blouson,wool,hoodie,jeans,chinos,suit}_*.png`: colour, shine and height of the cloth, wet | `people/coat_paint.py CLOTH`; `body.sh` does it if one is missing |
 | `build/people/hand_{hero,jules,sam}.npz`, three pairs of hands | [hands.md](hands.md) |
 | the paper patterns of the clothes | `people/cloth/_j_cut.py` |
+| hats, umbrella and bags | `people/worn.py`, fitted to each person while packing |
 
 ## 3. The steps
 
@@ -49,7 +51,8 @@ Shared by everybody, made once, never again:
  "tall": 1.73,
  "walk": {"Neutral": 0.8, "Depressed": 0.2},
  "stoop": {"mid": 1, "chest": 2, "neck": 3, "head": 0},
- "dye": {"coat": [0.075, 0.075, 0.078], "jeans": [0.018, 0.020, 0.026], "shirt": [0.12, 0.045, 0.035]},
+ "coat": "blouson", "hat": "cap",
+ "dye": {"coat": [0.075, 0.075, 0.078], "trousers": [0.018, 0.020, 0.026], "shirt": [0.12, 0.045, 0.035]},
  "build": {"wide": 1.0, "arm": 0, "leg": 0, "trunk": 0, "deep": 0, "belly": 0.045, "roomy": 1.06}
 }
 ```
@@ -65,8 +68,8 @@ people/body.sh NAME
 | `neck` | 1 s | 1 s | lets the T-shirt's band fall round the neck and writes that ring down; the head is made to end in it | `ring ... m across` |
 | `head` | 85 s | 85 s | `people/face.sh`, only if there is no head yet | |
 | `walk` | 1 s | 2 s | one double step out of recorded walks, closed to a loop, and some seconds of standing | loop jump under 15 mm; legs too short 0.0 mm |
-| `fall` | 80 s | 165 s | T-shirt, jeans and parka fall on the moving body, twice: walking and standing | `loop closes to within`: middle number under 30 mm. That rest is faded out over the last third of the loop |
-| `dress` | 21 s | 48 s | head, hair, hands, boots, snaps and cords onto the moments that are looked at | |
+| `fall` | 90 s | 165 s | T-shirt, trousers and coat fall on the moving body, twice: walking and standing | `loop closes to within`: middle number under 30 mm. That rest is faded out over the last third of the loop |
+| `dress` | 21 to 40 s | 48 s | head, hair, hands, shoes, buttons, snaps and cords onto the moments that are looked at | |
 | `thin` | 5 s | 6 s | lighter copies of head, hands and boots, in Blender | |
 | `pack` | 19 s | 48 s | shade, hair, versions for distance, colours, and the files for the game | triangles, size, metres a round goes |
 
@@ -76,7 +79,9 @@ After a change, do not start from the beginning: `people/body.sh NAME from=fall`
 
 | You changed | Start |
 |---|---|
-| `dye`, `tall` | `only=pack` |
+| `dye`, `tall`, `bag` or `backpack` | `only=pack` |
+| `hat` | `from=dress`: the hair is pressed flat under it |
+| `coat`, `trousers`, `shoes`, `hood`, `umbrella` | `from=walk` |
 | `hands`, or the head with `people/face.sh` | `from=dress`. The pack refuses if the head is newer than the clothes |
 | `walk`, `stand`, `stoop`, `weight`, `pockets`, `walk_pockets` | `from=walk` |
 | `build`, `cloth` | `only=neck` with a new ring (below), then the head's `shape`, then `from=walk` |
@@ -96,6 +101,19 @@ To try something without touching the game's own pack, copy `packs` somewhere (`
 
 ## 4. The knobs
 
+What they wear. A word that does not exist stops `body.sh` with the list of those that do.
+
+| Knob | One of | |
+|---|---|---|
+| `coat` | `parka`, `blouson`, `wool`, `hoodie` | waxed parka to the thigh; short waxed jacket with a zip and a ribbed hem; long wool coat with five buttons, a vent and the collar up; heavy cotton with zip, cords and ribs |
+| `hood` | `down`, `up` | only parka and hoodie have one. It pours: most people would have it up. Not together with a hat |
+| `trousers` | `jeans`, `chinos`, `suit` | |
+| `shoes` | `boots`, `trainers`, `shoes` | |
+| `hat` | none, `beanie`, `cap`, `flatcap` | cut to their head and hair |
+| `carry` | none, `bag`, `backpack`, `umbrella` | the bag hangs across the back on a strap that presses into the coat; the umbrella is held in the right hand, on the move and standing |
+
+The rest.
+
 | Knob | Range | What it does |
 |---|---|---|
 | `tall` | 1.55 to 1.90 m | the whole person bigger or smaller, stride included. Everybody is dressed at 1.75 m, so this costs nothing. The head grows with it; outside the range that shows |
@@ -108,7 +126,7 @@ To try something without touching the game's own pack, copy `packs` somewhere (`
 | `pockets` | wrist and elbow of each hand, metres, or `null` | where the hands are when they stand. `null` lets them hang. Keep left and right a little different |
 | `walk_pockets` | `true` | hands in the pockets on the move too. Mix in `HandsInPockets` |
 | `weight` | see `jules.json` | on one leg: which, how far the hip goes over, how the other foot stands |
-| `dye` | three numbers, light, not screen values | `coat`, `jeans`, `shirt`. Black .016, dark .03, middle .08, light .18. Wet cloth is dark; above .2 it looks dry |
+| `dye` | three numbers, light, not screen values | `coat`, `trousers`, `shirt`, `shoes`, `hat`, `bag`, `backpack`, `umbrella`; what is left out keeps the colour it was painted. Black .016, dark .03, middle .08, light .18. Wet cloth is dark; above .2 it looks dry. Neon makes reds louder: a dark red coat is .055, .012, .016 |
 
 `build`, all relative to the measured body:
 
@@ -127,20 +145,23 @@ To try something without touching the game's own pack, copy `packs` somewhere (`
 
 **Hair in the street** takes its colour from the head's description: `hair.colour`, `hair.grey`, `hair.even`, `beard.grey`, `brows.grey` ([face.md](face.md)). Brows are drawn as hairs only within 14 m and a beard within 5, and are also laid into the skin as shade, because from three metres single hairs look like dirt.
 
-**What it costs.** On an Apple silicon Mac, a picture of 1170 x 2532, against the same picture without people. No iPhone has been measured.
+**What it costs.** On an Apple silicon Mac, a picture of 1170 x 2532, against the same picture without people, middle of 37 pictures. No iPhone has been measured.
 
 | | milliseconds |
 |---|---|
-| the fine person, 3 m in front of the eye | 0.63 |
-| and four plain ones 1 to 3 m further on | 0.46 more |
-| ten of them | 0.64 more |
-| twenty | 1.0 more |
+| the fine person, 3 m in front of the eye | 0.38 |
+| and one plain one 1 m further on | 0.66 |
+| four plain ones | 1.2 |
+| ten | 1.3 |
+| twenty | 1.4 |
 
-Each plain person takes about 18 MB of memory and 16 MB on disk. They are read when the city first asks for one; a small phone reads only four of them.
+Four cost nearly as much as twenty because those in front hide the others, and those further off are drawn with a tenth of the triangles. Each plain person takes 12 to 17 MB of memory and as much on disk, and each cloth 5 MB once. They are read when the city first asks for one; a small phone reads only four of them.
 
 **Wetness** is not made here. The painted cloth holds where water runs, and the engine wets it with the rain: runs, beads, drops from the hem.
 
-**What it cannot do yet:** other clothes than parka, T-shirt, jeans and boots; the hood up; children; a woman's measured figure (all come from one body, and a parka hides it); sitting, stairs, umbrellas and bags. Say so before you promise one.
+**What it cannot do yet:** skirts, scarves, gloves, coats worn open; children; a woman's measured figure (all come from one body, and a coat hides it); sitting and stairs; an umbrella that is folded, or that keeps the rain off whoever is under it. Say so before you promise one.
+
+**A new coat.** Write its measures as a function in `people/cloth/_j_cut.py` beside `blouson()` and add it to `COATS`; its weight and stiffness in `people/cloth/_j_drape.py`; its colour and weave in `CLOTH` in `people/coat_paint.py`; its name in `WEAR` in `people/describe.py`. Whether it shines like wax or is dull like wool stands in `kinds` in `people/send.py`. The engine needs nothing.
 
 ## 5. What went wrong before
 
@@ -165,6 +186,10 @@ Each plain person takes about 18 MB of memory and 16 MB on disk. They are read w
 | Somebody was never seen in the street | one number in their `.json` was no number, and the engine leaves such a file out without a word | the pack now refuses to write it; `people/look.sh NAME` shows somebody else if they were not read |
 | A step failed and the next went on | in zsh, a function called inside `if` runs on after an error | chain commands with `&&` inside the steps of `body.sh` |
 | `body.sh` stopped with "unmatched quote" | it was changed while it ran; zsh reads a script as it goes | do not edit a script that is running |
+| The game stopped as soon as somebody without a parka came by | parts without a picture borrowed the parka's, and it was not loaded | cured in `Engine/Jules.swift`; packs with other coats need that version |
+| Pale faces white and flat, without a nose or a mouth | the light head took the street's light evenly from all round | skin gets less of that and more from the lamps, and the brightest skin is held in (`julesFragment`) |
+| Breath like a lamp in front of the face | four clouds, the same every time, glued to the walker | small, uneven, left behind in the air (`gather` in `Engine/Rain.swift`) |
+| The strap of a bag vanished into the coat | it was a straight ribbon over folds | it lies on whatever of the coat stands highest under it |
 | Everything drawn after a finished face vanished | the face leaves its own data in vertex buffer 2 | see [face.md](face.md) |
 | One stiff piece of hair cost more than the coat | each hair was lit at each dot | light is worked out along the hair; far away fewer, thicker hairs are drawn |
 

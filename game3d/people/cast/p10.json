@@ -13,13 +13,18 @@
  },
  "body": {
   "tall": 1.79,
+  "coat": "hoodie",
+  "hood": "up",
+  "trousers": "chinos",
+  "shoes": "trainers",
   "walk": {
    "HandsInPockets": 0.7,
    "Neutral": 0.3
   },
   "dye": {
    "coat": [0.03, 0.062, 0.095],
-   "shirt": [0.28, 0.29, 0.3]
+   "shirt": [0.28, 0.29, 0.3],
+   "shoes": [0.16, 0.16, 0.165]
   },
   "build": {
    "wide": 0.97,

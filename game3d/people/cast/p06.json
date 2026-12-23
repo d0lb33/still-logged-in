@@ -13,13 +13,16 @@
  },
  "body": {
   "tall": 1.61,
+  "coat": "parka",
+  "hood": "up",
+  "trousers": "chinos",
   "walk": {
    "Neutral": 0.5,
    "Rushed": 0.5
   },
   "dye": {
    "coat": [0.02, 0.05, 0.036],
-   "jeans": [0.012, 0.012, 0.014],
+   "trousers": [0.012, 0.012, 0.014],
    "shirt": [0.45, 0.43, 0.4]
   },
   "build": {

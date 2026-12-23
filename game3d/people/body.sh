@@ -12,7 +12,9 @@ step() {
     local s=$1; shift; if [[ -n "$only" ]]; then [[ "$only" == "$s" ]] || return 0; elif [[ -n "$from" ]]; then [[ "$from" == "$s" ]] || return 0; from=; fi
     local t=$SECONDS; if "$@" >"$log/$s.log" 2>&1; then echo "$s: $((SECONDS - t)) s"; else echo "$s stopped. $log/$s.log ends with:"; tail -4 "$log/$s.log"; exit 1; fi
 }
-neck() { { [[ -f build/people/boots.npz ]] || $P people/boots.py } && { [[ -f art/people/parka_color.png ]] || $P people/coat_paint.py } && $P people/cloth/ring.py $name }
+# shoes and painted cloth belong to everybody: made the first time somebody wears them
+wear=(${=$($P -c "import sys; sys.path.insert(0, 'people'); import describe as d; b = d.body('$name'); print(b['shoes'], b['coat'], b['trousers'])")})
+neck() { local c; { [[ -f build/people/$wear[1].npz ]] || $P people/boots.py } && for c in $wear[2] $wear[3]; do [[ -f art/people/${c}_color.png ]] || $P people/coat_paint.py $c || return 1; done && $P people/cloth/ring.py $name }
 head() { if [[ -n "$head" || ! -f build/people/${name}_rest.npz ]]; then people/face.sh $name; else echo "already there"; fi }
 walk() { $P -I people/walk.py $name && $P -I people/walk.py $stand }
 fall() { local a b; $P people/cloth/_j_drape.py walk_$name & a=$!; $P people/cloth/_j_drape.py walk_$stand & b=$!; wait $a && wait $b }
