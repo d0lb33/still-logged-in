@@ -3,7 +3,10 @@ import AVFoundation
 /// Everything the test can make you hear: a place, the ring somewhere in it, the line in your ear, and Maya's recording.
 @MainActor final class Ear {
     private let engine = AVAudioEngine()
-    private let room = AVAudioPlayerNode(), ring = AVAudioPlayerNode(), line = AVAudioPlayerNode(), step = AVAudioPlayerNode(), tape = AVAudioPlayerNode(), voice = AVAudioPlayerNode()
+    private let room = AVAudioPlayerNode(), ring = AVAudioPlayerNode(), line = AVAudioPlayerNode(), step = AVAudioPlayerNode(), tape = AVAudioPlayerNode()
+    /// Somebody's voice, and the room around it. There are two of each, so that a line which is broken off can fade while the next one begins.
+    private let voices = (0..<2).map { _ in (voice: AVAudioPlayerNode(), air: AVAudioPlayerNode()) }
+    private var speaker = 0, said = 0, talks = Date.distantPast
     private let tapeFile: AVAudioFile
     private var kept: [String: AVAudioPCMBuffer] = [:], from: Double = 0, running = false, turn = 0
     private let common = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!, wide = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
@@ -18,9 +21,10 @@ import AVFoundation
     init(alone: Bool = true) throws {
         guard let u = Self.url("recording") else { throw CocoaError(.fileNoSuchFile) }
         tapeFile = try AVAudioFile(forReading: u)
-        for n in [room, ring, line, step, tape, voice] { engine.attach(n) }
+        for n in [room, ring, line, step, tape] + voices.flatMap({ [$0.voice, $0.air] }) { engine.attach(n) }
         engine.connect(room, to: engine.mainMixerNode, format: wide)
-        for n in [ring, line, step, voice] { engine.connect(n, to: engine.mainMixerNode, format: common) }
+        for n in [ring, line, step] + voices.map(\.voice) { engine.connect(n, to: engine.mainMixerNode, format: common) }
+        for n in voices.map(\.air) { engine.connect(n, to: engine.mainMixerNode, format: wide) }
         engine.connect(tape, to: engine.mainMixerNode, format: tapeFile.processingFormat)
         #if !targetEnvironment(macCatalyst)
         if alone { try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default); try AVAudioSession.sharedInstance().setActive(true) }
@@ -73,12 +77,43 @@ import AVFoundation
     func ring(_ name: String, side: Float, _ v: Float = 1) { hit(ring, name, v, side * 0.85) }
     func line(_ name: String, _ v: Float = 1) { hit(line, name, v) }
     func fx(_ name: String, _ v: Float = 1, side: Float = 0) { hit(step, name, v, side * 0.6) }
-    /// Somebody speaking. side: where they are, -1 left to 1 right; change it while they talk with `turn`.
-    func speak(_ name: String, side: Float = 0, _ v: Float = 1) { hit(voice, name, v, side) }
-    func turn(_ side: Float, _ v: Float) { voice.pan = max(-1, min(1, side)); voice.volume = v }
-    func quieten() { voice.stop() }
+    /// Somebody speaking. side: where they are, -1 left to 1 right; change it while they talk with `turn`. The room answers from all round (NAME_air), and stays where it is when the head turns.
+    func speak(_ name: String, side: Float = 0, _ v: Float = 1) {
+        if Date() < talks { quieten() }                                                        // otherwise the last one is done, and its room may ring out
+        speaker = 1 - speaker; said += 1; wake()
+        let (n, air) = voices[speaker]
+        guard cue(n, name, common) else { return }
+        let both = cue(air, name + "_air", wide)
+        turn(side, v); talks = Date() + (Self.url(name).flatMap { try? AVAudioFile(forReading: $0) }.map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0) - 0.03
+        guard both else { n.play(); return }
+        n.prepare(withFrameCount: 8192); air.prepare(withFrameCount: 8192)
+        let t = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.02))
+        n.play(at: t); air.play(at: t)
+    }
+    /// Voices are read as they play: kept in memory, all of them would be three hundred megabytes.
+    private func cue(_ n: AVAudioPlayerNode, _ name: String, _ f: AVAudioFormat) -> Bool {
+        n.stop()
+        guard let u = Self.url(name) else { return false }
+        if let file = try? AVAudioFile(forReading: u), file.processingFormat.sampleRate == f.sampleRate, file.processingFormat.channelCount == f.channelCount { n.scheduleFile(file, at: nil); return true }
+        guard let b = buffer(name, f) else { return false }
+        n.scheduleBuffer(b, at: nil); return true
+    }
+    /// Far away, less of a voice is the voice itself and more of it the street.
+    func turn(_ side: Float, _ v: Float) { let (n, air) = voices[speaker]; n.pan = max(-1, min(1, side)); n.volume = v; air.volume = pow(v, 0.6) }
+    /// Broken off, but not chopped off: thirty milliseconds, so that nothing clicks.
+    func quieten() {
+        let (n, air) = voices[speaker], mine = said
+        talks = .distantPast
+        guard n.isPlaying else { n.stop(); air.stop(); return }
+        let a = n.volume, b = air.volume
+        Task {
+            for i in 1...6 { guard said <= mine + 1 else { return }; let k = 1 - Float(i) / 6; n.volume = a * k; air.volume = b * k; try? await Task.sleep(for: .milliseconds(5)) }
+            guard said <= mine + 1 else { return }
+            n.stop(); air.stop()
+        }
+    }
     /// Everything stands still, and goes on from there.
-    func hold(_ on: Bool) { for n in [voice, line, ring] { if on { n.pause() } else if engine.isRunning { n.play() } }; if on { pause() } }
+    func hold(_ on: Bool) { for n in [voices[speaker].voice, voices[speaker].air, line, ring] { if on { n.pause() } else if engine.isRunning { n.play() } }; if on { pause() } }
     func hangUp() { line.stop(); ring.stop() }
 
     // The recording.

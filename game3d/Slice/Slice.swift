@@ -88,7 +88,7 @@ struct Spoken: Decodable {
         game.hud.hasTorch = true
         t = s.t
     }
-    static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(UserDefaults.standard.string(forKey: "playBeat") != nil ? "voicemail-try.json" : UserDefaults.standard.string(forKey: "storyTour") == nil ? "voicemail.json" : "voicemail-tour.json")
+    static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(UserDefaults.standard.string(forKey: "playBeat") != nil ? "voicemail-try.json" : UserDefaults.standard.string(forKey: "storyTour").map { "voicemail-tour-\(URL(fileURLWithPath: $0).lastPathComponent).json" } ?? "voicemail.json")
     static var started: Bool { FileManager.default.fileExists(atPath: file.path) }
     static func forget() { try? FileManager.default.removeItem(at: file) }
     func keep() {
@@ -161,10 +161,10 @@ struct Spoken: Decodable {
     private func aim() {
         (pan, loud) = (0, 1)
         guard speech?.line.who == "Sam", let r = beyond else { return }
-        if r.way == .driving { pan = max(-0.75, min(0.75, sin(-1.2 - (r.look2.x)) * 0.8)); return }
+        if r.way == .driving { pan = sin(1.2 - r.look2.x) * 0.55; return }
         guard let b = r.bystander else { return }
         let d = SIMD2(b.at.x, b.at.y) - r.at, l = simd_length(d)
-        pan = sin(atan2(d.x, d.y) - r.yaw) * 0.8; loud = simd_clamp(5.5 / max(3.5, l), 0.25, 1)
+        pan = sin(atan2(d.x, d.y) - r.yaw) * 0.65; loud = simd_clamp(5.5 / max(3.5, l), 0.25, 1)
     }
     private func speak() {
         guard let p = speech else { return }
