@@ -237,10 +237,27 @@ def fall(pose, quick=False):
         if g == "trousers":                                 # the waistband goes where his waist goes
             from scipy.spatial import cKDTree; _, i = cKDTree(rest).query(o.x[w]); lead = (w, o.x[w].astype(float), man.W[i])
         if g == "jacket" and hooded: w = np.unique(np.r_[c.on("hoodM.face"), [q for n in "LR" for q in c.on(f"hood{n}.face")[-3:]]]); lead = (w, o.x[w].astype(float)); o.hold[w] = 0.004; o.h0 = o.x.copy(); o.h1 = o.x.copy()          # the cord keeps its edge where it lies over the forehead
+        runs = pose.endswith("_run") and g == "jacket" and not hooded
+        if runs:                                            # running, the hips throw a coat up; its cord and the air hold it down: every point below the chest is drawn a little to where the body would carry it
+            from scipy.spatial import cKDTree
+            w = np.unique(np.concatenate([c.weld[c.of(q)] for q in ("frontL", "frontR", "back")])); w = w[o.x[w, 2] < 1.20]; _, i = cKDTree(rest).query(o.x[w]); W = man.W[i].copy()
+            legs = [n for n in range(len(S.NAMES)) if S.NAMES[n][:5] in ("thigh", "shinL", "shinR")]; hang = 0.45; W[:, S.NAMES.index("pelvis")] += hang * W[:, legs].sum(1); W[:, legs] *= 1 - hang; o.hold[w] = 0.0035
+            # a running forearm is quicker than cloth can follow and used to shoot out through its sleeve: the arm leads the sleeve, the cuff most of all
+            for n in "LR":
+                a = np.unique(np.concatenate([c.weld[c.of(q + n)] for q in ("sleeve", "cuff") if q + n in c.names])); a = np.setdiff1d(a, w); arm = [S.NAMES.index(q + n) for q in ("up", "fore", "turn", "hand")]
+                own = np.where(man.W[:, arm].sum(1) > 0.6)[0]; _, i = cKDTree(rest[own]).query(o.x[a]); far = man.W[own[i]][:, arm[1:]].sum(1); o.hold[a] = 0.004 + 0.016 * far; w = np.r_[w, a]; W = np.vstack([W, man.W[own[i]]])
+            at_rest = o.x[w].astype(float)
+            was = WORK / f"coarse_{pose[:-4]}.npz"          # the hood hangs between the shoulders as it does when they walk; it may bounce, not climb the neck
+            if "hoodM" in c.names and was.exists():
+                b = np.load(was); m = np.load(S.ROOT / f"build/people/{pose[:-4]}.npz")
+                if b["jacket_loop"].shape[1] == o.n:
+                    a = np.setdiff1d(np.unique(np.concatenate([c.weld[c.of(q)] for q in ("hoodL", "hoodR", "hoodM")])), w); hung = np.mean([(b["jacket_loop"][k][a] - m["J_chest"][k]) @ m["R_chest"][k] for k in range(0, 64, 4)], 0) + S.REST["chest"]; one = np.zeros((len(a), len(S.NAMES))); one[:, S.NAMES.index("chest")] = 1
+                    o.hold[a] = 0.006; w = np.r_[w, a]; W = np.vstack([W, one]); at_rest = np.vstack([at_rest, hung]); say("hood led")
+            lead = (w, at_rest, W); o.h0 = o.x.copy(); o.h1 = o.x.copy()
         out[g + "_hung"] = o.x.copy(); tr = tracks[g] = Track(o.T); tr.add(o.x); o.damp, o.vmax = 4, 6
         for i in range(len(path)):
             go(i)
-            if g == "trousers": o.h0 = o.h1.copy() if i else o.x.copy(); o.h1 = o.h0.copy(); o.h1[lead[0]] = S.skin(lead[1], lead[2], *path[i])
+            if g == "trousers" or runs: o.h0 = o.h1.copy() if i else o.x.copy(); o.h1 = o.h0.copy(); o.h1[lead[0]] = S.skin(lead[1], lead[2], *path[i])
             if g == "jacket" and hooded: o.h0 = o.h1.copy() if i else o.x.copy(); o.h1 = o.h0.copy(); o.h1[lead[0]] = skull.move(lead[1], *path[i])
             if i == 80 and not walk: o.damp = 8
             if walk: o.damp = 2.5 if i > L0 else 4

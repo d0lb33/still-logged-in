@@ -22,7 +22,7 @@ import simd
     /// The story as it stands when that part begins, in a file of its own.
     private static func prepare(_ from: String?) {
         Slice.forget()
-        guard let from, let b = Slice.Beat(rawValue: from == "ring" || from == "keys" || from == "aside" ? "booth" : from == "lobby" ? "marlow" : from == "settings" ? "drive" : from), b != .car else { return }
+        guard let from, let b = Slice.Beat(rawValue: from == "ring" || from == "keys" || from == "aside" ? "booth" : from == "lobby" ? "marlow" : from == "settings" || from == "swipe" ? "drive" : from), b != .car else { return }
         var s = Slice.Saved(); s.beat = b; s.down = true; s.rang = true; s.declined = true; s.crossed = true; s.dark = true; s.unlocked = b != .marlow && b != .booth || from == "ring" || from == "keys" || from == "aside"
         if from == "lobby" { s.dark = false; s.battery = 5 }
         if from == "ring" || from == "aside" { s.heard = ["fall", "back"]; s.t = 700; s.said = ["j.slip"] }

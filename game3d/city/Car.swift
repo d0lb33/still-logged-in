@@ -123,7 +123,7 @@ final class Car {
     private var pose = Pose(), last = Pose(), safe = Pose()
     private var lastWheels = [V3](repeating: V3(), count: 4)             // steer, turned, travel, one tick ago
     private var bank: Float = 0
-    private var engine: Float = 86, shiftLeft: Float = 0, sinceShift: Float = 1, backing = false, backWait: Float = 0
+    private var engine: Float = 86, shiftLeft: Float = 0, sinceShift: Float = 1, backing = false, backWait: Float = 0, anew = true
     private var thumb: Float = 0, road: Float = 0, aid: Float = 0, cut: Float = 1, pedal: Float = 0, mood: Float = 0, stop: Float = 0, hand: Float = 0, pulled: Float = 0, sinceHand: Float = 9
     private var still: Float = 0, tipped: Float = 0, air: Float = 0, fall: Float = 0, sinceSafe: Float = 0, sinceHit: Float = 9
     /// How much of the car is among leaves, 0 to 1.
@@ -538,8 +538,11 @@ final class Car {
 
         // Brake at a stand becomes reverse; throttle in reverse brakes, then goes.
         if backing { if (gas > 0.1 && speed > -0.6) || speed > 1.5 { backing = false; backWait = 0; gear = 1; sinceShift = 0; onShift?(1) } }
-        else if stopping > 0.1, gas < 0.1, v < 0.4 { backWait += dt; if backWait > 0.22 { backing = true; gear = -1; sinceShift = 0; onShift?(-1) } }
+        else if anew, stopping > 0.1, gas < 0.1, v < 0.4, c.handbrake < 0.5 { backWait += dt; if backWait > 0.22 { backing = true; gear = -1; sinceShift = 0; onShift?(-1) } }
         else { backWait = 0 }
+        // Whoever brakes to a stand goes on standing. Reverse is asked for by a foot that has been off the pedal while the car stood.
+        if v > 0.5 || c.handbrake > 0.5 { anew = false } else if stopping < 0.05, v < 0.4 { anew = true }
+        if backing, c.handbrake > 0.5, v < 0.4 { backing = false; backWait = 0; gear = 1; sinceShift = 0; onShift?(1) }
         var foot = backing ? stopping : gas, brake = backing ? gas : stopping
         if backing { foot *= 0.75 * (1 - smooth(7, 9.5, -speed)) }
         // On the engine's side a foot moves quickly but not at once; so do the brakes.

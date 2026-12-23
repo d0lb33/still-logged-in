@@ -29,8 +29,8 @@ struct SliceView: View {
             if !slice.black || slice.subtitle != nil { words }
             if !slice.black { corners }
             if self.set.helping, let p = self.set.page { plain(p) }
-            if slice.choices, !slice.showing { answers }
-            if high, let h = slice.tip { Text(h).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 10).multilineTextAlignment(.center).frame(maxWidth: wide ? 330 : 240).padding(.top, wide ? 16 : 70).frame(maxHeight: .infinity, alignment: .top).allowsHitTesting(false).transition(.opacity) }
+            if slice.choices, !slice.showing { answers.transition(gone) }
+            if high, let h = slice.tip { Text(h).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 10).multilineTextAlignment(.center).minimumScaleFactor(0.85).lineLimit(wide ? 1 : 3).frame(maxWidth: wide ? .infinity : 240).padding(.leading, wide ? 146 : 0).padding(.trailing, wide ? 78 : 0).padding(.top, wide ? 16 : 70).frame(maxHeight: .infinity, alignment: .top).allowsHitTesting(false).transition(gone) }      // one line between the map and the pause: under it stands the way
             if slice.closing { Closing(slice: slice).transition(.opacity) }
             if slice.title {
                 Text("STILL LOGGED IN").font(.serif(54, .largeTitle)).kerning(5).minimumScaleFactor(0.5).lineLimit(1).foregroundStyle(Ink.cream).padding(30).transition(.opacity)
@@ -45,6 +45,8 @@ struct SliceView: View {
         .sheet(isPresented: $slice.menu) { SlicePause(slice: slice) }
     }
 
+    /// What makes room goes at once: two texts never lie on each other, not even for a moment.
+    private var gone: AnyTransition { .asymmetric(insertion: .opacity.animation(.easeInOut(duration: 0.4).delay(0.15)), removal: .identity) }
     private struct Room4: Equatable { var size: CGSize, edge: EdgeInsets }
     private func size(_ r: Room4) {
         let all = CGSize(width: r.size.width + r.edge.leading + r.edge.trailing, height: r.size.height + r.edge.top + r.edge.bottom), e = r.edge
@@ -71,7 +73,7 @@ struct SliceView: View {
             if let c = slice.caption { Text(c).font(.footnote).foregroundStyle(Ink.cream.opacity(0.85)).padding(.horizontal, 10).padding(.vertical, 4).background(.black.opacity(0.5), in: Capsule()) }
             if let q = slice.subtitle ?? (slice.choices ? slice.standing : nil) { Said(q: q) }
             if held, slice.playing, let l = slice.maya.line(at: slice.t) { Said(q: .init(who: l.who, text: l.text, on: "on the recording")) }
-            else if slice.subtitle == nil, !slice.choices, let h = slice.tip, !high { Text(h).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 10) }
+            else if slice.subtitle == nil, !slice.choices, let h = slice.tip, !high { Text(h).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 10).transition(gone) }
             if side { Spacer() }
         }
         .multilineTextAlignment(.center).frame(maxWidth: side ? 560 : held && (wide || self.set.atWheel) ? min(330, self.set.seat.mid.x - self.set.seat.long * 0.25 - edge.leading - 34) : 520).padding(.leading, side ? 60 : wide ? (held ? 16 : slice.choices ? 74 : box.width * 0.18) : held && self.set.atWheel ? 14 : 28).padding(.trailing, side ? 60 : wide ? (held ? 0 : slice.choices ? dash : box.width * 0.18) : held && self.set.atWheel ? 0 : 28).padding(.top, side ? 14 : 0)
@@ -85,7 +87,7 @@ struct SliceView: View {
         VStack {
             if !city { HStack { Spacer(); key("pause", "Pause") { slice.menu = true } } }
             Spacer()
-            if window { HStack { Button { slice.handset.wind() } label: { Label("Window", systemImage: "arrow.turn.down.left").font(.system(.callout, weight: .semibold)).foregroundStyle(Ink.cream).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 9).frame(minWidth: 110, minHeight: 56) }.accessibilityLabel(slice.wound ? "Close the window" : "Wind the window down").tried("Window"); Spacer() }.padding(.bottom, wide ? 0 : 60).transition(.opacity) }
+            if window { HStack { Button { slice.handset.wind() } label: { Label("Window", systemImage: "arrow.turn.down.left").font(.system(.callout, weight: .semibold)).foregroundStyle(Ink.cream).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 9).frame(minWidth: 110, minHeight: 56) }.accessibilityLabel(slice.wound ? "Close the window" : "Wind the window down").tried("Window"); Spacer() }.padding(.leading, wide && !held ? 62 : 0).padding(.bottom, wide ? (held ? (box.height > 430 ? 74 : 26) : 0) : 60).transition(.opacity) }
             HStack(alignment: .bottom, spacing: 12) {
                 if slice.hasTorch, !held { key(slice.game.hud.torch ? "flashlight.on.fill" : "flashlight.off.fill", slice.game.hud.torch ? "Torch off" : "Torch on") { slice.game.toggleTorch(); slice.objectWillChange.send() } }
                 Spacer()
@@ -106,11 +108,11 @@ struct SliceView: View {
         let left = self.set.seat.mid.x - self.set.seat.long * 0.25, room = held ? left - (wide ? 74 : 14) : 372, narrow = room < 290
         let row = Group {
             Reply("Let it go", low: narrow) { slice.choose(.go) }
-            Reply("Press", low: narrow) { slice.choose(.press) }
-            Reply("Play it to him", low: narrow) { slice.choose(.play) }
+            if slice.presses { Reply("Press", low: narrow) { slice.choose(.press) } }
+            if !slice.exhibits.isEmpty { Reply("Play it to him", low: narrow) { slice.choose(.play) } }
         }
         return Group { if narrow { VStack(spacing: 0) { row } } else { HStack(spacing: 0) { row } } }.frame(maxWidth: min(372, room)).background(shade)      // clear of the wheel, of the pedals and of the phone in the hand
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: held ? .bottomLeading : .bottom).padding(.bottom, wide ? 80 : 226).padding(.leading, wide ? 74 : held ? 10 : 0).padding(.trailing, wide && !held ? dash : 0).transition(.opacity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: held ? .bottomLeading : .bottom).padding(.bottom, wide ? 80 : 226).padding(.leading, wide ? 74 : held ? 10 : 0).padding(.trailing, wide && !held ? dash : 0)
     }
 }
 

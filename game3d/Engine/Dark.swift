@@ -47,7 +47,7 @@ final class Dark {
             for (k, (x, y, z)) in sides.enumerated() {
                 let d = MTLRenderPassDescriptor()
                 (d.depthAttachment.texture, d.depthAttachment.slice, d.depthAttachment.loadAction, d.depthAttachment.clearDepth, d.depthAttachment.storeAction) = (cube, i * 6 + k, .clear, 1, .store)
-                guard let e = c.makeRenderCommandEncoder(descriptor: d) else { return }
+                guard let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(d, "dead lamp")) else { return }
                 e.label = "Dead lamp"
                 e.setDepthStencilState(depth)
                 let a: Float = 26 / 25.93, b: Float = -26 * 0.07 / 25.93          // 7 cm to 26 m

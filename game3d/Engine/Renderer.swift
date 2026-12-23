@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import MetalFX
+import QuartzCore
 import simd
 
 /// Mirrors `Frame` in Common.h.
@@ -97,7 +98,7 @@ final class Renderer {
     }
 
     /// Slow; call from a background thread.
-    func open(_ name: String) throws -> Room { try Room(name, shelf: shelf, maker: maker) }
+    func open(_ name: String) throws -> Room { let t = CACurrentMediaTime(); defer { Meter.event("room \(name)", since: t) }; return try Room(name, shelf: shelf, maker: maker) }
     func openStreet() throws -> Street { try Street(shelf: shelf, library: library, hdr: hdr, samples: samples) }
     /// The open city, from its own pack. It borrows the theatre's street from this one.
     /// Nothing changes until its two parts are set as `city` and `street`, so it can be fetched while something else is on the screen.
@@ -252,6 +253,7 @@ final class Renderer {
         turn = (turn + 1) % 3
         (drawn, calls) = (0, 0)
         tally = []
+        Meter.begin(device, c)
         outer = (0, 0)
         let lens = Self.lens(shot, aspect: Float(target.width) / Float(target.height))
         let city = shot.street == nil ? nil : self.city              // indoors, with none of it in the picture
@@ -291,7 +293,7 @@ final class Renderer {
             return d
         }
         func full(_ name: String, _ d: MTLRenderPassDescriptor, _ body: (MTLRenderCommandEncoder) -> Void) {
-            let e = c.makeRenderCommandEncoder(descriptor: d)!
+            let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(d, name == "down" || name == "up" ? "bloom" : name))!
             e.label = name
             e.setRenderPipelineState(states[name]!)
             e.setFragmentBuffer(uniforms, offset: 0, index: 1)
@@ -321,7 +323,7 @@ final class Renderer {
         s.depthAttachment.loadAction = .clear
         s.depthAttachment.clearDepth = 1
         s.depthAttachment.storeAction = .store
-        let q = c.makeRenderCommandEncoder(descriptor: s)!
+        let q = c.makeRenderCommandEncoder(descriptor: Meter.mark(s, "torch"))!
         q.label = "Torch"
         if f.torchAt.w > 0 {
             q.setRenderPipelineState(states["shadow"]!)
@@ -340,7 +342,7 @@ final class Renderer {
         if let h = hands { if indoors, let r = rooms.first { h.inside(r) }; h.prepare(c, viewProj: f.viewProj) }
         if let h = guest, city?.stands == true { h.prepare(c, viewProj: f.viewProj) }
         if shot.mirror != nil {
-            let m = c.makeRenderCommandEncoder(descriptor: scenePass(mirrorMS, mirrorDepth, mirror))!
+            let m = c.makeRenderCommandEncoder(descriptor: Meter.mark(scenePass(mirrorMS, mirrorDepth, mirror), "mirror"))!
             m.label = "Mirror"
             opaque(m, uniforms, f, mirrored: true, outside: outside, glimpsed: glimpsed)
             city?.solids(self, m, f, mirrored: true)
@@ -353,7 +355,7 @@ final class Renderer {
 
         if let city { city.cabin?.behind(city, self, c, f, shot, effort); tally("car mirror") }
 
-        let e = c.makeRenderCommandEncoder(descriptor: scenePass(colorMS, depthMS, color))!
+        let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(scenePass(colorMS, depthMS, color), "picture"))!
         e.label = "Room"
         opaque(e, uniforms, f, mirrored: false, outside: outside, glimpsed: glimpsed)
         tally("street")

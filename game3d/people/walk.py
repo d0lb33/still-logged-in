@@ -65,9 +65,21 @@ def idle(style):
     G, P = read(style, "ID"); hip = P["Hips"]; n = len(hip); y = np.unwrap(np.arctan2(G["Hips"][:, 0, 1], G["Hips"][:, 1, 1])) * -1; X = np.concatenate([P[b][:, :3] - hip.mean(0) for b in ("Head", "LeftWrist", "RightWrist", "Hips", "LeftAnkle", "RightAnkle")], 1); best = min(((np.linalg.norm(X[j] - X[i]) + 3 * np.linalg.norm((X[j] - X[j - 3]) - (X[i + 3] - X[i])) + 1.5 * np.ptp(X[i:j, 12:], axis=0).max(), i, j) for i in range(5, n - 300, 6) for j in range(i + 290, min(i + 430, n - 4), 6))); e, i, j = best; print(style, f"standing: frames {i} to {j}, {(j - i) / 60:.2f} s, ends differ {e:.3f}"); return cut(G, P, i, j, np.full(n, -y[i:j].mean()) * -1, 0.0, False)
 
 
+KNEE = []
+def knee(P, i, j, head):
+    """How far the standing knee is bent when the body is right over the foot, degrees, as recorded."""
+    out = []
+    for a, b in (("Left", "Right"), ("Right", "Left")):
+        h, k, f, o = (P[n][i:j + 1] for n in (a + "Hip", a + "Knee", a + "Ankle", b + "Ankle")); w = np.stack([np.sin(head[i:j + 1]), -np.cos(head[i:j + 1])], 1); d = ((f - P["Hips"][i:j + 1])[:, :2] * w).sum(1)
+        out += [math.degrees(math.acos(np.clip(unit(k[q] - h[q]) @ unit(f[q] - k[q]), -1, 1))) for q in range(1, len(d)) if d[q - 1] > 0 >= d[q] and o[q, 2] > f[q, 2]]
+    return float(np.mean(out)) if out else 14.0
+
+
 def cut(G, P, i, j, head, sp, moving):
-    hip = P["Hips"]
-    A = lay(); t = np.linspace(i, j, N + 1); h = np.interp(t, np.arange(len(head)), smooth(head[:, None], 61)[:, 0]); out = {}
+    hip = P["Hips"]; moving and KNEE.append(knee(P, i, j, head))
+    A = lay(); t = np.linspace(i, j, N + 1); h = np.interp(t, np.arange(len(head)), smooth(head[:, None], 61)[:, 0])
+    out = {}
+    if moving: was = h; e = np.polyfit(np.arange(i - (j - i) // 2, j + (j - i) // 2 + 1).clip(0, len(head) - 1), head[np.arange(i - (j - i) // 2, j + (j - i) // 2 + 1).clip(0, len(head) - 1)], 1); h = np.polyval(e, t); print("taken for the way they went, but only the hips swaying: degrees", np.degrees(np.ptp(was - h)).round(1))          # the way somebody goes does not swing with their steps: taken from the hips' own path it did, and turned hips, shoulders and head by that much together
     for b, n in FROM.items():
         X = []
         for tt, hh in zip(t, h): k = int(tt); X.append(turnz(-hh) @ slerp(G[n][k], G[n][min(k + 1, len(head) - 1)], tt - k) @ A[b])
@@ -96,6 +108,34 @@ def body(R, pos, k):
     return J, Q
 
 
+def rise(R, pos, bent, long):
+    """The hips come up until the leg that carries is as straight as it was in the recording. The leg behind reaches that far by going up on the ball of its foot; the one in front by the hips coming down to it."""
+    from scipy.ndimage import gaussian_filter1d
+    root = lambda n: np.array([pos["pelvis"][k] + R["pelvis"][k] @ (REST["hip" + n] - REST["pelvis"]) for k in range(N)]); q = math.radians(bent); want = math.sqrt(S.THIGH ** 2 + S.SHIN ** 2 + 2 * S.THIGH * S.SHIN * math.cos(q)); most = 0.996 * long; up = []
+    for n, o in (("L", "R"), ("R", "L")):
+        d = pos["ankle" + n][:, 1] - pos["pelvis"][:, 1]
+        for k in range(N):
+            if d[k - 1] < 0 <= d[k] and pos["ankle" + o][k, 2] > pos["ankle" + n][k, 2]: h = root(n)[k] - pos["ankle" + n][k]; up.append(math.sqrt(want ** 2 - h[0] ** 2 - h[1] ** 2) - h[2])
+    pos["pelvis"][:, 2] += np.mean(up); print("standing knee", round(bent, 1), "degrees as recorded: hips up by", [round(u * 1000) for u in up], "mm")
+    roll = {}          # the heel goes on rising into the air, where the knee bends
+    for _ in range(3):
+        for n in "LR":
+            h = root(n) - pos["ankle" + n]; back = pos["ankle" + n][:, 1] > pos["pelvis"][:, 1]; a = np.zeros(N)
+            for k in np.where(back & (np.linalg.norm(h, axis=1) > most))[0]:
+                b = R["foot" + n][k] @ BALL; side = R["foot" + n][k] @ V(1, 0, 0)
+                for g in np.radians(np.arange(0.5, 32, 0.5)):
+                    m = S.about(side, g)
+                    if np.linalg.norm(root(n)[k] - (pos["ankle" + n][k] + b - m @ b)) <= most: break
+                a[k] = g
+            a = np.maximum(gaussian_filter1d(np.maximum.reduce([np.roll(a, x) for x in range(-1, 6)]), 2.4, mode="wrap"), 0); roll[n] = roll.get(n, 0) + a
+            for k in np.where(a > 1e-4)[0]: b = R["foot" + n][k] @ BALL; side = R["foot" + n][k] @ V(1, 0, 0); m = S.about(side, a[k]); pos["ankle" + n][k] = pos["ankle" + n][k] + b - m @ b; R["foot" + n][k] = m @ R["foot" + n][k]
+        dip = np.zeros(N)
+        for n in "LR": h = root(n) - pos["ankle" + n]; lack = h[:, 2] - np.sqrt(np.maximum(most ** 2 - h[:, 0] ** 2 - h[:, 1] ** 2, 0)); dip = np.maximum(dip, lack)
+        dip = np.maximum(gaussian_filter1d(np.maximum.reduce([np.roll(dip, x) for x in (-1, 0, 1)]), 1.8, mode="wrap"), 0); pos["pelvis"][:, 2] -= dip
+    z = pos["pelvis"][:, 2]; pos["pelvis"][:, 2] = z - 0.07 * (z - z.min())          # and rides a little less high in the middle than on a stiff leg
+    print("heels up by at most", {n: round(float(np.degrees(x.max())), 1) for n, x in roll.items()}, "degrees more")
+
+
 POCKET = None
 def ground(R, pos):
     """Whole-body height so the lower foot stands on the floor, and no foot goes through it."""
@@ -105,11 +145,38 @@ def ground(R, pos):
     return low
 
 
+HEEL, BALL = V(0, 0.040, -0.083), V(0, -0.125, -0.083)          # under the ankle, in the boot
+def stay(R, pos, T, U):
+    """Feet that stand do not slide: first the heel keeps its place on the road, then the whole boot, then the ball of the foot; in the air the correction goes over into the next step's. -> how fast they really go"""
+    from scipy.ndimage import gaussian_filter1d
+    dt = T / N; at = {}; fast = []
+    for n in "LR":
+        pt = [pos["ankle" + n] + R["foot" + n] @ q for q in (HEEL, BALL)]; on = [x[:, 2] < x[:, 2].min() + 0.012 for x in pt]; at[n] = on
+        for x, o in zip(pt, on): v = (np.roll(x[:, 1], -1) - x[:, 1]) / dt; m = o & np.roll(o, -1); fast += list(v[m & (v > 0)])
+    v = float(np.median(fast)); print(f"the feet that stand go back at {v:.2f} m/s, the body on at {U:.2f}"); U = 0.5 * U + 0.5 * v if abs(v - U) < 0.25 * U else U
+    for n in "LR":
+        on = at[n]; st = on[0] | on[1]; k0 = next(k for k in range(N) if st[k] and not st[k - 1] and st[(k + 3) % N]); ks = []; k = k0
+        while (st[k % N] or st[(k + 1) % N]) and len(ks) < N - 8: ks.append(k); k += 1
+        go = lambda k: V(0, U * dt * (k - k0), 0); both = [k for k in ks if on[0][k % N] and on[1][k % N]] or [ks[len(ks) // 2]]
+        # the boot turns no more while it stands
+        a = np.unwrap(np.arctan2(R["foot" + n][:, 1, 0], R["foot" + n][:, 0, 0])); keep = np.zeros(N); keep[[k % N for k in ks]] = 1; keep = gaussian_filter1d(keep, 2.0, mode="wrap"); a0 = a[[k % N for k in both]].mean()
+        R["foot" + n] = np.array([turnz((a0 - a[k]) * keep[k]) @ R["foot" + n][k] for k in range(N)]); pt = [pos["ankle" + n] + R["foot" + n] @ q for q in (HEEL, BALL)]
+        home = [np.mean([pt[i][k % N] - go(k) for k in both], 0) for i in (0, 1)]; off = {}
+        for k in ks: w = 0.5 if on[0][k % N] == on[1][k % N] else float(on[1][k % N]); off[k] = sum(g * (home[i] + go(k) - pt[i][k % N]) for i, g in ((0, 1 - w), (1, w)))
+        first, last = ks[0], ks[-1]; D = np.zeros((N, 3)); air = N - (last - first)
+        for k, o in off.items(): D[k % N] = o
+        for q in range(1, air): e = q / air; e = e * e * (3 - 2 * e); D[(last + q) % N] = off[last] * (1 - e) + off[first] * e
+        clear = 0.045 if RUN else 0.012; low = np.minimum(*[(pos["ankle" + n] + R["foot" + n] @ q)[:, 2] - min((pos["ankle" + n] + R["foot" + n] @ p_)[:, 2].min() for p_ in (HEEL, BALL)) for q in (HEEL, BALL)]); up = np.zeros(N)
+        for q in range(1, air): e = q / air; up[(last + q) % N] = max(0, clear * min(1, 5 * e * (1 - e)) - low[(last + q) % N])
+        D[:, 2] = gaussian_filter1d(up, 1.5, mode="wrap") * (up > 0); D = gaussian_filter1d(D, 0.8, axis=0, mode="wrap"); pos["ankle" + n] = pos["ankle" + n] + D; pos["toe" + n] = pos["toe" + n] + D; print("boot", n, "on the ground", round(len(ks) / N, 2), "of the time, whole", round(len(both) / N, 2), "; moved by at most, cm", (np.abs(D).max(0) * 100).round(1))
+    return U
+
+
 if __name__ == "__main__":
     name = sys.argv[1]; w0 = 0; R = None; STAND, RUN = "_idle" in name, name.endswith("_run"); BODY = about()
     args = [a.split(":") for a in sys.argv[2:]] or [(k, v) for k, v in BODY["stand" if STAND else "run" if RUN else "walk"].items()]
     for a in args:
-        w = float(a[1]) if len(a) > 1 else 1.0; r, p, sec, sp = idle(a[0]) if STAND else loop(a[0], RUN); w0 += w
+        w = float(a[1]) if len(a) > 1 else 1.0; r, p, sec, sp = idle(a[0]) if STAND else loop(a[0], RUN); w0 += w; bent = 0 if STAND else KNEE[-1] * (w / w0) + (bent if R is not None else 0) * (1 - w / w0)
         if R is None: R, pos, T, U = r, p, sec, sp
         else: k = w / w0; R = {b: np.array([slerp(R[b][i], r[b][i], k) for i in range(N)]) for b in R}; pos = {b: pos[b] * (1 - k) + p[b] * k for b in pos}; T, U = T * (1 - k) + sec * k, U * (1 - k) + sp * k
     for b, k in (("pelvis", 0.60), ("mid", 0.65), ("chest", 0.62), ("neck", 0.55), ("head", 0.75), ("clavL", 0.6), ("clavR", 0.6), ("upL", 0.35), ("upR", 0.35)):          # stand them up straighter: take out part of the lean they keep the whole time
@@ -132,11 +199,11 @@ if __name__ == "__main__":
         if RUN:                                            # the fists go forward past the hips, not across the coat
             for k in range(N): e = R["fore" + n][k] @ unit(REST["wrist" + n] - REST["elbow" + n]); a, b_ = math.atan2(e[0] * s, -e[1] + 1e-6), math.hypot(e[0], e[1]); R["fore" + n][k] = S.rz(s * math.degrees((0.25 * a - 0.02) - a) * min(1, max(0, -e[1] / 0.35)) if abs(a) < 2.4 else 0) @ R["fore" + n][k]
         if not STAND and not RUN and not (BODY["carry"] == "umbrella" and n == "R"):          # swinging, they pass close by the coat: what goes out to the side in one picture and not in the next is what made the elbow stick out
-            for b, l, a, keep in (("up", ("shoulder", "elbow"), 7.5, 0.30), ("fore", ("elbow", "wrist"), 1.5, 0.35)):
+            for b, l, a, keep in (("up", ("shoulder", "elbow"), 7.5, 0.45), ("fore", ("elbow", "wrist"), 1.5, 0.70)):
                 e = np.array([x @ unit(REST[l[1] + n] - REST[l[0] + n]) for x in R[b + n]]); side = np.degrees(np.arcsin(np.clip(e[:, 0] * s, -1, 1))); want = a + keep * (side - side.mean())
                 for k in range(N): t = V(math.sin(math.radians(want[k])) * s, *(e[k, 1:] / np.linalg.norm(e[k, 1:]) * math.cos(math.radians(want[k])))); R[b + n][k] = S.between(e[k], t) @ R[b + n][k]
         # the hand hangs from the end of the forearm: it goes on where that points, its weight pulls it down and it comes a little late; the back of it looks forward and out, as it does on anybody who does not think of it
-        e = np.array([x @ unit(REST["wrist" + n] - REST["elbow" + n]) for x in R["fore" + n]]); late = np.roll(e, 3, 0); f = unit(0.62 * e + 0.20 * late + V(0, 0, -(0.04 if RUN else 0.18)) + V(-s * (0.10 if RUN else 0.02), 0, 0)); out = math.radians({"L": 58, "R": 66}[n] + (22 if RUN else 0)); twist = 0.10 * (e[:, 1] - e[:, 1].mean())          # as the arm goes back the thumb turns in a little
+        e = np.array([x @ unit(REST["wrist" + n] - REST["elbow" + n]) for x in R["fore" + n]]); late = np.roll(e, 5, 0); f = unit((0.62 if STAND or RUN else 0.44) * e + (0.20 if STAND or RUN else 0.38) * late + V(0, 0, -(0.04 if RUN else 0.18)) + V(-s * (0.10 if RUN else 0.02), 0, 0)); out = math.radians({"L": 58, "R": 66}[n] + (22 if RUN else 0)); twist = 0.10 * (e[:, 1] - e[:, 1].mean())          # as the arm goes back the thumb turns in a little
         b = np.stack([s * np.sin(out + s * 0 + twist), -np.cos(out + twist), np.full(N, 0.10)], 1); R["hand" + n] = np.array([hand(n, b[k], f[k]) @ S.HANDREST[n].T for k in range(N)])
         x = np.array([R["fore" + n][k] @ (S.HANDREST[n][:, 2]) for k in range(N)]); print("hand", n, "bent at the wrist by", round(float(np.degrees(np.arccos(np.clip((e * f).sum(1), -1, 1))).mean()), 1), "degrees; elbow", np.degrees(np.arccos(np.clip([R["up" + n][k] @ unit(REST["elbow" + n] - REST["shoulder" + n]) @ e[k] for k in (0, 16, 32, 48)], -1, 1))).round())
         R["clav" + n] = np.array([S.ry(-s * 3) @ S.rz(-s * 3) @ x for x in R["clav" + n]])          # shoulders a little up against the rain
@@ -151,6 +218,10 @@ if __name__ == "__main__":
         low = ground(R, pos); sole = 0.0; print("lowest point of each boot, mm: least", (low.min(0) * 1000).round(1), " floor needs", sole * 1000)
         for i, n in enumerate("LR"): pos["ankle" + n][:, 2] += np.maximum(sole - low[:, i], 0) + min(0, sole - low[:, i].min())
         if it == 0: pos["pelvis"][:, 2] += sole - 0.5 * low.min(0).sum()
+    if not STAND: U = stay(R, pos, T, U)
+    if not STAND and not RUN:                              # recorded in a small hall they went slowly; as fast as this the hip over the lifted foot sinks more, and the chest keeps level above it. Whoever sways a good deal already is left as they are
+        tilt = np.arcsin(np.clip(R["pelvis"][:, 2, 0], -1, 1)); more = (tilt - tilt.mean()) * min(1.6, max(0, 1.4 * far - 0.4), max(0, math.radians(5) / np.ptp(tilt) - 1)); print("hips tilt by", np.degrees(np.ptp(tilt)).round(1), "->", np.degrees(np.ptp(tilt + more)).round(1), "degrees")
+        for bone, share in (("pelvis", 1), ("mid", 0.5)): R[bone] = np.array([S.about(V(0, 1, 0), -share * a) @ x for a, x in zip(more, R[bone])])
     from scipy.ndimage import gaussian_filter1d
     if not STAND:                                          # our hips and ankles sit otherwise than theirs: the pelvis comes up until the legs are as straight as they were in the recording, and dips where a leg could not reach
         long = S.THIGH + S.SHIN
@@ -161,6 +232,7 @@ if __name__ == "__main__":
         h = hips(); room = np.sqrt(np.maximum((0.9955 * long) ** 2 - (h[..., :2] ** 2).sum(-1), 0)) - h[..., 2]; room = np.where(low_(), room, 1).min(1)          # how far it could still come up over the feet that stand
         if RUN: dip = np.minimum(room, 0); dip = np.minimum(gaussian_filter1d(np.minimum.reduce([np.roll(dip, a) for a in (-2, -1, 0, 1, 2)]), 1.6, mode="wrap"), 0); pos["pelvis"][:, 2] += dip
         else: z = pos["pelvis"][:, 2] + room; z = np.where(room > 0.5, z.min() + 0.06, z); lo = z.min(); z = lo + 0.052 * np.tanh((z - lo) / 0.052); z = np.minimum(gaussian_filter1d(np.minimum.reduce([np.roll(z, a) for a in (-1, 0, 1)]), 2.2, mode="wrap"), z + 0.004); pos["pelvis"][:, 2] = gaussian_filter1d(z, 1.0, mode="wrap")          # over a straight leg it rides highest, with both feet down lowest
+        if not RUN: rise(R, pos, bent, long)
         print("pelvis from", pos["pelvis"][:, 2].min().round(3), "to", pos["pelvis"][:, 2].max().round(3))
     up = ground(R, pos).min(1); drop = gaussian_filter1d(up, 1.2, mode="wrap"); drop = np.minimum(drop, up)
     if RUN: print("off the ground", (up > 0.012).mean().round(2), "of the time"); drop = np.zeros(N)

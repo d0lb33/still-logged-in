@@ -19,7 +19,7 @@ import simd
     @AppStorage("stats") var showStats = false
     @AppStorage("quality") var quality = Governor.Mode.auto { didSet { governor.mode = quality } }
 
-    let layer = CAMetalLayer(), governor = Governor()
+    let layer = CAMetalLayer(), governor = Governor(), measures = Measures()
     private var link: CADisplayLink?, last = 0.0, reviewed = 0.0, pictures: Screens?
     private let soft = UIImpactFeedbackGenerator(style: .soft), hard = UIImpactFeedbackGenerator(style: .rigid)
     var thumbs = Thumbs()
@@ -42,6 +42,7 @@ import simd
             return
         }
         layer.device = device
+        _ = Means.size
         let folder = self.folder
         Task {
             do {
@@ -290,11 +291,11 @@ import simd
     func run(_ on: Bool) {
         if PlayDesk.wanted { PlayDesk.run(self); return }                     // somebody plays at the desk (App/PlayDesk.swift): time is theirs
         if shortOfMemory == nil {
-            shortOfMemory = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.doorway.lighten(); self?.doorway.lighten() } }
+            shortOfMemory = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if Measures.wanted { self?.measures.warned() }; self?.doorway.lighten(); self?.doorway.lighten() } }
         }
         if on, link == nil {
             last = 0
-            governor.forget()
+            governor.forget(); measures.rest()
             let l = CADisplayLink(target: self, selector: #selector(tick))
             l.add(to: .main, forMode: .common)
             link = l
@@ -303,6 +304,7 @@ import simd
             if !Self.tested { stepAside() }
             link?.invalidate()
             link = nil
+            measures.rest(); measures.aside()
             game?.sound?.on = false
             game?.keep()
             city?.keep()
@@ -320,7 +322,10 @@ import simd
         UIApplication.shared.isIdleTimerDisabled = act == .playing || act == .city
         slice?.game.aspect = game.aspect
         city?.roam.aspect = game.aspect
+        let kept = Measures.wanted && (act == .city || act == .playing), t0 = CACurrentMediaTime()
+        if kept { measures.begin(now, frame: 1 / Double(fps)) } else { measures.rest(); if !Measures.wanted { measures.aside() } }
         advance(dt, thumbs)
+        if kept { measures.stepped(CACurrentMediaTime() - t0) }
         thumbs.look = .zero
         if act == .city, city == nil { return }
         guard let game = self.game else { return }                  // a visitor may just have stepped in
@@ -333,15 +338,20 @@ import simd
                 if c.jules?.finished == lighter { c.jules?.finished = !lighter }
                 let q = lighter || Means.size == .small ? FaceQuality.light : FaceQuality(); if let f = c.beside, f.quality != q { f.quality = q }
             }
+            let place = act == .city ? "\(city?.roam.here ?? "") \(city.map { $0.paused ? "paused" : $0.roam.way == .walking ? "on foot" : "\($0.roam.rig.view)" } ?? "")" : game.room
+            if kept { measures.review(now, governor, place: place, size: layer.drawableSize, device: layer.device!); measures.stand(place, tier: governor.tier, heat: governor.heat.word, graphics: layer.device!.currentAllocatedSize / 1_000_000) }
             if showStats { stats = String(format: "%.0f fps   %.1f ms   %d%%   %@   %d MB (%@)   %@", governor.rate, governor.gpu, Int(governor.effort.scale * 100), governor.heat.word, layer.device!.currentAllocatedSize / 1_000_000, Means.words, act == .city ? city?.roam.here ?? "" : game.room) }
         }
         let r = game.renderer
         guard r.slots.wait(timeout: .now()) == .success else { return }
+        let t1 = CACurrentMediaTime()
         guard let drawable = layer.nextDrawable(), let c = r.queue.makeCommandBuffer() else { r.slots.signal(); return }
+        let t2 = CACurrentMediaTime()
         // Behind the phone the room only needs to breathe.
         var e = governor.effort
         if (act != .city ? game.hud.phone : city?.paused == true) { e.scale = min(e.scale, 0.6) }
-        r.draw(shot ?? game.shot(), effort: e, to: drawable.texture, commands: c) { [governor] b in governor.finished((b.gpuEndTime - b.gpuStartTime) * 1000) }
+        r.draw(shot ?? game.shot(), effort: e, to: drawable.texture, commands: c) { [governor, weak measures] b in let ms = (b.gpuEndTime - b.gpuStartTime) * 1000; governor.finished(ms); if kept { DispatchQueue.main.async { MainActor.assumeIsolated { measures?.finished(ms) } } } }
+        if kept { measures.waited(t2 - t1); measures.laid(CACurrentMediaTime() - t2) }
         c.present(drawable)
         c.commit()
         governor.tick(now)

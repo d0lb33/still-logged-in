@@ -388,8 +388,8 @@ struct SettingsForm: View {
             Section {
                 VStack(alignment: .leading) { Text("Brightness"); Slider(value: $game.settings.bright, in: 0.6...2.2) { Text("Brightness") } }
                 Picker("Picture", selection: $stage.quality) { ForEach(Governor.Mode.allCases, id: \.self) { Text($0.rawValue) } }
-                Toggle("Show measurements", isOn: $stage.showStats)
             } footer: { Text("Automatic lowers the picture a little when the phone warms up. Coolest runs at 30 frames a second.") }
+            Section { NavigationLink("Measurements") { MeasuresPage(stage: stage) } }
             Section { NavigationLink("Credits") { Credits() } } footer: { Text("Built with Fish Audio") }
         }
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)

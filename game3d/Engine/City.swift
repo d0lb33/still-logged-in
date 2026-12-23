@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import QuartzCore
 import simd
 
 /// What packs/city/city.json tells the renderer. The game reads the rest of it as CityPlan.
@@ -316,6 +317,7 @@ final class City {
             let job = { [weak self, shelf, maker] in
                 var r: Room?
                 let began = CFAbsoluteTimeGetCurrent()
+                let t = CACurrentMediaTime(); defer { Meter.event("block \(n)", since: t) }
                 defer { if City.timed { print(String(format: "block %@ %.2f s", n, CFAbsoluteTimeGetCurrent() - began)) } }
                 do { r = try Room(n, sort: .tile, shelf: shelf, maker: maker) } catch { print("block", n, error) }
                 guard let self else { return }

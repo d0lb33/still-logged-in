@@ -405,7 +405,7 @@ final class Bent {
         for i in 0..<all { q[i * 2 + 1].w = (wide[i] ? 1 : 0) + ((running ? late[first][i] : late.contains { $0[i] }) ? 2 : 0) }
         u.lock[1].w = front ? 1 : 0; if front { for l in 0..<6 { pressed[l] = true } }
         u.hinge[0].w = (running ? pressed[first] : true) ? 1 : 0
-        guard let e = c.makeComputeCommandEncoder() else { return }
+        guard let e = c.makeComputeCommandEncoder(descriptor: Meter.compute("bent")) else { return }
         e.label = "Bend"
         e.setComputePipelineState(state)
         e.setBuffer(cut.all, offset: 0, index: 0); e.setBuffer(room.gone, offset: 0, index: 1); e.setBuffer(cut.soft, offset: 0, index: 2)

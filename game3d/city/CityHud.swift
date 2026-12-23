@@ -48,6 +48,8 @@ struct CitySettings: View {
 final class RoundButton: UIControl {
     private let icon = UIImageView(), plate = UIView()
     var go: (() -> Void)?, held: ((Bool) -> Void)?
+    /// It is on, and says so until it is off.
+    var lit = false { didSet { guard lit != oldValue else { return }; look(false); accessibilityValue = lit ? "On" : "Off" } }
     init(_ symbol: String, _ name: String, side: CGFloat = 50) {
         super.init(frame: CGRect(x: 0, y: 0, width: side, height: side))
         plate.frame = bounds; plate.layer.cornerRadius = side / 2; plate.backgroundColor = UIColor.black.withAlphaComponent(0.38); plate.isUserInteractionEnabled = false
@@ -61,7 +63,10 @@ final class RoundButton: UIControl {
     }
     required init?(coder: NSCoder) { fatalError() }
     private func press(_ on: Bool) {
-        held?(on)
+        held?(on); look(on)
+    }
+    private func look(_ on: Bool) {
+        let on = on || lit
         plate.backgroundColor = on ? CityInk.cream.withAlphaComponent(0.85) : UIColor.black.withAlphaComponent(0.38)
         icon.tintColor = on ? CityInk.night : CityInk.cream.withAlphaComponent(0.92)
     }
@@ -122,11 +127,14 @@ final class DriveControls: UIView {
     private struct Finger { var job: Job, start: CGPoint, last: CGPoint, push: Float = 0 }
     private var fingers: [ObjectIdentifier: Finger] = [:]
     private let track = CAShapeLayer(), centre = CAShapeLayer(), knob = CAShapeLayer(), gas = Pedal(CityInk.amber), stop = Pedal(CityInk.rust), panel = CALayer()
-    private let horn = RoundButton("horn", "Horn"), hand = RoundButton("parkingsign.brakesignal", "Handbrake"), camera = RoundButton("video", "Change the view"), door = RoundButton("figure.walk", "Get out"), phone = RoundButton("iphone.gen1", "Phone")
+    private let horn = RoundButton("horn", "Horn"), hand = RoundButton("parkingsign.brakesignal", "Parking brake"), camera = RoundButton("video", "Change the view"), door = RoundButton("figure.walk", "Get out"), phone = RoundButton("iphone.gen1", "Phone")
     private let left = RoundButton("chevron.left", "Steer left", side: 66), right = RoundButton("chevron.right", "Steer right", side: 66)
     private var wheel = Wheel(), aim: Float = 0, foot = (gas: Float(0), stop: Float(0)), turns = SIMD2<Float>(), hauling = false, looked = SIMD2<Float>()
     private var turning: Float { turns.x + turns.y }                                // each button lets go of its own side only
     private var held = Set<UIKeyboardHIDUsage>(), keyed = false
+    /// The parking brake. A tap sets it, a tap or a foot that goes down afresh on the gas lets it go. Held down it is the brake for a turn, as long as the finger lies there.
+    var parked = false { didSet { hand.lit = parked; if parked != oldValue { eased = false } } }
+    private var eased = false, since = 0.0, still = true            // eased: the gas has been let go since it was set
     /// There is something to watch: the controls step aside until a finger wants them. 2: even then, for the car may not move.
     var veil = 0
     private var quiet: [Float] = [0, 0, 0], shown: [Float] = [-1, -1, -1], exit: Float = 0            // seconds without a touch, and what is drawn: steering, pedals, buttons
@@ -149,7 +157,8 @@ final class DriveControls: UIView {
         for b in [horn, hand, camera, door, phone, left, right] { addSubview(b) }
         phone.isHidden = true
         horn.held = { [weak self] on in self?.touch(2); self?.onHorn?(on) }
-        hand.held = { [weak self] on in self?.touch(1); self?.hauling = on }
+        hand.held = { [weak self] on in self?.touch(1); self?.hauling = on; if on { self?.since = CACurrentMediaTime() } }
+        hand.go = { [weak self] in guard let me = self, CACurrentMediaTime() - me.since < 0.4 else { return }; me.parked.toggle(); UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
         camera.go = { [weak self] in self?.touch(2); self?.onCamera?() }
         door.go = { [weak self] in self?.onGetOut?() }
         phone.go = { [weak self] in self?.onPhone?() }
@@ -165,11 +174,15 @@ final class DriveControls: UIView {
         [gas.frame, stop.frame, hand.frame, door.frame, camera.frame, horn.frame] + (choices.steering == .buttons ? [left.frame, right.frame] : choices.steering == .tilt ? [] : [CGRect(x: home.x - Self.reach - 22, y: home.y - 22, width: 2 * Self.reach + 44, height: 44)])
     }
 
+    /// The phone's own button, where it really lies: not in every shape at the same height.
+    var ownButton: CGRect { CGRect(x: phone.center.x - 25, y: phone.center.y - 25, width: 50, height: 50) }
+    /// The large phone is in the hand, and beside it stands what is said: no horn and no way out there meanwhile.
+    var full = false
     /// Only through one's own eyes: no other view to change to.
     var fixedView = false
     /// The player has just sat down, or got out.
     func begin() {
-        quiet = [0, 0, 0]; wheel = Wheel(); aim = 0; foot = (0, 0); level = nil; keyed = false; turns = .zero; hauling = false
+        quiet = [0, 0, 0]; wheel = Wheel(); aim = 0; foot = (0, 0); level = nil; keyed = false; turns = .zero; hauling = false; parked = false
         choices = .now; arrange()
     }
     func end() {
@@ -189,16 +202,21 @@ final class DriveControls: UIView {
         let g = wide ? CGSize(width: 66, height: 122) : CGSize(width: 64, height: 128), k = wide ? CGSize(width: 78, height: 88) : CGSize(width: 74, height: 90)
         gas.bounds.size = g; gas.position = CGPoint(x: r - g.width / 2, y: b - g.height / 2)
         stop.bounds.size = k; stop.position = CGPoint(x: r - g.width - 12 - k.width / 2, y: b - k.height / 2)
-        hand.center = CGPoint(x: stop.position.x, y: b - k.height - 14 - 25)
-        camera.center = CGPoint(x: gas.position.x, y: b - g.height - 14 - 25)
-        door.center = wide ? CGPoint(x: stop.position.x - k.width / 2 - 14 - 25, y: b - 25) : CGPoint(x: hand.center.x, y: hand.center.y - 62)
-        phone.center = CGPoint(x: r - 25, y: camera.center.y - 62)
+        // On its side one column over the gas: over the brake is where the phone stands in its holder.
+        let step: CGFloat = wide ? min(62, max(53, (b - g.height - 14 - 25 - 90) / 2)) : 62
+        hand.center = wide ? CGPoint(x: gas.position.x, y: b - g.height - 14 - 25) : CGPoint(x: stop.position.x, y: b - k.height - 14 - 25)
+        camera.center = CGPoint(x: gas.position.x, y: wide ? hand.center.y - step : b - g.height - 14 - 25)
+        door.center = wide ? .zero : CGPoint(x: hand.center.x, y: hand.center.y - 62)
+        // Under the pause there is room for three on a square screen; on a long low one the phone stands beside the brake it lies over, well clear of the holder.
+        let fits = !wide || camera.center.y - step > s.top + 10 + 50 + 6 + 25
+        phone.center = fits ? CGPoint(x: r - 25, y: camera.center.y - step) : CGPoint(x: stop.position.x, y: b - k.height - 14 - 25)
         home = CGPoint(x: l + Self.reach + 22, y: b - 34)
         horn.center = CGPoint(x: l + 27, y: home.y - 22 - 14 - 27)
         let two = choices.steering == .buttons
         left.isHidden = !two; right.isHidden = !two; panel.isHidden = two
         left.center = CGPoint(x: l + 34, y: b - 34); right.center = CGPoint(x: l + 34 + 82, y: b - 34)
         if two { horn.center.y = left.center.y - 33 - 14 - 25 }
+        if wide { door.center = CGPoint(x: horn.center.x, y: horn.center.y - 60) }        // at the foot of the picture stands what is said
         if choices.steering == .tilt { startTilt() } else { motion.stopDeviceMotionUpdates(); level = nil }
         if !fingers.values.contains(where: { $0.job == .steer }) { slide(home) }
         CATransaction.commit()
@@ -214,7 +232,7 @@ final class DriveControls: UIView {
             let p = t.location(in: self), wide = bounds.width > bounds.height
             var job = Job.look
             if pedal(p), !(p.x < gas.frame.minX - 6 && p.y < stop.frame.minY - 10) { job = .pedals }
-            else if choices.steering == .slide, p.x < bounds.width * (wide ? 0.44 : 0.52), p.y > bounds.height * (wide ? 0.38 : 0.6), !fingers.values.contains(where: { $0.job == .steer }) { job = .steer }
+            else if choices.steering == .slide, p.x < bounds.width * (wide ? 0.44 : 0.52), p.y > bounds.height * (wide ? still ? 0.62 : 0.38 : still ? 0.72 : 0.6), !fingers.values.contains(where: { $0.job == .steer }) { job = .steer }
             fingers[ObjectIdentifier(t)] = Finger(job: job, start: p, last: p)
             switch job {
             case .steer:
@@ -336,7 +354,9 @@ final class DriveControls: UIView {
         else { wheel.steer = toward(wheel.steer, 0, 9) }
         wheel.throttle = toward(wheel.throttle, max(foot.gas, on(.keyboardW, .keyboardUpArrow)), foot.gas > 0 || wheel.throttle > foot.gas ? 7 : 3)
         wheel.brake = toward(wheel.brake, max(foot.stop, on(.keyboardS, .keyboardDownArrow)), 8)
-        wheel.handbrake = hauling || held.contains(.keyboardSpacebar) ? 1 : 0
+        still = abs(speed) < 0.6                                                              // then there is more of the screen to look round with
+        let push = max(foot.gas, on(.keyboardW, .keyboardUpArrow)); if push < 0.02 { eased = true } else if parked, eased, push > 0.1 { parked = false }
+        wheel.handbrake = hauling || parked || held.contains(.keyboardSpacebar) ? 1 : 0
         gas.amount = wheel.throttle; stop.amount = wheel.brake
         var w = wheel; w.look = looked; looked = .zero; w.holding = fingers.values.contains { $0.job == .look }
         fade(dt, abs(speed))
@@ -359,10 +379,10 @@ final class DriveControls: UIView {
         func set(_ v: UIView, _ a: Float) { if abs(v.alpha - CGFloat(a)) > 0.01 || a == 0 && v.alpha != 0 { v.alpha = CGFloat(a) } }
         set(panel, shown[0]); set(left, shown[0]); set(right, shown[0])
         set(gas, shown[1]); set(stop, shown[1]); set(hand, shown[1])
-        for b in [horn, phone] { set(b, shown[2]) }
+        set(phone, shown[2]); set(horn, full ? 0 : shown[2])
         set(camera, fixedView ? 0 : shown[2]); camera.isUserInteractionEnabled = !fixedView; camera.isAccessibilityElement = !fixedView
         // The way out only when you could take it.
-        let out: Float = keyed || veiled || speed > 2.2 ? 0 : max(0.85, shown[2])
+        let out: Float = keyed || veiled || full || speed > 2.2 ? 0 : max(0.85, shown[2])
         exit += (out - exit) * (1 - exp(-dt * 9)); set(door, exit < 0.02 ? 0 : exit)
         door.isUserInteractionEnabled = out > 0 || UIAccessibility.isVoiceOverRunning
         CATransaction.commit()
@@ -388,7 +408,7 @@ final class DriveControls: UIView {
     var nearCar = false { didSet { if nearCar != oldValue { offer() } } }
 
     private let plate = UIView()                             // dark glass behind the speed: the car has things of its own back there
-    private let speed = UILabel(), unit = UILabel(), road = UILabel(), hint = UILabel(), way = UIImageView(), enter = UIButton(configuration: .filled()), veil = CAGradientLayer()
+    private let speed = UILabel(), unit = UILabel(), gear = UILabel(), road = UILabel(), hint = UILabel(), way = UIImageView(), enter = UIButton(configuration: .filled()), veil = CAGradientLayer()
     private var choices = CityChoices.now, wrote = -1, said = "", sinceRoad = 9.0, wasRoad = "", watch: NSObjectProtocol?, low = false
 
     init(streets: CityStreets, places: [CityPlace] = CityPlace.all) {
@@ -397,13 +417,13 @@ final class DriveControls: UIView {
         veil.type = .radial; veil.colors = [UIColor.black.withAlphaComponent(0.5).cgColor, UIColor.clear.cgColor]; veil.startPoint = .zero; veil.endPoint = CGPoint(x: 1, y: 1)
         layer.addSublayer(veil)
         addSubview(drive)
-        for (l, c) in [(speed, CityInk.cream), (unit, CityInk.cream.withAlphaComponent(0.8)), (road, CityInk.cream), (hint, CityInk.cream)] {
+        for (l, c) in [(speed, CityInk.cream), (unit, CityInk.cream.withAlphaComponent(0.8)), (road, CityInk.cream), (hint, CityInk.cream), (gear, CityInk.amber)] {
             l.textColor = c; l.layer.shadowColor = UIColor.black.cgColor; l.layer.shadowOpacity = 0.95; l.layer.shadowRadius = 4; l.layer.shadowOffset = .zero; l.adjustsFontSizeToFitWidth = true; l.minimumScaleFactor = 0.7
             addSubview(l)
         }
         way.tintColor = CityInk.amber; way.contentMode = .scaleAspectFit; way.layer.shadowOpacity = 0.9; way.layer.shadowRadius = 3; way.layer.shadowOffset = .zero
         addSubview(way); addSubview(map)
-        road.alpha = 0; hint.alpha = 0; way.alpha = 0
+        road.alpha = 0; hint.alpha = 0; way.alpha = 0; gear.textAlignment = .center; gear.accessibilityIdentifier = "gear"
         speed.isAccessibilityElement = false; unit.isAccessibilityElement = false
         plate.backgroundColor = UIColor.black.withAlphaComponent(0.38); plate.layer.cornerRadius = 10; plate.layer.cornerCurve = .continuous; plate.isUserInteractionEnabled = false
         insertSubview(plate, belowSubview: speed)
@@ -432,6 +452,7 @@ final class DriveControls: UIView {
         func scaled(_ f: UIFont, _ s: UIFont.TextStyle, _ most: CGFloat) -> UIFont { UIFontMetrics(forTextStyle: s).scaledFont(for: f, maximumPointSize: most, compatibleWith: traitCollection) }
         _ = PhoneFonts.ready
         speed.font = scaled(.monospacedDigitSystemFont(ofSize: 24, weight: .semibold), .title2, 34)
+        gear.font = scaled(.systemFont(ofSize: 22, weight: .heavy), .title2, 32)
         unit.font = scaled(.systemFont(ofSize: 12, weight: .medium), .caption1, 18)
         road.font = scaled(UIFont(name: "InstrumentSerif-Regular", size: 25) ?? .systemFont(ofSize: 22), .title2, 38)
         hint.font = scaled(.systemFont(ofSize: 15, weight: .medium), .subheadline, 24)
@@ -441,7 +462,7 @@ final class DriveControls: UIView {
         isHidden = mode == .hidden
         drive.isHidden = mode != .driving
         guide.driving = mode == .driving
-        speed.isHidden = mode != .driving; unit.isHidden = speed.isHidden; plate.isHidden = speed.isHidden
+        speed.isHidden = mode != .driving; unit.isHidden = speed.isHidden; gear.isHidden = speed.isHidden; plate.isHidden = speed.isHidden
         if mode == .driving { drive.begin(); becomeFirstResponder() }
         else if old == .driving { drive.end(); if isFirstResponder { resignFirstResponder(); walker?.becomeFirstResponder() } }
         offer(); setNeedsLayout()
@@ -481,7 +502,8 @@ final class DriveControls: UIView {
             speed.frame = CGRect(x: tx, y: max(map.frame.maxY - h - 2, (low ? road : hint).frame.maxY + 2), width: sw, height: h)
         }
         unit.frame.origin = CGPoint(x: speed.frame.minX + sw + 4, y: speed.frame.maxY - unit.bounds.height - (speed.font.lineHeight - speed.font.ascender) / 2)
-        plate.frame = speed.frame.union(unit.frame).insetBy(dx: -8, dy: -2)
+        gear.sizeToFit(); gear.frame.origin = CGPoint(x: unit.frame.maxX + 9, y: speed.frame.midY - gear.bounds.height / 2)
+        plate.frame = speed.frame.union(unit.frame).union(gear.text == nil ? unit.frame : gear.frame).insetBy(dx: -8, dy: -2)
         indent()
         let e = enter.sizeThatFits(CGSize(width: 260, height: 90))
         enter.bounds.size = CGSize(width: max(120, e.width), height: max(52, e.height))
@@ -511,15 +533,21 @@ final class DriveControls: UIView {
         guard mode == .driving else { return Wheel() }
         let n = Int((abs(v) * (choices.miles ? 2.23694 : 3.6)).rounded())
         if n != wrote { let grew = String(n).count != speed.text?.count; wrote = n; speed.text = "\(n)"; if grew { setNeedsLayout() } }
+        let g = reversing ? "R" : drive.parked ? "P" : nil
+        if g != gear.text { gear.text = g; gear.textColor = reversing ? CityInk.amber : CityInk.rust; gear.accessibilityLabel = reversing ? "Reverse" : "Parked"; setNeedsLayout() }
         return drive.tick(dt, speed: v)
     }
+    /// The car is in reverse: the glass says so.
+    var reversing = false
     /// The large phone lies over the words beside the map: they make room, and come back.
     var hushed = false
+    /// What is to be done stands in the same line as the name of the street: the name waits until that has gone.
+    var told = false { didSet { if told { road.alpha = 0 } } }
     private func words(_ dt: Double) {
         if guide.road != wasRoad { wasRoad = guide.road; if !wasRoad.isEmpty { road.text = wasRoad; sinceRoad = 0; road.accessibilityLabel = wasRoad } }
-        sinceRoad += dt
+        if !told { sinceRoad += dt }
         func ease(_ v: UIView, _ want: CGFloat) { let a = v.alpha + (want - v.alpha) * CGFloat(1 - exp(-dt * (want > v.alpha ? 9 : 3))); if abs(a - v.alpha) > 0.004 { v.alpha = a } else if v.alpha != want { v.alpha = want } }
-        ease(road, sinceRoad < 3.6 && !wasRoad.isEmpty && !hushed ? 1 : 0); for v in [speed, unit, plate] { ease(v, hushed ? 0 : 1) }
+        ease(road, sinceRoad < 3.6 && !wasRoad.isEmpty && !hushed && !told ? 1 : 0); for v in [speed, unit, gear, plate] { ease(v, hushed ? 0 : 1) }
         let h = guide.hint
         if h != said {
             // The old words fade with the ones they were; new ones replace them at once.

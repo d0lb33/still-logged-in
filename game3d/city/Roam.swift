@@ -310,7 +310,8 @@ final class Roam {
         bed = ""
     }
     /// The car at the kerb beside a place, pointing the way the traffic goes.
-    func park(near p: P2, facing: Float? = nil) {
+    /// back: how often it has been helped at this place. Then it stands in the lane with nothing before it to drive against, and further on every time.
+    func park(near p: P2, facing: Float? = nil, back: Int = 0) {
         var best = (d: Float.infinity, at: P2(), way: P2(), wide: Float(5))
         for e in plan.edges where e.lanes > 0 {
             for i in 1..<e.points.count {
@@ -326,9 +327,16 @@ final class Roam {
         // Nor may a post, a wall or the bend of the kerb be anywhere along its length, not only at its middle.
         let steps: [Float] = [0, 3, -3, 6, -6, 9, -9, 12, -12, 15, -15, 18, -18, 24, -24, 30, -30]
         func room(_ k: Float) -> Float { let q = best.at + r * (best.wide / 2 - 1.35) + u * k; return [Float(-2.1), -1.4, -0.7, 0, 0.7, 1.4, 2.1].map { ground.clear(q + u * $0).distance }.min()! }
-        let free = steps.first { room($0) > 1.0 } ?? steps.max { room($0) < room($1) }!
+        var free = steps.first { room($0) > 1.0 } ?? steps.max { room($0) < room($1) }!, out = best.wide / 2 - 1.35
+        if back > 0 {
+            let lane = min(out, best.wide / 4), least = Float(back - 1) * 10, h = ground.height(best.at)
+            func open(_ k: Float) -> Bool {
+                Swift.stride(from: Float(-2.1), through: 9, by: 0.7).allSatisfy { let q = best.at + r * lane + u * (k + $0); return ground.clear(q).distance > 1.25 && abs(ground.height(q) - h) < 0.25 * abs(k + $0) + 0.3 && !fallen(near: q) }
+            }
+            if let k = Swift.stride(from: least, through: least + 60, by: 3).flatMap({ [$0, -$0] }).first(where: open) { free = k; out = lane }
+        }
         for k in [free] {
-            let q = best.at + r * (best.wide / 2 - 1.35) + u * k
+            let q = best.at + r * out + u * k
             do {
                 let y = atan2(u.x, u.y)
                 car.put(V3(q.x, q.y, ground.height(q)), yaw: y, on: ground)
@@ -336,6 +344,8 @@ final class Roam {
             }
         }
     }
+    /// Something knocked down or thrown there lies in the way.
+    private func fallen(near q: P2) -> Bool { loose.things.contains { simd_distance(P2($0.solid.at.x, $0.solid.at.y), q) < 1.6 } || posts?.litter.contains { let v = q - $0.at; return abs(simd_dot(v, $0.along)) < $0.half.y + 1.3 && abs(simd_dot(v, P2(-$0.along.y, $0.along.x))) < $0.half.x + 1.3 } == true }
     /// A whole car again: metal, glass, lamps.
     func mend() {
         guard let wreck, !wreck.untouched || car.metal?.awake == true else { return }
@@ -344,20 +354,27 @@ final class Roam {
     /// In the story nothing may end the drive. Wanting to go for nine seconds and getting nowhere, or for twenty and only to and fro, wedged or behind a wreck: the picture goes dark and the car stands at the kerb, the road clear.
     private var stuck = (at: P2(), t: Float(0)), penned = (at: P2(), t: Float(0))
     private(set) var rescues = 0
+    /// The car has been put somewhere else: what to say about it.
+    var onMoved: ((String) -> Void)?
+    private var fetched: (at: P2, facing: Float)?, helps: (at: P2, n: Int) = (P2(), 0)
     private func stranded(_ dt: Float) {
         let p = P2(car.position.x, car.position.y), wants = max(hands.throttle, hands.brake) > 0.25 && hands.handbrake < 0.5
+        // First it goes dark, then the car is moved, and somebody says so.
+        if let f = fetched {
+            if way != .driving { fetched = nil } else if black > 0.96 { fetched = nil; travel(to: f.at, facing: f.facing, back: helps.n); onMoved?("The car was stuck. It stands on the road again.") }
+            return
+        }
         guard own, way == .driving, blend >= 0.85, !cold, key > 1 else { return }                       // out to have a look and in again: the time so far still counts
         if simd_distance(p, stuck.at) > 3.5 { stuck = (p, 0) } else if wants, abs(car.speed) < 1.5 { stuck.t += dt }
         if simd_distance(p, penned.at) > 12 { penned = (p, 0) } else if wants { penned.t += dt }
         guard stuck.t > 9 || penned.t > 20 else { return }
-        stuck = (p, 0); penned = stuck; rescues += 1
-        travel(to: p, facing: car.yaw)
+        stuck = (p, 0); penned = stuck; rescues += 1; fetched = (p, car.yaw); helps = simd_distance(p, helps.at) < 40 ? (p, min(5, helps.n + 1)) : (p, 1)
     }
     /// Straight there, in the car. The screen goes dark while the city catches up.
-    func travel(to p: P2, facing: Float? = nil) {
+    func travel(to p: P2, facing: Float? = nil, back: Int = 0) {
         black = 1
         if way == .walking { way = .driving }
-        park(near: p, facing: facing)
+        park(near: p, facing: facing, back: back)
         arrive()
     }
     /// On foot at a place, the car left where it is.
@@ -447,7 +464,7 @@ final class Roam {
         last = e
         city.stream(e, going: way == .driving ? car.velocity : V3(pace, 0))
         look(into: e)
-        let dark = blackGoal > 0 || !city.ready
+        let dark = blackGoal > 0 || fetched != nil || !city.ready
         black += ((dark ? 1 : 0) - black) * min(1, dt * (dark ? 9 : 2.4))
         dress(dt)
         hear(dt)
@@ -729,8 +746,8 @@ final class Roam {
         var l = Lens()
         if way == .driving, !seating.nearing {
             rig.tall = tall; rig.steady = options.steady; city.rain.calm = options.steady
-            rig.held = hands.holding
-        if hands.look != .zero { rig.drag(hands.look) }
+            rig.held = hands.holding; rig.busy = abs(hands.steer) > 0.25 || hands.throttle > 0.85 || hands.brake > 0.9 && car.speed > 3 ? 1 : 0
+            if hands.look != .zero { rig.drag(hands.look) }
             rig.step(dt, car, on: ground)
             l = Lens(eye: rig.eye, yaw: rig.yaw, pitch: rig.pitch, roll: rig.roll, fov: rig.fov)
         } else {
@@ -874,7 +891,7 @@ final class Roam {
                 }
             }
             let glow = glowing
-            if outside, blend >= 1 || !seating.on && blend > 0.4 { city.jules?.drive(at: car.matrix, steering: car.steering, clock: clock, inner: glowing) }      // Jules at the wheel, for whoever looks from outside
+            if outside, blend >= 1 || !seating.on && blend > 0.4 { city.jules?.drive(at: car.matrix, steering: car.steering, clock: clock, inner: glowing) } else { city.jules?.undrive() }      // Jules at the wheel, for whoever looks from outside
             if samSits, let p = passenger, has(p.thing) { bodies.append(person(p, car.matrix, glow)) }          // whoever sits there sits there, wherever Jules is and the eye looks from
             bodies.append(Body(thing: Self.me, m: car.matrix, pose: pose, lamps: on, brake: stop, inner: glow, rain: 1, wiper: WiperU(), casts: false, gone: hurt ? wreck!.metal.moved(V3(0.25, -0.55, 1.05)).xyz : V3(), bent: hurt ? bent : nil, harm: hurt ? wreck?.harm : nil))
             if hurt, let bay, let w = wreck {

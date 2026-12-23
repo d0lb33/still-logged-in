@@ -470,7 +470,7 @@ final class FaceModel {
         (o + Self.rigAt).copyMemory(from: &rig, byteCount: MemoryLayout<FaceRig>.stride)
         (o + Self.airAt).copyMemory(from: &air, byteCount: MemoryLayout<AirU>.stride)
 
-        let steps = MTLComputePassDescriptor(); clock?.compute(steps, "shapes")
+        let steps = Meter.compute("face shapes"); clock?.compute(steps, "shapes")
         let e = c.makeComputeCommandEncoder(descriptor: steps)!
         e.label = "Face shapes"
         func go(_ p: MTLComputePipelineState, _ n: Int) { e.dispatchThreads(MTLSize(width: n, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: min(p.maxTotalThreadsPerThreadgroup, 128), height: 1, depth: 1)) }
@@ -511,7 +511,7 @@ final class FaceModel {
         let d = MTLRenderPassDescriptor()
         d.depthAttachment.texture = dark; d.depthAttachment.slice = k; d.depthAttachment.loadAction = .clear; d.depthAttachment.clearDepth = 1; d.depthAttachment.storeAction = .store
         clock?.render(d, "lamp \(k)")
-        let e = c.makeRenderCommandEncoder(descriptor: d)!
+        let e = c.makeRenderCommandEncoder(descriptor: clock == nil ? Meter.mark(d, "face lamp") : d)!
         e.label = "Face lamp \(k)"
         e.setDepthStencilState(near); e.setDepthClipMode(.clamp)
         var m = k == 0 ? u.lampM.0 : u.lampM.1, lamp = k == 0 ? u.lampAt.0 : u.lampAt.1
@@ -533,7 +533,7 @@ final class FaceModel {
     private func spread(_ c: MTLCommandBuffer) {
         func pass(_ t: MTLTexture, _ load: MTLLoadAction = .clear) -> MTLRenderCommandEncoder {
             let d = MTLRenderPassDescriptor(); d.colorAttachments[0].texture = t; d.colorAttachments[0].loadAction = load; d.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0); d.colorAttachments[0].storeAction = .store; clock?.render(d, t === gathered ? "light" : "spread")
-            return c.makeRenderCommandEncoder(descriptor: d)!
+            return c.makeRenderCommandEncoder(descriptor: clock == nil ? Meter.mark(d, "face light") : d)!
         }
         let side = Double(quality.gather) * Double(used), part = MTLViewport(originX: 0, originY: 0, width: side, height: side, znear: 0, zfar: 1)
         func flat(_ e: MTLRenderCommandEncoder, _ name: String) {

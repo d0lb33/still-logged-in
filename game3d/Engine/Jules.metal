@@ -16,6 +16,7 @@ struct JulesU {                                                                /
     float4 spine, pivot;                                                       // how the upper body bends, a quaternion, about this place; pivot.w: at all
     float4 lean;                                                               // metres to the side a metre up; how far the left and the right hand are closed
     float4 limb[4][6];                                                         // left arm, right arm, left leg, right leg: shoulder (w: is it moved), elbow, where they go, how the upper and the lower half turn
+    float4 hood[2];                                                            // a hood that is up: how the head's turn takes it along, a quaternion, about this place; hood[1].w: at all. Below 0: an umbrella instead, in the world, and how wide it is
     float4 bone[9][3];
 };
 struct JulesPart { uint points, material, mirror, first; float4 size, hair, dye; };       // metres across its picture; root and tip radius, share of light hairs, how alike they are; what its colour is multiplied by (hair: the colour itself)
@@ -56,6 +57,7 @@ static void julesLimb(thread float3 &p, thread float3 &n, float up, float down, 
 static void julesBody(thread float3 &p, thread float3 &n, uchar4 g, constant JulesU &q) {
     float2 leg = float2(g[1], g[2]) / 255.0; bool right = g[3] > 127; float arm = g[3] == 0 ? 0 : float(right ? g[3] - 129 : g[3] - 1) / 63.0;
     if (q.pivot.w > 0) { float w = max(smoothstep(-0.10, 0.24, p.z - q.pivot.z), smoothstep(0.0, 0.3, arm)); float4 t = julesPart_(q.spine, w); p = q.pivot.xyz + julesSpin(t, p - q.pivot.xyz); n = julesSpin(t, n); }
+    if (q.hood[1].w > 0 && arm == 0) { float w = smoothstep(-0.07, 0.07, p.z - q.hood[1].z); if (w > 0) { float4 t = julesPart_(q.hood[0], w); p = q.hood[1].xyz + julesSpin(t, p - q.hood[1].xyz); n = julesSpin(t, n); } }
     if (arm > 0 && q.limb[right][0].w > 0) julesLimb(p, n, smoothstep(0.02, 0.42, arm), smoothstep(0.84, 1.16, arm), q.limb[right]);
     float low = leg.x + leg.y;
     if (low > 0 && q.limb[2][0].w > 0) {
@@ -144,6 +146,11 @@ static float julesBeads(float2 q, float t, float px, float wet, float rain, thre
     }
     return on;
 }
+/// How much an umbrella takes of what comes from there: 0 all of it arrives.
+static float julesUnder(float3 p, float3 l, constant JulesU &q) {
+    float4 c = q.hood[1]; if (c.w >= 0 || l.z < 0.05) return 0;
+    float t = (c.z - p.z) / l.z; return t < 0.10 ? 0 : smoothstep(1.04, 0.90, length(p.xy + l.xy * t - c.xy) / -c.w);
+}
 fragment half4 julesFragment(JulesIn in [[stage_in]], bool front [[front_facing]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]], constant JulesCity &u [[buffer(6)]], constant RoomU &rb [[buffer(7)]],
                              texture2d<half> color [[texture(0)]], texture2d<half> shape [[texture(1)]], depth2d<float> dark [[texture(2)]], texturecube_array<half> probes [[texture(9)]], depth2d<float> shadow [[texture(11)]], texture2d_array<half> air [[texture(14)]], texturecube_array<half> probes2 [[texture(15)]]) {
     float3 v = f.eye.xyz - in.world; float dist = length(v); v /= dist;
@@ -154,7 +161,7 @@ fragment half4 julesFragment(JulesIn in [[stage_in]], bool front [[front_facing]
     if (m < 3) {
         base = float3(color.sample(julesCloth, in.uv).rgb) * part.dye.rgb; float3 s = float3(shape.sample(julesCloth, in.uv).rgb); rough = s.b;
         if (m == 2) base *= in.c.rgb * (part.size.y > 0.5 ? 0.72 : 1.0);           // cold wet hands
-        n = bend(ng, (s.rg * 2 - 1) * (m == 2 ? 0.8 : 1.15), in.world, in.uv);
+        n = bend(ng, (s.rg * 2 - 1) * (m == 2 ? 0.8 : part.size.w > 0.5 ? 1.7 : 1.15), in.world, in.uv);
     } else if (m == 4) { base = float3(color.sample(julesCloth, (in.uv - 0.5) * part.size.x + 0.5).rgb); rough = 0.05; coat = 1; }
     if (dot(ng, v) < 0 && m != 4) { n = -n; ng = -ng; }
     float nv = max(saturate(dot(n, v)), 0.06), wet = 0, soak = 0.35 + 0.65 * q.info.y;
@@ -162,6 +169,9 @@ fragment half4 julesFragment(JulesIn in [[stage_in]], bool front [[front_facing]
         wet = max(smoothstep(0.66, 0.40, rough), 0.45) * soak * (inside ? 0 : 1);                                       // nothing on it stays dry in this rain; the runs are wetter still
         float w = julesBeads(q2, q.info.x, max(wide.x, wide.y), wet, q.info.y, tilt);
         base *= mix(1.0, 0.62, wet) * mix(1.0, 0.86, w); rough = mix(rough, 0.50, wet * 0.5); coat = max(w, wet * smoothstep(0.60, 0.34, float(shape.sample(julesCloth, in.uv).b)) * 0.40); sheen = 0.12 * (1 - wet);
+        if (part.size.w > 0.5) {          // a jacket of cloth: the shoulders dark with rain, single drops on it, no wax to shine
+            base /= mix(1.0, 0.62, wet) * mix(1.0, 0.86, w); wet = smoothstep(0.60, 0.30, rough) * soak; rough = mix(max(rough, 0.66), 0.56, wet); w *= 0.8; base *= mix(1.0, 0.60, wet) * mix(1.0, 0.88, w); coat = w; sheen = 0.22 * (1 - wet);
+        }
         if (inside) { base = float3(0.022, 0.021, 0.013); open *= 0.6; coat = 0; rough = 0.85; n = ng; }
     } else if (m == 1) { wet = smoothstep(0.68, 0.42, rough) * soak; base *= mix(1.0, 0.8, wet); rough = max(rough, 0.62); sheen = 0.35; if (inside) base *= 0.5; }
     else if (m == 3) { wet = 0.5 * soak; base *= 1 - 0.35 * wet; coat = 0.25 * wet; }
@@ -170,6 +180,7 @@ fragment half4 julesFragment(JulesIn in [[stage_in]], bool front [[front_facing]
     // broad light
     float3 soft = m == 2 ? normalize(mix(n, ng, 0.7)) : n, e = julesAir(in.world, n, u, air, q.at.z);
     if (m == 2) { float3 g = julesAir(in.world, soft, u, air, q.at.z); e = float3(g.r, mix(g.g, e.g, 0.5), mix(g.b, e.b, 0.8)); }
+    float under = 0; if (q.hood[1].w < 0) { under = julesUnder(in.world, float3(0, 0, 1), q); e *= 1 - under * (0.30 + 0.35 * n.z); }          // what the umbrella keeps from the sky
     e *= open; if (m == 2) e *= 0.72 * mix(0.62, 1.0, open);        // the lamps are added to it below: light from one side is what gives a face its shape, and pale skin would go to white in the even light alone
     bool car = q.pixel.z > 0.5; float in_ = car ? julesCabin(in.world, n, q) : 1; e *= in_;
     if (m == 4) e *= 0.55;                                                      // an eye lies in the shade of its lids
@@ -180,7 +191,7 @@ fragment half4 julesFragment(JulesIn in [[stage_in]], bool front [[front_facing]
         float4 L = q.lamp[i]; float3 l = L.xyz - in.world; float r2 = dot(l, l);
         if (r2 > 900) continue;
         l /= sqrt(r2);
-        float3 h = normalize(l + v), E = julesLamp(L.w) * smoothstep(900.0, 500.0, r2) / (r2 + 1.0); float see = saturate(open * 1.7) * (i == 0 ? lit : 1.0); if (car) E *= julesRoof(l) * min(1.0, in_ * 2.2);
+        float3 h = normalize(l + v), E = julesLamp(L.w) * smoothstep(900.0, 500.0, r2) / (r2 + 1.0); float see = saturate(open * 1.7) * (i == 0 ? lit : 1.0); E *= 1 - 0.93 * julesUnder(in.world, l, q); if (car) E *= julesRoof(l) * min(1.0, in_ * 2.2);
         float nl = saturate(dot(n, l)), fr = pow(1 - saturate(dot(h, v)), 5.0), rim = pow(1 - nv, 3.0);
         if (m == 2) { float x = dot(soft, l); float3 w = saturate((float3(x) + float3(0.30, 0.13, 0.08)) / float3(1.30, 1.13, 1.08)); side += E * w * w * 0.32 * (i == 0 ? mix(0.12, 1.0, lit) : saturate(open * 1.5)); }          // red light goes round the edge of the shadow, as it does in skin
         else if (i == 0) less = E * saturate(dot(ng, l)) * 0.32 * (1 - lit);

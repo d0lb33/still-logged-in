@@ -587,7 +587,7 @@ final class Glass {
         known += 1
         let d = MTLRenderPassDescriptor()
         d.colorAttachments[0].texture = scene; d.colorAttachments[0].loadAction = .dontCare; d.colorAttachments[0].storeAction = .store
-        let e = c.makeRenderCommandEncoder(descriptor: d)!
+        let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(d, "glass scene"))!
         e.label = "Behind the glass"
         e.setRenderPipelineState(states["scene"]!)
         e.setFragmentTexture(shown, index: 0)
@@ -614,7 +614,7 @@ final class Glass {
         d.colorAttachments[0].texture = w.fine; d.colorAttachments[0].loadAction = w.fresh ? .clear : .load; d.colorAttachments[0].storeAction = .store
         d.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         d.colorAttachments[1].texture = w.look; d.colorAttachments[1].loadAction = .dontCare; d.colorAttachments[1].storeAction = .store
-        let e = c.makeRenderCommandEncoder(descriptor: d)!
+        let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(d, "glass water"))!
         e.label = "Water on glass"
         e.setVertexBytes(&s, length: MemoryLayout<StepU>.stride, index: 0)
         e.setFragmentBytes(&s, length: MemoryLayout<StepU>.stride, index: 0)

@@ -197,13 +197,13 @@ final class CityStreets {
     }
 
     /// The quickest way by car. A driver already facing one way is not sent back without a good reason.
-    func route(from p: SIMD2<Float>, heading: Float? = nil, to q: SIMD2<Float>) -> CityRoute? {
+    func route(from p: SIMD2<Float>, heading: Float? = nil, onward: Bool = false, to q: SIMD2<Float>) -> CityRoute? {
         guard !edges.isEmpty else { return nil }
         let a = snap(p), b = snap(q), ea = edges[a.edge]
         func backwards(_ forward: Bool) -> Float {
             guard let heading else { return 0 }
             let l = stretch(ea, max(0, a.along - 2), min(ea.length, a.along + 2)), d = (l.last! - l.first!) * (forward ? 1 : -1)
-            return simd_dot(d, SIMD2(sin(heading), cos(heading))) < -0.3 ? 16 : 0
+            return simd_dot(d, SIMD2(sin(heading), cos(heading))) < -0.3 ? (onward ? 1e5 : 16) : 0
         }
         // legs: which edge, from where to where. The search goes over stretches with a direction, so nobody is told to turn round at a crossroads.
         var best = (cost: Float.infinity, legs: [(Int, Float, Float)]())
@@ -229,16 +229,55 @@ final class CityStreets {
             }
         }
         guard best.cost < .infinity else { return nil }
+        return lay(best.legs, best.cost, a.at, b.at)
+    }
+    private func lay(_ legs: [(Int, Float, Float)], _ seconds: Float, _ from: SIMD2<Float>, _ to: SIMD2<Float>) -> CityRoute {
         var points: [SIMD2<Float>] = [], turns: [CityRoute.Turn] = [], length: Float = 0, road = "", way = SIMD2<Float>()
-        for (k, s0, s1) in best.legs where abs(s1 - s0) > 0.5 {
+        for (k, s0, s1) in legs where abs(s1 - s0) > 0.5 {
             let e = edges[k], q = stretch(e, s0, s1), first = simd_normalize(q[1] - q[0])
             let bend = atan2(way.x * first.y - way.y * first.x, simd_dot(way, first))         // positive to the left
             if !road.isEmpty, e.road != road || abs(bend) > 0.9 { turns.append(.init(at: length, onto: label[e.road] ?? "", side: bend > 0.45 ? -1 : bend < -0.45 ? 1 : 0)) }
             points += points.isEmpty ? q : Array(q.dropFirst())
             length += abs(s1 - s0); road = e.road; way = simd_normalize(q[q.count - 1] - q[q.count - 2])
         }
-        if points.count < 2 { points = [a.at, b.at + SIMD2(0.01, 0)] }
-        return CityRoute(points: points, turns: turns, seconds: best.cost)
+        if points.count < 2 { points = [from, to + SIMD2(0.01, 0)] }
+        return CityRoute(points: points, turns: turns, seconds: seconds)
+    }
+    /// The long way that nobody would call a detour: on from where the car points, no crossing twice, hardly ever away from the goal and never round a block.
+    /// Among those the longest, for they have things to say; a turning has to be worth 45 m. Not past the places to avoid. The quickest way when there is none.
+    func scenic(from p: SIMD2<Float>, heading: Float, to q: SIMD2<Float>, avoiding: [SIMD2<Float>] = []) -> CityRoute? {
+        guard !edges.isEmpty else { return nil }
+        let a = snap(p), b = snap(q), ea = edges[a.edge], away = SIMD2(sin(heading), cos(heading))
+        let shut = Set(edges.indices.filter { k in k != a.edge && k != b.edge && avoiding.contains { v in edges[k].points.indices.dropFirst().contains { simd_distance(v, Self.nearest(v, edges[k].points[$0 - 1], edges[k].points[$0]).at) < 30 } } })
+        var best: (score: Float, route: CityRoute)?
+        func finish(_ legs: [(Int, Float, Float)]) {
+            let r = lay(legs, legs.reduce(0) { $0 + abs($1.2 - $1.1) / edges[$1.0].speed }, a.at, b.at), score = r.length - 45 * Float(r.turns.filter { $0.side != 0 }.count)
+            guard score > best?.score ?? 0 else { return }
+            var dots: [SIMD2<Float>] = [], s: Float = 0, least = Float.infinity, i = 1
+            while s < r.length { while i < r.points.count - 1, r.along[i] < s { i += 1 }
+                let l = max(0.01, r.along[i] - r.along[i - 1]), o = r.points[i - 1] + (r.points[i] - r.points[i - 1]) * simd_clamp((s - r.along[i - 1]) / l, 0, 1), h = simd_distance(o, b.at)
+                least = min(least, h); if h > least + 80 { return }; dots.append(o); s += 20 }
+            for m in dots.indices { for n in dots.indices where n >= m + 10 && simd_distance(dots[m], dots[n]) < 8 * Float(n - m) { return } }        // so far driven, and hardly got anywhere
+            best = (score, r)
+        }
+        var legs: [(Int, Float, Float)] = [], seen: [Int] = [], tries = 0
+        func go(_ n: Int, _ last: Int, _ near: Float) {
+            let near = min(near, simd_distance(at[n], b.at)); tries += 1; guard tries < 20000, seen.count < 14 else { return }
+            seen.append(n); defer { seen.removeLast() }
+            for k in out[n] where k != last && !shut.contains(k) {
+                let f = edges[k], on = f.a == n, m = on ? f.b : f.a
+                if k == b.edge { legs.append((k, on ? 0 : f.length, b.along)); finish(legs); legs.removeLast(); continue }
+                guard !seen.contains(m), simd_distance(at[m], b.at) < near + 80 else { continue }
+                legs.append((k, on ? 0 : f.length, on ? f.length : 0)); go(m, k, near); legs.removeLast()
+            }
+        }
+        for on in [true, false] {
+            let l = stretch(ea, max(0, a.along - 2), min(ea.length, a.along + 2)), d = simd_normalize(l.last! - l.first!) * (on ? 1 : -1)
+            guard simd_dot(d, away) > -0.2 else { continue }
+            if a.edge == b.edge, on == (b.along >= a.along) { return route(from: p, heading: heading, to: q) }
+            legs = [(a.edge, a.along, on ? ea.length : 0)]; go(on ? ea.b : ea.a, a.edge, simd_distance(a.at, b.at))
+        }
+        return best?.route ?? route(from: p, heading: heading, to: q)
     }
     /// A way that passes these places first, one after the other, without turning round at any of them.
     func route(from p: SIMD2<Float>, heading: Float? = nil, by via: [SIMD2<Float>], to q: SIMD2<Float>) -> CityRoute? {
@@ -270,7 +309,13 @@ final class CityGuide {
     var miles = true
     /// On foot nobody is told to turn round, and the way is worked out without minding which way you look.
     var driving = false
-    private var next = 0.0, told = -100.0, lost = 0
+    private var next = 0.0, told = -100.0, lost = 0, sent = 0.0
+    /// The long way with the view, and what it must not pass. Left once, it goes on from there.
+    private var scenic = false, avoiding: [SIMD2<Float>] = []
+    /// The pin stays when it is reached: whoever set it takes it away.
+    var stays = false
+    /// The marked way has been left, and not for another one that goes there too.
+    var wrong: Bool { strayed > 0 || lost > 0 || about }
     /// Places still to be passed on the way. Whoever leaves it once is led back to it; whoever leaves it again wants to go their own way, and gets the short one.
     private(set) var by: [SIMD2<Float>] = []
     private var strayed = 0
@@ -278,11 +323,17 @@ final class CityGuide {
     init(_ s: CityStreets) { streets = s }
 
     func head(for place: CityPlace?, from p: SIMD2<Float>, heading: Float, by via: [SIMD2<Float>] = [], now: Double = CACurrentMediaTime()) {
-        destination = place; by = via; strayed = 0
+        destination = place; by = via; strayed = 0; scenic = false; stays = false
+        plan(p, heading, now)
+    }
+    /// The same, by the way that shows something of the city.
+    func show(_ place: CityPlace, from p: SIMD2<Float>, heading: Float, avoiding: [SIMD2<Float>], now: Double = CACurrentMediaTime()) {
+        destination = place; by = []; strayed = 0; scenic = true; stays = true; self.avoiding = avoiding
         plan(p, heading, now)
     }
     private func plan(_ p: SIMD2<Float>, _ heading: Float, _ now: Double) {
         let place = destination
+        if let place, scenic { route = streets.scenic(from: p, heading: heading, to: place.at, avoiding: avoiding); done = 0; lost = 0; told = now; next = 0; about = false; return }
         route = place.flatMap { by.isEmpty ? streets.route(from: p, heading: driving ? heading : nil, to: $0.at) : streets.route(from: p, heading: driving ? heading : nil, by: by, to: $0.at) }
         done = 0; lost = 0; told = now; next = 0; about = false
         if place == nil { hint = ""; side = 0 }
@@ -292,7 +343,7 @@ final class CityGuide {
         next = now + 0.25
         road = streets.road(at: p, keeping: road) ?? ""
         guard let d = destination, let r = route else { return }
-        if simd_distance(p, d.at) < 17 { hint = ""; side = 0; destination = nil; route = nil; onArrive?(d); return }
+        if !stays, simd_distance(p, d.at) < 17 { hint = ""; side = 0; destination = nil; route = nil; onArrive?(d); return }
         while let v = by.first, simd_distance(p, v) < 22 { by.removeFirst() }
         let here = r.place(p, after: done, within: by.isEmpty && strayed == 0 ? .infinity : 90)
         lost = here.off > 26 ? lost + 1 : 0
@@ -302,12 +353,18 @@ final class CityGuide {
         let i = max(1, r.along.firstIndex { $0 > done + 1 } ?? r.points.count - 1), way = simd_normalize(r.points[i] - r.points[i - 1])
         // Only a road user needs telling, and only when they have plainly gone the wrong way.
         about = driving && left > 25 && simd_dot(way, SIMD2(sin(heading), cos(heading))) < (about ? -0.3 : -0.75)
+        if about, now - sent > 4 {                                                    // is there not a good way on from here? Then that is the way
+            sent = now
+            if let on = scenic ? streets.scenic(from: p, heading: heading, to: d.at, avoiding: avoiding) : streets.route(from: p, heading: heading, onward: true, to: d.at), on.points.count > 1, on.length < left + 450 {
+                let f = simd_normalize(on.points[1] - on.points[0]); if simd_dot(f, SIMD2(sin(heading), cos(heading))) > -0.2 { route = on; done = 0; about = false; hint = ""; side = 0; return }
+            }
+        }
         if about { hint = "Turn round when you can"; side = 0; return }
-        if let t = r.turns.first(where: { $0.at > done + 4 }) {
+        if let t = r.turns.first(where: { $0.at > done + 2 }) {
             let gap = t.at - done
             // Said when it matters, and just after you asked. Otherwise the road is yours.
             if gap < 130 || now - told < 7 {
-                hint = t.onto + (gap > 22 ? ", " + CityWords.distance(gap, miles: miles) : ", now")
+                hint = t.onto + (gap > 10 ? ", " + CityWords.distance(gap, miles: miles) : ", now")
                 side = t.side == 0 ? 2 : t.side
             } else { hint = ""; side = 0 }
         } else if left < 130 || now - told < 7 {

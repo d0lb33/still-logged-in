@@ -205,6 +205,13 @@ extension Tour {
             }
             exit(bad.isEmpty ? 0 : 1)
         }
+        func steerOut(_ r: Roam, _ c: CityPlay) { c.hud.drive.pose(steer: 0, throttle: r.car.speed < 6 ? 0.6 : 0.1) }
+        if kind == "people" {                                                       // from outside, picture after picture: who is to be seen in the car
+            let hud = c.hud, end = clock + 12; while !r.outside { r.look() }; await pass(2); var n = 0
+            while clock < end { c.hud.guide.head(for: .named("lookout"), from: c.position, heading: c.heading); steerOut(r, c); await tick(); n += 1
+                if n % 6 == 0 { await photo(String(format: "p%04d", n), CityScreen(stage: stage, game: g, city: c, story: true)) } }
+            _ = hud; exit(0)
+        }
         if kind == "spots" {                                                        // where to stop on the hill, to see the city: from the seat, ahead and to the left
             for (n, p, y) in [("north kerb, west", SIMD2<Float>(-94, 387.3), Float(-1.6)), ("south kerb, west", SIMD2(-88, 380.6), -1.6), ("south kerb, east", SIMD2(-88, 380.6), 1.54), ("on the platform, south", SIMD2(-86, 371), 3.05)] {
                 r.travel(to: p); while r.black > 0.05 { await tick() }; r.car.put(SIMD3(p.x, p.y, r.ground.height(p)), yaw: y, on: r.ground); await pass(1.5)
@@ -230,9 +237,11 @@ extension Tour {
             if r.way == .walking, simd_distance(r.at, foot) > 0.05 { fail("Jules walked on \(simd_distance(r.at, foot)) m behind the pause") }
             if simd_distance(r.car.position, p) > 0.6 { fail("the car went on \(simd_distance(r.car.position, p)) m behind the pause, at \(v) m/s") }
             if s.now - at > 0.1 { fail("the story went on behind the pause") }
-            s.menu = false; await tick()
+            let said = ended.count; s.menu = false; await tick()
+            // A line may come to its own end in the one step that is taken here. It says so itself (.ended); one that is lost does not.
+            let over = ended.count > said && ended.last == line
             if abs(r.car.speed - v) > 1.5 { fail("\(v) m/s before the pause, \(r.car.speed) after it") }
-            if let line, s.speech?.id != line { fail("\(line) was speaking before the pause, \(s.speech?.id ?? "nobody") after it") }
+            if over { print("  (\(line!) came to its end in this very step)") } else if let line, s.speech?.id != line { fail("\(line) was speaking before the pause, \(s.speech?.id ?? "nobody") after it") }
             halts += 1; print(String(format: "%6.1f    * pause at %.1f m/s", clock, v))
         }
         // MARK: the driver
@@ -285,7 +294,7 @@ extension Tour {
             "desk.go": ["s.d.go"], "desk.press": ["j.d.press", "s.d.press"], "speakers": ["s.c.seven", "s.c.spoon", "j.c.knew", "s.c.mic", "s.c.time", "j.c.police", "s.c.no", "j.c.who", "s.c.three", "j.c.mom", "s.c.first"],
             "messages": ["j.b.play", "s.b.play1", "s.b.play2", "j.b.fair", "s.b.play3"], "fall": ["s.p912", "s.p912b", "j.p912", "s.p912c"], "fall.desk": ["s.d.play"], "back": ["s.p913", "s.p913b"], "voicemail": ["vm", "s.a.play"]]
         let firsts: [Slice.Statement: String] = [.message: "s.a", .right: "s.b", .happy: "s.c", .desk: "s.d"]
-        var asked: Set<Slice.Statement> = [], pressed = false
+        var asked: Set<Slice.Statement> = [], shownTo: Set<Slice.Statement> = []
         let end = clock + 1500; var waited = 0.0, leftOnce = false
         while s.s.beat == .drive, clock < end {
             steer()
@@ -296,10 +305,10 @@ extension Tour {
                     if play || dice.roll(0, 1) < 0.35 {
                         s.choose(.play); await pass(0.4)
                         let e = play && q == .happy ? Slice.Exhibit.speakers : s.exhibits.randomElement(using: &dice) ?? .voicemail
-                        if s.showing, s.exhibits.contains(e) { chose = true; s.show(e); wanted += paths[e == .fall && q == .desk ? "fall.desk" : e.rawValue]!; print(line + "plays him \(e.rawValue) to \(q.rawValue)") }
+                        if s.showing, s.exhibits.contains(e) { chose = true; shownTo.insert(q); s.show(e); wanted += paths[e == .fall && q == .desk ? "fall.desk" : e.rawValue]!; print(line + "plays him \(e.rawValue) to \(q.rawValue)") }
                     } else {
-                        let press = dice.roll(0, 1) < 0.5; chose = true; s.choose(press ? .press : .go); print(line + (press ? "presses, " : "lets it go, ") + q.rawValue)
-                        wanted += paths["\(q.rawValue).\(press && !(q == .happy && pressed) ? "press" : "go")"]!; if press, q == .happy { pressed = true }
+                        let press = s.presses && dice.roll(0, 1) < 0.5; chose = true; s.choose(press ? .press : .go); print(line + (press ? "presses, " : "lets it go, ") + q.rawValue)
+                        if press || q == .happy || !shownTo.contains(q) { wanted += paths["\(q.rawValue).\(press ? "press" : "go")"]! }
                     }
                     answerAt = nil
                 }
@@ -313,7 +322,7 @@ extension Tour {
                 print(String(format: "%6.1f    * the phone comes up, he is %.1f m away, was beyond 34 m %.1f s ago, Jules went %.1f m after him since", clock, d, clock - distantAt, after))
                 if clock - distantAt > 3 || after > 2 { fail("the phone came up too early: he is \(d) m away") }
             }
-            if !paused2, kind != "early", r.way == .driving, r.seated, r.car.speed > 6, let h = s.speech, clock > 12 { paused2 = true; _ = h; await halt() }
+            if !paused2, kind != "early", r.way == .driving, r.seated, r.car.speed > 6, let h = s.speech, UserDefaults.standard.object(forKey: "toEnd") == nil ? clock > 12 : (h.line.spoken - (s.now - h.began)) * 30 < UserDefaults.standard.double(forKey: "toEnd") { paused2 = true; _ = h; await halt() }
             if all, clock > nextOdd {                                              // the map, the pause, the horn, the view
                 nextOdd = clock + dice.roll(10, 30)
                 switch Int(dice.roll(0, 4)) {

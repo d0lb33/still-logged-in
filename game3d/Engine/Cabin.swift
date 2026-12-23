@@ -263,7 +263,7 @@ final class Cabin {
             p.colorAttachments[0].texture = ms; p.colorAttachments[0].resolveTexture = sheet; p.colorAttachments[0].resolveSlice = i
             p.colorAttachments[0].loadAction = .clear; p.colorAttachments[0].clearColor = MTLClearColor(red: 0.002, green: 0.003, blue: 0.006, alpha: 1); p.colorAttachments[0].storeAction = .multisampleResolve
             p.depthAttachment.texture = depth; p.depthAttachment.loadAction = .clear; p.depthAttachment.clearDepth = 0; p.depthAttachment.storeAction = .dontCare
-            guard let e = c.makeRenderCommandEncoder(descriptor: p) else { return }
+            guard let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(p, "car mirror")) else { return }
             e.label = "Car mirror"
             looking = true
             var flag: UInt32 = 0

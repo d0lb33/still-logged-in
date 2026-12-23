@@ -99,6 +99,7 @@ struct Live: View {
         if !parts.isEmpty { fill(n); if !all { inked = CACurrentMediaTime() } }
         let took = CACurrentMediaTime() - began
         if all { dear = dear == 0 ? took : dear * 0.7 + took * 0.3 } else { cheap = cheap == 0 ? took : cheap * 0.8 + took * 0.2 }
+        Meter.event(all ? "phone page" : "phone part", since: began)
         cost += took; times += 1; Self.note?(all, took, laid - began, inked - laid, scale)
         return true
     }

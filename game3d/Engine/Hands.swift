@@ -509,7 +509,7 @@ final class HandModel {
         for p in pictures { p.want(quality.detail) }
         let b = u[turn], v = live[turn]
         for (i, r) in ready.enumerated() { (b.contents() + i * MemoryLayout<HandU>.stride).storeBytes(of: r.0, as: HandU.self) }
-        let e = c.makeComputeCommandEncoder()!; e.label = "Hands"
+        let e = c.makeComputeCommandEncoder(descriptor: Meter.compute("hands"))!; e.label = "Hands"
         for (k, s) in [move, face].enumerated() {
             if k == 1 { e.memoryBarrier(scope: .buffers) }
             e.setComputePipelineState(s); e.setBuffer(data, offset: file.arrays["base"]!.at, index: 0); e.setBuffer(data, offset: file.arrays["fix"]!.at, index: 1); e.setBuffer(data, offset: file.arrays["left"]!.at, index: 2)
@@ -549,7 +549,7 @@ final class HandModel {
         }
         light = l
         let s = MTLRenderPassDescriptor(); s.depthAttachment.texture = shade; s.depthAttachment.loadAction = .clear; s.depthAttachment.clearDepth = 1; s.depthAttachment.storeAction = .store
-        let q = c.makeRenderCommandEncoder(descriptor: s)!; q.label = "Hands' shadow"
+        let q = c.makeRenderCommandEncoder(descriptor: Meter.mark(s, "hands shade"))!; q.label = "Hands' shadow"
         if !near.isEmpty {
             q.setDepthStencilState(below); q.setDepthBias(0.5, slopeScale: 1.5, clamp: 0.01)
             q.setRenderPipelineState(draw["handShade"]!); skins(q, coarse: !quality.fine)

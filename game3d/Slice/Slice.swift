@@ -27,6 +27,9 @@ struct Spoken: Decodable {
     struct Saved: Codable {
         var beat = Beat.car, battery = 6, calls = 0, rang = false, declined = false, crossed = false, dark = false, unlocked = false
         var heard: Set<String> = [], done: Set<Statement> = [], said: Set<String> = [], caught = false, gone = false, rode = false, t = 0.0
+        var called: Int?                                         // and when Sam rang it
+        var clock: Int?                                          // minutes past eleven on her phone: it never goes back
+        var up: Bool?                                            // he got out at the lookout: they need not be sent there again
         var down: Bool?                                          // out of the cinema again, with the phone
     }
     enum Screen: Equatable { case none, jules, maya }
@@ -55,6 +58,7 @@ struct Spoken: Decodable {
     @Published private(set) var incoming = false               // Sam is ringing
     @Published private(set) var picked = false                 // and has been answered
     @Published private(set) var choices = false
+    @Published private(set) var presses = true                 // he can still be pressed on this one
     @Published private(set) var standing: Subtitle?           // what he said last. It stays said until it is answered.
     @Published var showing = false                             // the list of things to play him
     @Published private(set) var t = 0.0
@@ -104,6 +108,7 @@ struct Spoken: Decodable {
         try? JSONEncoder().encode(s).write(to: file, options: .atomic)
     }
     func set(_ change: (inout Saved) -> Void) { change(&s); keep() }
+    func keep(clock: Int) { s.clock = clock; if incoming, s.called == nil { s.called = clock } }
 
     // MARK: the clock
 
@@ -674,7 +679,9 @@ struct Spoken: Decodable {
     /// How far it can be dragged yet.
     var reach: Double { s.beat == .booth ? 1000 : s.beat == .lookout || s.beat == .after ? maya.length : 0 }
     var tapeOpen: Bool { reach > 0 }
-    func seek(_ to: Double) { let was = playing; ear?.pause(); playing = false; dragging = was || dragging; t = max(0, min(to, reach)); racing = false }
+    func seek(_ to: Double) { let was = playing; ear?.pause(); playing = false; dragging = was || dragging; t = max(0, min(to, s.beat == .lookout ? maya.ring - 5 : reach)); racing = false; passed() }
+    /// On the last evening what has been gone past counts as heard: nobody is sent back for it. The ring at the end is always heard.
+    private func passed() { if s.beat == .lookout, !s.heard.contains("chair"), let c = Self.places.last, t > c.1.lowerBound + 1 { set { $0.heard.insert("chair") } } }
     private var dragging = false, racing = false, listened = 0.0
     func dropped() { if dragging { dragging = false; toggle() } }
     func toggle() {
@@ -692,6 +699,7 @@ struct Spoken: Decodable {
         if racing { t = min(maya.ring - 9, t + dt * 90); if t >= maya.ring - 9.01 { racing = false; ear?.play(from: t) } }
         else if game.settings.sound, let e = ear { t = max(t, min(e.now, maya.length)) } else { t = min(maya.length, t + dt) }
         for (n, r, need) in Self.places where r.contains(t) && !s.heard.contains(n) { along[n, default: 0] += dt; if along[n]! > need { set { $0.heard.insert(n) } } }
+        if t > 5827 { passed() }
         if t >= reach - 0.05, reach < maya.length { playing = false; ear?.pause() }
         if s.beat == .lookout, s.heard.contains("chair"), t > 5822, !racing, t < maya.ring - 12 { listened += dt; if listened > 26 { racing = true; ear?.pause() } }
     }
@@ -746,13 +754,13 @@ struct Spoken: Decodable {
                 }
                 // On its side, or with a wall or a wreck against the door: nobody could get in. A moment in the dark, and it stands free at the kerb.
                 shutOff = r.boardable || sam.state == .gettingIn || sam.state == .seated ? 0 : shutOff + 0.1
-                if shutOff > 3 { log?("  ! the car was put where one can get in"); shutOff = 0; black = true; try await wait(0.9); r.right(); black = false }
+                if shutOff > 3 { log?("  ! the car was put where one can get in"); shutOff = 0; black = true; try await wait(0.9); r.right(); r.onMoved?(Self.moved); black = false }
                 // He cannot get there, through a wreck or a wall: nobody waits for ever. A moment in the dark, and he sits.
                 let q = r.car.matrix * SIMD4<Float>(-1.25, 0.1, 0, 1), left = simd_distance(sam.at, SIMD2(q.x, q.y)), here = r.seated || simd_distance(r.at, SIMD2(r.car.position.x, r.car.position.y)) < 6
                 if left < nearest - 0.3 || !here || sam.state != .toCar { nearest = sam.state == .toCar && here ? left : .infinity; idle = 0 } else { idle += 0.1 }
                 if sam.state == .toCar, idle > 7 || sat.map({ now - $0 > 30 }) == true {
                     if r.seated { stuck = true; break }
-                    log?("  ! he finds no way to his door"); idle = 0; nearest = .infinity; black = true; try await wait(0.9); r.right(); black = false
+                    log?("  ! he finds no way to his door"); idle = 0; nearest = .infinity; black = true; try await wait(0.9); r.right(); r.onMoved?(Self.moved); black = false
                 }
                 try await wait(0.1)
             }
@@ -780,6 +788,7 @@ struct Spoken: Decodable {
     var aboard: Bool { inside && (s.beat != .drive || roam.map { $0.black < 0.5 } ?? false) }
     /// The same, and it may be dark for a moment: enough to go on talking.
     var inside: Bool { guard s.beat == .drive else { return true }; guard let r = roam, r.samSits else { return false }; return r.seated }
+    private static let hospital = SIMD2<Float>(-143, 165)
     static let scenic: [SIMD2<Float>] = [SIMD2(-45, 24), SIMD2(105, 150), SIMD2(140, 105), SIMD2(92, 62), SIMD2(48, 20), SIMD2(100, -15), SIMD2(262, 110), SIMD2(100, 349)]
     private(set) var asked: Statement?
     private func drive() async throws {
@@ -788,8 +797,8 @@ struct Spoken: Decodable {
         set { $0.rode = true }
         try await until { r.black < 0.5 }                // nobody speaks before there is a street to see
         try await wait(0.7); black = false
-        // They have a lot to say: past the clock and Harbor TV, down through the market to the water, along the coast by the funfair, and up the hill from its far side.
-        c.hud.guide.head(for: hill, from: c.position, heading: c.heading, by: s.gone || s.said.contains("s.lookout") && far < 260 ? [] : Self.scenic)
+        // They have things to say, so it is a longer way than need be, but none that a passenger would call one. Not by the hospital.
+        if s.up != true { c.hud.guide.show(hill, from: c.position, heading: c.heading, avoiding: [Self.hospital]) }
         if !s.said.contains("s.lookout"), !s.gone {
             try await wait(1.6)
             if far > 120 { try await exchange { try await once("s.lookout"); try await wait(0.8); try await once("s.anyway") } }
@@ -806,9 +815,11 @@ struct Spoken: Decodable {
         if !s.gone {
             if s.caught {
                 try await until { [self] in atHill && aboard }
-                try await calm(1.5)
+                try await calm(0.8)
                 try await exchange {
-                    advise(nil); try await once("s.parked"); try await wait(4)
+                    // From here the car stands, whatever foot is on whichever pedal, until he has gone.
+                    try await until { [self] in atHill && aboard }; r.held = true; defer { r.held = false }
+                    advise(nil); arrivedThere(); try await once("s.parked"); try await wait(4)
                     try await until { [self] in atHill && aboard }
                     try await lines([("s.walk", 0.5), ("j.walk", 0.6), ("s.walk2", 1.2)])
                     try await leave()
@@ -820,7 +831,8 @@ struct Spoken: Decodable {
                     try await until { [self] in aboard && abs(r.car.speed) < 0.6 }
                     // Said while the car stands, and only then, whatever comes between.
                     only = { [weak self] in guard let self, let r = self.roam else { return true }; let ok = abs(r.car.speed) < 0.6; if !ok, self.hint == nil { self.advise("Pull over.") } else if ok, self.hint == "Pull over." { self.advise(nil) }; return ok }
-                    defer { only = nil }
+                    defer { only = nil; r.held = false }
+                    r.held = true
                     try await lines([("j.early", 0.4), ("s.early2", 0.8)])
                     only = nil; advise(nil)
                     try await leave()
@@ -833,7 +845,7 @@ struct Spoken: Decodable {
             try await until { [self] in s.heard.contains("seven") }
             advise(nil); try await wait(0.8); try await once("j.find7"); try await wait(1); try await once("j.three")
         }
-        if !atHill { advise("Go on up to the lookout."); c.hud.guide.head(for: hill, from: c.position, heading: c.heading); try await until { [self] in atHill } }
+        if s.up == true { arrivedThere() } else if !atHill { advise("Go on up to the lookout."); c.hud.guide.show(hill, from: c.position, heading: c.heading, avoiding: []); try await until { [self] in atHill } }
         set { $0.beat = .lookout }
         run(lookout)
     }
@@ -866,7 +878,7 @@ struct Spoken: Decodable {
         // Against a wall his door does not open.
         let from = now; while !r.farDoorFree, now - from < 25 { if hint != Self.tight { advise(Self.tight) }; try await wait(0.2) }
         if hint == Self.tight { advise(nil); try await until { [self] in inside && abs(r.car.speed) < 0.6 } }
-        parting = true; r.held = true; r.lampGoal = 1
+        parting = true; r.held = true; r.lampGoal = 1; if simd_distance(SIMD2(r.car.position.x, r.car.position.y), hill.at) < 60 { set { $0.up = true } }
         defer { r.held = false }
         guard r.city.jules?.friendly == true, r.farDoorFree else {
             black = true; try await wait(0.9); defer { black = false }
@@ -874,6 +886,7 @@ struct Spoken: Decodable {
             if s.caught { game.play("car_door_close", volume: 0.9); try await wait(1.2); r.lampGoal = 0 } else { r.windowGoal = 0.7 }
             set { $0.gone = true }; return
         }
+        elsewhere = false
         // He turns in his seat, gets out and walks away. Jules looks after him, unless a finger wants to look elsewhere.
         let sam = r.sam
         if sam.state != .seated { sam.sit() }
@@ -899,9 +912,12 @@ struct Spoken: Decodable {
         try await wait(2)
     }
     private static let tight = "His door is blocked. Pull forward a little."
+    private var elsewhere = false
     /// Jules looks after him.
     private func after(_ r: Roam, _ most: Float) {
         guard !r.outside, r.way == .driving, let p = r.samAt else { r.rig.toward = nil; return }
+        // Where the player has put the view it stays, but for one who is looking at him already.
+        if r.rig.placed, r.rig.toward != nil || abs(r.look2.x - 1.2) > 0.75 { elsewhere = true }; if elsewhere { r.rig.toward = nil; return }
         var a = atan2(p.x - r.eye.x, p.y - r.eye.y) - r.car.yaw; a -= 2 * .pi * (a / (2 * .pi)).rounded()
         r.rig.toward = SIMD2(simd_clamp(a, -most, most), -0.05)
     }
@@ -910,8 +926,12 @@ struct Spoken: Decodable {
         guard let r = roam else { return false }
         let p = r.way == .driving ? SIMD2<Float>(r.car.position.x, r.car.position.y) : r.at, d = simd_distance(p, hill.at)
         if r.way == .walking { return d < 38 }
-        return d < 16 && p.y < 378 && abs(r.car.speed) < 1.2 || d < 38 && stood > 14
+        return d < 16 && p.y < 378 && abs(r.car.speed) < 1.2 || d < 42 && stood > 1.2
     }
+    /// Pin and way have done their work only when something up there has begun. By themselves they go out before that.
+    private func arrivedThere() { if let g = stage?.city?.hud.guide, g.destination?.id == hill.id { g.head(for: nil, from: .zero, heading: 0) } }
+    private static let moved = "The car stands where both doors open."
+    private static let further = "A little further. By the wall you see the whole city."
     private static let pull = "Pull in by the wall. The whole city is down there."
     private var spoke = 0.0, blow = -100.0, cried = -100.0, jolt: Double?, cries = 0
 
@@ -921,7 +941,7 @@ struct Spoken: Decodable {
     /// What there is to hold up to him. What he has answered already is not offered again.
     var exhibits: [Exhibit] {
         Exhibit.allCases.filter { switch $0 {
-        case .fall: return asked == .desk || !s.said.contains("s.p912")
+        case .fall: return asked == .desk ? !denied : !s.said.contains("s.p912")
         case .back: return s.heard.contains("back") && !s.said.contains("s.p913")
         case .speakers: return !s.caught
         case .messages: return !s.said.contains("j.b.play")
@@ -941,62 +961,76 @@ struct Spoken: Decodable {
     }
     /// The answers stand there while they can be given: not with nobody in the car to hear them. They come back when Jules does.
     private var away = 0.0, wasHint: String??
+    /// Until the scene up there has begun there is a pin, and a way to it. Whoever stops just short of it is told, and told again.
+    private var short = 0.0
+    private func guide(_ dt: Float) {
+        guard s.beat == .drive, s.rode, s.up != true, !parting, let r = roam, r.way == .driving, r.black < 0.5, let g = stage?.city?.hud.guide else { short = 0; return }
+        if g.destination == nil, s.gone || s.said.contains("s.lookout") { g.show(hill, from: SIMD2(r.car.position.x, r.car.position.y), heading: r.car.yaw, avoiding: [Self.hospital]) }
+        let d = simd_distance(SIMD2(r.car.position.x, r.car.position.y), hill.at), ready = s.done.count == Statement.allCases.count
+        short = d > 41 && d < 140 && abs(r.car.speed) < 0.4 && ready && !exchanging && speech == nil && small == nil && screen == .none ? short + Double(dt) : 0
+        if short > 4 { short = -16; tipped[Self.further] = nil; advise(Self.further) } else if hint == Self.further, d < 41 { advise(nil) }
+    }
     private static let waiting = "Sam is still in the car."
     private func offer(_ dt: Float) {
         let c = asking && reply == nil && inside
         if choices != c { choices = c }
         let q = c && speech == nil && small == nil && !playing && screen != .maya ? said : nil; if standing?.text != q?.text { standing = q }          // not between the lines of something else
         if asking, !c, showing { showing = false }
+        guide(dt)
         guard s.beat == .drive, let r = roam, r.passenger != nil, !parting else { away = 0; wasHint = nil; return }
         if r.way == .driving, !atHill, let h = hint {
             let d = simd_distance(SIMD2(r.car.position.x, r.car.position.y), hill.at)
-            if d < 34, h.hasPrefix("Drive") || h.hasPrefix("Go on up") { advise(Self.pull) } else if d > 60, h == Self.pull { advise("Go on up to the lookout.") }
+            if d < 34, h.hasPrefix("Drive") || h.hasPrefix("Go on up") { advise(Self.pull) } else if d > 60, h == Self.pull { advise(s.gone ? "Go on up to the lookout." : "Drive on to the lookout. Any road will do.") }
         }
         if r.way == .walking { away += Double(dt); if away > 5, wasHint == nil { wasHint = .some(hint); advise(Self.waiting) } }
         else { away = 0; if let h = wasHint { if hint == Self.waiting { advise(h) }; wasHint = nil } }
     }
     private func state(_ st: Statement) async throws {
         let first = ["message": "s.a", "right": "s.b", "happy": "s.c", "desk": "s.d"][st.rawValue]!
-        asked = st; voiced = false; defer { asked = nil }
+        asked = st; voiced = false; denied = false; presses = true; defer { asked = nil }
         if st == .desk { try await lines([("j.d", 0.7), (first, 0.35)]) } else { try await say(first) }
-        var pressed = false
+        var pressed = false, shown = false
+        // Always the same: only "Let it go" ends it. He can be pressed once, and everything there is can be played to him, until then.
         while true {
+            if shown, exhibits.isEmpty { return }
+            presses = !pressed && !shown
             said = Spoken.all[first]?.words.last { !$0.text.isEmpty }.map { .init(who: "Sam", text: $0.text) }          // whatever came between, this is what is being answered
             let (w, e) = try await ask()
             try await wait(0.15)
             switch (st, w) {
+            case (_, .go) where shown && st != .happy: try await wait(0.8); return                 // after what he has just heard nobody says “Me too.”
             case (.message, .go): try await lines([("j.a.go", 1.2), ("s.a.go1", 0.5), ("j.a.wait", 0.5), ("s.a.go2", 1)]); return
-            case (.message, .press): try await lines([("j.a.press", 0.5), ("s.a.press", 1)]); return
+            case (.message, .press): pressed = true; try await lines([("j.a.press", 0.5), ("s.a.press", 1)])
             case (.right, .go): try await lines([("j.b.go", 0.9), ("s.b.go", 0.35)]); return
-            case (.right, .press): try await lines([("j.b.press", 0.5), ("s.b.press", 0.35)]); return
-            case (.happy, .press) where !pressed: pressed = true; try await lines([("j.c.press", 0.6), ("s.c.press", 0.35)])
-            case (.happy, .go), (.happy, .press): try await lines([("j.c.go", 0.9), ("s.c.go", 0.35)]); return
+            case (.right, .press): pressed = true; try await lines([("j.b.press", 0.5), ("s.b.press", 0.35)])
+            case (.happy, .press): pressed = true; try await lines([("j.c.press", 0.6), ("s.c.press", 0.35)])
+            case (.happy, .go): try await lines([("j.c.go", 0.9), ("s.c.go", 0.35)]); return
             case (.desk, .go): try await wait(1.2); try await say("s.d.go"); return
-            case (.desk, .press): try await lines([("j.d.press", 0.7), ("s.d.press", 0.35)]); return
-            case (_, .play): if try await played(e!, st) { return }
+            case (.desk, .press): pressed = true; try await lines([("j.d.press", 0.7), ("s.d.press", 0.35)])
+            case (_, .play): if try await played(e!, st) { return }; shown = true; if s.done.contains(st) { return }
             }
         }
     }
-    /// Something is held up to him. True when nothing more is to be said to what he said: a quarrel about something else does not end in “Me too.”
+    /// Something is held up to him. True when that was the end of it.
     private func played(_ e: Exhibit, _ st: Statement) async throws -> Bool {
         switch e {
         case .voicemail:
-            voiced = true; try await lines([("vm", 0.8), ("s.a.play", 0.35)]); return st == .message
+            voiced = true; try await lines([("vm", 0.8), ("s.a.play", 0.35)]); return false
         case .messages:
             try await lines([("j.b.play", 1.4), ("s.b.play1", 0.8), ("s.b.play2", 0.6), ("j.b.fair", 1.2), ("s.b.play3", 1.6)])
             set { $0.said.insert("j.b.play"); $0.done.insert(.right) }
-            return st != .happy
+            return false
         case .fall:
             try await clip(471, 487)
-            if st == .desk { try await wait(0.6); try await say("s.d.play"); return true }
+            if st == .desk { try await wait(0.6); try await say("s.d.play"); denied = true; return false }
             try await lines([("s.p912", 1.4), ("s.p912b", 0.5), ("j.p912", 0.6), ("s.p912c", 1.2)])
             set { $0.said.insert("s.p912") }
-            return st != .happy
+            return false
         case .back:
             try await clip(539, 553)
             try await say("s.p913", 0.6); try await clip(539, 548); try await say("s.p913b", 1)
             set { $0.said.insert("s.p913") }
-            return st != .happy
+            return false
         case .speakers:
             try await clip(784.5, 794.5)
             broken = true; defer { broken = false }
@@ -1009,7 +1043,7 @@ struct Spoken: Decodable {
     }
     /// He gets out and goes, and there is nothing else to do than to look after him.
     @Published private(set) var watching = false
-    private var broken = false, parting = false, voiced = false
+    private var broken = false, parting = false, voiced = false, denied = false
     /// A piece of the recording, out loud in the car.
     private func clip(_ a: Double, _ b: Double) async throws {
         var at = a
@@ -1026,6 +1060,7 @@ struct Spoken: Decodable {
 
     /// The conversation has a pedal: how he sits, what he puts up with, and what he says about the places going by.
     private var hard: Float = 0, soft: Float = 0, stopped: Float = 0, cruise: Float = 0, nearest = Float.infinity, before: Float = 0, upset = 0, saidStop = false, rolled = false
+    private var lately: Float = 0, trail: Float = 0, rises = false                       // whether what is left has grown over the last seconds
     private var walks: Float = 0, stood: Float = 0
     private func ride(_ dt: Float) {
         if s.beat == .street, let r = roam, r.bystander != nil || r.samAt != nil, let f = r.city.beside, let l = Lips.all { f.take(l.face(talk, now: now), channels: l.channels, toward: r.eye, dt: dt) }      // across the road he talks too
@@ -1056,7 +1091,8 @@ struct Spoken: Decodable {
         if stopped > 7, rolled, !saidStop, far > 90, !r.queuing { saidStop = true; remark("s.stop", then: "s.light") { [weak self] in self?.stopped ?? 0 > 7 && r.lampGoal > 0 }; return }
         if soft > 50, !s.said.contains("s.gentle") { mark("s.gentle"); remark("s.gentle"); return }
         let left = far; nearest = min(nearest, left)
-        if left > nearest + 320, left > 300, v > 6, !s.said.contains("s.away") { mark("s.away"); remark("s.away"); return }
+        lately += dt; if lately > 5 { lately = 0; rises = left > trail + 25; trail = left }
+        if left > nearest + 320, left > 300, v > 6, rises, stage?.city?.hud.guide.wrong == true, !s.said.contains("s.away") { mark("s.away"); remark("s.away"); return }
         // Only what is in the windscreen, and the screen says what it is.
         for (id, at, far, name) in Self.sights where !s.said.contains(id) && seen(at, far, r) { mark(id); note("[\(name)]", 4); remark(id); return }
     }
@@ -1137,10 +1173,10 @@ struct Spoken: Decodable {
         if t < 1000 { t = 1000 }
         screen = .maya; page = .tape
         try await wait(1.4); try await once("j.alone")                                          // the rest of it is what they are looking at
-        advise("Two hours. The rest of it is nearly flat.")
-        try await until { [self] in s.heard.contains("chair") }
+        advise(Self.flat)
+        try await along({ [self] in s.heard.contains("chair") }, "Drag along it. Near the end it is not flat.", "Play it from there.")
         advise(nil)
-        try await until { [self] in t >= maya.ring + 0.55 }
+        try await along({ [self] in t >= maya.ring + 0.55 }, "Let it run. There is something at the very end.", "Let it run. There is something at the very end.")
         // Out, in the middle of the ring.
         ending = true; playing = false; ear?.pause(); screen = .none; black = true
         game.sound?.hush(1)
@@ -1160,6 +1196,21 @@ struct Spoken: Decodable {
         game.sound?.hush(0); game.sound?.music("score_end", fade: 0.1); ending = false; r.own = false; black = false
         advise("The city stays open. Drive anywhere.")
         try await wait(9); advise(nil)
+    }
+
+    private static let flat = "Two hours. The rest of it is nearly flat."
+    /// Until that has been heard. Nothing done for twenty seconds, and the glass says what there is to do; again every half minute.
+    private func along(_ done: @escaping () -> Bool, _ idle: String, _ near: String) async throws {
+        var from = now, at = t
+        while !done() {
+            try await until { [self] in done() || now - from > 20 || playing || screen != .maya || abs(t - at) > 1 }
+            if done() { return }
+            if playing || abs(t - at) > 1 { from = now; at = t; try await wait(0.25); continue }
+            if now - from <= 20 { try await until { [self] in done() || screen == .maya || playing || now - from > 20 } }
+            guard now - from > 20 else { continue }
+            let h = screen != .maya ? "The rest of it is still on her phone." : t > 5760 ? near : idle
+            tipped[h] = nil; advise(h); from = now - 0; at = t; try await wait(10)
+        }
     }
 
     // MARK: what the rooms ask

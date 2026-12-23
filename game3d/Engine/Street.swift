@@ -211,7 +211,7 @@ final class Street {
         d.colorAttachments[0].texture = ripple
         d.colorAttachments[0].loadAction = .dontCare
         d.colorAttachments[0].storeAction = .store
-        let e = c.makeRenderCommandEncoder(descriptor: d)!
+        let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(d, "street rings"))!
         e.label = "Rings"
         e.setRenderPipelineState(ripplePipe)
         e.setFragmentBuffer(frame, offset: 0, index: 1)

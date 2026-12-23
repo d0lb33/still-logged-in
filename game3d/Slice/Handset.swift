@@ -50,7 +50,7 @@ import simd
             h?.glow = V3(0.18, 0.24, 0.33); h?.wet = 0.4; h?.goods = false; r.hands = h
         }
     }
-    func close() { renderer.hands = nil; renderer.phones = nil; renderer.soft.much.x = 0; slice.stage?.city?.hud.drive.onPhone = nil; slice.stage?.city?.hud.hushed = false; jules = nil; maya = nil; pose = .away; spot.quad = []; up = false; parked = false }
+    func close() { renderer.hands = nil; renderer.phones = nil; renderer.soft.much.x = 0; slice.stage?.city?.hud.drive.onPhone = nil; slice.stage?.city?.hud.hushed = false; slice.stage?.city?.hud.told = false; jules = nil; maya = nil; pose = .away; spot.quad = []; up = false; parked = false }
 
     /// What the story wants on somebody's screen, and where. How fast the car goes has no say in it: what Jules has picked up stays in the hand until it is put down.
     private var wanted: (Pose, HeldScreen.Kind) {
@@ -127,12 +127,13 @@ import simd
     var speaking: Bool { slice.speech != nil || slice.exchanging || slice.small != nil }
     private(set) var seven = false, shiver: CGFloat = 0
     private var since: Float = 0, beat: Slice.Beat?, paged = Slice.Page.tape, opened9 = false, wrong = 0, shivers: Float = 0, refused: Float = -9
-    var samRang: String { "11:24 PM" }
+    var samRang: String { String(format: "11:%02d PM", min(59, slice.s.called ?? 24)) }
     /// The hour on the glass. It follows the story, and goes on by itself only as far as the story allows.
     /// No clock ever goes back, and none jumps while it is looked at: what a new part of the evening adds is there before the dash comes into sight.
     private var latest: [HeldScreen.Kind: Int] = [:]
     func minutes(_ k: HeldScreen.Kind) -> Int { let m = max(latest[k] ?? 0, told(k)); latest[k] = m; return m }
     private func told(_ k: HeldScreen.Kind) -> Int {
+        if k == .maya { return 11 * 60 + Int(flow) }
         let s = slice.s, on = Int((clock - since) / 60), h = 11 * 60
         if k == .jules { return s.beat == .car ? h + (s.declined ? 9 : s.rang ? 8 : 7) : h + 12 + min(on, 7) }
         switch s.beat { case .car, .marlow, .booth: return h + 21 + (s.beat == .booth && slice.incoming ? 3 : 0); case .street: return slice.roam?.way == .driving ? h + 39 : h + 34 + min(on, 4); case .drive: return h + 39 + min(on, 12); default: return h + 52 + min(on, 7) }
@@ -167,7 +168,23 @@ import simd
         if seven, s.small == nil { seven = false; stale() }
         if s.tries > wrong, !sill { shivers = 0.45 }; wrong = s.tries
         if shivers > 0 { shivers = max(0, shivers - dt); shiver = CGFloat(sin(shivers * 42) * shivers * 18); stale() }
+        run(dt)
         let t = minutes(kind); if t != told { told = t; stale() }
+    }
+    /// Her clock, in minutes past eleven. It runs like any other; a part of the evening sets how early and how late it can be, and it never jumps while it is looked at.
+    private lazy var flow: Float = max(Float(slice.s.clock ?? 0), span.lowerBound)
+    private var span: ClosedRange<Float> {
+        switch slice.s.beat {
+        case .car, .marlow, .booth: return slice.incoming ? 24.0...33.9 : 21.0...33.9
+        case .street: return 25.0...40.9
+        case .drive: return 27.0...52.9
+        default: return 35.0...59.9
+        }
+    }
+    private func run(_ dt: Float) {
+        let r = span
+        if flow < r.lowerBound { flow = min(r.lowerBound, flow + (pose == .hand ? dt / 5 : 60)) } else if flow < r.upperBound { flow = min(r.upperBound, flow + dt / 60) }
+        if Int(flow) != slice.s.clock || slice.incoming && slice.s.called == nil { slice.keep(clock: Int(flow)) }
     }
     private var told = 0, seen0: [CGPoint]?
     /// Somebody is ringing. The tests may pretend it, where the story has no call.
@@ -292,6 +309,7 @@ import simd
         guard let hud = slice.stage?.city?.hud else { return }
         let d = hud.drive, q = seat, over = atWheel && pose == .hand && !rolling && q.mid.x - q.long * 0.25 < box.width * 0.54            // standing, the large phone lies where the way is told; nobody needs telling then
         if hud.hushed != over { hud.hushed = over }
+        d.full = atWheel && pose == .hand; hud.told = slice.tip != nil
         let on = atWheel && !slice.black && slice.canPhone && !ringing
         if on != (d.onPhone != nil) { d.onPhone = on ? { [weak self] in guard let me = self else { return }; me.slice.screen != .none || me.slice.showing ? me.lower() : me.slice.phone() } : nil }
     }
@@ -403,7 +421,7 @@ import simd
     var kept: [CGRect] {
         let w = box.width, h = box.height; var all = slice.stage?.city?.hud.drive.taken ?? []
         all.append(CGRect(x: w - edge.trailing - 68, y: edge.top + 10, width: 50, height: 50))
-        if all.count > 5 { let c = all[4]; all.append(CGRect(x: w - max(edge.trailing, 16) - (w > h ? 2 : 0) - 50, y: c.midY - 87, width: 50, height: 50)) }
+        if all.count > 5, let p = slice.stage?.city?.hud.drive.ownButton { all.append(p) }
         all.append(CGRect(x: 0, y: 0, width: max(edge.leading, 16) + 120, height: edge.top + 134))
         if w < h, rolling { all.append(CGRect(x: 0, y: 0, width: w, height: edge.top + 128)) }; return all
     }

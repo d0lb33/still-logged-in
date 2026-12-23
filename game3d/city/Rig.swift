@@ -22,6 +22,11 @@ final class Rig {
     var reach: Float = 6.2, height: Float = 1.85, aim: Float = 1.0
 
     private(set) var look = V2()
+    /// The player has turned the view, and nothing has brought it back since.
+    private(set) var placed = false
+    /// What the driver asks of the car, 0 to 1: enough of it, and the view comes back to the road.
+    var busy: Float = 0
+    private var urge: Float = 0
     private var looked: Float = 9          // the finger's part: yaw, pitch; seconds since it let go
     private var arm: Float = 0, armSpeed: Float = 0, back: Float = 0, backing: Float = 0, turned = false, stay = false
     private var long: Float = 6.2, short: Float = 1, lift: Float = 0, sink = V2(), lead: Float = 0, wide: Float = 0
@@ -39,22 +44,22 @@ final class Rig {
     func drag(_ by: V2) {
         look.x = Self.wrap(look.x + by.x)
         look.y = simd_clamp(look.y + by.y, -0.6, 0.7)
-        looked = 0
+        looked = 0; placed = true; urge = 0
     }
     /// A blow, in m/s of change (Car.onImpact, onLanding).
     func kick(_ strength: Float) { jolt = min(1, max(jolt * exp(-joltAge * 7), strength / 6)); joltAge = 0 }
     /// Cut to where it belongs, without swinging there.
-    func reset() { fresh = true }
+    func reset() { fresh = true; placed = false; urge = 0; look = V2() }
 
     func step(_ dt: Float, _ car: Car, on ground: Ground) {
         guard dt > 0 else { return }
         let d = min(dt, 0.1)
         time += d; joltAge += d; looked += d
-        // The view comes back by itself, a while after the finger has gone. From behind the car it is needed for driving, so sooner there.
         if held { looked = 0 }
-        let wait: Float = view == .chase && abs(car.speed) > 2 ? 1.6 : 4
-        if let t = toward { if looked > 1.2 { look += (t - look) * min(1, d * (steady ? 1.2 : 2.0)) } }
-        else if looked > wait { look *= exp(-d * 3.2 * min(1, looked - wait)) }
+        // As long as the car stands it stays where it was put, and on the move until there is steering to do or a foot goes down hard. Then slowly.
+        if held || abs(car.speed) < 1.5 { urge = 0 } else if looked > 1.2 { urge = busy > 0.5 ? min(1, urge + d * 1.6) : urge > 0.99 ? 1 : max(0, urge - d * 0.5) }
+        if let t = toward { if looked > 1.2 { look += (t - look) * min(1, d * (steady ? 1.2 : 2.0)) }; placed = false }
+        else if !placed || urge > 0.99 { look *= exp(-d * 1.3); if simd_length(look) < 0.03 { placed = false } }
         switch view {
         case .chase: chase(d, car, ground)
         case .cabin: inside(d, car, seat, 1)

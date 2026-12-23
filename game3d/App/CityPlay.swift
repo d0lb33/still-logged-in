@@ -11,6 +11,8 @@ import simd
     @Published private(set) var onFoot = false
     @Published private(set) var found: CityPlace?            // just reached for the first time
     @Published private(set) var visited: Set<String>
+    @Published private(set) var note: String?                // the car was moved: said while it is dark, and a little longer
+    private var noteLeft: Float = 0
     private var foundLeft: Float = 0, saveIn: Float = 5, quiet = false
     private let bump: (Float) -> Void
     var held = false                                         // the story's own pause menu is up
@@ -25,6 +27,7 @@ import simd
         roam.begin(Self.saved)
         visited = roam.visited
         roam.onBump = onBump
+        roam.onMoved = { [weak self] in self?.note = $0; self?.noteLeft = 4 }
         hud.onMap = { [weak self] in self?.map = true }
         hud.onGetIn = { [weak self] in self?.roam.getIn() }
         hud.drive.onGetOut = { [weak self] in self?.roam.getOut() }
@@ -50,13 +53,14 @@ import simd
         hud.drive.lookSpeed = settings.look
         hud.drive.invert = settings.invert
         hud.mode = roam.way == .driving ? .driving : .walking
-        hud.nearCar = roam.nearCar
+        hud.nearCar = roam.nearCar; hud.reversing = roam.way == .driving && roam.car.reversing
         hud.car = roam.way == .walking ? SIMD2(roam.car.position.x, roam.car.position.y) : nil
         let w = hud.tick(dt, position: position, heading: heading, speed: roam.car.speed)
         roam.hands = .init(steer: w.steer, throttle: w.throttle, brake: w.brake, handbrake: w.handbrake, walk: thumbs.walk, look: roam.way == .driving ? w.look : thumbs.look, holding: w.holding)
         roam.update(dt)
         if onFoot != (roam.way == .walking) { onFoot = roam.way == .walking }
         if door != roam.atTheMarlow { door = roam.atTheMarlow }
+        if noteLeft > 0 { noteLeft -= dt; if noteLeft <= 0 { note = nil } }
         if foundLeft > 0 { foundLeft -= dt; if foundLeft <= 0 { found = nil } }
         saveIn -= dt
         guard saveIn < 0 else { return }
@@ -118,6 +122,7 @@ struct CityScreen: View {
                 .frame(maxWidth: 420).padding(.horizontal, 24).padding(.top, box.size.width > min(800, box.size.height * 1.7) ? 18 : 150)   // on a squarer screen it goes under the map, clear of the way ahead
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).allowsHitTesting(false)
             }.allowsHitTesting(false).transition(.opacity) }
+            if let n = city.note { Text(n).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream).multilineTextAlignment(.center).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 10).frame(maxWidth: 260).allowsHitTesting(false).transition(.opacity) }
             if city.door, !stage.doorway.walkable(Entrance.all[0]), stage.slice?.s.beat != .street, stage.slice?.s.beat != .drive, stage.slice?.s.beat != .lookout, stage.slice.map({ $0.s.declined || $0.s.beat == .after }) ?? true {
                 Button { stage.enterMarlow() } label: {
                     Text("Go inside").font(.system(.title3, weight: .semibold)).foregroundStyle(Ink.black).padding(.horizontal, 30).frame(minHeight: 54).background(Ink.cream, in: Capsule())
@@ -126,6 +131,7 @@ struct CityScreen: View {
             }
         }
         .animation(.easeInOut(duration: still ? 0 : 0.5), value: city.found)
+        .animation(.easeInOut(duration: still ? 0 : 0.4), value: city.note)
         .animation(.easeInOut(duration: 0.25), value: city.door)
         .fullScreenCover(isPresented: $city.map) {
             CityMap(streets: city.streets, position: city.position, heading: city.heading, visited: city.visited, destination: city.hud.guide.destination,

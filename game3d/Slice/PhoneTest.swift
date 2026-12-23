@@ -25,9 +25,9 @@ import simd
         Slice.forget()
         guard scene != "car" else { return }
         var s = Slice.Saved(); s.rang = true; s.declined = true; s.crossed = true; s.dark = true
-        s.beat = ["booth": .booth, "ring": .booth, "drive": .drive, "seven": .drive, "lookout": .lookout][scene] ?? .car; s.unlocked = scene != "booth"
+        s.beat = ["booth": .booth, "ring": .booth, "drive": .drive, "seven": .drive, "lookout": .lookout, "swipe": .drive, "buttons": .drive][scene] ?? .car; s.unlocked = scene != "booth"
         if scene == "ring" { s.heard = ["fall", "back"]; s.t = 700; s.said = ["j.slip"] }
-        if ["drive", "seven", "lookout"].contains(scene) { s.heard = ["fall", "back", "speakers"]; s.t = 990 }
+        if ["drive", "seven", "lookout", "swipe", "buttons"].contains(scene) { s.heard = ["fall", "back", "speakers"]; s.t = 990 }
         if scene == "drive" { s.said = ["s.lookout", "s.anyway", "s.quiet"] }
         if scene == "seven" { s.gone = true; s.done = [.message, .right, .happy, .desk]; s.said = ["s.lookout", "s.anyway", "s.quiet"] }
         try? FileManager.default.createDirectory(at: Slice.file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -324,6 +324,21 @@ import simd
             await stop(); did(3); await nap(3); await view(.cabin); await tap("Play it to him", word("Play it to him")) { s.showing }; _ = await wait("the pieces") { h.up }
             await press("piece messages") { !s.showing && !s.choices }; did(3); await nap(1); check("it goes back when a piece is played", h.pose != .hand); did(4); await key(); _ = await wait("up, after a piece") { h.up }; await nap(0.5); check("their messages show their messages", sh.layer == "deep messages"); await picture("7 their messages")
             await home(); await press("app phone") { sh.layer == "list phone" }; await press("tab voicemail") { sh.tab == "voicemail" }; _ = await wait("nobody speaks", 40) { !h.speaking }; did(30); await press("greeting") { h.speaking }; await press("greeting") { sh.no > 0 }; await picture("8 voicemail")
+        case "swipe":                                                               // the phone in the hand, and a finger beside it turns the head to Sam: it stays there
+            guard await wait("he sits there", 90, { s.s.beat == .drive && r?.passenger != nil && r?.seated == true && !s.black }), let c = r else { return }
+            await nap(2.5); await view(.cabin); await stop(); did(4); await key(); _ = await wait("her phone") { h.up }; await nap(1)
+            for k in 0..<3 where c.rig.look.x < 0.7 {
+                let a = CGPoint(x: 0.05, y: 0.42), b = CGPoint(x: 0.27, y: 0.42), was = c.rig.look.x
+                did(2); mouse(1, a); for i in 1...12 { await nap(0.02); mouse(6, CGPoint(x: a.x + (b.x - a.x) * CGFloat(i) / 12, y: a.y)) }; mouse(2, b); await nap(0.3); print("  swipe \(k + 1): the head from \(was) to \(c.rig.look.x)")
+            }
+            check("a swipe turns the head to Sam with the phone up", h.up && c.rig.look.x > 0.7); let x = c.rig.look.x; await picture("s phone up, looking at Sam")
+            await nap(12); print("  after 12 s: \(c.rig.look.x), phone up \(h.up)"); check("and it stays there", abs(c.rig.look.x - x) < 0.05); await picture("s 12 s later")
+        case "buttons":                                                             // where everything lies on the glass while driving, standing, being asked, and with the phone up
+            guard await wait("he sits there", 90, { s.s.beat == .drive && r?.passenger != nil && r?.seated == true && !s.black }), let c = r else { return }
+            throttle = 0.5; _ = await wait("a hint", 25) { s.tip != nil }; await nap(0.4); await picture("b1 driving")
+            await stop(); stage.city?.hud.drive.parked = true; await nap(1); await picture("b2 standing, brake on"); stage.city?.hud.drive.parked = false
+            did(4); await key(); _ = await wait("her phone") { h.up }; await nap(1); await picture("b3 phone up"); did(4); await key(); throttle = 0.35
+            _ = await wait("answers", 90) { s.choices }; await nap(0.5); await picture("b4 answers"); c.look(); await nap(1.5); await picture("b5 from outside"); throttle = 0
         case "seven":
             guard await wait("her phone comes up", 90, { h.up && h.kind == .maya }) else { return }; await nap(1); did(); watching = true; await picture("1 home")
             await press("app recorder") { sh.layer == "list recorder" || sh.layer == "deep recorder" }; if sh.layer == "deep recorder" { await press("back") { sh.layer == "list recorder" } }

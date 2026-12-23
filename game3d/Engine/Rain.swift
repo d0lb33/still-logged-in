@@ -189,7 +189,7 @@ final class Rain {
             d.depthAttachment.loadAction = load
             d.depthAttachment.clearDepth = 0
             d.depthAttachment.storeAction = .store
-            let e = c.makeRenderCommandEncoder(descriptor: d)!
+            let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(d, fixed ? "rain lid" : "rain lid moving"))!
             e.label = fixed ? "Lid" : "Lid, moving"
             e.setDepthStencilState(write)
             e.setDepthClipMode(.clamp)
@@ -228,7 +228,7 @@ final class Rain {
         if who != nil { slot = (slot + throwers.count) % Self.thrown }
         gather(city, eye, ahead, now, wind)
 
-        let e = c.makeComputeCommandEncoder()!
+        let e = c.makeComputeCommandEncoder(descriptor: Meter.compute("rain"))!
         e.label = "Rain"
         for (i, t) in [hill, edge, roof, renew ? still : lid, under, water, pond].enumerated() { e.setTexture(t, index: i) }
         let unit = MTLSize(width: 8, height: 8, depth: 1)
@@ -268,7 +268,7 @@ final class Rain {
             d.colorAttachments[0].loadAction = .clear
             d.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             d.colorAttachments[0].storeAction = .store
-            let e = c.makeRenderCommandEncoder(descriptor: d)!
+            let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(d, "rain rings"))!
             e.label = "Rings"
             var w = w
             e.setRenderPipelineState(draws["ring"]!)

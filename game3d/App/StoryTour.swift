@@ -32,7 +32,7 @@ extension Tour {
         g.settings.sound = false
         var clock = 0.0, said = ""
         s.log = { print(String(format: "%6.1f %@", clock, $0)) }
-        if let kind = UserDefaults.standard.string(forKey: "driveTest") { await runDrive(kind, s, g) }
+        if let kind = UserDefaults.standard.string(forKey: "driveTest") { if kind.hasPrefix("f.") { await runFault(kind, s, g) }; await runDrive(kind, s, g) }
         func tick(_ t: Thumbs = Thumbs()) async {
             let dt: Float = 1 / 30
             stage.advance(dt, t); clock += Double(dt)
