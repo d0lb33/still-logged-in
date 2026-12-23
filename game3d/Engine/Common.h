@@ -82,6 +82,7 @@ static inline float torchLight(float3 p, constant Frame &f, depth2d<float> shado
     float lit = 0, z = q.z - 0.0006 - 0.0012 / s.w;
     const float2 taps[5] = {{0, 0}, {1.3, 0.5}, {-0.5, 1.3}, {-1.3, -0.5}, {0.5, -1.3}};
     for (int i = 0; i < 5; i++) lit += shadow.sample_compare(shade, uv + taps[i] / 1024.0, z);
-    return f.torchAt.w * cone * lit * 0.2 / (r2 + 1.6);
+    float t = f.torchAt.w * cone * lit * 0.2 / (r2 + 1.6);
+    return t / (1 + 1.3 * t);            // close to a wall or a sheet of paper it eases off, as an eye would, so that white things keep their drawing; from two metres on it is as it was
 }
 constant float3 TORCH = float3(1.02, 0.92, 0.74);

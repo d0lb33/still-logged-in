@@ -75,6 +75,7 @@ final class City {
     var standing: (thing: String, chest: float4x4)?
     var stands: Bool { standing.map { s in cast.contains { $0.body.thing == s.thing } } ?? false }
     var beside: FaceModel?, seat = V3(-0.36, 0.19, 1.18)
+    private var afoot = false, company = false, bowed = false
     private let loader = DispatchQueue(label: "city.blocks", qos: .userInitiated)
     private var arrived: [(String, Room?)] = []
     private let lock = NSLock()
@@ -375,7 +376,7 @@ final class City {
                 if best.count < 3 || k < best[2].2 { best.append((s.0, s.1, k)); best.sort { $0.2 < $1.2 }; if best.count > 3 { best.removeLast() } }
             }
             guard let one = best.first else { continue }
-            var q = ThingU(paint: body.paint.map { V4($0, 1) } ?? .zero, level: V4(body.lamps, body.brake, body.blink, body.rain), probe: V4(Float(one.1), 0, 0, body.inner))
+            var q = ThingU(paint: body.paint.map { V4($0, 1) } ?? .zero, level: V4(body.lamps, body.brake, body.blink, body.thing == standing?.thing ? -1 : body.rain), probe: V4(Float(one.1), 0, 0, body.inner))
             var two = one
             if best.count > 1 {
                 two = best[1]
@@ -409,7 +410,7 @@ final class City {
         crowd = []
         for (k, who) in people.enumerated() {
             for level in 0...2 {
-            let list: [FolkU] = folk.filter { $0.figure < Jules.figure && $0.figure % people.count == k && Self.level(simd_distance($0.at, eye), 1) == level && simd_distance_squared($0.at, eye) < 85 * 85 }.map { w in
+            let list: [FolkU] = folk.filter { $0.figure < Jules.friend && $0.figure % people.count == k && Self.level(simd_distance($0.at, eye), 1) == level && simd_distance_squared($0.at, eye) < 85 * 85 }.map { w in
                 let l = close.enumerated().map { ($0.offset, simd_distance_squared($0.element.xyz, w.at)) }.sorted { $0.1 < $1.1 }
                 var near = SIMD4<UInt32>(repeating: 15)
                 for i in 0..<min(4, l.count) { near[i] = UInt32(l[i].0) }
@@ -452,7 +453,18 @@ final class City {
                 walkers(r, e, less: 1)
             }
         }
-        if standing == nil, let beside, let q = cast.first(where: { $0.body.wiper != nil }) {
+        // Sam on his own feet: his own head on the shoulders that Jules.swift draws. Never in the car at the same time
+        afoot = folk.contains { $0.figure == Jules.friend }; company = false
+        if afoot, let beside, let j = jules, let s = j.friend(eye, reach: 9) {
+            let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)), q = cast.first
+            let spot = spots.min { simd_distance_squared($0.2, s.stand.columns.3.xyz) < simd_distance_squared($1.2, s.stand.columns.3.xyz) }
+            if let p = q.map({ ($0.a, Int($0.u.probe.x), $0.b, Int($0.u.probe.y), $0.u.probe.z) }) ?? spot.map({ ($0.0, $0.1, $0.0, $0.1, Float(0)) }) {
+                beside.bow(s.chest, s.skull); bowed = true; beside.high = true
+                beside.street(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, at: s.stand, chest: s.chest, posts: posts, air: (air, u.air), ground: ground, probes: p, others: cast.map { ($0.body.m, $0.body.lamps) })
+                j.bare = true; company = true
+            }
+        } else if bowed, !afoot { bowed = false; beside?.high = false; if standing == nil { beside?.straighten() } }
+        if standing == nil, !afoot, let beside, let q = cast.first(where: { $0.body.wiper != nil }) {
             let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height))
             beside.ride(r, c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, car: q.room, at: q.body.m, seat: seat, posts: posts, air: (air, u.air), ground: ground,
                         probes: (q.a, Int(q.u.probe.x), q.b, Int(q.u.probe.y), q.u.probe.z), inner: q.u.probe.w, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) })
@@ -461,6 +473,7 @@ final class City {
             let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)), others = cast.filter { $0.body.thing != s.thing }.map { ($0.body.m, $0.body.lamps) }
             beside.street(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, at: q.body.m, chest: s.chest, posts: posts, air: (air, u.air), ground: ground,
                           probes: (q.a, Int(q.u.probe.x), q.b, Int(q.u.probe.y), q.u.probe.z), others: others)
+            r.guest?.shaded = beside.calm * 0.8
             r.guest?.street(posts: posts, air: (air, u.air), ground: ground, others: others)
         }
         if let h = r.hands { let q = cast.first { $0.body.wiper != nil }; h.street(posts: posts, air: (air, u.air), ground: ground, car: inCar ? q.map { ($0.room, $0.body.m) } : nil, inner: q?.u.probe.w ?? 0, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) }) }
@@ -476,7 +489,7 @@ final class City {
     static var whole = false                 // and all of it at its heaviest
 
     func shadows(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ f: Frame) {
-        for t in tiles.values { r.geometry(t, e, f.torchProj, eye: f.torchAt.xyz, thin: 0.7) { [.solid, .cut].contains($0.look) } }
+        for t in tiles.values { r.geometry(t, e, f.torchProj, eye: f.torchAt.xyz, thin: 0.7) { $0.look == .solid } }      // grass, twigs and wire are cards with holes in them: here they would throw the shadow of the whole card
         for q in cast where q.body.casts { e.setRenderPipelineState(q.body.bent == nil ? r.states["shadow"]! : states["bent-shadow"]!); r.geometry(q.room, e, f.torchProj, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look == .solid } }
         e.setRenderPipelineState(states["folk-shadow"]!)
         walkers(r, e, less: 1)
@@ -527,7 +540,7 @@ final class City {
             e.setRenderPipelineState(states[bent + "glow" + tag]!)
             r.geometry(q.room, e, m, paint: true, level: q.level(mirrored), base: q.body.m, pose: q.pose) { $0.look == .glow }
         }
-        if !mirrored, let beside, standing != nil ? stands : cast.contains(where: { $0.body.wiper != nil }) { beside.solids(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
+        if !mirrored, let beside, afoot ? company : standing != nil ? stands : cast.contains(where: { $0.body.wiper != nil }) { beside.solids(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
         let near = order.compactMap { n, _ in tiles[n] }
         if !crowd.isEmpty, var a = near.first?.uniforms {
             var flag: UInt32 = mirrored ? 1 : 0
@@ -628,7 +641,7 @@ final class City {
             e.setRenderPipelineState(states[q.body.bent == nil ? "pane" : "bent-pane"]!)
             r.geometry(q.room, e, f.viewProj, paint: true, level: q.level(false), base: q.body.m, pose: q.pose) { $0.look == .glass }
         }
-        if let beside, standing != nil ? stands : cast.contains(where: { $0.body.wiper != nil }) { beside.clear(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
+        if let beside, afoot ? company : standing != nil ? stands : cast.contains(where: { $0.body.wiper != nil }) { beside.clear(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
         if !inCar { rain() }
     }
 }

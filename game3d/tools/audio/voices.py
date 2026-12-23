@@ -1,6 +1,7 @@
-"""Records every line in Slice/lines.py and puts each voice in its place.   python3 tools/audio/voices.py [again ID...] [mix]
-Takes: build/voice/takes (kept; only new or changed phrases are recorded). Clean lines: build/voice/clean/ID.wav
-The game's: audio/voice/ID.m4a and Slice/voices.json (words with their times, and how the mouth moves).
+"""Records the script in Slice/lines.py and puts each voice in its place.   python3 tools/audio/voices.py [again RUN...] [mix]
+A scene is performed in one go, and the game's lines are cut out of it in the silences between them (acting/). Only runs that are new or changed are recorded. `again` takes the names of runs ("road 1").
+build/voice/runs: every take, which one was chosen, what was heard. build/voice/clean/ID.wav: a line alone. tools/audio/cuts.json: from which run each line comes, and where it was cut.
+The game's: audio/voice/ID.m4a (the voice), ID_air.m4a (the room around it), Slice/voices.json (words with their times, and how the mouth moves).
 The studio's address is in build/voice/server. Voices are original, made for this game with Fish Audio Drama 3 (credit: "Built with Fish Audio")."""
 import concurrent.futures as cf, difflib, hashlib, json, re, runpy, subprocess, sys, urllib.request
 from pathlib import Path
@@ -11,6 +12,8 @@ sys.path[:0] = [str(HERE), str(G.parent / "tools/audio")]
 import synth as S
 S.SR = SR = 48000
 LINES = runpy.run_path(str(G / "Slice/lines.py"))["L"]
+# Who speaks with which voice of the studio. The first Sam and the first Jules are still there: never delete or overwrite a voice.
+VOICE = dict(Sam="Sam Bell", Jules="Jules audition f2")
 db = lambda x: 10 ** (x / 20)
 plain = lambda s: re.sub(r"\s+", " ", re.sub(r"\[.*?\]|<[^>]*>", "", s)).strip()
 
@@ -25,13 +28,13 @@ def write(p, x, *codec):
 
 
 # ---------------------------------------------------------------- the booth
-def key(who, text): return hashlib.sha1(f"{who}|{text}".encode()).hexdigest()[:14]
+def key(who, text): return hashlib.sha1(f"{VOICE.get(who, who)}|{text}".encode()).hexdigest()[:14]
 
 
 def record(who, text, n):
     p = TAKES / f"{key(who, text)}_{n}.wav"
     if not p.exists():
-        q = urllib.request.Request((W / "server").read_text().strip() + "/api/v1/speech", json.dumps(dict(text=text, voice=who)).encode(), {"Content-Type": "application/json"})
+        q = urllib.request.Request((W / "server").read_text().strip() + "/api/v1/speech", json.dumps(dict(text=text, voice=VOICE.get(who, who))).encode(), {"Content-Type": "application/json"})
         with urllib.request.urlopen(q, timeout=300) as f: p.write_bytes(f.read())
     return p
 
@@ -71,22 +74,6 @@ def judge(path, text, d):
     e = 20 * np.log10(envelope(x)); quiet = e < np.percentile(e, 95) - 32; run = best = 0
     for q in quiet: run = run + 1 if q else 0; best = max(best, run)
     return c + max(0, best * 0.01 - 0.55) * 2 + (1 if np.abs(x).max() > 0.995 else 0), sec, got
-
-
-def choose(first=3, most=8):
-    todo = {key(w, t): (w, t) for w, _, p in LINES.values() for t in p if isinstance(t, str)}; score = {k: {} for k in todo}
-    for n in range(0, most):
-        need = [k for k, v in score.items() if n < first or min(v.values(), default=(9,))[0] > 0.35]
-        if not need: break
-        with cf.ThreadPoolExecutor(2) as ex: paths = list(ex.map(lambda k: record(*todo[k], n), need))
-        ears = heard(paths)
-        for k, p in zip(need, paths): score[k][p] = judge(p, todo[k][1], ears.get(str(p)))
-        print(f"take {n + 1}: {len(need)} phrases", flush=True)
-    best = {}
-    for k, v in score.items():
-        p = min(v, key=lambda q: v[q][0]); best[k] = p
-        if v[p][0] > 0.6: print(f"  weak {v[p][0]:.1f}  {todo[k][0]}: “{plain(todo[k][1])}”  heard “{v[p][2]}” {v[p][1]:.1f}s")
-    return best
 
 
 # ---------------------------------------------------------------- where the voice is
@@ -152,30 +139,12 @@ def mouth(x):
     k = np.array([0.25, 0.5, 0.25]); e = np.convolve(e, k, "same"); o = np.convolve(o, k, "same") * (e > 0.08); return [[round(float(a), 2), round(float(b), 2)] for a, b in zip(e, o)]
 
 
-def mix():
-    best = choose(); book = {}
-    for name, (who, where, parts) in LINES.items():
-        t, bits, words = 0.0, [], []
-        for p in parts:
-            if not isinstance(p, str): t += p; continue
-            x = trim(load(best[key(who, p)])); d = " ".join(re.findall(r"\[.*?\]", p)); x = level(x, -20 - (5 if re.search(QUIET, d) else 0) + (3 if "shout" in d else 0)); bits.append((t, x))
-            if plain(p): words.append(dict(text=plain(p), at=round(t, 2), to=round(t + len(x) / SR, 2)))
-            t += len(x) / SR
-        y = np.zeros(int(t * SR) + 480, np.float32)
-        for a, x in bits: i = int(a * SR); y[i:i + len(x)] += x[:len(y) - i]
-        write(CLEAN / f"{name}.wav", y, "-c:a", "pcm_f32le")
-        z = level(place(y, where), LOUD[where]); m = np.abs(z).max(); z = z * min(1, 0.93 / m)
-        write(OUT / f"{name}.m4a", z, "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart")
-        lead = 0.12 if where == "radio" else 0
-        for w in words: w["at"] = round(w["at"] + lead, 2); w["to"] = round(w["to"] + lead, 2)
-        book[name] = dict(who=who, where=where, seconds=round(len(z) / SR, 2), spoken=round(t + lead, 2), words=words, mouth=[v for p in mouth(y) for v in p] if who == "Sam" else [])
-    (G / "Slice/voices.json").write_text(json.dumps(book, ensure_ascii=False, separators=(",", ":"))); print(len(book), "lines,", round(sum(b["spoken"] for b in book.values())), "seconds of speech")
-
-
 if __name__ == "__main__":
-    TAKES.mkdir(parents=True, exist_ok=True)
-    if len(sys.argv) > 2 and sys.argv[1] == "again":
-        for i in sys.argv[2:]:
-            for p in LINES[i][2]:
-                if isinstance(p, str): [q.unlink() for q in TAKES.glob(key(LINES[i][0], p) + "_*.wav")]
-    mix()
+    sys.path.insert(0, str(HERE / "acting")); sys.modules["voices"] = sys.modules["__main__"]; import perform, harvest, mix, check
+    a = sys.argv[1:]
+    if "recogniser" not in a: sys.exit("Talks between two people: tools/audio/talk.py. This one records one person's runs and picks takes with Apple's speech recogniser, which the owner has asked us not to use. If he agrees: add the word `recogniser`.")
+    a.remove("recogniser")
+    if a[:1] == ["again"]: [harvest.best(n, more=2) for n in a[1:]]
+    elif a[:1] != ["mix"]: [harvest.best(n) for n in perform.RUNS if n not in perform.book or not perform.same(n)]
+    mix.main()
+    if a[:1] != ["mix"]: check.main()

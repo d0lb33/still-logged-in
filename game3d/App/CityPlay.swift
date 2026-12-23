@@ -13,7 +13,8 @@ import simd
     @Published private(set) var visited: Set<String>
     private var foundLeft: Float = 0, saveIn: Float = 5, quiet = false
     private let bump: (Float) -> Void
-    var paused: Bool { map || menu }
+    var held = false                                         // the story's own pause menu is up
+    var paused: Bool { map || menu || held }
 
     init(roam: Roam, renderer: Renderer, onBump: @escaping (Float) -> Void) {
         self.roam = roam
@@ -43,7 +44,7 @@ import simd
     var heading: Float { roam.way == .driving ? roam.car.yaw : roam.yaw }
 
     func update(_ dt: Float, _ thumbs: Thumbs, _ settings: Settings) {
-        if paused != quiet { quiet = paused; roam.sound?.hush(quiet ? 0.75 : 0); if quiet { roam.horn = false; keep() } }
+        if paused != quiet { quiet = paused; roam.sound?.hush(quiet ? 0.75 : 0); if quiet { roam.horn = false; roam.quietCars(); keep() } }
         guard !paused else { return }
         roam.options = .init(steady: settings.steady, look: settings.look, bright: settings.bright)
         hud.drive.lookSpeed = settings.look
@@ -52,8 +53,7 @@ import simd
         hud.nearCar = roam.nearCar
         hud.car = roam.way == .walking ? SIMD2(roam.car.position.x, roam.car.position.y) : nil
         let w = hud.tick(dt, position: position, heading: heading, speed: roam.car.speed)
-        hud.drive.fixedView = roam.own
-        roam.hands = .init(steer: w.steer, throttle: w.throttle, brake: w.brake, handbrake: w.handbrake, walk: thumbs.walk, look: roam.way == .driving ? w.look : thumbs.look)
+        roam.hands = .init(steer: w.steer, throttle: w.throttle, brake: w.brake, handbrake: w.handbrake, walk: thumbs.walk, look: roam.way == .driving ? w.look : thumbs.look, holding: w.holding)
         roam.update(dt)
         if onFoot != (roam.way == .walking) { onFoot = roam.way == .walking }
         if door != roam.atTheMarlow { door = roam.atTheMarlow }

@@ -22,9 +22,10 @@ import simd
     /// The story as it stands when that part begins, in a file of its own.
     private static func prepare(_ from: String?) {
         Slice.forget()
-        guard let from, let b = Slice.Beat(rawValue: from == "ring" ? "booth" : from), b != .car else { return }
-        var s = Slice.Saved(); s.beat = b; s.rang = true; s.declined = true; s.crossed = true; s.dark = true; s.unlocked = b != .marlow && b != .booth || from == "ring"
-        if from == "ring" { s.heard = ["fall", "back"]; s.t = 700; s.said = ["j.slip"] }
+        guard let from, let b = Slice.Beat(rawValue: from == "ring" || from == "keys" || from == "aside" ? "booth" : from == "lobby" ? "marlow" : from == "settings" ? "drive" : from), b != .car else { return }
+        var s = Slice.Saved(); s.beat = b; s.down = true; s.rang = true; s.declined = true; s.crossed = true; s.dark = true; s.unlocked = b != .marlow && b != .booth || from == "ring" || from == "keys" || from == "aside"
+        if from == "lobby" { s.dark = false; s.battery = 5 }
+        if from == "ring" || from == "aside" { s.heard = ["fall", "back"]; s.t = 700; s.said = ["j.slip"] }
         if b != .marlow, b != .booth { s.heard = ["fall", "back", "speakers"]; s.t = 990 }
         try? FileManager.default.createDirectory(at: Slice.file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(s).write(to: Slice.file)
@@ -50,6 +51,7 @@ import simd
         if let v = stage.lens?.window, !(v.gestureRecognizers ?? []).contains(where: { $0 is Ear4 }) { let e = Ear4(); e.cancelsTouchesInView = false; v.addGestureRecognizer(e) }
         print("window", stage.lens?.bounds.size ?? .zero, "asked", z)
     }
+    private static var over: UIWindow?                                                // on the Mac a sheet has a window of its own: the finger goes there
     private static var finger: UITouch?, view: UIView?, told = false, asked = false
     private static func call<T>(_ o: NSObject, _ name: String, as t: T.Type) -> (T, Selector)? { let q = NSSelectorFromString(name); guard o.responds(to: q) else { print("    no", name); return nil }; return (unsafeBitCast(o.method(for: q), to: t), q) }
     private typealias Flag = @convention(c) (NSObject, Selector, Bool) -> Void
@@ -70,7 +72,7 @@ import simd
     }
     /// type 1 down, 2 up, 6 dragged. at: 0...1 of the picture from the upper left. UIKit gets a touch at that point; the window's own hit test says on what.
     private static func mouse(_ type: UInt, _ at: CGPoint) {
-        guard let w = stage.lens?.window else { return }
+        guard let w = over ?? stage.lens?.window else { return }
         let p = CGPoint(x: at.x * w.bounds.width, y: at.y * w.bounds.height), a = UIApplication.shared
         if type == 1 { view = w.hitTest(p, with: nil); finger = UITouch(); if !UserDefaults.standard.bool(forKey: "look") { print("    under it:", h.spot.quad.map { String(format: "%.0f,%.0f", $0.x * size.width, $0.y * size.height) }, "finger", h.finger as Any) } } else if !UserDefaults.standard.bool(forKey: "look") { print("    the page's finger:", h.finger as Any) }
         guard let t = finger, let v = view else { print("    nothing under that point"); return }
@@ -112,6 +114,7 @@ import simd
         let seen = Date().addingTimeInterval(4); while Date() < seen { if let p = at(), p.x > 0.01, p.x < 0.99, p.y > 0.01, p.y < 0.985 { break }; await nap(0.03) }
         guard let p = at() else { print("  FAILED \(what): not in the picture"); bad += 1; return }
         let inside = p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1
+        if UserDefaults.standard.string(forKey: "playBeat") == "keys" { asked = false }
         mouse(1, p); await nap(0.03); let q0 = h.spot.quad.first, f0 = h.finger; await nap(0.06); let q1 = h.spot.quad.first; if h.up { print("      glass moved", q0.flatMap { a in q1.map { String(format: "%.1f, %.1f", ($0.x - a.x) * size.width, ($0.y - a.y) * size.height) } } ?? "-", "finger", f0 as Any) }; mouse(2, p)
         let end = Date().addingTimeInterval(within); while !then(), Date() < end { await nap(0.02) }
         let ok = then(); ok ? (good += 1) : (bad += 1)
@@ -129,11 +132,19 @@ import simd
     private static func key(_ d: String) -> CGPoint? { let i = Int(d) ?? 0, k = d == "⌫" ? 11 : i == 0 ? 10 : i - 1; return on(86 + CGFloat(k % 3 - 1) * 55, 58 + 19 + 9 + 12 + 8 + 9 - 3 + 24 + CGFloat(k / 3) * 57) }
     private static let key0: CGFloat = 58 + 19 + 9 + 12 + 8 + 9 - 3 + 24 + 3 * 57
     /// The world drawn afresh, with the buttons as they are over it: a window's own picture may keep an old frame of the world.
+    /// What happens when the app goes away and comes back, asked for on purpose.
+    static func aside(_ n: String, _ s: Slice, _ on: () -> Bool) async {
+        let t = s.t, now = s.now, was = on(), opened = stage.stepAside(), again = stage.stepAside(); await nap(2)
+        let moved = abs(s.t - t) > 0.3 || s.now - now > 0.2, quiet = !s.playing; s.menu = false; await nap(1.5)
+        let good = opened && !again && !moved && quiet && on() == was && s.now > now + 0.5
+        print(" ", good ? "landed" : "FAILED", "aside with", n, "opened", opened, "twice", again, "went on behind it", moved, "before", was, "after", on(), "from", t, "to", s.t)
+    }
     private static func picture(_ n: String) async {
-        guard let v = stage.lens?.window, let lens = stage.lens, let shot = stage.shot, let g = stage.game else { return }
+        guard let v = stage.lens?.window, let lens = stage.lens, let g = stage.game else { return }
         let r = g.renderer, w = Int(v.bounds.width * 2), h = Int(v.bounds.height * 2), d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
         d.usage = [.renderTarget, .shaderRead, .shaderWrite]; d.storageMode = .shared
         while r.slots.wait(timeout: .now()) != .success { await nap(0.004) }
+        guard let shot = stage.shot else { r.slots.signal(); return }                // only now: while it waited the car drove on, and an older eye would sit in the back seat
         let t = r.device.makeTexture(descriptor: d)!, c = r.queue.makeCommandBuffer()!; var e = Effort(); e.scale = 1; r.draw(shot, effort: e, to: t, commands: c) { _ in }; c.commit()
         await withCheckedContinuation { q in DispatchQueue.global().async { c.waitUntilCompleted(); q.resume() } }
         var bytes = [UInt8](repeating: 0, count: w * h * 4); t.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
@@ -191,6 +202,55 @@ import simd
             r.stand(p + d * 2.4, facing: atan2(-d.x, -d.y) - 0.30); await nap(2.5); await picture("him")
             s.phone(); guard await wait("her phone", 8, { h.up }) else { return }; await nap(1.8); await picture("him and the phone"); print("  both:", r.renderer.guest != nil, r.renderer.hands != nil)
             let w = h.wide; await press("Put the phone down", w ? wide(-101, 62) : on(145, 19)) { s.screen == .none }; await nap(1); await picture("him, put away")
+        case "keys":                                                                      // the buttons on the glass, before and after the pause, and after a finger that lay there when the sheet came
+            guard await wait("the booth", 90, { s.inRooms && !s.black && !stage.game!.hud.loading }) else { return }
+            await nap(2); let e = stage.lens!.window!.safeAreaInsets
+            func corner(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x / size.width, y: y / size.height) }
+            let pause = corner(size.width - e.right - 43, e.top + 35), torch = corner(e.left + 43, size.height - e.bottom - 35), phone = corner(size.width - e.right - 43, size.height - e.bottom - 35)
+            func all(_ n: String) async {
+                print(" ", n, "key window", stage.lens!.window!.isKeyWindow, "sheet", stage.lens!.window!.rootViewController?.presentedViewController != nil)
+                await picture("keys \(n)"); let on = stage.game!.hud.torch; if s.hasTorch { await press("torch \(n)", torch) { stage.game!.hud.torch != on } }
+                if s.canPhone { await press("phone \(n)", phone, within: 3) { s.screen == .maya || h.up }; await nap(2); h.lower(); _ = await wait("down", 8, { !h.up && s.screen == .none }); await nap(1) }
+            }
+            await press("phone, the very first touch", phone, within: 3) { s.screen == .maya || h.up }; await nap(2); h.lower(); _ = await wait("down", 8, { !h.up && s.screen == .none }); await nap(1)
+            await all("at first")
+            for k in 1...3 {
+                await press("pause \(k)", pause, within: 3) { s.menu }; await nap(1.5); s.menu = false; await nap(k == 3 ? 0.2 : 1.6); await all("after pause \(k)")
+            }
+            mouse(1, CGPoint(x: 0.25, y: 0.6)); await nap(0.2); s.menu = true; await nap(1.5); s.menu = false; await nap(1.5); mouse(2, CGPoint(x: 0.25, y: 0.6)); await nap(0.3); await all("after a finger that lay there")
+        case "aside":                                                                     // the phone is taken away for a moment: with the recording playing
+            guard await wait("the booth", 90, { s.inRooms && !s.black && !stage.game!.hud.loading }) else { return }
+            let g = stage.game!; g.begin(at: "upstairs", spot: "booth"); await nap(3); g.touch(thing: "upstairs/booth.phone"); guard await wait("her phone", 15, { s.screen == .maya && s.tapeOpen }) else { return }; s.seek(700); if !s.playing { s.toggle() }; await nap(1.5)
+            await aside("recording", s) { s.playing }
+            s.seek(784); if !s.playing { s.toggle() }; guard await wait("somebody rings", 40, { s.incoming }) else { return }; await nap(1); await aside("ringing", s) { s.incoming }; s.answer(); _ = await wait("answered", 20, { !s.incoming })
+        case "settings":                                                                  // at speed: pause, Settings, a switch in there, and on
+            guard await wait("the drive", 120, { stage.city != nil && !s.black && s.s.beat == .drive && stage.city!.roam.seated }), let c = stage.city else { return }
+            let r = c.roam, d = c.hud.drive; r.start(); await nap(2); d.pose(steer: 0, throttle: 0.6)
+            guard await wait("speed", 25, { r.car.speed > 9 }) else { return }; _ = await wait("somebody speaks", 25, { s.speech != nil })
+            let e = stage.lens!.window!.safeAreaInsets, line = s.speech?.id
+            func views(_ fits: (UIView) -> Bool) -> [UIView] {
+                func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
+                var top = stage.lens!.window!.rootViewController!; while let n = top.presentedViewController { top = n }
+                return all(top.view).filter { fits($0) && $0.window != nil && !$0.isHidden && $0.bounds.height > 20 }.sorted { $0.convert(CGPoint.zero, to: nil).y < $1.convert(CGPoint.zero, to: nil).y }
+            }
+            func cells() -> [UIView] { views { $0 is UICollectionViewCell } }
+            func middle(_ v: UIView?, _ x: CGFloat = 0.3) -> CGPoint? { v.map { let p = $0.convert(CGPoint(x: $0.bounds.width * x, y: $0.bounds.midY), to: nil), b = $0.window!.bounds; over = $0.window; return CGPoint(x: p.x / b.width, y: p.y / b.height) } }
+            func title() -> String { (views { $0 is UINavigationBar }.first as? UINavigationBar)?.topItem?.title ?? "none" }
+            print("  where the pause is:", c.hud.convert(CGPoint.zero, to: nil), "insets", e); await picture("settings, before")
+            let v0 = r.car.speed; await press("pause at speed", CGPoint(x: (size.width - e.right - 43) / size.width, y: (e.top + 35) / size.height), within: 3) { s.menu }
+            let p = r.car.position, v = r.car.speed, now = s.now; await nap(1.5); await picture("settings, the pause"); print("  the sheet:", title(), "cells", cells().map { "\($0.convert($0.bounds, to: nil))" }, "in", cells().first?.window?.bounds ?? .zero)
+            await press("Settings", middle(cells().dropFirst(2).first), within: 4) { title() == "Settings" }; await nap(1); await picture("settings, open")
+            let was = s.game.settings.steady
+            await press("Steady camera", middle(views { $0 is UISwitch }.dropFirst().first, 0.5)) { s.game.settings.steady != was }
+            await press("back to the first menu", middle(views { $0 is UINavigationBar }.first, 0.07), within: 3) { title() == "Paused" }; await nap(0.8); await picture("settings, back")
+            if !s.menu { print("  FAILED the pause went away by itself"); bad += 1 }
+            let went = simd_distance(r.car.position, p), told = s.now - now; await press("Done", middle(views { $0 is UINavigationBar }.first, 0.92), within: 3) { !s.menu }; over = nil; let after = r.car.speed, says = s.speech?.id; await nap(1.5); await picture("settings, after")
+            let ok = went < 0.6 && s.game.settings.steady != was && told < 0.1 && abs(after - v) < 2 && (line == nil || says == line || s.speech != nil) && simd_distance(r.car.position, p) > 1
+            ok ? (good += 1) : (bad += 1)
+            print(" ", ok ? "landed" : "FAILED", "settings at speed: before \(v0), paused at \(v), after \(after) m/s; went on \(went) m, story \(told) s; line \(line ?? "none") then \(says ?? "none")")
+        case "lobby":                                                                     // going on in the lobby: does the light jump
+            guard await wait("the lobby", 90, { s.inRooms && !s.black && !stage.game!.hud.loading }) else { return }
+            for i in 0..<14 { let g = stage.game!; print("  light", i, "torch", g.hud.torch, "phone", h.up, "levels", g.loaded["lobby"]?.levels ?? [], "beam", g.shot().torch.map { "\($0.at) \($0.dir) \($0.power)" } ?? "none", "city", g.renderer.city != nil, "street", g.renderer.street != nil, g.shot().street != nil, "rooms", g.renderer.rooms.count, "hands", g.renderer.hands != nil, "in", g.loaded.keys.sorted()); if i % 2 == 0 { await picture("lobby \(i)") }; await nap(0.5); if i == 5 { s.phone() }; if i == 10 { h.lower() } }
         case "booth", "ring":
             guard await wait("the booth", 90, { s.inRooms && !s.black && !stage.game!.hud.loading }) else { return }
             let g = stage.game!; g.begin(at: "upstairs", spot: "booth"); await nap(3); g.touch(thing: "upstairs/booth.phone")

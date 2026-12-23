@@ -134,19 +134,24 @@ fragment half4 handFragment(HandOut in [[stage_in]], constant Frame &f [[buffer(
     float3 dn = fwidth(n); float rough = clamp(float(m.r), 0.12, 1.0); rough = sqrt(min(1.0, rough * rough + min(0.20, 0.35 * dot(dn, dn))));
     float nail = float(m.a), tight = float(m.b) * bend_; base *= mix(float3(1), float3(1.06, 1.12, 1.12), tight * 0.8);
     SkinIn k; k.base = base; k.n = n; k.nSoft = normalize(mix(n, ng, 0.72 * (1 - nail))); k.v = v; k.rough = mix(rough, 0.30, nail * 0.6); k.curve = in.feel.y * (1 - nail * 0.7); k.thin = in.feel.x * 0.09; k.cavity = float(m.g) * mix(0.35, 1.0, sky); k.wet = l.info.w;
+    // what is held close is drawn through a lens that spreads it: seen that way a finger faces the eye more than it does in the room, and does not shine like an edge
+    if (l.from.w > 0.5) k.v = normalize(v + n * 0.8);
     // corners of flesh are filled with red light, not with black
     float3 dark = pow(float3(max(sky, 0.02)), float3(0.72, 1.0, 1.08));
     float3 eN = handAir(world, n, l, r, probes, air), eS = handAir(world, k.nSoft, l, r, probes, air), d = reflect(-v, n);
     float3 image = l.glowOut.w > 0 ? reflection(world, d, uint(l.even.w), k.rough, r, probes) * l.glowOut.w + l.even.rgb : handAir(world, d, l, r, probes, air);
+    // a blue night on warm skin comes out as grey metal: flesh keeps its own colour, and only a little of the sky's shine
+    const float3 Y = float3(0.3, 0.6, 0.1); eN = mix(float3(dot(eN, Y)), eN, 0.42); eS = mix(float3(dot(eS, Y)), eS, 0.42); image = mix(float3(dot(image, Y)), image, 0.6) * mix(0.42, 0.75, nail);
     float3 c = skinAmbient(k, eN * dark, eS * dark, image * saturate(sky * 1.5));
     for (int i = 0; i < int(l.info.x); i++) {
         float3 q = l.lamp[i].at.xyz - in.at; float r2 = dot(q, q), far = sqrt(r2); q /= far;
         float lit = i == 0 && l.lamp[i].color.w > 0 ? handShade(in.at, ng, l, in.position.xy, shade_) : saturate(sky * 1.7 - 0.1);
         c += skinLight(k, q, l.lamp[i].color.rgb / max(r2, 0.01), lit, l.lamp[i].at.w / far);
     }
-    float3 way, g = handGlow(in.at, k.nSoft, l, way); if (g.x + g.y + g.z > 0) c += base * g * mix(0.5, 1.0, sky) + g * k.cavity * 0.9 * skinShine(n, k.nSoft, v, way, max(k.rough, 0.4), 0.12, 0.5);
+    float3 way, g = handGlow(in.at, k.nSoft, l, way); g = mix(float3(dot(g, Y)), g, 0.35) * float3(1.10, 1.0, 0.90) * mix(0.45, 1.0, sky); if (g.x + g.y + g.z > 0) c += base * g + g * k.cavity * 0.22 * skinShine(n, k.nSoft, v, way, max(k.rough, 0.4), 0.12, 0.5);
     float3 t; float torch = torchLight(world + ng * 0.004, f, shadow, t); if (torch > 0) c += skinLight(k, t, TORCH * torch, 1.0, 0.02);
     if (f.bounce.w > 0) { float3 q = f.bounce.xyz - world; float b2 = dot(q, q); c += base * dark * TORCH * f.bounce.w * saturate(dot(n, q / sqrt(b2 + 1e-4)) * 0.6 + 0.4) / (b2 + 0.8); }
+    { float lamp = saturate(torch * 5), own = max(l.glowOut.w > 0 ? 0.45 : 0.0, 0.88 * lamp), y = dot(c, Y); float3 deep = pow(base, 1 + 0.9 * lamp); c = mix(c, deep / max(dot(deep, Y), 1e-4) * y, own * (1 - 0.6 * saturate(y * 1.2 - 0.5))); }      // the rooms are pictured for warm lamps, so a white torch comes out blue in them: skin keeps its own colour
     return half4(half3(fog(c, world, r, f)), 1);
 }
 

@@ -335,7 +335,7 @@ def cooler(x, y, z, seed):
         o.parent = e
 
 
-for y, z in ((12.0, 2.85), (14.95, 2.82), (25.4, 3.6)):
+for y, z in ((12.0, 2.85), (14.95, 2.82), (22.9, 3.6)):
     cooler(W + 0.31, y, z + 0.005, y)
     soup([strut((W, y + q, z - 0.02), (W + 0.60, y + q, z - 0.02), 0.035, 0.035) for q in (-0.28, 0.28)] + [strut((W + 0.01, y + q, z - 0.42), (W + 0.55, y + q, z - 0.03), 0.03, 0.03) for q in (-0.28, 0.28)], rust, "Unit bracket", 20)
     tube([(W + 0.12, y + 0.42, z + 0.1), (W + 0.05, y + 0.47, z - 0.1), (W + 0.04, y + 0.47, z - 1.3), (W + 0.05, y + 0.47, z - 1.36)], 0.011, plastic, "Condensate pipe", res=1)
@@ -992,12 +992,12 @@ def crate(x, y, z, a, w_=0.46, d_=0.34, h_=0.30, seed=0, tip=(0, 0)):
         ps_.append(strut((-w_ / 2, q, 0.006), (w_ / 2, q, 0.006), 0.07, 0.008))
     o = soup(ps_, crate_w, "Crate", 10)
     o.parent = e
-crate(-12.62, 7.42 + 0.0, G, 0.12, seed=1)
-crate(-12.60, 7.40, G + 0.305, -0.2, seed=2)
-crate(-9.60, 26.4, G, 0.3, seed=3)
-crate(-9.55, 26.95, G, 1.3, seed=4)
-crate(-9.60, 26.65, G + 0.305, 0.7, seed=5)
-crate(-10.05, 27.2, G + 0.17, 0.5, seed=7, tip=(1.45, 0))
+crate(-12.52, 7.42 + 0.0, G, 0.12, seed=1)
+crate(-12.50, 7.40, G + 0.305, -0.2, seed=2)
+crate(-9.72, 26.4, G, 0.3, seed=3)
+crate(-9.69, 26.95, G, 1.3, seed=4)
+crate(-9.72, 26.65, G + 0.305, 0.7, seed=5)
+crate(-10.17, 27.2, G + 0.17, 0.5, seed=7, tip=(1.45, 0))
 crate(-12.55, 17.02, G, 1.5, seed=8)
 
 # seats from the stalls, unbolted this afternoon, stacked for a skip that never came
@@ -1056,10 +1056,10 @@ def seats(loc, rot, n, seed):
         put(shell_d, "Seat shell", (x, 0.235, 0.36), (-0.24, 0, 0), parent=e)
         up_ = r2.choice((0.18, 0.22, 1.35))      # sprung up, or gone in the spring
         put(bot_d, "Seat pad", (x, 0.12 if up_ < 1 else 0.17, 0.41), (up_, 0, 0) if up_ < 1 else (math.pi / 2 - 0.06, math.pi, math.pi), parent=e)
-seats((-9.56, 14.35, G), (0, 0, -math.pi / 2), 3, 1)
-seats((-9.62, 14.42, G + 1.62), (math.pi, 0, -math.pi / 2 + math.pi + 0.05), 3, 2)
-seats((-9.62, 16.95 - 0.45, G), (0, 0, -math.pi / 2 + 0.10), 2, 3)
-seats((-10.26, 17.75, G + 0.30), (math.pi / 2 + 0.02, 0, 0.5), 2, 4)
+seats((-9.86, 14.35, G), (0, 0, -math.pi / 2), 3, 1)
+seats((-9.92, 14.42, G + 1.62), (math.pi, 0, -math.pi / 2 + math.pi + 0.05), 3, 2)
+seats((-10.02, 16.95 - 0.45, G), (0, 0, -math.pi / 2 + 0.10), 2, 3)
+seats((-10.28, 17.83, G + 0.30), (math.pi / 2 + 0.02, 0, 0.5), 2, 4)
 use("seats", (-9.6, 14.4, 0.9), (0.9, 1.8, 1.6), "Seats for the skip", 1.8)
 def hand_truck(x, y, turn, lean):
     e = put(None, "Hand truck", (x, y, G + 0.115), (lean, 0, turn))
@@ -1073,7 +1073,7 @@ def hand_truck(x, y, turn, lean):
         ps_.append(tube([(q * 0.13, 0.17, 1.24), (q * 0.06, 0.17, 1.24)], 0.018, rubber, "Truck grip", res=2))
     for o in ps_:
         o.parent = e
-hand_truck(-9.60, 19.0, -math.pi / 2 + 0.2, 0.0)
+hand_truck(-9.72, 19.0, -math.pi / 2 + 0.2, 0.0)
 
 # a mattress somebody carried this far
 def mattress(x, y, lean, turn):
@@ -1101,7 +1101,7 @@ def mattress(x, y, lean, turn):
     for off in (0, s_):          # piping along both seams
         t = tube([v[off + q] for q in rim], 0.007, card, "Piping", closed=True, res=1)
         t.parent = e
-mattress(-12.72, 18.15, -0.13, math.pi / 2)
+mattress(-12.57, 18.15, -0.13, math.pi / 2)
 
 # the auditorium's fire escape, its ladder up out of reach
 fe, riv = [], []
@@ -1193,7 +1193,7 @@ def pallet(x, y, z, rot):
     o = soup(ps_, crate_w, "Pallet", 10)
     o.location, o.rotation_euler = (x, y, z), rot
 pallet(-12.62, 24.35, G + 0.62, (math.pi / 2, 0.0, math.pi / 2 + 0.02))
-pallet(-12.46, 24.55, G + 0.60, (math.pi / 2 - 0.16, 0.0, math.pi / 2 - 0.05))
+pallet(-12.46, 24.55, G + 0.497, (math.pi / 2 - 0.16, 0.0, math.pi / 2 - 0.05))
 for x, y, tip in ((-12.55, 26.05, 0.0), (-12.42, 26.75, 0.0)):
     lathe([(0.0001, 0.862), (0.27, 0.862), (0.278, 0.88), (0.288, 0.88), (0.290, 0.865), (0.284, 0.85), (0.284, 0.60), (0.292, 0.59), (0.292, 0.575), (0.284, 0.565), (0.284, 0.31), (0.292, 0.30), (0.292, 0.285), (0.284, 0.275), (0.284, 0.02), (0.290, 0.005), (0.284, 0.0)], oxide if y < 26.5 else greenp, "Drum", 36, loc=(x, y, G + 0.002))
 soup([strut((W + 0.42 + k * 0.045, 28.6, G + 0.02), (W + 0.06 + k * 0.03, 28.6 + 0.05 * k, G + 2.05 + 0.12 * math.sin(k * 4)), 0.30 if k % 2 else 0.22, 0.020, (1, 0, 0.2)) for k in range(5)], crate_w, "Boards", 10)

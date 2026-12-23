@@ -46,6 +46,7 @@ import simd
         for _ in 0..<2 {
             while r.slots.wait(timeout: .now()) != .success { try? await Task.sleep(for: .milliseconds(5)) }
             let c = r.queue.makeCommandBuffer()!
+            stage.city?.roam.again()
             var e = Effort(); e.scale = 1
             r.draw(stage.city == nil ? game.shot() : stage.shot ?? game.shot(), effort: e, to: t, commands: c) { _ in }
             c.commit()

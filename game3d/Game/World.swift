@@ -142,6 +142,43 @@ final class World {
         return f
     }
 
+    /// Somebody at p, going `way`, is held up by the post or the leaf of a door that stands open. The way round it and through, point by point, and which way "through" is. Nobody means to walk into a door.
+    /// wide: they keep pushing, so a door a little further along the wall is meant as well.
+    func round(_ p: V3, _ way: V3, wide more: Bool) -> (points: [V3], through: V3)? {
+        var best: (goal: V3, through: V3, off: Float)?
+        for l in leaves.values where l.isDoor && l.amount > 0.35 && felt(l.place) && abs(l.info.hinge.z - p.z) < 1.2 {
+            let was = l.amount; l.amount = 0; let shut = l.line; l.amount = was
+            let a = shut.a; var b = shut.b
+            if let n = l.info.partner, let q = leaf(l.place, n), q.amount > 0.35 { let w = q.amount; q.amount = 0; b = q.line.a; q.amount = w }
+            let along = V3(b.x - a.x, b.y - a.y, 0), wide = simd_length(along); guard wide > 0.5 else { continue }
+            let d = along / wide, m = (a + b) / 2 - p, off = abs(simd_dot(V3(m.x, m.y, 0), d)); var n = V3(-d.y, d.x, 0), far = simd_dot(V3(m.x, m.y, 0), n)
+            if abs(far) < 0.25 ? simd_dot(way, n) < 0 : far < 0 { n = -n; far = -far }
+            guard far < 1.6, off < wide / 2 + (more ? 1.10 : 0.45), simd_dot(way, n) > 0.42 else { continue }
+            if best == nil || off < best!.off { best = (p + V3(m.x, m.y, 0) + n * 0.45, n, off) }
+        }
+        guard let to = best else { return nil }
+        // the shortest way over a small net of places where one can stand
+        let e: Float = 0.1, r = 24, w = 2 * r + 1, x = V3(to.through.y, -to.through.x, 0), g = to.goal - p, gi = Int((simd_dot(g, x) / e).rounded()), gj = Int((simd_dot(g, to.through) / e).rounded())
+        guard abs(gi) <= r, abs(gj) <= r else { return nil }
+        var cost = [Float](repeating: .infinity, count: w * w), from = [Int](repeating: -1, count: w * w), done = [Bool](repeating: false, count: w * w), at = [V3](repeating: p, count: w * w), open = [r * w + r]; cost[open[0]] = 0
+        let end = (gj + r) * w + gi + r
+        while !open.isEmpty {
+            func guess(_ k: Int) -> Float { cost[k] + simd_length(SIMD2(Float(k % w - r - gi), Float(k / w - r - gj))) }
+            let o = open.indices.min { guess(open[$0]) < guess(open[$1]) }!, k = open.remove(at: o)
+            if done[k] { continue }; done[k] = true; if k == end { break }
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+                let i = k % w + dx, j = k / w + dy, q = j * w + i; guard i >= 0, j >= 0, i < w, j < w, !done[q] else { continue }
+                let c = cost[k] + (dx != 0 && dy != 0 ? 1.414 : 1); guard c < cost[q], c < 38 else { continue }
+                var s = p + x * (Float(i - r) * e) + to.through * (Float(j - r) * e); s.z = at[k].z
+                guard let f = floor(s), f.clear >= Self.radius, simd_length(leafPush(s)) < 0.004 else { done[q] = true; continue }
+                s.z = f.z; at[q] = s; cost[q] = c; from[q] = k; open.append(q)
+            }
+        }
+        guard done[end], from[end] >= 0 else { return nil }
+        var points: [V3] = [], k = end; while from[k] >= 0 { points.append(at[k]); k = from[k] }
+        return (points.reversed(), to.through)
+    }
+
     /// Walk, sliding along whatever is in the way. Returns the new position and what is underfoot.
     func walk(_ from: V3, by move: V3) -> (at: V3, floor: Place.Floor?) {
         var p = from

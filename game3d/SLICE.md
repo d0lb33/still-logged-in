@@ -68,7 +68,7 @@ He is soaked and has no way home. Jules drives him. He asks to go up by the look
 | He says | True? | What opens it |
 |---|---|---|
 | "I just wanted to hear the message." | True | Let it go. He tells you what she was like in the mornings |
-| "We were all right, me and her." | Not quite | Their messages. He signed her name on something and she was going to say so |
+| "We were okay, me and her." | Not quite | Their messages. He signed her name on something and she was going to say so |
 | "She sounded happy. At the end." | **A lie** | Play him 9:17. He made that recording with her. He knew at the time it wasn't live |
 | "At 9:12? At my desk." | He looks out of the window | Nothing yet. It stays open until chapter 6 |
 

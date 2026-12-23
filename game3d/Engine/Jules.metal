@@ -4,7 +4,7 @@
 struct JulesCity { float4 air, wind, info, map; float4 lamp[16]; };            // mirrors CityU
 struct JulesU {                                                                // one person, now. Mirrors Walker in Jules.swift
     float4 at;                                                                 // where, yaw
-    uint4 frame[2]; float4 share[2];                                           // four pictures of the walk and four of standing, and how much of each
+    uint4 frame[3]; float4 share[3];                                           // four pictures of the walk, four of standing and four of something else (a run, hands in the pockets), and how much of each
     float4 lamp[4];                                                            // the nearest lamps: where, 1 tall sodium or 0 old lantern
     float4x4 dark;                                                             // into the picture the strongest lamp has of this person
     float4 info;                                                               // seconds, rain 0...1, how much they stand, is there such a picture
@@ -13,6 +13,9 @@ struct JulesU {                                                                /
     float4 near;                                                               // which reflection of the first block, of the second, how much of the second; the light inside a bus
     float4 going;                                                              // metres a second, over the ground
     float4 leg[2][2];                                                          // left, right: how far that boot stands from where the picture has it, and its turn; where it turns about, how far the knee comes forward
+    float4 spine, pivot;                                                       // how the upper body bends, a quaternion, about this place; pivot.w: at all
+    float4 lean;                                                               // metres to the side a metre up; how far the left and the right hand are closed
+    float4 limb[4][6];                                                         // left arm, right arm, left leg, right leg: shoulder (w: is it moved), elbow, where they go, how the upper and the lower half turn
     float4 bone[9][3];
 };
 struct JulesPart { uint points, material, mirror, first; float4 size, hair, dye; };       // metres across its picture; root and tip radius, share of light hairs, how alike they are; what its colour is multiplied by (hair: the colour itself)
@@ -41,20 +44,41 @@ static void julesLeg(thread float3 &p, thread float3 &n, float2 on, constant Jul
         p.xy += float2(c * r.x - s * r.y, s * r.x + c * r.y) - r + f * a.z * 4 * w * (1 - w); p += o.xyz * w; n.xy = float2(c * n.x - s * n.y, s * n.x + c * n.y);
     }
 }
+static float3 julesSpin(float4 q, float3 v) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+static float4 julesPart_(float4 q, float w) { return normalize(mix(float4(0, 0, 0, 1), q.w < 0 ? -q : q, w)); }
+// An arm or a leg that goes somewhere else than in the picture. up: how much a point goes with the upper half, down: with the lower. The cloth bends round the joint, so it stays as thick as it was.
+static void julesLimb(thread float3 &p, thread float3 &n, float up, float down, constant float4 *l) {
+    float4 q; float3 to;
+    if (down <= 0) { q = julesPart_(l[4], up); to = mix(l[0].xyz, l[2].xyz, up) + julesSpin(q, p - l[0].xyz); }
+    else { float4 b = dot(l[4], l[5]) < 0 ? -l[5] : l[5]; q = normalize(mix(l[4], b, down)); to = l[3].xyz + julesSpin(q, p - l[1].xyz); }
+    p = to; n = julesSpin(q, n);
+}
+static void julesBody(thread float3 &p, thread float3 &n, uchar4 g, constant JulesU &q) {
+    float2 leg = float2(g[1], g[2]) / 255.0; bool right = g[3] > 127; float arm = g[3] == 0 ? 0 : float(right ? g[3] - 129 : g[3] - 1) / 63.0;
+    if (q.pivot.w > 0) { float w = max(smoothstep(-0.10, 0.24, p.z - q.pivot.z), smoothstep(0.0, 0.3, arm)); float4 t = julesPart_(q.spine, w); p = q.pivot.xyz + julesSpin(t, p - q.pivot.xyz); n = julesSpin(t, n); }
+    if (arm > 0 && q.limb[right][0].w > 0) julesLimb(p, n, smoothstep(0.02, 0.42, arm), smoothstep(0.84, 1.16, arm), q.limb[right]);
+    float low = leg.x + leg.y;
+    if (low > 0 && q.limb[2][0].w > 0) {
+        float3 a = p, b = p, m = n, k = n; float up = smoothstep(0.0, 0.26, low), down = smoothstep(0.36, 0.54, low), s = leg.x / low; julesLimb(a, m, up, down, q.limb[2]); julesLimb(b, k, up, down, q.limb[3]);
+        p = mix(b, a, s); n = mix(k, m, s);
+    }
+}
 static void julesClothAt(uint i, uint count, constant JulesU &q, const device JulesPoint *v, const device JulesLook *look, thread float3 &p, thread float3 &n) {
     p = 0; n = 0;
-    for (int k = 0; k < 8; k++) {
+    for (int k = 0; k < 12; k++) {
         float w = q.share[k >> 2][k & 3];
         if (abs(w) < 0.0005) continue;
         JulesPoint x = v[q.frame[k >> 2][k & 3] * count + i];
         p += w * float3(short3(x.p)); n += w * julesUnfold(short2(x.n));
     }
     p *= JULES_STEP; JulesLook l = look[i]; if (l.g[1] + l.g[2] > 0) julesLeg(p, n, float2(l.g[1], l.g[2]) / 255.0, q);
+    julesBody(p, n, uchar4(l.g), q); p.xy += q.lean.xy * p.z;
     p = julesTurn(p, q.at.w) + q.at.xyz; n = normalize(julesTurn(n, q.at.w));
 }
 static float3 julesBone(uint b, float4 p, constant JulesU &q) { return float3(dot(q.bone[b][0], p), dot(q.bone[b][1], p), dot(q.bone[b][2], p)); }
-static void julesStiffAt(uint i, constant JulesU &q, const device JulesStiff *v, thread float3 &p, thread float3 &n) {
+static void julesStiffAt(uint i, constant JulesU &q, const device JulesStiff *v, const device JulesStiff *shut, float hold, thread float3 &p, thread float3 &n) {
     JulesStiff x = v[i]; float3 a = float3(short3(x.p)) * JULES_STEP, b = julesUnfold(short2(x.n)); p = 0; n = 0;
+    if (hold > 0) { JulesStiff y = shut[i]; a = mix(a, float3(short3(y.p)) * JULES_STEP, hold); b = normalize(mix(b, julesUnfold(short2(y.n)), hold)); }          // the fingers round something
     for (int k = 0; k < 4; k++) { float w = float(x.w[k]) / 255.0; if (w <= 0) continue; p += w * julesBone(x.b[k], float4(a, 1), q); n += w * julesBone(x.b[k], float4(b, 0), q); }
     p = julesTurn(p, q.at.w) + q.at.xyz; n = normalize(julesTurn(n, q.at.w));
 }
@@ -66,11 +90,11 @@ static JulesOut julesOut(float3 p, float3 n, JulesLook l, constant Frame &f, con
 vertex JulesOut julesClothVertex(uint i [[vertex_id]], const device JulesPoint *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device JulesLook *look [[buffer(3)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) {
     float3 p, n; julesClothAt(i, part.points, q, v, look, p, n); return julesOut(p, n, look[i], f, part);
 }
-vertex JulesOut julesStiffVertex(uint i [[vertex_id]], const device JulesStiff *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device JulesLook *look [[buffer(3)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) {
-    float3 p, n; julesStiffAt(i, q, v, p, n); return julesOut(p, n, look[i], f, part);
+vertex JulesOut julesStiffVertex(uint i [[vertex_id]], const device JulesStiff *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device JulesLook *look [[buffer(3)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]], const device JulesStiff *shut [[buffer(8)]]) {
+    float3 p, n; julesStiffAt(i, q, v, shut, part.size.z, p, n); return julesOut(p, n, look[i], f, part);
 }
 vertex float4 julesClothDark(uint i [[vertex_id]], const device JulesPoint *v [[buffer(0)]], constant float4x4 &m [[buffer(2)]], const device JulesLook *look [[buffer(3)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) { float3 p, n; julesClothAt(i, part.points, q, v, look, p, n); return m * float4(p, 1); }
-vertex float4 julesStiffDark(uint i [[vertex_id]], const device JulesStiff *v [[buffer(0)]], constant float4x4 &m [[buffer(2)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]]) { float3 p, n; julesStiffAt(i, q, v, p, n); return m * float4(p, 1); }
+vertex float4 julesStiffDark(uint i [[vertex_id]], const device JulesStiff *v [[buffer(0)]], constant float4x4 &m [[buffer(2)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]], const device JulesStiff *shut [[buffer(8)]]) { float3 p, n; julesStiffAt(i, q, v, shut, part.size.z, p, n); return m * float4(p, 1); }
 
 // ---------------------------------------------------------------- light
 /// In a car light comes through the windows only: not from above, and little of it below them.
@@ -168,8 +192,10 @@ fragment half4 julesFragment(JulesIn in [[stage_in]], bool front [[front_facing]
     // the street itself, in the wet cloth: the sign, the windows, the sky
     float shut = saturate(open * 1.5) * (car ? 0.35 : 1.0); c += julesAround(in.world, reflect(-v, n), rough, q, r, rb, probes, probes2) * envelope(float3(m == 2 ? 0.028 : 0.04), rough, nv) * shut * (m == 2 ? 0.7 : 1.0);
     if (coat > 0) { float fr = (0.022 + 0.978 * pow(1 - ncv, 5.0)) * coat; c = c * (1 - fr) + julesAround(in.world, reflect(-v, nc), slick, q, r, rb, probes, probes2) * fr * shut; }
+    if (car) c += float3(1.0, 0.80, 0.58) * smoothstep(0.06, 0.12, q.near.w) * pow(1 - nv, 3.0) * 0.11 * open;          // looked at from outside with the light on in there: their edge stands out from the dark street
     if (car) c += base * float3(1.0, 0.93, 0.80) * q.near.w * open * (0.65 + 0.35 * n.z) + base * float3(1.0, 0.72, 0.48) * 0.035 * q.pixel.w * open * saturate(dot(n, normalize(julesTurn(float3(0, -0.8, -0.6), q.at.w))));          // the lit dials
     float3 l = 0; float t = torchLight(in.world + ng * 0.03, f, shadow, l);
+    if (f.drive.x > 0.5) t /= 1 + 0.12 * t;           // in the beam of the headlamps the folds stay
     if (t > 0) { float3 h = normalize(l + v); float nl = saturate(dot(n, l)); c += TORCH * t * nl * (base + 0.04 * ggx(saturate(dot(n, h)), nv, nl + 1e-3, max(rough, 0.16)) * M_PI_F); }
     return half4(half3(fog(c, in.world, r, f)), 1);
 }
@@ -227,6 +253,10 @@ struct JulesHairPixel { half4 c [[color(0)]]; uint mask [[sample_mask]]; };
 fragment JulesHairPixel julesHairFragment(JulesHairIn in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]], constant JulesCity &u [[buffer(6)]], depth2d<float> shadow [[texture(11)]], texture2d_array<half> air [[texture(14)]]) {
     float3 v = normalize(f.eye.xyz - in.p), t = normalize(in.t), a = normalize(cross(t, v)), n = normalize(cross(a, t) + a * in.across * 0.8); if (dot(n, v) < 0) n = -n;
     float3 tint = julesHairColour(part, in.rnd), c = julesAir(in.p, n, u, air, q.at.z) * (q.pixel.z > 0.5 ? julesCabin(in.p, n, q) : 1.0) * in.open * (tint * 0.9 + 0.003) * in.root + float3(in.glow);
+    if (q.pixel.z > 0.5 && q.near.w > 0.06) {          // the same edge as on the skin: round the outline of the whole head, more on top
+        float3 mid = julesTurn(julesBone(0, float4(q.skull.xyz, 1), q), q.at.w) + q.at.xyz, out_ = normalize(in.p - mid); float edge = 1 - abs(dot(out_, v));
+        c += (tint * 1.6 + 0.05) * float3(1.0, 0.76, 0.52) * smoothstep(0.06, 0.12, q.near.w) * 0.95 * edge * edge * (0.35 + 0.65 * in.open) * saturate(0.55 + 0.45 * out_.z);
+    }
     float3 l = 0; float to = torchLight(in.p, f, shadow, l); if (to > 0) c += TORCH * to * (tint + julesHairLight(t, l, v, tint, 0.30) * 0.5) * in.root;
     JulesHairPixel o; o.c = half4(half3(fog(c, in.p, r, f)), 1);
     int all = part.mirror ? 2 : int(q.pixel.y); uint k = uint(clamp(in.faint * float(all) + fract(in.rnd * 7.31) - 0.001, 0.0, float(all))), s = uint(in.rnd * 97) % uint(all), m = (1u << k) - 1, full = (1u << all) - 1;

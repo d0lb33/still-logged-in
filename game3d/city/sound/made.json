@@ -503,6 +503,24 @@
 "seconds": 0.838
 }
 },
+"leaves_brush": {
+"0": {
+"frames": 39221,
+"seconds": 0.889
+},
+"1": {
+"frames": 33595,
+"seconds": 0.762
+},
+"2": {
+"frames": 45448,
+"seconds": 1.031
+},
+"3": {
+"frames": 36585,
+"seconds": 0.83
+}
+},
 "loop_bar_door": {
 "0": {
 "frames": 705600,

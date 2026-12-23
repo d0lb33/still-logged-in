@@ -27,6 +27,7 @@ final class Stage: Ground {
 
 @main enum Bench {
     static let mph: Float = 0.44704
+    nonisolated(unsafe) static var bad = 0
     static func pad(_ s: String, _ n: Int) -> String { s.padding(toLength: n, withPad: " ", startingAt: 0) }
     /// Drives north into whatever stands at y 10.
     static func run(_ name: String, _ v: Float, _ s: Stage, posts: [Smash.Post] = [], x: Float = 0, yaw: Float = 0, other: (F2, Float)? = nil, looks: ((Float, Car, Smash) -> Void)? = nil) {
@@ -66,6 +67,10 @@ final class Stage: Ground {
         print(pad(name, 26), String(format: "%4.0f mph  crush %5.1f cm mean %5.1f most  cabin %4.1f  travel %6.1f cm  stops in %4.0f ms  peak %5.1f g  back %4.1f m/s  left %4.0f%%  folded %5.0f kJ of %5.0f  torn %d  %.3f ms a tick (most %.3f)%@%@",
             v, front.reduce(0, +) / 15 * 100, all.max()! * 100, core * 100, most * 100, stop * 1000, peak, -bounce, 100 * 0.5 * car.spec.mass * v1 * v1 / before, m.folded / 1000, before / 1000, m.torn, cost / Double(max(frames, 1)), worst,
             (m.fine ? "" : "  BROKEN") + (made > before * 0.03 ? String(format: "  MADE %.0f kJ", made / 1000) : ""), smash.posts.contains(where: \.broken) ? "  post down" : ""))
+        // A knock in town is a dent; from thirty on the nose folds. Both are wanted.
+        let deep = front.reduce(0, +) / 15 * 100, screen = peak / (m.tough * m.tough) / 26
+        if v <= 20, deep > 13 || screen > 1 { bad += 1; print("   BAD  that is more than a dent: \(deep) cm, windscreen \(screen)") }
+        if name == "wall, straight", v == 30 && deep < 45 || v == 45 && deep < 60 { bad += 1; print("   BAD  that should fold more") }
         if let o {      // the left flank: the door's middle, the pillar behind it, the sill
             func flank(_ j: Int, _ k: Int) -> Float { let i = (j * 3 + k) * 5; return max(abs(o.rest[i].x - o.bones.at[i].x), abs(o.rest[i + 4].x - o.bones.at[i + 4].x)) * 100 }
             print(pad("", 26), String(format: "doors %.1f and %.1f cm, pillar %.1f, sill %.1f", flank(6, 1), flank(8, 1), flank(7, 1), flank(7, 0)))
@@ -148,5 +153,6 @@ final class Stage: Ground {
         for v in [Float(20), 30, 45, 60] { run("into a side", v, free, other: (F2(0, 10), .pi / 2)) }
         for v in [Float(20), 30, 45, 60] { run("into a tail", v, free, other: (F2(0.3, 10), 0)) }
         for v in [Float(20), 30, 45, 60] { run("nose to nose, half", v, free, other: (F2(0.7, 10), .pi)) }
+        print(bad == 0 ? "all good" : "\(bad) bad"); exit(bad == 0 ? 0 : 1)
     }
 }

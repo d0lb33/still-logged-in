@@ -449,7 +449,11 @@ static float3 hairColor(HairOut in, constant FaceU &f, constant HairU &h, const 
     float3 tint = h.dye.rgb * (0.10 + in.rnd * in.rnd * in.rnd) * (h.what.x > 0.5 && h.what.x < 2.5 ? 1.6 : 1.0);
     float3 c = shine(sh, rows(f.back, n)) * saturate(in.sh.x) * (tint + 0.03);
     float root = h.what.x < 1.5 ? mix(0.30, 1.0, smoothstep(0.0, 0.55, in.along)) : 1.0;           // deep in the coat little arrives
-    c *= root;
+    float soak = smoothstep(0.24, 0.42, f.info.x); tint *= 1 - 0.55 * soak; c *= root * (1 - 0.35 * soak);          // wet hair is darker
+    if (f.inside.w > 0.5 && f.inside.r > 0.08) {          // the light is on in the car, so he is looked at from outside: a thin edge round the outline of his head
+        float3 out_ = normalize(in.p - float3(0, 0.0, 0.03)); float edge = 1 - abs(dot(out_, v));
+        c += (h.dye.rgb * 1.6 + 0.05) * float3(1.0, 0.76, 0.52) * smoothstep(0.08, 0.13, f.inside.r) * 2.0 * edge * edge * (0.45 + 0.55 * saturate(in.sh.x)) * saturate(0.6 + 0.4 * out_.z);
+    }
     for (int k = 0; k < int(f.info.z); k++) {
         Ray q = lampAt(k, in.p, f);
         float see = saturate((in.sh.x + dot(in.sh.wyz, rows(f.back, q.l))) * 1.05 - 0.05);     // what the rest of the hair lets by

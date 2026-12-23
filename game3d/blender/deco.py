@@ -151,7 +151,7 @@ def wall_light(x, y, face, z=2.02):
 def chandelier(x, y, big=1.0, drop=0.42, on=1):
     """Tiers of alabaster in brass hoops, the way the old photographs show them."""
     z = H - drop
-    tube([(x, y, z), (x, y, H - 0.03)], 0.011, brass, "Rod", res=3)
+    tube([(x, y, z - 0.46), (x, y, H - 0.03)], 0.011, brass, "Rod", res=3)
     lathe([(0.0001, -0.05), (0.05, -0.045), (0.085, -0.02), (0.09, 0.0)], brass, "Rose", 32, loc=(x, y, H - 0.004))
     for r, z0, h in ((0.40, -0.10, 0.13), (0.29, -0.23, 0.12), (0.18, -0.35, 0.115), (0.085, -0.45, 0.095)):
         r *= big
@@ -161,6 +161,10 @@ def chandelier(x, y, big=1.0, drop=0.42, on=1):
         for a in range(0, 360, 45):
             c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
             tube([(x + c * (r + 0.008), y + s * (r + 0.008), z + z0), (x + c * (r + 0.008), y + s * (r + 0.008), z + z0 + h)], 0.0035, brass, "Strap", res=1)
+        lathe([(0.0001, -0.014), (0.022, -0.012), (0.026, 0.0), (0.022, 0.012), (0.0001, 0.014)], brass, "Hub", 16, loc=(x, y, z + z0 + h - 0.004))
+        for a in (22.5, 112.5, 202.5, 292.5):                    # four arms from the rod carry each hoop
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+            tube([(x + c * 0.015, y + s * 0.015, z + z0 + h - 0.004), (x + c * (r + 0.004), y + s * (r + 0.004), z + z0 + h - 0.004)], 0.0048, brass, "Arm", res=2)
     lathe([(0.0001, -0.50), (0.012, -0.49), (0.022, -0.47), (0.03, -0.45)], brass, "Finial", 20, loc=(x, y, z))
     if on:
         light("point", (x, y, z - 0.62 * big), 2450, 95 * big, "lit", 0.16)
@@ -224,11 +228,24 @@ def drape(x0, x1, y, z0, z1, depth, folds, m, name, gather_=None, seed=1):
     return o
 
 
-def tieback(x, y, z, side):
-    pts = [(x + side * 0.16 * math.cos(a), y - 0.10 * math.sin(a) - 0.01, z - 0.05 * math.sin(a)) for a in np.linspace(0, math.pi, 22)]
+def tieback(x, y, z, side, wall=None):
+    """A gilt cord round a curtain. wall: where the wall is behind it, for the hook the cord hangs from."""
+    front = [(x + side * 0.16 * math.cos(a), y - 0.10 * math.sin(a) - 0.01, z - 0.05 * math.sin(a)) for a in np.linspace(0, math.pi, 22)]
+    hook = (x - side * 0.185, (wall if wall is not None else y + 0.12) - 0.045, z + 0.022)
+    pts = [hook, (x + side * 0.02, y + 0.118, z + 0.016), (x + side * 0.14, y + 0.075, z + 0.008)] + front + [(x - side * 0.170, y + 0.05, z + 0.010), hook]
     for d in (0, 0.017):
-        tube([(p[0], p[1] - d * 0.3, p[2] - d) for p in pts], 0.011, gilt, "Cord", res=3)
-    lathe([(0.0001, 0.0), (0.016, -0.004), (0.024, -0.02), (0.02, -0.035), (0.026, -0.045), (0.03, -0.17), (0.024, -0.175), (0.0001, -0.17)], gilt, "Tassel", 18, loc=(x - side * 0.05, y - 0.115, z - 0.05))
+        tube([(p[0], p[1] - d * 0.3, p[2] - d) for p in pts], 0.0105, gilt, "Cord", res=3)
+    if wall is not None:
+        lathe([(0.0001, 0.010), (0.012, 0.009), (0.026, 0.005), (0.030, 0.0)], brass, "Cord rose", 28, loc=(hook[0], wall, hook[2] - 0.012), rot=(math.pi / 2, 0, 0))
+        tube([(hook[0], wall, hook[2] - 0.012), (hook[0], wall - 0.052, hook[2] - 0.014), (hook[0], wall - 0.066, hook[2] - 0.004), (hook[0], wall - 0.068, hook[2] + 0.018)], 0.0055, brass, "Cord hook", res=4)
+    # the tassel: a bound head, then a skirt of twisted threads
+    tx, ty, tz = x - side * 0.05, y - 0.108, z - 0.062
+    lathe([(0.0001, 0.006), (0.009, 0.004), (0.017, -0.006), (0.0205, -0.020), (0.0165, -0.033), (0.0135, -0.038), (0.0155, -0.042), (0.0135, -0.046)], gilt, "Tassel", 20, loc=(tx, ty, tz))
+    n = 36; rows = [(0.0135, -0.044), (0.019, -0.060), (0.0225, -0.100), (0.0255, -0.165)]; v = []
+    for j, (r_, h_) in enumerate(rows):
+        for k in range(n):
+            a = 2 * math.pi * (k + j * 0.6) / n; q = r_ * (1.0 if k % 2 else 0.86); v.append((tx + q * math.cos(a), ty + q * math.sin(a), tz + h_ - (0.006 * ((k * 7) % 5) / 5 if j == 3 else 0)))
+    mesh(v, [(j * n + k, j * n + (k + 1) % n, (j + 1) * n + (k + 1) % n, (j + 1) * n + k) for j in range(3) for k in range(n)] + [tuple(3 * n + k for k in range(n))], gilt, "Tassel skirt", smooth=60)
 
 
 def porthole_leaf(x, y, z, w, h, sx):

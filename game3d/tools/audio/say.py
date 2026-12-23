@@ -4,7 +4,7 @@ import re, subprocess, sys
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import voices as V
+import voices as V, talk
 
 
 def phrases(text):
@@ -18,17 +18,14 @@ def phrases(text):
 
 
 def main(out, text, who="Sam", where="car"):
-    V.TAKES.mkdir(parents=True, exist_ok=True); out = Path(out); P = phrases(text); t, bits = 0.0, []
+    """The whole text is spoken in one go, and stays in one piece."""
+    V.TAKES.mkdir(parents=True, exist_ok=True); out = Path(out); P = phrases(text); best = None
     if not P: raise SystemExit("Nothing to say.")
-    for i, p in enumerate(P):
-        print(f"Recording {i + 1} of {len(P)}", flush=True); best = None
-        for n in range(6):
-            f = V.record(who, p, n); c, sec, got = V.judge(f, p, V.heard([f]).get(str(f)))
-            if best is None or c < best[0]: best = (c, f)
-            if n >= 1 and best[0] < 0.35: break
-        d = " ".join(re.findall(r"\[.*?\]", p)); x = V.level(V.trim(V.load(best[1])), -20 - (5 if re.search(V.QUIET, d) else 0) + (3 if "shout" in d else 0)); bits.append((t, x)); t += len(x) / V.SR + (0.42 if i < len(P) - 1 else 0)
-    y = np.zeros(int(t * V.SR) + 480, np.float32)
-    for a, x in bits: i = int(a * V.SR); y[i:i + len(x)] += x[:len(y) - i]
+    for n in range(3):                                                                     # the take whose sound fits the written words; no recogniser
+        print(f"Recording, take {n + 1}", flush=True); f = V.record(who, text, n); c = talk.unfit(V.load(f), text)
+        if best is None or c < best[0]: best = (c, f)
+        if best[0] < 12: break
+    y = V.trim(V.load(best[1])); y = np.concatenate([V.level(y, -20), np.zeros(480, np.float32)])
     V.write(out.with_suffix(".wav"), y, "-c:a", "pcm_f32le"); z = V.level(V.place(y, where), V.LOUD[where]); z = z * min(1, 0.93 / np.abs(z).max()); V.write(out.with_suffix(".m4a"), z, "-c:a", "aac", "-b:a", "128k")
     print("Working out the face", flush=True)
     r = subprocess.run([sys.executable, str(V.HERE / "lips.py"), "one", str(out.with_suffix(".wav")), " ".join(P), str(out.with_suffix(".json")), who], capture_output=True, text=True)

@@ -100,7 +100,7 @@ def plate(name, w, h, lines, back=(24, 20, 17), ink=(214, 178, 110), border=True
 
 
 def signs():
-    plate("sign_projection", 1024, 420, [("PROJECTION", "Futura.ttc", 104, 92), ("STAFF ONLY  •  CARD REQUIRED", "Futura.ttc", 40, 262)])
+    plate("sign_projection", 1024, 420, [("PROJECTION", "Futura.ttc", 104, 92), ("STAFF ONLY", "Futura.ttc", 40, 262)])
     plate("sign_cash", 900, 300, [("CASH OFFICE", "Futura.ttc", 92, 88)])
     plate("sign_manager", 900, 300, [("HOUSE MANAGER", "Futura.ttc", 78, 96)])
     plate("sign_stalls", 1200, 260, [("AUDITORIUM", "Futura.ttc", 100, 66)])

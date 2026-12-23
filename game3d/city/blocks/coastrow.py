@@ -220,7 +220,7 @@ with lan.at(14.6):
 wall_to((214.6, 43.4), (224.6, 47.0), 2.1, seed=7)
 
 # things left in the lane
-for x, y, yaw, f in ((204.6, 36.6, 90, lambda: S.pallets(3, 5)), (154.4, 28.9, 180, lambda: S.cabinet(1.2, "green"))):
+for x, y, yaw, f in ((204.99, 36.6, 90, lambda: S.pallets(3, 5)), (154.4, 28.9, 180, lambda: S.cabinet(1.2, "green"))):
     with at(x, y, G, yaw):
         f()
 for x, y, k in ((170.4, 32.3, "bin"), (171.1, 32.4, "bin"), (190.2, 30.8, "crate"), (201.0, 47.2, "bag"), (177.0, 28.6, "bin")):

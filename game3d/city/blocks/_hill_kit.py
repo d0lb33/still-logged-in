@@ -32,7 +32,7 @@ def M(n):
         return F.M(n)
     return {
         "Rough grass": lambda: mat(n, "withered_grass", 2.3, (0.033, 0.037, 0.016), (0.3, 0.95), normal=1.6, coat=0.08, dirt=0.1, stain=0.65, stain_scale=0.16),
-        "Leaf litter": lambda: mat(n, "forest_leaves_03", 2.3, (0.028, 0.021, 0.011), (0.15, 0.85), normal=1.6, coat=0.25, dirt=0.15, stain=0.5, stain_scale=0.3),
+        "Leaf litter": lambda: mat(n, "forest_leaves_03", 2.3, (0.028, 0.024, 0.013), (0.45, 0.98), normal=1.2, coat=0.0, dirt=0.15, stain=0.5, stain_scale=0.3),
         "Path gravel": lambda: mat(n, "gravel_floor_02", 1.7, (0.082, 0.076, 0.066), (0.15, 0.8), normal=1.5, coat=0.35, dirt=0.3, stain=0.6, stain_scale=0.35),
         "Dam stone": lambda: _washed(mat(n, "sandstone_blocks_05", 3.4, (0.118, 0.106, 0.086), (0.3, 1.0), normal=1.7, coat=0.15, dirt=0.5, wear=0.1, stain=0.55, stain_scale=0.35, low=0.2)),
         "Rubble wall": lambda: _washed(mat(n, "rock_wall_08", 2.3, (0.082, 0.077, 0.070), (0.25, 0.95), normal=1.7, coat=0.2, dirt=0.4, wear=0.1, stain=0.5, stain_scale=0.4, low=0.2)),
@@ -235,7 +235,7 @@ def lip(v, z, f, names, name):
     return n
 
 
-def terrain(lot, holes=(), regions=(), lift=None, soft=None, base="Rough grass", step=4.0, name="Hillside", fine=None):
+def terrain(lot, holes=(), regions=(), lift=None, soft=None, base="Rough grass", step=4.0, name="Hillside", fine=None, near=None):
     """Replaces the plan's plain grass. regions: (material, outline, up) in order of importance: paths, paved bays, beds.
     soft(P, near) -> array of material names or None for the loose ground. lift(P) -> metres added (only where nobody can walk).
     It meets kerbs, pavements and the next block exactly: its rim is the plan's own outline."""
@@ -271,6 +271,13 @@ def terrain(lot, holes=(), regions=(), lift=None, soft=None, base="Rough grass",
     if fine:                                                       # rock wants smaller facets
         s = fine[1]; q = np.asarray(fine[0]); gx, gy = np.meshgrid(np.arange(q[:, 0].min(), q[:, 0].max(), s), np.arange(q[:, 1].min(), q[:, 1].max(), s * 0.87)); gx = gx + (np.arange(gx.shape[0]) % 2)[:, None] * s / 2
         P = np.stack([gx.ravel(), gy.ravel()], 1); P = P + rng.uniform(-0.22, 0.22, P.shape) * s; g.append(P[within(P, fine[0]) & within(P, lot)])
+    if near is not None:                                            # small facets round these places, so that what lies there can have a frayed edge
+        P = np.concatenate(g); s, r0, r1 = 0.75, near[1], near[2]; o = np.asarray(near[0], float); dist = lambda q: np.min(np.linalg.norm(q[:, None] - o[None], axis=2), 1)
+        P = P[dist(P) > r1]; gx, gy = np.meshgrid(np.arange(-r1, r1 + s, s), np.arange(-r1, r1 + s, s * 0.87)); gx = gx + (np.arange(gx.shape[0]) % 2)[:, None] * s / 2; one = np.stack([gx.ravel(), gy.ravel()], 1)
+        Q = np.concatenate([c + one for c in np.round(o / s) * s]); Q = Q[np.unique(np.round(Q / (s * 0.45)).astype(int), axis=0, return_index=True)[1]]; q = dist(Q); Q = Q[(q < r1) & ((q > r0) | (rng.random(len(Q)) < 0.3))]
+        Q = Q + rng.uniform(-0.24, 0.24, Q.shape) * s; Q = Q[within(Q, lot)]
+        for h in holes: Q = Q[~within(Q, h)]
+        g = [P, Q]
     P = np.concatenate(g)
     d = far_from(P, rings + [np.asarray(o, float) for _, o, _ in regions]); P = P[d > 0.75]
     allp = [Vector(q) for q in pts] + [Vector(q) for q in P.tolist()]
@@ -550,12 +557,20 @@ def pine(x, y, h=8.0, seed=0, bent=0.0, wind=0.0, z=None, reach=None):
 def clump(x, y, kind="bracken", k=1.0, z=None, reach=90, seed=None):
     """Crossed cards low to the ground: bracken, gorse, long (tussocks), reeds."""
     r = random.Random(f"{x:.2f}{y:.2f}"); n = r.randrange(4)
-    size = dict(bracken=(1.7, 0.85), gorse=(2.3, 1.35), long=(1.35, 0.68), reeds=(1.5, 0.95))[kind]
+    size = dict(bracken=(1.7, 0.85), gorse=(2.3, 1.35), long=(1.35, 0.68), reeds=(1.5, 0.95), turf=(1.25, 0.24))[kind]
     def build(s):
         q = random.Random(n)
+        if kind in ("long", "turf"):                                 # a tussock: blades leaning out from the middle all round, so that from above it is grass too and not crossed cards
+            m, w, h = (8, 0.90, 0.72) if kind == "long" else (6, 0.74, 0.36)
+            for i in range(m):
+                a = 2 * math.pi * i / m * (1 if i % 2 else 2.4) + q.uniform(-0.35, 0.35); out = Vector((math.cos(a), math.sin(a), 0)); b = Vector((-out.y, out.x, 0)) * w / 2 * q.uniform(0.7, 1.15)
+                t = q.uniform(0.0, 0.25) if i % 2 == 0 else q.uniform(0.4, 0.8)          # every other one nearly upright
+                u = (out * math.sin(t) + Vector((0, 0, math.cos(t)))) * h * q.uniform(0.75, 1.15); o = out * q.uniform(-0.05, 0.05) - Vector((0, 0, 0.10 if kind == "long" else 0.07))
+                s.picture("long", o - b, o + b, o + b + u, o - b + u, "Hill cards")
+            return
         for i in range(3 if kind != "gorse" else 4):
             a = math.pi * i / (3 if kind != "gorse" else 4) + q.uniform(-0.2, 0.2); b = Vector((math.cos(a), math.sin(a), 0)) * size[0] / 2; o = Vector((-b.y, b.x, 0)) * q.uniform(-0.35, 0.35); u = Vector((q.uniform(-0.15, 0.15), q.uniform(-0.15, 0.15), size[1] * q.uniform(0.85, 1.1)))
-            c = kind if kind != "bracken" or q.random() < 0.5 else "bracken2"
+            c = "long" if kind == "turf" else kind if kind != "bracken" or q.random() < 0.5 else "bracken2"
             s.picture(c, o - b, o + b, o + b + u, o - b + u, "Hill cards")
     return stand(("clump", kind, n), build, x, y, (height(x, y) + G if z is None else z) - 0.06, r.uniform(0, 6.3), k * r.uniform(0.8, 1.2), reach=reach)
 

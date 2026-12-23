@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 H_ = Path(__file__).resolve().parent; sys.path[:0] = [str(H_), str(H_ / "cloth")]
-if __name__ == "__main__": os.environ["PERSON"] = sys.argv[1].split("_idle")[0]
+if __name__ == "__main__": os.environ["PERSON"] = sys.argv[1].split("_")[0]
 import _j_cut as K, _j_rig as S, coat_paint as CP, hand as H
 from _j_rig import REST, V, ramp, unit
 B = H_.parent / "build/people"; KM = np.array([0.001, -0.001, 0.001])
@@ -23,12 +23,12 @@ def trim(cut, X, kd, kr):
         t = np.linspace(0, 1, 46)
         SPOTS["of"] = (cut.kind, cut.n); cuffs = {"cuffL": 1, "cuffR": 1}
         if cut.kind == "parka": SPOTS["snap"] = [(spot(cut, p, uv), up) for p, uv, up in [("frontL", (0.004, v), 0.001) for v in (-0.125, -0.245, -0.365, -0.485, -0.605)] + [("frontL", (0.165, -0.541), 0.0012), ("frontR", (-0.165, -0.541), 0.0012), ("cuffL", (0.080, -0.020), 0.001), ("cuffR", (0.080, -0.020), 0.001)]]
-        else: SPOTS["snap"] = [(spot(cut, "frontL", (0.004, v)), 0.0012) for v in CP.WOOLB] + [(spot(cut, c, (0.104, -0.012)), 0.001) for c in cuffs] if cut.kind == "wool" else []
+        else: SPOTS["snap"] = [(spot(cut, "frontL", (0.004, v)), 0.0012) for v in CP.WOOLB] + [(spot(cut, c, (0.104, -0.012)), 0.001) for c in cuffs] if cut.kind == "wool" else [(spot(cut, "frontL", (0.001, v)), 0.0010) for v in CP.POPPERS] + [(spot(cut, c, (0.098, -0.028)), 0.001) for c in cuffs] if cut.kind == "overshirt" else []
         SPOTS["cord"] = [(spot(cut, p, np.c_[s * (0.062 + 0.010 * np.sin(t * 4 + s) - 0.012 * t), -0.080 - l * t]), 0.0042) for s, p, l in ((1, "frontL", 0.205), (-1, "frontR", 0.235))] if "hoodL" in cut.names else []
         SPOTS["pull"] = [(spot(cut, "frontL", np.c_[np.full(12, -0.001), np.linspace(-0.100, -0.134, 12)]), 0.0034)] if cut.kind in ("blouson", "hoodie") else []
     N = normals(X, cut.T); at = lambda T, w, up: (lambda n: ((X[T] * w[..., None]).sum(1) + n * up, n))(unit((N[T] * w[..., None]).sum(1))); prof = [(0.0076, 0.0002), (0.0076, 0.0014), (0.0068, 0.0021), (0.0052, 0.0019), (0.0040, 0.0024), (0.0015, 0.0026), (0.0001, 0.0026)]; parts, C, R = [], [], []
     def add(v, c, r): parts.append(v); C.append(np.tile(c, (len(v[0]), 1))); R.append(np.full(len(v[0]), r))
-    for (T, w), up in SPOTS["snap"]: q, n = at(T, w, up); add(disc(q[0], n[0], prof if cut.kind == "parka" else BUTTON if q is not None else 0, kd), (0.20, 0.17, 0.12) if cut.kind == "parka" else (0.030, 0.022, 0.016), 0.35)
+    for (T, w), up in SPOTS["snap"]: q, n = at(T, w, up); add(disc(q[0], n[0], prof if cut.kind in ("parka", "overshirt") else BUTTON if q is not None else 0, kd), (0.20, 0.17, 0.12) if cut.kind == "parka" else (0.30, 0.30, 0.30) if cut.kind == "overshirt" else (0.030, 0.022, 0.016), 0.35)
     for (T, w), up in SPOTS["pull"]: q, n = at(T, w, up); add(rope(q, np.interp(np.arange(12), [0, 1, 3, 4, 11], [0.0022, 0.0040, 0.0036, 0.0016, 0.0024]), kr), (0.18, 0.17, 0.15), 0.32)
     for (T, w), up in SPOTS["cord"]: q, n = at(T, w, up); q = np.stack([np.convolve(np.pad(q[:, i], 4, mode="edge"), np.ones(9) / 9, "valid") for i in range(3)], 1); add(rope(q[:43], 0.0021, kr), (0.055, 0.052, 0.035) if cut.kind == "parka" else (0.30, 0.29, 0.27), 0.75); add(rope(q[41:], np.array([0.0026, 0.0030, 0.0030, 0.0027, 0.0012]), kr), (0.20, 0.17, 0.12), 0.35)
     return *gather(parts), np.concatenate(C), np.concatenate(R)
@@ -78,13 +78,13 @@ def dress(move, k, clothes=None):
     # hands
     whose = S.body(name)["hands"]; hd = np.load(B / f"hand_{whose}.npz"); H.use(whose)
     for n, s in (("L", 1), ("R", -1)):
-        bend = dict(index=(38, 46, 22), middle=(43, 50, 24), ring=(46, 52, 25), little=(48, 52, 25), thumb=(5, 22, 20)); A = R["hand" + n] @ S.HANDREST[n]; fr0 = H.frames0(); fist = n == "R" and wear["carry"] == "umbrella"; sp = {f: -0.85 * np.degrees(np.arctan2(fr0[1 + 3 * i][1][0, 2], fr0[1 + 3 * i][1][2, 2])) for i, f in enumerate(H.NAMES) if f != "thumb"}          # loose fingers lie side by side
-        if fist: bend = dict(index=(62, 88, 44), middle=(66, 90, 46), ring=(70, 92, 48), little=(74, 92, 48), thumb=(24, 34, 42))          # closed round the handle
+        bend, apart, root = H.LOOSE[n]; A = R["hand" + n] @ S.HANDREST[n]; fr0 = H.frames0(); fist = n == "R" and wear["carry"] == "umbrella"; sp = {f: -(0.85 if fist else apart) * np.degrees(np.arctan2(fr0[1 + 3 * i][1][0, 2], fr0[1 + 3 * i][1][2, 2])) for i, f in enumerate(H.NAMES) if f != "thumb"}          # loose fingers lie nearly side by side
+        if fist: bend = dict(index=(62, 88, 44), middle=(66, 90, 46), ring=(70, 92, 48), little=(74, 92, 48), thumb=(24, 34, 42)); root = (0, 0, 0)          # closed round the handle
         sl_ = np.isin(np.r_[cutJ.piece][np.unique(cutJ.weld, return_index=True)[1]], [cutJ.names.index("sleeve" + n), cutJ.names.index("cuff" + n)]); SX, SN = J_[sl_], normals(J_, cutJ.T)[sl_]; ST = cKDTree(SX); ax = -unit(J["elbow" + n] - J["wrist" + n])
         def tuck(p):                                         # what is up the sleeve stays up the sleeve
             up = -((p - J["wrist" + n]) @ ax); dd, ii = ST.query(p); out_ = ((p - SX[ii]) * SN[ii]).sum(1); need = np.maximum(out_ + 0.0035, 0) * (dd < 0.035) * ramp(up, 0.004, 0.022); return p - SN[ii] * need[:, None], up
         for key, W_ in (("V", "W"), ("NV", "NW")):
-            q_ = H.pose(hd[key].astype(float), hd[W_].astype(float), bend, sp); q_[:, :2] *= 1 - 0.42 * ramp(-q_[:, 2:3], 22, 60); q_, up = tuck(q_ * 0.001 @ A.T + J["wrist" + n]); o[f"hand{n}_{key}"] = q_
+            q_ = H.pose(hd[key].astype(float), hd[W_].astype(float), bend, sp, root); q_[:, :2] *= 1 - 0.42 * ramp(-q_[:, 2:3], 22, 60); q_, up = tuck(q_ * 0.001 @ A.T + J["wrist" + n]); o[f"hand{n}_{key}"] = q_
             if key == "V": o[f"hand{n}_hide"] = up > 0.052
     # boots: the sole bends at the ball of the foot when the heel is up
     from boots import stand

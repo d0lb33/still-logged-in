@@ -43,12 +43,22 @@ vertex float4 bentShadowVertex(uint i [[vertex_id]], const device Vtx *v [[buffe
 vertex float4 bentLidVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant float4x4 &m [[buffer(1)]], constant Node &node [[buffer(3)]], const device packed_half3 *gone [[buffer(8)]]) {
     return m * (node.m * float4(float3(v[i].p) + float3(half3(gone[i])), 1));
 }
+/// Whoever sits at the wheel keeps room for their head: what was close to the eye when the car was new hardly moves, for this eye only. e: the eye, in the car's own space.
+static float3 roomy(float3 home, float3 gone, float3 e) {
+    float sits = smoothstep(0.85, 0.62, abs(e.x)) * smoothstep(-0.9, -0.6, e.y) * smoothstep(1.3, 1.0, e.y) * smoothstep(0.85, 1.0, e.z) * smoothstep(1.46, 1.33, e.z);
+    return gone * mix(1.0, smoothstep(0.55, 1.45, distance(home, e)), sits);
+}
 /// The same as roomVertex, but remembers where each point was when the car was new: its lamps, its rain and its scratches are kept there.
 vertex BentOut bentVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant uint &mirror [[buffer(2)]], constant Node &node [[buffer(3)]], const device packed_half3 *gone [[buffer(8)]], const device uchar *soft [[buffer(9)]]) {
     BentOut o;
     o.made = soft[i] ? float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0 * (soft[i] == 2 ? 2.0 : 1.0) : float3(0);
     o.home = v[i].p;
-    float3 p = o.home + float3(half3(gone[i]));
+    float3 e = transpose(float3x3(node.m[0].xyz, node.m[1].xyz, node.m[2].xyz)) * (f.eye.xyz - node.m[3].xyz), p = o.home + roomy(o.home, float3(half3(gone[i])), e);
+    // From the seat a folded bonnet may be seen, but never hides the road: what stands up higher than that is pressed down, for this eye only.
+    if (p.y < -0.62 && abs(e.x) < 0.7 && e.y > -0.80 && e.y < 1.2 && e.z > 0.95 && e.z < 1.36) {
+        float most = e.z - 0.045 - 0.135 * (e.y - p.y) - 0.035 * smoothstep(0.0, 0.5, e.y - p.y);
+        if (p.z > most) p.z = most + (p.z - most) * 0.10;
+    }
     o.world = (node.m * float4(p, 1)).xyz;
     o.n = (node.m * float4(float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0, 0)).xyz;
     o.position = (mirror ? f.mirrorProj : f.viewProj) * float4(o.world, 1);

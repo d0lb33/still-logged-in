@@ -9,6 +9,7 @@ from=; only=; head=; sit=; for a in "$@"; do case $a in from=*) from=${a#*=};; o
 steps="neck head walk fall dress thin pack"; [[ -n "$sit" || "$from$only" == sit ]] && steps+=" sit"; for s in $from $only; do [[ " $steps " == *" $s "* ]] || { echo "no step $s; there are: $steps"; exit 1 }; done
 export PERSON=$name; mkdir -p build/people/coat build/people/tmp; log=build/people/tmp/log-$name; mkdir -p "$log"; t0=$SECONDS
 stand=$($P -c "import sys; sys.path.insert(0, 'people'); import describe as d; d.body('$name'); print(d.moves('$name')[1])")
+more=(${=$($P -c "import sys; sys.path.insert(0, 'people'); import describe as d; print(*('${name}_' + m for m in d.body('$name')['more']))")})          # a run, hands in the pockets after a while, ...
 step() {
     local s=$1; shift; if [[ -n "$only" ]]; then [[ "$only" == "$s" ]] || return 0; elif [[ -n "$from" ]]; then [[ "$from" == "$s" ]] || return 0; from=; fi
     local t=$SECONDS; if "$@" >"$log/$s.log" 2>&1; then echo "$s: $((SECONDS - t)) s"; else echo "$s stopped. $log/$s.log ends with:"; tail -4 "$log/$s.log"; exit 1; fi
@@ -17,8 +18,8 @@ step() {
 wear=(${=$($P -c "import sys; sys.path.insert(0, 'people'); import describe as d; b = d.body('$name'); print(b['shoes'], b['coat'], b['trousers'])")})
 neck() { local c; { [[ -f build/people/$wear[1].npz ]] || $P people/boots.py } && for c in $wear[2] $wear[3]; do [[ -f art/people/${c}_color.png ]] || $P people/coat_paint.py $c || return 1; done && $P people/cloth/ring.py $name }
 head() { if [[ -n "$head" || ! -f build/people/${name}_rest.npz ]]; then people/face.sh $name; else echo "already there"; fi }
-walk() { $P -I people/walk.py $name && $P -I people/walk.py $stand }
-fall() { local a b; $P people/cloth/_j_drape.py walk_$name & a=$!; $P people/cloth/_j_drape.py walk_$stand & b=$!; wait $a && wait $b }
+walk() { local m; for m in $name $stand $more; do $P -I people/walk.py $m || return 1; done }
+fall() { local m i; local -a a; for m in $name $stand $more; do $P people/cloth/_j_drape.py walk_$m & a+=$!; done; for i in $a; do wait $i || return 1; done }
 dress() { $P people/dress.py $name 0 16 32 48 && $P people/dress.py $stand 0 32 }
 thin() { people/turn.sh -b --factory-startup -P people/thin.py && [[ -f build/people/thin_$name.npz ]] }
 pack() { $P people/send.py $name }

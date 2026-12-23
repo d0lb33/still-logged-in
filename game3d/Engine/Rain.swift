@@ -419,8 +419,8 @@ final class Rain {
                 let r = hash(who + k * 5 + j * 17), r2 = hash(who + k * 3 + j * 29), born = (Float(j) + 0.7 * r) / 6 * long, s = t - born
                 guard s > 0, s < life else { continue }
                 let q = s / life, out = (1 - exp(-3.4 * s)) * (0.13 + 0.11 * r), fall = 0.45 + 0.55 * sin(.pi * min(1, (born + 0.12) / long))
-                let p = w.at + V3(0, 0, m.up) + way * (m.ahead + 0.015 + out - m.speed * s) + side * ((r2 - 0.5) * 0.16 * q) + V3(wind.x * s * 0.16, wind.y * s * 0.16, (0.09 * r - 0.03) * s)
-                a.append(Cloud(at: V4(p, q), go: V4(0, 0, 0, 0.34 * big * fall * (0.55 + 0.45 * r2) * simd_smoothstep(0, 0.10, q) * pow(1 - q, 1.6)), how: V4(0.018 + (0.055 + 0.05 * r) * sqrt(q), p.z - 9, r + r2 * 3, 3)))
+                let ahead = m.ahead + 0.015 + out - m.speed * s, p = w.at + V3(0, 0, m.up) + way * ahead + side * ((r2 - 0.5) * 0.16 * q) + V3(wind.x * s * 0.16, wind.y * s * 0.16, (0.09 * r - 0.03) * s)
+                a.append(Cloud(at: V4(p, q), go: V4(0, 0, 0, 0.34 * big * fall * simd_smoothstep(m.ahead * 0.35, m.ahead + 0.03, ahead) * (0.55 + 0.45 * r2) * simd_smoothstep(0, 0.10, q) * pow(1 - q, 1.6)), how: V4(0.018 + (0.055 + 0.05 * r) * sqrt(q), p.z - 9, r + r2 * 3, 3)))
             }
         }
         for (i, e) in pipes.enumerated() where simd_distance(e.at, eye) < 24 {

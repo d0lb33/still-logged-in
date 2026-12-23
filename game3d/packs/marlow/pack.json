@@ -311,7 +311,7 @@
     { "on": "deduced 4", "do": [{ "music": "none" }, { "lower": 1 }, { "wait": 1.4 }, { "think": "It was a necklace. The whole time, it was a necklace." }, { "wait": 4.4 }, { "card": "Six minutes", "sub": "" }, { "wait": 2.0 }, { "think": "Then who chained that door?" }] },
     { "on": "enter passage", "once": "passage.in", "do": [{ "dread": 0.6, "over": 2 }, { "wait": 1.0 }, { "think": "They never repainted in here." }] },
 
-    { "on": "deduced 5", "do": [{ "music": "none" }, { "lower": 1 }, { "wait": 1.6 }, { "think": "Mom." }, { "wait": 4.0 }, { "card": "After hours", "sub": "" }, { "wait": 1.4 }, { "sound": "booth_flash", "at": [7.15, 2.55, 1.2], "volume": 0.7 }, { "wait": 2.2 }, { "think": "That was the photo booth." }] },
+    { "on": "deduced 5", "do": [{ "music": "none" }, { "lower": 1 }, { "wait": 1.6 }, { "think": "Mom." }, { "wait": 4.0 }, { "card": "After hours", "sub": "" }, { "wait": 1.4 }, { "sound": "booth_flash", "at": [7.28, 1.38, 1.2], "volume": 0.7 }, { "wait": 2.2 }, { "think": "That was the photo booth." }] },
 
     { "on": "deduced 6", "do": [{ "music": "none" }, { "wait": 1.0 }, { "think": "I have to say a name now." }] },
     { "on": "accused right", "do": [{ "lower": 1 }, { "wait": 1.4 }, { "card": "The empty seat", "sub": "" }, { "hush": 0.5 }, { "dread": 0.6, "over": 4 }, { "building": 0 }, { "wait": 4.2 }, { "think": "I know where she’ll be. She’s bought that seat for every premiere." }] },

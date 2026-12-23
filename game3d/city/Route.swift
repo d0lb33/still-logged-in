@@ -287,8 +287,8 @@ final class Roads {
             var out = [a], p = a
             let wide: Float = 11
             if span < wide {
-                let q = a + da * 14 + rightOf(da) * (wide - span)
-                for i in 1...12 { out.append(bezier(a, a + da * 6, q - da * 6, q, Float(i) / 12)) }
+                let q = a + da * 9.5 + rightOf(da) * (wide - span)           // no longer than this: the barriers stand 20 m on
+                for i in 1...12 { out.append(bezier(a, a + da * 4.2, q - da * 4.2, q, Float(i) / 12)) }
                 p = q
             } else { p = a + da * 2; out.append(p) }
             let (s, _) = Self.bow(.pi), size = max(span, wide) / s[s.count - 1].y

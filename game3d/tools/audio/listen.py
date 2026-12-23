@@ -95,7 +95,7 @@ steps(at(9, 9, 2), "boards", 4, 0.62, 0.16, 2600); lay(cue("door_office_open_1")
 say(at(9, 9, 6), 3, "[A latch.]"); say(at(9, 9, 12), 5, "[Two people talking under the projector. One is Maya.]"); say(at(9, 10, 20), 5, "[Still talking. The other voice can’t be made out.]")
 lay(cue("door_balcony_stick_1"), at(9, 11, 40), 0.35); lay(cue("door_balcony_open"), at(9, 11, 42.5), 0.40)
 say(at(9, 11, 40), 3.4, "[A door sticks, then gives way. Rain gets loud.]"); bed(outside, at(9, 11, 43), T12, 0.012, 1.2)
-voice("m.pages", at(9, 11, 48), "Maya, further off", 0.55, through); say(at(9, 11, 54), 2, "[Metal rattles.]"); lay(low(cue("door_chain_rattle_1"), 3600), at(9, 11, 54), 0.16)
+voice("m.pages", at(9, 11, 48) + 2.54 - VOICES["m.pages"]["spoken"], "Maya, further off", 0.55, through); say(at(9, 11, 54), 2, "[Metal rattles.]"); lay(low(cue("door_chain_rattle_1"), 3600), at(9, 11, 54), 0.16)
 voice("m.push", T12 + 0.15 - VOICES["m.push"]["spoken"], "Maya", 0.85, through)
 # 9:12 the clip exactly as it has always been
 lay(rain, T12); T = T12 + len(rain) / SR
@@ -135,7 +135,8 @@ for h, m, s, k in ((9, 26, 4, 7), (9, 26, 11, 9), (9, 29, 30, 6), (9, 36, 2, 5),
 say(at(9, 26, 4), 4, "[Boots.]")
 for h, m, s in ((9, 31, 12), (9, 44, 5)):               # a radio: the squelch and the open line, no words
     n = int(1.7 * SR); r = band(rng.standard_normal(n), 500, 2700, 2) * 0.05; r[:int(0.09 * SR)] *= 4; r[-int(0.13 * SR):] *= 5; lay(r, at(h, m, s), 0.8, 0.004)
-radio("r.2", radio("r.1", at(9, 26, 14))); radio("r.4", radio("r.3", at(9, 27, 40))); say(at(9, 31, 12), 3, "[A police radio.]"); radio("r.5", at(9, 56, 33))
+radio("r.1", at(9, 26, 14)); radio("r.2", at(9, 26, 14) + 2.77); radio("r.3", at(9, 27, 40)); radio("r.4", at(9, 27, 40) + 4.14);          # r.1 and r.3 have to be over by then
+say(at(9, 31, 12), 3, "[A police radio.]"); radio("r.5", at(9, 56, 33))
 lay(cue("projector_stop"), at(9, 33, 0), 0.30); say(at(9, 33, 0), 3, "[Someone switches the projector off.]")
 bed(low(reel, 1100), at(9, 26), at(9, 33, 1), level * 0.3, 0.8); lay(cue("door_balcony_close"), at(9, 58, 2), 0.3); say(at(9, 58, 2), 3, "[A door is pulled shut.]")
 bed(low(outside, 900), at(9, 26), at(9, 58, 3), 0.009, 2)

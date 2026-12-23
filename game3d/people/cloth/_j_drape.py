@@ -8,7 +8,7 @@ import time
 
 import numpy as np
 
-if __name__ == "__main__": os.environ.setdefault("PERSON", next(a for a in sys.argv[1:] if a != "quick").removeprefix("walk_").split("_idle")[0])
+if __name__ == "__main__": os.environ.setdefault("PERSON", next(a for a in sys.argv[1:] if a != "quick").removeprefix("walk_").split("_")[0])
 import _j_cut as K
 import _j_rig as S
 from _j_rig import V, ramp, unit
@@ -120,6 +120,8 @@ def snaps(c):
     fl, fr = c.of("frontL"), c.of("frontR"); s, l = [], []; w = min(0.020, 0.65 * -c.P["frontL"]["open"][0, 0])
     for v in np.arange(*K.SHUT[c.kind], -0.014):
         for du, dv in ((-w, 0), (w, 0)): a = np.where(fl)[0][np.argmin(((c.uv[fl] - (du, v + dv)) ** 2).sum(1))]; b = np.where(fr)[0][np.argmin(((c.uv[fr] - (du, v + dv)) ** 2).sum(1))]; s.append((c.weld[a], c.weld[b])); l.append(0.0024)
+    if c.kind == "overshirt":                              # the poppers left open let the fronts fall apart over the T-shirt
+        for v, gap in ((-0.105, 0.185), (-0.165, 0.160), (-0.225, 0.122), (-0.285, 0.076), (-0.335, 0.030)): a, b = (np.where(q)[0][np.argmin(((c.uv[q] - (0, v)) ** 2).sum(1))] for q in (fl, fr)); s.append((c.weld[a], c.weld[b])); l.append(-gap)
     if "hoodL" not in c.names: return i4(s), f4(l)
     hl, hr = c.of("hoodL"), c.of("hoodR")                  # the stiff rim of the hood stands open like the mouth of a sack
     for v, gap in ((0.07, 0.120), (0.12, 0.150), (0.17, 0.164), (0.22, 0.158), (0.27, 0.130)) if c.up else ((0.07, 0.150), (0.12, 0.176), (0.17, 0.186), (0.22, 0.176), (0.27, 0.146), (0.296, 0.118)):
@@ -139,7 +141,7 @@ def centred(o, slack=1.02, least=0.90):
 
 def jacket_soft(pc, mid, names, hem=-0.800):
     k = np.ones(len(pc)); u, v = mid.T; has = "hoodL" in names
-    if not has: k = np.where(pc == names.index("collar"), 6.0, k)
+    if not has: k = np.where(pc == names.index("collar"), 6.0 if hem != K.HEM["overshirt"] else 1.5, k)
     if has: k = np.where(np.isin(pc, [names.index("hoodL"), names.index("hoodR"), names.index("hoodM")]), 0.9, k)
     if has: k = np.where((np.isin(pc, [names.index("hoodL"), names.index("hoodR")]) & (np.abs(u) > K.HOODL + 0.002)) | ((pc == names.index("hoodM")) & (v > 0.40)), 9.0, k)
     fr = np.isin(pc, [names.index("frontL"), names.index("frontR")]); k = np.where(fr & (np.abs(u) < 0.024), 4.0, k); body = np.isin(pc, [names.index(n) for n in ("frontL", "frontR", "back")]); k = np.where(body & (v < hem + 0.030), 2.5, k); return np.where(np.isin(pc, [names.index("cuffL"), names.index("cuffR")]), 2.0, k)
@@ -158,7 +160,7 @@ def make(name, h, X=None):
             return k
         if c.kind == "parka":
           def shrink(pc, m, d): cf = np.isin(pc, [n.index("cuffL"), n.index("cuffR")]); bd = np.isin(pc, [n.index(q) for q in ("frontL", "frontR", "back")]); return np.where(cf & (np.abs(d[:, 0]) > 0.6), 0.93, np.where(bd & (np.abs(m[:, 1] + 0.430) < 0.012) & (np.abs(d[:, 0]) > 0.6), 0.86, 1.0))
-        w, t, b, s = dict(parka=(0.60, 800, 130, 2.6e-5), blouson=(0.42, 700, 120, 2.2e-5), wool=(0.95, 700, 150, 6.5e-5), hoodie=(0.62, 260, 90, 1.7e-5))[c.kind]          # wet weight, thread along and across, stiffness
+        w, t, b, s = dict(parka=(0.60, 800, 130, 2.6e-5), blouson=(0.42, 700, 120, 2.2e-5), wool=(0.95, 700, 150, 6.5e-5), hoodie=(0.62, 260, 90, 1.7e-5), overshirt=(0.46, 800, 140, 3.0e-5))[c.kind]          # wet weight, thread along and across, stiffness
         o = Cloth(c, X, w, t, b, s, h * 0.80, soft=lambda pc, m: jacket_soft(pc, m, n, K.HEM[c.kind]), shrink=shrink); o.s, o.sl = snaps(c)
     return o
 

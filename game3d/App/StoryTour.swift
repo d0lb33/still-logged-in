@@ -7,7 +7,7 @@ extension Tour {
         Slice.forget()
         let from = UserDefaults.standard.string(forKey: "beat")
         if let from, let b = Slice.Beat(rawValue: from) {
-            var s = Slice.Saved(); s.beat = b; s.rang = true; s.declined = true; s.crossed = true; s.dark = true; s.unlocked = b != .marlow && b != .booth
+            var s = Slice.Saved(); s.beat = b; s.down = true; s.rang = true; s.declined = true; s.crossed = true; s.dark = true; s.unlocked = b != .marlow && b != .booth
             if b != .marlow, b != .booth { s.heard = ["fall", "back", "speakers"]; s.t = 990 }
             try? FileManager.default.createDirectory(at: Slice.file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? JSONEncoder().encode(s).write(to: Slice.file)
@@ -32,6 +32,7 @@ extension Tour {
         g.settings.sound = false
         var clock = 0.0, said = ""
         s.log = { print(String(format: "%6.1f %@", clock, $0)) }
+        if let kind = UserDefaults.standard.string(forKey: "driveTest") { await runDrive(kind, s, g) }
         func tick(_ t: Thumbs = Thumbs()) async {
             let dt: Float = 1 / 30
             stage.advance(dt, t); clock += Double(dt)
@@ -229,7 +230,10 @@ extension Tour {
             let dark = Date(); await until("the street", 60) { stage.city != nil && !s.black }; print("light after", Date().timeIntervalSince(dark), "real seconds"); await pass(2); await snap("across the road")
             await pass(6); await snap("he waits")
             _ = await walk(to: SIMD2(-9, -12), most: 25); await snap("halfway"); _ = await walk(to: SIMD2(-11.2, -21.5), near: 0.8, most: 25)
-            await pass(4); await snap("sam"); await until("get in", 60) { s.s.beat == .drive }
+            await pass(4); await snap("sam"); await until("back to the car", 60) { stage.city!.roam.samAt != nil || s.s.beat == .drive }
+            let r = stage.city!.roam; await pass(1); await snap("to the car")
+            for _ in 0..<4 where !r.nearCar && r.way == .walking { let q = r.car.matrix * SIMD4<Float>(1.5, 0.1, 0, 1); _ = await walk(to: SIMD2(q.x, q.y), near: 0.9, most: 40) }
+            if s.s.beat == .street { if !r.nearCar { print("! could not walk to the car") }; r.getIn() }; await until("both sit in it", 60) { s.s.beat == .drive }
         }
         if s.s.beat == .drive {
             await until("the car", 6) { stage.city != nil && !s.black }
@@ -297,8 +301,9 @@ extension Tour {
         }
         if s.s.beat == .lookout {
             await pass(9); await snap("lookout")
-            await until("the tape", 20) { s.screen == .maya }; s.seek(5817); if !s.playing { s.toggle() }; await pass(5); await snap("tape late")
+            await until("the tape", 70) { s.screen == .maya }; s.seek(5817); if !s.playing { s.toggle() }; await pass(5); await snap("tape late")
             await until("to the ring", 200) { s.black }; await until("title", 10) { s.title }; await pass(3); await snap("title")
+            await until("the last card", 20) { s.closing }; await pass(2); await snap("the last card"); s.goOn()
             await until("free", 20) { !s.black }; await pass(3); await snap("free roam")
             s.menu = true; await photo("pause", SlicePause(slice: s)); s.menu = false
         }

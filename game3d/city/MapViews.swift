@@ -52,7 +52,7 @@ struct CityPlace: Identifiable, Equatable {
         .init(id: "quay", name: "The quay", line: "Bollards, gulls, and water that is colder than it looks.", at: SIMD2(-2, -25.6), kind: .quay, facing: .pi),
         .init(id: "ferry", name: "Ferry pier", line: "The last boat has gone. The timetable disagrees.", at: SIMD2(-140, -25.6), kind: .ferry, facing: .pi),
         .init(id: "tv", name: "Harbor TV", line: "They know tomorrow’s weather. It’s rain.", at: SIMD2(13.4, 103.8), kind: .tower, facing: -0.84),
-        .init(id: "lookout", name: "Signal Hill lookout", line: "The whole city, with the sound turned down.", at: SIMD2(-95.9, 389.3), kind: .lookout, facing: 3.04),
+        .init(id: "lookout", name: "Signal Hill lookout", line: "The whole city, with the sound turned down.", at: SIMD2(-86, 371), kind: .lookout, facing: 3.05),
         .init(id: "hotel", name: "The Meridian Hotel", line: "Two hundred rooms and a lobby that looks through you.", at: SIMD2(107.7, 182.3), kind: .hotel, facing: 2.3),
         .init(id: "bus", name: "Bus station", line: "Every bus goes somewhere. None of them soon.", at: SIMD2(-69, 69.1), kind: .bus),
         .init(id: "flatiron", name: "The Flatiron", line: "The clock runs four minutes slow. So does the street.", at: SIMD2(26, 69.1), kind: .clock),
@@ -109,9 +109,9 @@ struct CityRoute: Equatable {
         along = points.indices.map { i in if i > 0 { s += simd_distance(points[i - 1], points[i]) }; return s }
     }
     /// How far along the route a place is, and how far off it.
-    func place(_ p: SIMD2<Float>, after: Float = 0) -> (along: Float, off: Float) {
+    func place(_ p: SIMD2<Float>, after: Float = 0, within: Float = .infinity) -> (along: Float, off: Float) {
         var best = (along: Float(0), off: Float.infinity)
-        for i in points.indices.dropFirst() where along[i] >= after - 30 {
+        for i in points.indices.dropFirst() where along[i] >= after - 30 && along[i - 1] <= after + within {
             let (q, t) = CityStreets.nearest(p, points[i - 1], points[i]), d = simd_distance(p, q)
             if d < best.off { best = (along[i - 1] + (along[i] - along[i - 1]) * t, d) }
         }
@@ -240,6 +240,16 @@ final class CityStreets {
         if points.count < 2 { points = [a.at, b.at + SIMD2(0.01, 0)] }
         return CityRoute(points: points, turns: turns, seconds: best.cost)
     }
+    /// A way that passes these places first, one after the other, without turning round at any of them.
+    func route(from p: SIMD2<Float>, heading: Float? = nil, by via: [SIMD2<Float>], to q: SIMD2<Float>) -> CityRoute? {
+        var all: CityRoute?, at = p, way = heading
+        for g in via + [q] {
+            guard let r = route(from: at, heading: way, to: g), let end = r.points.last else { return nil }
+            if let a = all { all = CityRoute(points: a.points + r.points.dropFirst(), turns: a.turns + r.turns.map { .init(at: $0.at + a.length, onto: $0.onto, side: $0.side) }, seconds: a.seconds + r.seconds) } else { all = r }
+            let d = end - r.points[r.points.count - 2]; at = end; if simd_length(d) > 0.05 { way = atan2(d.x, d.y) }
+        }
+        return all
+    }
 }
 
 /// Knows where you want to go, the way there, and what to say about it. Cheap to call every frame; it thinks four times a second.
@@ -253,18 +263,27 @@ final class CityGuide {
     private(set) var about = false
     /// Metres of the route already behind you.
     private(set) var done: Float = 0
+    /// Metres of it still to drive; nil without a destination.
+    var left: Float? { route.map { max(0, $0.length - done) } }
     /// You got there. Called once, just before the destination is cleared.
     var onArrive: ((CityPlace) -> Void)?
     var miles = true
     /// On foot nobody is told to turn round, and the way is worked out without minding which way you look.
     var driving = false
     private var next = 0.0, told = -100.0, lost = 0
+    /// Places still to be passed on the way. Whoever leaves it once is led back to it; whoever leaves it again wants to go their own way, and gets the short one.
+    private(set) var by: [SIMD2<Float>] = []
+    private var strayed = 0
 
     init(_ s: CityStreets) { streets = s }
 
-    func head(for place: CityPlace?, from p: SIMD2<Float>, heading: Float, now: Double = CACurrentMediaTime()) {
-        destination = place
-        route = place.flatMap { streets.route(from: p, heading: driving ? heading : nil, to: $0.at) }
+    func head(for place: CityPlace?, from p: SIMD2<Float>, heading: Float, by via: [SIMD2<Float>] = [], now: Double = CACurrentMediaTime()) {
+        destination = place; by = via; strayed = 0
+        plan(p, heading, now)
+    }
+    private func plan(_ p: SIMD2<Float>, _ heading: Float, _ now: Double) {
+        let place = destination
+        route = place.flatMap { by.isEmpty ? streets.route(from: p, heading: driving ? heading : nil, to: $0.at) : streets.route(from: p, heading: driving ? heading : nil, by: by, to: $0.at) }
         done = 0; lost = 0; told = now; next = 0; about = false
         if place == nil { hint = ""; side = 0 }
     }
@@ -274,9 +293,10 @@ final class CityGuide {
         road = streets.road(at: p, keeping: road) ?? ""
         guard let d = destination, let r = route else { return }
         if simd_distance(p, d.at) < 17 { hint = ""; side = 0; destination = nil; route = nil; onArrive?(d); return }
-        let here = r.place(p, after: done)
+        while let v = by.first, simd_distance(p, v) < 22 { by.removeFirst() }
+        let here = r.place(p, after: done, within: by.isEmpty && strayed == 0 ? .infinity : 90)
         lost = here.off > 26 ? lost + 1 : 0
-        if lost > 3 { head(for: d, from: p, heading: heading, now: now - 100); return }
+        if lost > 3 { strayed += 1; if strayed > 1 { by = [] }; plan(p, heading, now - 100); return }
         if here.off < 26 { done = here.along }
         let left = r.length - done
         let i = max(1, r.along.firstIndex { $0 > done + 1 } ?? r.points.count - 1), way = simd_normalize(r.points[i] - r.points[i - 1])

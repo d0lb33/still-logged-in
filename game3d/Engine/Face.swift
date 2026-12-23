@@ -168,6 +168,19 @@ final class FaceModel {
     /// Two fingers at most; one with no reach holds nothing.
     var grabs = (FaceGrab(), FaceGrab())
     var glasses = true, shirt = true
+    /// For clothes that lie closer to the nape than the skin under them goes: behind, the neck ends inside the collar; in front it goes down to the T-shirt's band, for an open one.
+    var high = false { didSet { if high, clothed == nil { clothed = front() } } }
+    private var clothed: (list: MTLBuffer, count: Int)?
+    private func front() -> (MTLBuffer, Int)? {
+        guard let r = file.draws["neck"], let ix = at["index"], let st = at["starts"], let sc = at["stencil"], let cg = at["cage"] else { return nil }
+        let d = data.contents(), list = (d + ix).assumingMemoryBound(to: UInt32.self) + r[0], first = (d + st).assumingMemoryBound(to: UInt32.self), w = (d + sc).assumingMemoryBound(to: UInt16.self), cage = (d + cg).assumingMemoryBound(to: V4.self)
+        // how high the T-shirt's band lies, 11 mm apart from the middle outwards (neck_ring in build/people/sam_body_contract.json): below it there is only cloth to be seen
+        let ring: [Float] = [-0.2093, -0.2078, -0.2040, -0.1978, -0.1910, -0.1835, -0.1782, -0.1740, -0.1657]
+        func band(_ x: Float) -> Float { let q = min(x / 0.011, 7.999), i = Int(q); return ring[i] + (ring[i + 1] - ring[i]) * (q - Float(i)) }
+        func shows(_ v: UInt32) -> Bool { var p = V3(); for k in Int(first[Int(v)])..<Int(first[Int(v) + 1]) { let c = cage[Int(w[k * 4])]; p += Float(Float16(bitPattern: w[k * 4 + 1])) * V3(c.x, c.y, c.z) }; if p.y < 0.133, p.z < band(abs(p.x)) - 0.0070 - 0.11 * min(abs(p.x), 0.07) { return false }; return p.y < file.pivot.y + 0.025 || p.z > file.pivot.z - 0.034 }
+        var keep = [UInt32](); for t in stride(from: 0, to: r[1], by: 3) where shows(list[t]) && shows(list[t + 1]) && shows(list[t + 2]) { keep += [list[t], list[t + 1], list[t + 2]] }
+        return keep.isEmpty ? nil : data.device.makeBuffer(bytes: keep, length: keep.count * 4).map { ($0, keep.count) }
+    }
     /// Dioptres of the glasses; nought for window glass.
     var strength: Float = -1.75
     private(set) var triangles = 0
@@ -545,7 +558,8 @@ final class FaceModel {
 
     private func list(_ e: MTLRenderCommandEncoder, _ n: String) {
         guard let r = file.draws[n], r[1] > 0 else { return }
-        let n = n == "neck" && shirt ? min(r[1], file.bust ?? r[1]) : r[1]
+        if n == "neck", high, !shirt, let c = clothed { e.drawIndexedPrimitives(type: .triangle, indexCount: c.count, indexType: .uint32, indexBuffer: c.list, indexBufferOffset: 0); triangles += c.count / 3; return }
+        let n = n == "neck" && (shirt || high) ? min(r[1], file.bust ?? r[1]) : r[1]
         e.drawIndexedPrimitives(type: .triangle, indexCount: n, indexType: .uint32, indexBuffer: data, indexBufferOffset: at["index"]! + r[0] * 4)
         triangles += n / 3
     }
@@ -682,6 +696,7 @@ final class FaceModel {
     /// car: the car in the world. seat: where the middle between the eyes is, in the car. posts: every street lamp, w > 0.5 for the tall ones. inner: light of the car's own inside.
     /// others: cars with their headlamps on, in the world, and how bright those are.
     func ride(_ r: Renderer, _ c: MTLCommandBuffer, view: FaceView, time: Float, car room: Room, at car: float4x4, seat: V3, posts: [V4], air: (map: MTLTexture, grid: V4), ground: Float, probes q: (a: Room, i: Int, b: Room, j: Int, mix: Float), inner: Float, others: [(float4x4, Float)] = []) {
+        if let w = soaked { wet = w; soaked = nil }
         var s = matrix_identity_float4x4; s.columns.3 = V4(seat, 1)
         if rides != ObjectIdentifier(room) {
             rides = ObjectIdentifier(room); sit(r, room, seat: s)
@@ -702,6 +717,8 @@ final class FaceModel {
         lamps.append(FaceLamp(at: (place * V4(0.28, -0.70, -0.36, 1)).xyz, color: V3(0.55, 0.85, 0.75) * 0.056 * dash, size: 0.14, inside: true))
         let roof = max(roof, (inner - 0.03) / 0.16)                                                         // the city says how bright it is inside; the bulb adds 0.16
         if roof > 0 { lamps.append(FaceLamp(at: (place * V4(0.30, -0.10, 0.27, 1)).xyz, color: V3(1, 0.70, 0.40) * 0.10 * roof, size: 0.06, inside: true)) }
+        let seen = simd_smoothstep(0.06, 0.12, inner)                                                      // looked at from outside: a little light along the edge of his hair and ears
+        if seen > 0 { lamps.append(FaceLamp(at: (place * V4(0.10, 0.20, 0.30, 1)).xyz, color: V3(1, 0.80, 0.58) * 0.34 * seen, size: 0.08, inside: true)) }
         cabinLight = V3(1, 0.75, 0.45) * (inner * 0.5) + V3(repeating: 0.004) + V3(1, 0.80, 0.55) * (0.12 * roof)
         for i in lamps.indices where !lamps[i].inside { lamps[i].color *= lift }
         airMap = (air.map, air.grid, ground, lift); probes = q
@@ -714,6 +731,11 @@ final class FaceModel {
         neck = (simd_quatf(float3x3(m.columns.0.xyz, m.columns.1.xyz, m.columns.2.xyz)), (m * V4(file.pivot, 1)).xyz - file.pivot); turn = neck.turn; shift = neck.shift
     }
     func straighten() { bow(matrix_identity_float4x4, matrix_identity_float4x4) }
+    /// How much lamplight a face in the street gets, and how wet he was before he went out into the rain.
+    static var most: Float = 0.37
+    private var soaked: Float?
+    /// What was left of the lamps for him; his hands get no more.
+    private(set) var calm: Float = 1
     /// The light for somebody who stands in the street. m: the figure in the world.
     func street(_ c: MTLCommandBuffer, view: FaceView, time: Float, at m: float4x4, chest: float4x4, posts: [V4], air: (map: MTLTexture, grid: V4), ground: Float, probes q: (a: Room, i: Int, b: Room, j: Int, mix: Float), others: [(float4x4, Float)] = []) {
         stand(); rides = nil; occluders = nil; shirt = false; place = m * chest
@@ -724,7 +746,12 @@ final class FaceModel {
             let at = o.columns.3.xyz + o.columns.2.xyz * 0.68 - o.columns.1.xyz * 2.2, d = here - at, far = simd_length(d), k = simd_dot(d / max(far, 0.1), -o.columns.1.xyz)
             if far < 60, k > 0.5 { lamps.append(FaceLamp(at: at, color: V3(1, 0.88, 0.70) * 60 * on * pow((k - 0.5) * 2, 6) * (1 - far / 60), size: 0.5)) }
         }
-        cabinLight = V3(); airMap = (air.map, air.grid, ground, 1); probes = q
+        // Close to a lamp there is so much of its light that dark skin goes pale and black hair ginger. A cameraman would close the lens a little: no more than this reaches him.
+        let sum = lamps.reduce(Float(0)) { $0 + $1.color.x / (simd_distance_squared($1.at, here) + 1) }, calm = sum > Self.most ? Self.most * (1 + 0.35 * log(sum / Self.most)) / sum : 1
+        self.calm = calm
+        for i in lamps.indices { lamps[i].color *= calm }
+        if soaked == nil { soaked = wet }; wet = 0.42
+        cabinLight = V3(); airMap = (air.map, air.grid, ground, 0.55 + 0.45 * calm); probes = q
         prepare(c, view: view, time: time)
     }
     /// How bright the dashboard and the roof lamp are, for riding: 1 is as in the approved picture.

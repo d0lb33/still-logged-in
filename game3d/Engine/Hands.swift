@@ -102,6 +102,10 @@ final class HandModel {
     private var thumbs: [(at: SIMD3<Float>, hold: Float)] = [(HandModel.home, 0), (HandModel.homeWide, 0)]
     /// 1: the phone comes close and fills nearly the height of the picture, to be read; 0: an arm's bend away. It glides there. Between, or a little over 1, is allowed.
     var closer: Float = 0
+    /// In the car, with something in the right hand: that hand lies in front of everything, as the thing in it does. The left stays among the parts of the wheel.
+    var fore = false
+    /// How much of the street's light reaches them. Less than all while they belong to somebody in a car, though the eye is outside it.
+    var shaded: Float = 1
     private var near: Float = 0, zoom: Float = 1, jump = false
     /// What the closer look does to everything held: put this in front of the matrix of anything of your own drawn at `held` (viewProj * lens * held). `glass` has it already.
     var lens: float4x4 { lens(0) }
@@ -197,8 +201,8 @@ final class HandModel {
     private func reach(_ at: SIMD2<Float>, _ high: Float, wide: Bool) -> [Float] {
         let table = wide ? thumb2 : thumb, ys = wide ? file.wideY! : file.thumbY
         let nx = Int(file.thumbX[2]), ny = Int(ys[2]), mm = (at - 0.5) * SIMD2(64.3, 139.6), size = 28
-        let x = simd_clamp((mm.x - file.thumbX[0]) / (file.thumbX[1] - file.thumbX[0]) * Float(nx - 1), 0, Float(nx) - 1.001), y = simd_clamp((mm.y - ys[0]) / (ys[1] - ys[0]) * Float(ny - 1), 0, Float(ny) - 1.001)
-        let i = Int(x), j = Int(y), fx = x - Float(i), fy = y - Float(j)
+        let x = simd_clamp((mm.x - file.thumbX[0]) / (file.thumbX[1] - file.thumbX[0]) * Float(nx - 1), 0, Float(nx) - 0.35), y = simd_clamp((mm.y - ys[0]) / (ys[1] - ys[0]) * Float(ny - 1), 0, Float(ny) - 1.001)
+        let i = min(Int(x), nx - 2), j = Int(y), fx = x - Float(i), fy = y - Float(j)
         return (0..<size).map { c in
             func g(_ h: Int, _ a: Int, _ b: Int) -> Float { table[(((h * ny) + b) * nx + a) * size + c] }
             func f(_ h: Int) -> Float { (g(h, i, j) * (1 - fx) + g(h, i + 1, j) * fx) * (1 - fy) + (g(h, i, j + 1) * (1 - fx) + g(h, i + 1, j + 1) * fx) * fy }
@@ -284,7 +288,7 @@ final class HandModel {
             for i in (both ? 0 : 1)..<2 {
                 let d = off(i), rate = wheelRate * (i == 0 ? 1 : -1), long = wheelRest > 0.7 ? 0.46 : simd_clamp(0.36 - abs(wheelRate) * 0.0003, 0.19, 0.36), other = both ? min(off(1 - i), simd_clamp(off(1 - i) - rate * long, -78, 112)) : 200      // where the other one is, or will be on landing
                 // no nearer to the other hand than a hand is wide
-                func clear(_ t: Float) -> Float { max(t, -(other + 82)) }
+                func clear(_ t: Float) -> Float { max(t, -(other + 54)) }
                 var much: Float = 0, to: Float = 0
                 if rate > 0, d > 82 { much = d - 82 + 20; to = clear(-42) } else if rate < 0, d < -52 { much = -52 - d + 1; to = 44 } else if wheelRest > 0.7, abs(d) > (abs(w) < 14 ? 16 : 62) { much = 0.5; to = clear(0) }
                 if much > (best?.much ?? 0), abs(to - d) > 14 { best = (i, much, to) }
@@ -298,7 +302,7 @@ final class HandModel {
             // too quick for hands: the rim runs through a loose one
             let lo: Float = -78, hi: Float = 112
             if g.free >= 1, d < lo || d > hi { let k = simd_clamp(d, lo, hi); grips2[i].hold += (d - k) * sign; d = k; slide = 1 }
-            if g.free < 1, both { d = max(d, -(simd_clamp(off(1 - i), lo, hi) + 74)); grips2[i].b = max(g.b, d < g.b ? g.b : min(d, -(simd_clamp(off(1 - i), lo, hi) + 74))) }
+            if g.free < 1, both { d = max(d, -(simd_clamp(off(1 - i), lo, hi) + 50)); grips2[i].b = max(g.b, d < g.b ? g.b : min(d, -(simd_clamp(off(1 - i), lo, hi) + 50))) }
             grips2[i].at = d
             var q = read(c, (simd_clamp(d * sign, -120, 120) + 120) / 60)[i]
             let open = max(g.free < 1 ? simd_smoothstep(0, 0.22, g.free) * (1 - simd_smoothstep(0.76, 1, g.free)) : 0, slide * 0.22)
@@ -386,7 +390,7 @@ final class HandModel {
         }
         even = V3(repeating: 0.002); airMap = (air.map, air.grid, ground, 1); occluders = nil
         dried = car == nil ? 1 : 0.5
-        guard let car else { return }
+        guard let car else { if shaded < 1 { for i in lamps.indices { lamps[i].color *= shaded }; airMap?.power = shaded; even *= shaded; dried = 0.3 }; return }
         // from outside only what comes in at a window: the roof and the doors keep the rest off
         let home = car.at.inverse, from = (home * V4(here + centre, 1)).xyz
         for i in lamps.indices { lamps[i].color *= 0.8 * Self.window(from, (home * V4(lamps[i].at, 1)).xyz) }
@@ -565,7 +569,7 @@ final class HandModel {
     }
     private(set) var drawn = 0
     /// The light and the lens for one hand; nil: a thing among the other things.
-    private func seen(_ e: MTLRenderCommandEncoder, _ i: Int?) { var l = light; if let i { l.viewProj = l.viewProj * lens(i) }; e.setVertexBytes(&l, length: MemoryLayout<HandLight>.stride, index: 2) }
+    private func seen(_ e: MTLRenderCommandEncoder, _ i: Int?) { var l = light; if let i { l.viewProj = l.viewProj * lens(i); if fore, i == 0 { l.from.w = 1 } }; e.setVertexBytes(&l, length: MemoryLayout<HandLight>.stride, index: 2) }
     private func stuffs(_ e: MTLRenderCommandEncoder, _ then: ((String) -> Void)?) {
         e.setVertexBuffer(data, offset: file.arrays["stuff"]!.at, index: 0); seen(e, nil)
         func one(_ n: String, _ m: float4x4, _ mid: float4x4? = nil, _ upper: float4x4? = nil) {

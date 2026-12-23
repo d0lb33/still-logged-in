@@ -178,7 +178,8 @@ final class Traffic {
         fileprivate var halted: Float = -1, asked: Float = 0                  // when it came to rest at a stop line; how long it has been wanting to go
         fileprivate(set) var blocker = Int.min                                // whose way it is in: another car's id, -2 the player's car, -4 the player on foot, -5 somebody crossing
         fileprivate var block: Float = 0, gap: Float = 100, honk: Float = 4, toot: Float = 0
-        fileprivate var shut: Float = 0, dodge: Float = 0, blow: Float = 0, velocity = SIMD2<Float>(), spin: Float = 0, rest: Float = 0, tries = 0, gear: Float = 1, went: Float = 0
+        fileprivate var struck: Float = 0, angry = 0, shock: Float = 0        // the hardest blow lately, m/s; how often it still leans on the horn; seconds of braking because of what happened in front
+        fileprivate var pinned: Float = 0, shut: Float = 0, dodge: Float = 0, blow: Float = 0, velocity = SIMD2<Float>(), spin: Float = 0, rest: Float = 0, tries = 0, gear: Float = 1, went: Float = 0
         fileprivate var lean = SIMD2<Float>(), leaning = SIMD2<Float>(), blink: Float = 0, settled = false
         fileprivate var stop = -1, served = -1, dwell: Float = 0
         fileprivate var dice: Dice
@@ -329,8 +330,17 @@ final class Traffic {
     }
 
     private func knock(_ a: Auto, _ v: P2, _ spin: Float) {
+        a.struck = max(a.struck, simd_length(v - a.going)); if a.struck > 1.5 { alarm(a) }
         a.state = .sliding; a.velocity = v; a.spin = simd_clamp(spin, -5, 5); a.settled = false
         a.shift = Auto.Shift(); a.claims.removeAll(keepingCapacity: true); a.tries = 0; a.dwell = 0
+    }
+
+    /// It banged: whoever comes along behind or towards it brakes, looks, and then goes on or round.
+    private func alarm(_ a: Auto) {
+        for o in autos where o !== a && o.state == .driving && o.shock <= 0 && o.speed > 1 {
+            let d = a.at - o.at, far = simd_length(d)
+            if far < 38, simd_dot(d, o.ahead) > far * 0.55 { o.shock = o.dice.roll(1.3, 2.4) }
+        }
     }
 
     // MARK: folding
@@ -351,7 +361,7 @@ final class Traffic {
     }
     /// It has come to rest inside: a stiff car again, shorter, and perhaps one that will not go. hard: m/s it was struck.
     func release(_ a: Auto, cut: SIMD2<Float>, wrecked: Bool, hard: Float) {
-        a.cut = cut; a.wrecked = a.wrecked || wrecked; a.blow = max(a.blow, hard); a.state = .sliding
+        a.cut = cut; a.wrecked = a.wrecked || wrecked; a.blow = max(a.blow, hard); a.struck = max(a.struck, hard); a.state = .sliding
         if a.body.columns.2.z < 0.75 { a.lies = true; a.wrecked = true; a.state = .dead; a.speed = 0; a.velocity = P2(); a.rest = .infinity; return }
         let was = a.body
         level(a, 0, true)
@@ -388,9 +398,9 @@ final class Traffic {
     }
 
     /// Whether a thing here could be seen now. Corners hide, darkness does not: lamps show a long way.
-    private func seen(_ p: P2) -> Bool {
+    private func seen(_ p: P2, near: Float = 30) -> Bool {
         let d = p - P2(eye.x, eye.y), l = simd_length(d)
-        if l < 30 { return true }
+        if l < near { return true }
         if l > 330 || simd_dot(d, look) < l * wide { return false }
         return eye.z > 12 || !solid.cuts(P2(eye.x, eye.y), p)
     }
@@ -516,6 +526,7 @@ final class Traffic {
         }
         // Whoever already has the crossing.
         for o in autos where o !== a { for h in o.holds where roads.ways[h.way].node == w.node {
+            if a.asked > 40, o.held > 40, o.state != .driving || o.blocker != Self.nobody { continue }      // broken down or shut in there: round it, then
             for c in w.cross where c.other == h.way && !passed(o, h, c.b1) { return false }
         } }
         // Whoever should go first.
@@ -612,7 +623,9 @@ final class Traffic {
             d += t.length
         }
         a.asked = wants ? a.asked + dt : v > 1 ? 0 : a.asked
-        if wants, light(node: roads.ways[a.path[0]].node, road: w.road, time: time) == 2 { a.shut += dt } else if v > 1 { a.shut = 0 }
+        // Asking where a light says go, or where there is no light at all: what keeps it back is standing there.
+        let ahead = a.path.count > 1 ? roads.ways[a.path[1]] : w, lit = roads.nodes[ahead.node].rule == .signal
+        if wants, !lit || light(node: roads.ways[a.path[0]].node, road: w.road, time: time) == 2 { a.shut += dt } else if v > 1 { a.shut = 0 }
         if a.asked > 50 || a.shut > 9, wants, a.kind != .bus, beat % 80 == a.id % 80, !a.holds.contains(where: { $0.start == .infinity }) {      // tired of waiting: another way, if there is one
             let same = a.path[1]
             for _ in 0..<6 { a.path.removeLast(a.path.count - 1); plan(a); if a.path.count > 1, a.path[1] != same { break } }
@@ -664,6 +677,7 @@ final class Traffic {
                 x += stepLong
             }
         }
+        if a.shock > 0 { a.shock -= dt; if v > 2.5 { pull = min(pull, -4.5) } else { pull = min(pull, 0.3) } }
         let was = a.pull
         pull = pull < was ? max(pull, was - (pull < -4 ? 60 : 14) * dt) : min(pull, was + 7 * dt)
         a.pull = pull
@@ -703,9 +717,16 @@ final class Traffic {
                     if abs(simd_dot(t.normal, u2)) < 0.5 { a.dodge = side(u2, t.normal) > 0 ? 0.8 : -0.8 }      // beside it: steer away for a moment
                     fast = 0; a.pull = min(0, a.pull)
                     if a.blocker == Self.nobody { a.blocker = b.tag; a.gap = 0 }
+                    a.pinned += dt
                     break
                 }
             }
+        }
+        // Caught against somebody's side, where no gap says so: back out of it, and try again.
+        if fast > 0.6 { a.pinned = 0 } else if a.pinned > 5 {
+            a.pinned = 0; a.shift = Auto.Shift(); a.claims.removeAll(keepingCapacity: true)
+            a.state = .shuffling; a.gear = -1; a.went = 0; a.rest = 3.6; a.tries = 3; a.block = 0; a.speed = 0
+            return
         }
         if fast > 0 {
             a.front = next; a.heading = turnOf(turned); a.at = mid2
@@ -839,7 +860,7 @@ final class Traffic {
             for k in 0..<6 {
                 let r = v * (k < 2 ? h.y : k < 4 ? -h.y : 0) + n * (k & 1 == 0 ? h.x : -h.x), g = ground.clear(a.at + r)
                 guard g.distance < 0.25, simd_length_squared(g.away) > 0.2 else { continue }
-                a.at += g.away * (0.25 - g.distance)
+                a.at += g.away * min(0.25 - g.distance, (simd_length(a.velocity) + 2) * dt)
                 let into = -simd_dot(a.velocity + leftOf(r) * a.spin, g.away)
                 if into > 0 {
                     let x = side(r, g.away), j = into * 1.15 / (1 + x * x / I)
@@ -849,8 +870,11 @@ final class Traffic {
         }
         a.front = a.at + a.ahead * a.make.front
         a.speed = f; a.pull = 0; a.settled = false
-        if simd_length_squared(a.velocity) < 0.01, abs(a.spin) < 0.04 { a.state = .hurt; a.speed = 0; a.velocity = P2(); a.spin = 0; a.rest = a.dice.roll(5, 10) }
+        if simd_length_squared(a.velocity) < 0.01, abs(a.spin) < 0.04 { a.state = .hurt; a.speed = 0; a.velocity = P2(); a.spin = 0; a.rest = a.dice.roll(5, 10); if a.struck > 1 { a.angry = a.struck > 4 ? 3 : 2; a.honk = a.dice.roll(0.5, 1.3) }; a.struck = 0 }
     }
+
+    /// How far two may be put apart at once: as deep as they can have come since the last picture, and a little. What is deeper was left by a crash, the metal of one in the other: that eases.
+    private static func apart(_ deep: Float, _ a: Solid, _ b: Solid, _ dt: Float) -> Float { min(deep, (simd_length(P2(a.velocity.x - b.velocity.x, a.velocity.y - b.velocity.y)) + abs(a.spin - b.spin) * 2 + 1) * dt / 2) }
 
     /// Cars pushed into cars. Only blows can start this: driving never ends in a touch.
     private func crash(_ dt: Float) {
@@ -869,7 +893,7 @@ final class Traffic {
                 var x = solid(a), y = solid(b)
                 guard let t = Solid.touch(x, y) else { continue }
                 if let metal, metal(a.id), metal(b.id), -simd_dot(P2(x.velocity.x - y.velocity.x, x.velocity.y - y.velocity.y), t.normal) > Smash.from { continue }      // that is for the metal
-                let share = y.mass / (x.mass + y.mass), out = t.normal * t.depth * 1.02
+                let share = y.mass / (x.mass + y.mass), out = t.normal * Self.apart(t.depth * 1.02, x, y, dt)
                 x.at += P3(out * share, 0); y.at -= P3(out * (1 - share), 0)
                 let blow = simd_length(Self.blow(&x, &y, t))
                 for (c, s) in [(a, x), (b, y)] {
@@ -879,7 +903,7 @@ final class Traffic {
             } }
             if let c = car { for a in autos where a.state == .sliding && simd_distance_squared(a.at, P2(c.at.x, c.at.y)) < 150 {
                 guard let t = Solid.touch(solid(a), c) else { continue }                            // the player's car answers for itself; here we only get out of it
-                a.at += t.normal * t.depth * 0.5; a.front = a.at + a.ahead * a.make.front
+                a.at += t.normal * Self.apart(t.depth * 0.5, solid(a), c, dt); a.front = a.at + a.ahead * a.make.front
                 let into = -simd_dot(a.velocity - P2(c.velocity.x, c.velocity.y), t.normal)
                 if into > 0 { a.velocity += t.normal * into * 0.6 }
             } }
@@ -942,8 +966,13 @@ final class Traffic {
         let probe = mid + u * a.gear * 0.7
         var ok = a.went < 6
         for k in 0..<2 where ok { if ground.clear(probe + u * a.gear * (m.length / 2 - 0.4) + leftOf(u) * (k == 0 ? 1 : -1) * (m.width / 2 - 0.3)).distance < min(ground.reach, 0.35) { ok = false } }
-        for b in boxes where ok && b.tag != a.id && b.tag != Self.playerSoon && simd_distance_squared(b.at, probe) < 160 { if Solid.meet(probe, u, a.half + 0.1, b.at, b.u, b.h) { ok = false } }
-        for w in walkers where ok && Solid.meet(probe, u, a.half + 0.4, P2(w.at.x, w.at.y), P2(1, 0), P2(0.3, 0.3)) { ok = false }
+        for b in boxes where ok && b.tag != a.id && b.tag != Self.playerSoon && simd_distance_squared(b.at, probe) < 160 {
+            // Room all round, or, for one that already touches, at least no deeper in.
+            if let t = Solid.touch(probe, u, a.half + 0.1, b.at, b.u, b.h), t.depth > (Solid.touch(a.at, a.ahead, a.half + 0.1, b.at, b.u, b.h)?.depth ?? 0) + 0.002 { ok = false }
+        }
+        for w in walkers where ok { for t in [Float(0), 0.45, 0.9] where Solid.meet(probe, u, a.half + 0.4, P2(w.at.x, w.at.y) + dirOf(w.heading) * w.speed * t, P2(1, 0), P2(0.3, 0.3)) { ok = false } }
+        // The end that swings out: nobody may stand there either.
+        for w in walkers where ok { if let t = Solid.touch(mid, u, a.half + 0.2, P2(w.at.x, w.at.y), P2(1, 0), P2(0.3, 0.3)), t.depth > (Solid.touch(a.at, a.ahead, a.half + 0.2, P2(w.at.x, w.at.y), P2(1, 0), P2(0.3, 0.3))?.depth ?? 0) { ok = false } }
         guard ok else { a.speed = 0; a.gear = -a.gear; a.went = 0; return }
         a.speed = v; a.went += abs(v) * dt; a.front = front; a.heading = turnOf(turned); a.at = mid; a.settled = false
     }
@@ -956,6 +985,9 @@ final class Traffic {
         if abs(a.wheel) > 628 { a.wheel -= 200 * .pi * (a.wheel > 0 ? 1 : -1) }
         a.held = abs(a.speed) < 0.1 ? a.held + dt : 0
         if a.toot > 0 { a.toot -= dt }
+        // Hit, and now it stands: first the fright, then the horn, twice or three times.
+        if a.angry > 0, a.state == .hurt || a.state == .dead || a.state == .shuffling, !a.lies { a.honk -= dt; if a.honk < 0 { a.toot = a.dice.roll(0.5, 1.1); a.honk = a.dice.roll(3.1, 4.6); a.angry -= 1 } }
+        else if a.state == .driving { a.angry = 0 }
         a.horn = a.toot > 0
         a.blink += dt * 1.45; if a.blink > 1 { a.blink -= 1 }
         var l: Lamps = [.head]
@@ -1067,7 +1099,9 @@ final class Traffic {
         let here = P2(eye.x, eye.y)
         autos.removeAll { a in
             let d = simd_distance(a.at, here)
-            if d < 60 || seen(a.at) || seen(a.at + a.ahead * a.make.length / 2) || seen(a.at - a.ahead * a.make.length / 2) { return false }
+            let near: Float = a.held > patience * 1.5 ? 25 : 60                                   // one that stands for good may go from closer by, but never while anybody looks
+            let least = min(near, 30), end = a.ahead * a.make.length / 2
+            if d < near || seen(a.at, near: least) || seen(a.at + end, near: least) || seen(a.at - end, near: least) { return false }
             if d > 190 { return true }
             guard a.held > patience || a.state == .dead && patience < .infinity else { return false }
             cleared += 1
@@ -1094,6 +1128,7 @@ final class Traffic {
         w.heading = q.z + (w.way > 0 ? 0 : .pi)
         w.off = w.side
         w.at = P3(p + leftOf(dirOf(q.z)) * w.off, 0)
+        guard !boxes.contains(where: { $0.tag != Self.playerSoon && Solid.meet($0.at, $0.u, $0.h + 0.3, P2(w.at.x, w.at.y), P2(1, 0), P2(0.3, 0.3)) }) else { return }      // not into a car that a crash left on the pavement
         w.at.z = ground.height(P2(w.at.x, w.at.y))
         if stop >= 0 { w.state = .bus; w.rest = dice.roll(50, 160); w.side = -paths.links[link].wall * dice.roll(0.1, 0.6); w.face = atan2(stops[stop].facing.y, stops[stop].facing.x) + dice.roll(-0.6, 0.6) }
         w.next = onward(w)

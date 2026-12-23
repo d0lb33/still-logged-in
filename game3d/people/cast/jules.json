@@ -114,10 +114,11 @@
  },
  "body": {
   "walk": {
-   "Rushed": 0.6,
-   "Neutral": 0.25,
-   "Depressed": 0.15
+   "Neutral": 0.88,
+   "Rushed": 0.12
   },
+  "stride": 1.24,
+  "swing": 1.4,
   "stand": {
    "Neutral": 0.6,
    "Depressed": 0.4
@@ -148,6 +149,9 @@
   },
   "tall": 1.75,
   "cloth": "fine",
+  "more": {
+   "idle_pocket": 24
+  },
   "hands": "jules",
   "build": {
    "wide": 0.945,

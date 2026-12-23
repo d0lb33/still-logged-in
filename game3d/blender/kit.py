@@ -57,7 +57,7 @@ def average(path):
 
 
 def mat(name, scan=None, tile=1.0, color=None, rough=(0.0, 1.0), metal=0.0, normal=1.0, coat=0.0, sheen=0.0, mirror=0.0,
-        dirt=0.35, wear=0.0, stain=0.15, stain_scale=0.8, low=0.0, turn=0, grain=False, image=None, emit=None, cutout=False, gain=1.0):
+        dirt=0.35, wear=0.0, stain=0.15, stain_scale=0.8, low=0.0, turn=0, grain=False, image=None, emit=None, cutout=False, gain=1.0, paint=None):
     """A surface.
     scan      a folder in scans/ (color, rough, normal). None: plain colour.
     tile      how many metres one repeat of the scan covers.
@@ -66,7 +66,8 @@ def mat(name, scan=None, tile=1.0, color=None, rough=(0.0, 1.0), metal=0.0, norm
     coat      lacquer or varnish over the top. sheen: cloth. mirror: polished floor that shows a live reflection (0..1).
     dirt      dark in the corners. wear: bright along edges. stain: broad unevenness. low: scuffs near the ground.
     turn      quarter turns of the scan. grain=True lays the scan along the longest side of each part.
-    image     a picture file whose own UVs are used (see panel). emit=(power, layer) makes it glow with its colour or picture."""
+    image     a picture file whose own UVs are used (see panel). emit=(power, layer) makes it glow with its colour or picture.
+    paint     a function of the Graph that gives (brightness, change of roughness) from the place in the room: where people walk, lean and push."""
     if name in MATS:
         return bpy.data.materials[name]
     g = Graph(name)
@@ -118,6 +119,9 @@ def mat(name, scan=None, tile=1.0, color=None, rough=(0.0, 1.0), metal=0.0, norm
         e = g.mul(g.edge(0.012), g.fit(g.noise(9, 7, 0.7), 0.35, 0.6))
         m = g.add(m, g.mul(e, wear))
         dr = g.sub(dr, g.mul(e, 0.15 * wear)) if not isinstance(dr, float) else g.mul(e, -0.15 * wear)
+    if paint:
+        pm, pd = paint(g)
+        m, dr = g.mul(m, pm), g.add(dr, pd)
     vary = not isinstance(m, float)
     if vary:
         gm = g.node("CombineColor", {0: m, 1: m, 2: m}).outputs[0]

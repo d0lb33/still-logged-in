@@ -1,0 +1,2324 @@
+{
+"*": [
+{
+"kind": "through",
+"name": "Pilaster",
+"why": "built in: the panelling's rails run behind it"
+},
+{
+"kind": "through",
+"name": "Fan light",
+"why": "the lamp is made of these parts and let into its pilaster"
+},
+{
+"kind": "floats",
+"name": "Lit window",
+"why": "windows of the far town, seen from above"
+},
+{
+"kind": "through",
+"name": "Ceiling ray",
+"why": "gilt laths planted into the plaster"
+},
+{
+"kind": "floats",
+"name": "Gate Zinc",
+"why": "the bolt of a gate that stands open"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"most": 0.04,
+"why": "iron cover let into the paving, its edge under the kerb"
+},
+{
+"kind": "through",
+"name": "Street tuft",
+"most": 0.2,
+"why": "weeds growing at the foot of a wall"
+}
+],
+"alley": [
+{
+"kind": "floats",
+"name": "Net",
+"why": "net curtains behind windows"
+},
+{
+"kind": "floats",
+"name": "Dark room",
+"why": "rooms behind windows"
+},
+{
+"kind": "floats",
+"name": "Stray room",
+"why": "rooms behind windows",
+"at": [
+-14.15,
+19.16,
+9.45
+]
+},
+{
+"kind": "floats",
+"name": "Far window",
+"why": "window of a house, held by its frame",
+"at": [
+-9.9,
+43.9,
+3.35
+]
+},
+{
+"kind": "floats",
+"name": "Horn ring",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+-12.35,
+4.76,
+1.16
+]
+},
+{
+"kind": "through",
+"name": "Channel",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.055,
+"at": [
+-10.85,
+18.77,
+0.07
+]
+},
+{
+"kind": "through",
+"name": "Gully",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.035
+},
+{
+"kind": "through",
+"name": "Flank render",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.066,
+"at": [
+-8.5,
+12.03,
+1.63
+]
+},
+{
+"kind": "through",
+"name": "Corbel",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.03
+},
+{
+"kind": "through",
+"name": "Poster hood",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.025,
+"at": [
+-8.55,
+5.52,
+2.21
+]
+},
+{
+"kind": "through",
+"name": "Rivets",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.023,
+"at": [
+-9.39,
+8.9,
+6.95
+]
+},
+{
+"kind": "through",
+"name": "Back door",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.025,
+"at": [
+-12.98,
+21.6,
+1.22
+]
+},
+{
+"kind": "through",
+"name": "Flue",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.06
+},
+{
+"kind": "through",
+"name": "Van",
+"why": "parts of one van",
+"most": 0.13
+},
+{
+"kind": "through",
+"name": "Dumpster",
+"why": "sacks lie in it, its wheels stand on the kerb",
+"most": 0.167
+},
+{
+"kind": "through",
+"name": "trashbag",
+"why": "soft sack",
+"most": 0.167,
+"at": [
+-12.4,
+14.72,
+1.19
+]
+},
+{
+"kind": "off wall",
+"name": "trashbag",
+"why": "soft sack",
+"most": 0.33,
+"at": [
+-12.44,
+15.8,
+0.4
+]
+},
+{
+"kind": "off wall",
+"name": "Boards",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.06,
+"at": [
+-12.67,
+28.68,
+1.19
+]
+},
+{
+"kind": "through",
+"name": "Seat row",
+"with": "Seat row",
+"most": 0.06,
+"why": "torn-out rows thrown on one another, upholstery pressed in"
+},
+{
+"kind": "off wall",
+"name": "Crate",
+"why": "stands in front of the kerb"
+},
+{
+"kind": "off wall",
+"name": "Pallet",
+"why": "leans on the pallet behind it"
+}
+],
+"city/arcade": [
+{
+"kind": "floats",
+"name": "Gate Zinc",
+"why": "the bolt of a gate that stands open"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/bellrow": [
+{
+"kind": "floats",
+"name": "Facade Curtain lit",
+"why": "curtain behind a window",
+"at": [
+111.98,
+11.99,
+9.58
+]
+},
+{
+"kind": "floats",
+"name": "Gate Zinc",
+"why": "the bolt of a gate that stands open"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/beyond": [
+{
+"kind": "floats",
+"name": "Rock",
+"why": "rocks of the shore, their feet in the sea bed"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.04
+}
+],
+"city/cannery": [
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street sacks 3 9",
+"why": "soft sacks pressed to the wall, 5 cm at most",
+"most": 0.039,
+"at": [
+-281.84,
+54.84,
+0.41
+]
+},
+{
+"kind": "through",
+"name": "Street sacks 3 5",
+"why": "soft sacks pressed to the wall, 5 cm at most",
+"most": 0.047,
+"at": [
+-232.65,
+140.5,
+0.43
+]
+}
+],
+"city/cannery_quay": [
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/cliffs": [
+{
+"kind": "floats",
+"name": "Rock",
+"why": "rocks of the shore, their feet in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Green",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+254.02,
+256.47,
+6.6
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.028
+}
+],
+"city/coastrow": [
+{
+"kind": "floats",
+"name": "Facade Stucco red",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+160.41,
+13.63,
+4.38
+]
+},
+{
+"kind": "floats",
+"name": "Flood",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+217.15,
+25.79,
+5.23
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/crescent": [
+{
+"kind": "floats",
+"name": "Lamp Zinc + Lamp tube",
+"why": "lamp screwed to its wall or post"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Boards Zinc",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.03,
+"at": [
+191.54,
+195.03,
+2.19
+]
+},
+{
+"kind": "through",
+"name": "Lamp Zinc",
+"why": "lamp screwed to its wall or post",
+"most": 0.054
+},
+{
+"kind": "through",
+"name": "Street hedge 2",
+"why": "a plant against a wall in a dark back yard; to be cut back when the block is next baked",
+"most": 0.61,
+"at": [
+163.29,
+182.18,
+0.71
+]
+},
+{
+"kind": "through",
+"name": "Street shrub 4",
+"why": "a plant against a wall in a dark back yard; to be cut back when the block is next baked",
+"most": 0.189,
+"at": [
+179.01,
+174.93,
+0.63
+]
+}
+],
+"city/depot": [
+{
+"kind": "floats",
+"name": "Wagon caboose burgundy road1",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+-344.27,
+-6.5,
+7.83
+]
+},
+{
+"kind": "floats",
+"name": "Wagon flat brown road1",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+-344.27,
+96.4,
+7.83
+]
+},
+{
+"kind": "floats",
+"name": "Street bollard steel",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+-341.0,
+-26.6,
+0.64
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/ferry": [
+{
+"kind": "floats",
+"name": "Street leaves 4",
+"why": "wet leaves lying flat"
+},
+{
+"kind": "floats",
+"name": "Street leaves 2",
+"why": "wet leaves lying flat",
+"at": [
+-186.0,
+-24.05,
+0.01
+]
+},
+{
+"kind": "floats",
+"name": "Street leaves 0",
+"why": "wet leaves lying flat",
+"at": [
+-166.0,
+-24.05,
+0.01
+]
+},
+{
+"kind": "floats",
+"name": "Street leaves 1",
+"why": "wet leaves lying flat",
+"at": [
+-158.0,
+-24.05,
+0.01
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street rail post quay",
+"why": "post let into the quay's edge",
+"most": 0.121
+},
+{
+"kind": "through",
+"name": "Street bike rack",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.029,
+"at": [
+-151.6,
+-31.2,
+0.57
+]
+}
+],
+"city/flatiron": [
+{
+"kind": "floats",
+"name": "Prow Rooms",
+"why": "room behind a window",
+"at": [
+13.86,
+72.26,
+1.98
+]
+},
+{
+"kind": "floats",
+"name": "Porch Ironwork + Porch Curtain lit",
+"why": "curtain behind a window"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.04
+}
+],
+"city/gasworks": [
+{
+"kind": "floats",
+"name": "Wagon shunter yellow road1",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+-344.27,
+186.4,
+7.83
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.028
+},
+{
+"kind": "through",
+"name": "Street rail post quay",
+"why": "post let into the quay's edge",
+"most": 0.029,
+"at": [
+-209.17,
+176.45,
+0.69
+]
+},
+{
+"kind": "through",
+"name": "Street rail quay",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.048
+}
+],
+"city/gusset": [
+{
+"kind": "floats",
+"name": "Bulb Verdigris + Bulb Paint cream + Bulb Street rubber",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+-90.2,
+17.6,
+3.96
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street tuft 3",
+"why": "weeds growing at the foot of a wall",
+"most": 0.047
+},
+{
+"kind": "through",
+"name": "Street tuft 2",
+"why": "weeds growing at the foot of a wall",
+"most": 0.114
+},
+{
+"kind": "through",
+"name": "Street tuft 1",
+"why": "weeds growing at the foot of a wall",
+"most": 0.189
+},
+{
+"kind": "through",
+"name": "Street tuft 4",
+"why": "weeds growing at the foot of a wall",
+"most": 0.06
+},
+{
+"kind": "through",
+"name": "Street tuft 0",
+"why": "weeds growing at the foot of a wall",
+"most": 0.065
+},
+{
+"kind": "through",
+"name": "Street well 1",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.035,
+"at": [
+-104.24,
+31.3,
+0.22
+]
+}
+],
+"city/hill": [
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.034
+}
+],
+"city/hospital": [
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street tuft 1",
+"why": "weeds growing at the foot of a wall",
+"most": 0.045,
+"at": [
+-155.55,
+171.62,
+0.34
+]
+},
+{
+"kind": "through",
+"name": "Street tree bare 1 0",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.025,
+"at": [
+-135.12,
+217.27,
+6.45
+]
+},
+{
+"kind": "through",
+"name": "Street leaves 0",
+"why": "wet leaves lying flat",
+"most": 0.023
+},
+{
+"kind": "through",
+"name": "Street leaves 3",
+"why": "wet leaves lying flat",
+"most": 0.023,
+"at": [
+-141.62,
+221.06,
+0.17
+]
+},
+{
+"kind": "through",
+"name": "Street leaves 5",
+"why": "wet leaves lying flat",
+"most": 0.023,
+"at": [
+-153.44,
+219.39,
+0.17
+]
+},
+{
+"kind": "through",
+"name": "Street leaves 4",
+"why": "wet leaves lying flat",
+"most": 0.023,
+"at": [
+-139.81,
+221.0,
+0.17
+]
+},
+{
+"kind": "through",
+"name": "Street sacks 3 5",
+"why": "soft sacks pressed to the wall, 5 cm at most",
+"most": 0.055,
+"at": [
+-119.45,
+190.65,
+0.43
+]
+}
+],
+"city/hotel": [
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street shrub 1",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.035,
+"at": [
+94.52,
+165.22,
+1.73
+]
+},
+{
+"kind": "through",
+"name": "Street shrub 2",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.035,
+"at": [
+97.09,
+159.58,
+1.71
+]
+},
+{
+"kind": "through",
+"name": "Street shrub 3",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.037,
+"at": [
+98.93,
+158.67,
+1.71
+]
+}
+],
+"city/market": [
+{
+"kind": "floats",
+"name": "Tender Shop art + Tender Old timber",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+146.43,
+-43.58,
+-1.43
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/marlow": [
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/millrow": [
+{
+"kind": "floats",
+"name": "Hoist Ironwork",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+-154.05,
+26.19,
+9.5
+]
+},
+{
+"kind": "floats",
+"name": "Gooseneck art + Gooseneck black + Gooseneck fine black",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture"
+},
+{
+"kind": "floats",
+"name": "Gate Zinc",
+"why": "the bolt of a gate that stands open"
+},
+{
+"kind": "floats",
+"name": "Strip Paint cream + Strip Street cold tube + Strip Ironwork",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street tuft 3",
+"why": "weeds growing at the foot of a wall",
+"most": 0.07
+},
+{
+"kind": "through",
+"name": "Street tuft 4",
+"why": "weeds growing at the foot of a wall",
+"most": 0.07,
+"at": [
+-154.59,
+28.13,
+0.31
+]
+},
+{
+"kind": "through",
+"name": "Street tuft 0",
+"why": "weeds growing at the foot of a wall",
+"most": 0.058
+},
+{
+"kind": "through",
+"name": "Street tuft 2",
+"why": "weeds growing at the foot of a wall",
+"most": 0.084
+},
+{
+"kind": "through",
+"name": "Street well 1",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.04,
+"at": [
+-164.3,
+-0.45,
+0.22
+]
+}
+],
+"city/mole": [
+{
+"kind": "floats",
+"name": "Stamp Sea shelter",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 1 + Stamp Boulder 3",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+256.56,
+11.27,
+-1.16
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 2 + Stamp Boulder 1",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 0",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 0",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+278.36,
+3.69,
+-1.56
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 3 + Stamp Boulder 1",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+283.97,
+3.13,
+-1.27
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 4 + Stamp Boulder 6 + Stamp Boulder 0",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+290.42,
+2.18,
+-1.0
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 2 + Stamp Boulder 6",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+296.83,
+0.23,
+-1.21
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 2",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 4",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 3",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 6",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 4 + Stamp Boulder 1",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+317.21,
+-6.82,
+-1.46
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 1 + Stamp Boulder 6",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+321.31,
+-8.01,
+-1.04
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 5 + Stamp Boulder 2",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+328.11,
+-8.9,
+-1.14
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 1",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 1 + Stamp Boulder 2",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+339.43,
+9.97,
+-1.12
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Armour block + Stamp Boulder 4 + Stamp Boulder 5",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+335.05,
+16.33,
+-1.27
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 5",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed"
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 2 + Stamp Boulder 6",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+188.15,
+-26.17,
+-1.74
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 3 + Stamp Boulder 1",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+198.5,
+-23.35,
+-1.75
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 3 + Stamp Boulder 5 + Stamp Boulder 2",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+215.36,
+-17.43,
+-1.81
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 6 + Stamp Boulder 5",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+234.25,
+-5.73,
+-1.57
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 5 + Stamp Boulder 6 + Stamp Boulder 1",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+236.94,
+-5.09,
+-1.89
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 0 + Stamp Boulder 4 + Stamp Boulder 1",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+243.86,
+1.13,
+-1.67
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 2 + Stamp Boulder 3",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+278.69,
+50.53,
+-1.85
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 6 + Stamp Boulder 4",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+280.94,
+58.58,
+-1.49
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 5 + Stamp Boulder 0",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+285.9,
+89.14,
+-1.77
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 6 + Stamp Boulder 3",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+286.66,
+95.08,
+-1.69
+]
+},
+{
+"kind": "floats",
+"name": "Stamp Boulder 4 + Stamp Boulder 6 + Stamp Boulder 3",
+"why": "blocks and boulders of the mole, piled on one another or in the sea bed",
+"at": [
+287.41,
+104.19,
+-1.83
+]
+},
+{
+"kind": "floats",
+"name": "Mole tender Shop art + Mole tender Old timber",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+292.8,
+12.12,
+-1.43
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street rail quay",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.211,
+"at": [
+260.72,
+18.26,
+1.03
+]
+}
+],
+"city/park": [
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Lamp",
+"why": "lamp screwed to its wall or post",
+"most": 0.071
+},
+{
+"kind": "through",
+"name": "Street shrub 2",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.406
+},
+{
+"kind": "through",
+"name": "Street shrub 0",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.282
+},
+{
+"kind": "through",
+"name": "Street shrub 3",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.43
+},
+{
+"kind": "through",
+"name": "Street shrub 1",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.331
+},
+{
+"kind": "through",
+"name": "Street leaves 5",
+"why": "wet leaves lying flat",
+"most": 0.023,
+"at": [
+-70.25,
+214.27,
+0.17
+]
+},
+{
+"kind": "through",
+"name": "Street leaves 0",
+"why": "wet leaves lying flat",
+"most": 0.023,
+"at": [
+-70.78,
+212.91,
+0.17
+]
+},
+{
+"kind": "through",
+"name": "Street leaves 3",
+"why": "wet leaves lying flat",
+"most": 0.023
+},
+{
+"kind": "through",
+"name": "Street leaves 2",
+"why": "wet leaves lying flat",
+"most": 0.052
+},
+{
+"kind": "through",
+"name": "Street leaves 4",
+"why": "wet leaves lying flat",
+"most": 0.023,
+"at": [
+-45.95,
+207.58,
+0.17
+]
+},
+{
+"kind": "through",
+"name": "Street leaves 1",
+"why": "wet leaves lying flat",
+"most": 0.023,
+"at": [
+-9.87,
+226.44,
+0.17
+]
+},
+{
+"kind": "through",
+"name": "Street tuft 3",
+"why": "weeds growing at the foot of a wall",
+"most": 0.068
+},
+{
+"kind": "through",
+"name": "Street tuft 1",
+"why": "weeds growing at the foot of a wall",
+"most": 0.089
+},
+{
+"kind": "through",
+"name": "Street tuft 4",
+"why": "weeds growing at the foot of a wall",
+"most": 0.082,
+"at": [
+-56.61,
+195.97,
+0.31
+]
+},
+{
+"kind": "through",
+"name": "Street tuft 0",
+"why": "weeds growing at the foot of a wall",
+"most": 0.064
+},
+{
+"kind": "through",
+"name": "Street tuft 2",
+"why": "weeds growing at the foot of a wall",
+"most": 0.05,
+"at": [
+-68.52,
+196.81,
+0.31
+]
+}
+],
+"city/print": [
+{
+"kind": "floats",
+"name": "Gate Zinc",
+"why": "the bolt of a gate that stands open"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street tuft 0",
+"why": "weeds growing at the foot of a wall",
+"most": 0.134
+},
+{
+"kind": "through",
+"name": "Street tuft 2",
+"why": "weeds growing at the foot of a wall",
+"most": 0.083
+},
+{
+"kind": "through",
+"name": "Street tuft 4",
+"why": "weeds growing at the foot of a wall",
+"most": 0.145
+},
+{
+"kind": "through",
+"name": "Street tuft 1",
+"why": "weeds growing at the foot of a wall",
+"most": 0.109
+},
+{
+"kind": "through",
+"name": "Street tuft 3",
+"why": "weeds growing at the foot of a wall",
+"most": 0.153
+}
+],
+"city/quay": [
+{
+"kind": "floats",
+"name": "Street leaves 1",
+"why": "wet leaves lying flat"
+},
+{
+"kind": "floats",
+"name": "Street leaves 4",
+"why": "wet leaves lying flat"
+},
+{
+"kind": "floats",
+"name": "Street leaves 0",
+"why": "wet leaves lying flat",
+"at": [
+-14.0,
+-24.05,
+0.01
+]
+},
+{
+"kind": "floats",
+"name": "Street leaves 2",
+"why": "wet leaves lying flat",
+"at": [
+46.0,
+-24.05,
+0.01
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/seaview": [
+{
+"kind": "floats",
+"name": "Neon sign black + Neon sign fine steel + Neon sign neon",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture"
+},
+{
+"kind": "floats",
+"name": "Lamp Zinc + Lamp tube",
+"why": "lamp screwed to its wall or post",
+"at": [
+170.0,
+85.26,
+1.93
+]
+},
+{
+"kind": "floats",
+"name": "Dodgems Rooms",
+"why": "room behind a window",
+"at": [
+210.5,
+83.88,
+1.89
+]
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/station": [
+{
+"kind": "floats",
+"name": "Hall Rooms",
+"why": "room behind a window",
+"at": [
+-44.7,
+104.4,
+1.93
+]
+},
+{
+"kind": "floats",
+"name": "Gate Zinc",
+"why": "the bolt of a gate that stands open"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/terrace": [
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street sacks 3 6",
+"why": "soft sacks pressed to the wall, 5 cm at most",
+"most": 0.052,
+"at": [
+24.09,
+39.06,
+0.44
+]
+}
+],
+"city/tv": [
+{
+"kind": "floats",
+"name": "Gate Zinc",
+"why": "the bolt of a gate that stands open",
+"at": [
+-4.68,
+87.0,
+1.18
+]
+},
+{
+"kind": "floats",
+"name": "Lot sign steel + Lot sign art + Lot sign black",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture"
+},
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+}
+],
+"city/westbank": [
+{
+"kind": "through",
+"name": "Street drain",
+"why": "iron cover let into the paving",
+"most": 0.026
+},
+{
+"kind": "through",
+"name": "Street tuft 2",
+"why": "weeds growing at the foot of a wall",
+"most": 0.119
+},
+{
+"kind": "through",
+"name": "Street tuft 3",
+"why": "weeds growing at the foot of a wall",
+"most": 0.096
+},
+{
+"kind": "through",
+"name": "Street tuft 0",
+"why": "weeds growing at the foot of a wall",
+"most": 0.128
+},
+{
+"kind": "through",
+"name": "Street tuft 1",
+"why": "weeds growing at the foot of a wall",
+"most": 0.158
+},
+{
+"kind": "through",
+"name": "Street tuft 4",
+"why": "weeds growing at the foot of a wall",
+"most": 0.111
+},
+{
+"kind": "through",
+"name": "Street sacks 2 4",
+"why": "soft sacks pressed to the wall, 5 cm at most",
+"most": 0.042,
+"at": [
+-199.13,
+39.83,
+0.39
+]
+}
+],
+"house": [
+{
+"kind": "floats",
+"name": "Box seat",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture"
+},
+{
+"kind": "floats",
+"name": "Booth glimpse",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture"
+},
+{
+"kind": "floats",
+"name": "Sun rays + Sun arc + Sun lamp",
+"why": "lamp screwed to its wall or post",
+"at": [
+-0.06,
+34.16,
+8.3
+]
+},
+{
+"kind": "floats",
+"name": "Sun foot",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+0.0,
+34.07,
+7.48
+]
+},
+{
+"kind": "floats",
+"name": "Smoke lantern",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+-2.7,
+35.6,
+8.25
+]
+},
+{
+"kind": "through",
+"name": "Grille",
+"why": "plaster grille let into the ceiling",
+"most": 0.03
+},
+{
+"kind": "through",
+"name": "Tub",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.03,
+"at": [
+0.32,
+24.43,
+-0.59
+]
+},
+{
+"kind": "through",
+"name": "Standard",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.022
+},
+{
+"kind": "through",
+"name": "End standard",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.027
+},
+{
+"kind": "through",
+"name": "Lamp hoop",
+"why": "lamp screwed to its wall or post",
+"most": 0.025
+},
+{
+"kind": "through",
+"name": "Damask",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.024
+},
+{
+"kind": "through",
+"name": "Stage front",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.075,
+"at": [
+0.0,
+34.04,
+-0.8
+]
+},
+{
+"kind": "through",
+"name": "Screen masking",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.07
+},
+{
+"kind": "through",
+"name": "Wing cloth",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.564
+},
+{
+"kind": "through",
+"name": "Pelmet",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.433,
+"at": [
+0.0,
+35.15,
+7.06
+]
+},
+{
+"kind": "through",
+"name": "Fringe",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.42,
+"at": [
+0.0,
+35.18,
+6.67
+]
+},
+{
+"kind": "through",
+"name": "Fringe cord",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.416,
+"at": [
+-0.0,
+35.17,
+6.72
+]
+},
+{
+"kind": "through",
+"name": "Lead",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.529
+},
+{
+"kind": "through",
+"name": "Torch",
+"why": "wall torch let into its plate",
+"most": 0.06
+},
+{
+"kind": "through",
+"name": "Lectern",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.035,
+"at": [
+-2.95,
+34.95,
+0.51
+]
+},
+{
+"kind": "off wall",
+"name": "Great curtain",
+"why": "curtain behind a window",
+"most": 1.47
+},
+{
+"kind": "off wall",
+"name": "Inner curtain",
+"why": "curtain behind a window",
+"most": 1.0
+},
+{
+"kind": "off wall",
+"name": "Wreath stand",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 1.4,
+"at": [
+-0.75,
+35.62,
+0.43
+]
+}
+],
+"kitchen": [
+{
+"kind": "floats",
+"name": "Dish cloth",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+2.5,
+3.99,
+-1.18
+]
+},
+{
+"kind": "through",
+"name": "Olive's towel",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.06,
+"at": [
+0.7,
+0.07,
+0.64
+]
+},
+{
+"kind": "off wall",
+"name": "Cardigan + Cardigan sleeve + Chair seat",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 1.41,
+"at": [
+1.65,
+2.65,
+0.47
+]
+}
+],
+"offices": [
+{
+"kind": "through",
+"name": "Safe door",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.029,
+"at": [
+-6.99,
+6.75,
+0.67
+]
+},
+{
+"kind": "through",
+"name": "Adding machine",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.029,
+"at": [
+-7.39,
+7.99,
+1.09
+]
+},
+{
+"kind": "through",
+"name": "Card machine",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.025
+},
+{
+"kind": "through",
+"name": "Desk lamp",
+"why": "lamp screwed to its wall or post",
+"most": 0.023,
+"at": [
+-6.69,
+4.44,
+1.14
+]
+},
+{
+"kind": "through",
+"name": "Swivel chair",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.023
+},
+{
+"kind": "through",
+"name": "Coat stand",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.041
+},
+{
+"kind": "off wall",
+"name": "cardboard_box_01",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.14,
+"at": [
+-6.67,
+10.46,
+0.48
+]
+},
+{
+"kind": "off wall",
+"name": "Desk pedestal + Desk top + Desk moulding",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 1.5,
+"at": [
+-6.88,
+3.95,
+0.75
+]
+},
+{
+"kind": "off wall",
+"name": "Visitor's chair + Chair back + Chair leg",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.31,
+"at": [
+-5.61,
+2.13,
+0.62
+]
+}
+],
+"passage": [
+{
+"kind": "through",
+"name": "Carpet roll",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.023,
+"at": [
+7.61,
+12.43,
+0.87
+]
+}
+],
+"quay": [
+{
+"kind": "floats",
+"name": "Bin Harbour iron + Bin Rusted iron + Bin Paper",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+6.05,
+-24.15,
+0.79
+]
+},
+{
+"kind": "floats",
+"name": "House Lamplit blind + House Curtain",
+"why": "curtain behind a window",
+"at": [
+-7.31,
+-29.9,
+5.1
+]
+},
+{
+"kind": "floats",
+"name": "Kitchen bulb",
+"why": "hangs from a cable too thin to be found",
+"at": [
+-8.43,
+-28.35,
+8.59
+]
+},
+{
+"kind": "floats",
+"name": "Row Late window",
+"why": "window of a house, held by its frame",
+"at": [
+-22.65,
+-27.34,
+5.31
+]
+},
+{
+"kind": "floats",
+"name": "Row Lamplit blind",
+"why": "blind behind a window",
+"at": [
+-33.02,
+-27.34,
+7.73
+]
+},
+{
+"kind": "floats",
+"name": "Ice house Hall bulb",
+"why": "hangs from a cable too thin to be found",
+"at": [
+-44.36,
+-9.35,
+4.01
+]
+},
+{
+"kind": "floats",
+"name": "Side end Hall bulb",
+"why": "hangs from a cable too thin to be found",
+"at": [
+12.0,
+24.0,
+3.62
+]
+},
+{
+"kind": "floats",
+"name": "Sheds Hall bulb",
+"why": "hangs from a cable too thin to be found",
+"at": [
+8.95,
+-49.0,
+3.5
+]
+},
+{
+"kind": "floats",
+"name": "Sheds Harbour iron",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+8.95,
+-49.0,
+3.58
+]
+},
+{
+"kind": "floats",
+"name": "Shore Lantern flame",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"at": [
+6.0,
+-83.6,
+1.25
+]
+},
+{
+"kind": "floats",
+"name": "covered_car",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture"
+},
+{
+"kind": "through",
+"name": "Flags",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.237
+},
+{
+"kind": "through",
+"name": "Far flags",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.198,
+"at": [
+-30.5,
+-26.71,
+0.06
+]
+},
+{
+"kind": "through",
+"name": "Gully Harbour iron",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.061,
+"at": [
+-1.5,
+-23.98,
+0.13
+]
+},
+{
+"kind": "through",
+"name": "Traps Buoy orange",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.05,
+"at": [
+12.37,
+-26.07,
+0.71
+]
+},
+{
+"kind": "through",
+"name": "Traps Window paint",
+"why": "window of a house, held by its frame",
+"most": 0.051,
+"at": [
+12.51,
+-26.08,
+0.71
+]
+},
+{
+"kind": "through",
+"name": "House Tyre",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.032,
+"at": [
+-7.54,
+-27.45,
+4.54
+]
+},
+{
+"kind": "through",
+"name": "Threshold",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.215,
+"at": [
+-7.95,
+-27.14,
+0.32
+]
+},
+{
+"kind": "through",
+"name": "Frieze",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.03,
+"at": [
+-7.95,
+-26.99,
+3.11
+]
+},
+{
+"kind": "through",
+"name": "Hood",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.03
+},
+{
+"kind": "through",
+"name": "Hood lead",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.03,
+"at": [
+-7.95,
+-26.85,
+3.33
+]
+},
+{
+"kind": "through",
+"name": "Upstairs Old window",
+"why": "window of a house, held by its frame",
+"most": 0.032,
+"at": [
+-8.55,
+-27.2,
+7.99
+]
+},
+{
+"kind": "through",
+"name": "Upstairs Harbour iron",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.54,
+"at": [
+-8.55,
+-27.82,
+8.98
+]
+},
+{
+"kind": "through",
+"name": "Stall riser",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.303
+},
+{
+"kind": "through",
+"name": "Fascia",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.05,
+"at": [
+-10.86,
+-27.0,
+3.26
+]
+},
+{
+"kind": "through",
+"name": "Shop lead",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.03,
+"at": [
+-10.86,
+-26.89,
+3.65
+]
+},
+{
+"kind": "through",
+"name": "Shop pilaster",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.03
+},
+{
+"kind": "through",
+"name": "Shop pilaster base",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.03
+},
+{
+"kind": "through",
+"name": "Shop Crust",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.028,
+"at": [
+-10.9,
+-29.48,
+1.39
+]
+},
+{
+"kind": "through",
+"name": "Ice house Wet granite",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.266,
+"at": [
+-44.2,
+-7.0,
+0.03
+]
+},
+{
+"kind": "through",
+"name": "East end Wet granite",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.268,
+"at": [
+44.2,
+-8.5,
+0.1
+]
+},
+{
+"kind": "through",
+"name": "Corner board",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.122,
+"at": [
+23.62,
+-27.6,
+2.43
+]
+},
+{
+"kind": "through",
+"name": "Patience Rusted iron",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.382,
+"at": [
+8.41,
+-29.77,
+-1.77
+]
+},
+{
+"kind": "through",
+"name": "Patience Dark",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.023,
+"at": [
+7.79,
+-29.76,
+0.44
+]
+},
+{
+"kind": "through",
+"name": "Patience Tyre",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.029,
+"at": [
+9.46,
+-28.14,
+-1.09
+]
+},
+{
+"kind": "through",
+"name": "Far boat Rusted iron",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.394,
+"at": [
+4.93,
+-52.53,
+-1.77
+]
+},
+{
+"kind": "through",
+"name": "Far boat Rope",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.04,
+"at": [
+4.99,
+-52.6,
+-0.46
+]
+},
+{
+"kind": "through",
+"name": "Far boat Dark",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.028,
+"at": [
+4.08,
+-51.78,
+0.44
+]
+},
+{
+"kind": "through",
+"name": "Shore Wet granite",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.609,
+"at": [
+-12.12,
+-73.95,
+-1.4
+]
+},
+{
+"kind": "off wall",
+"name": "Shop Bench slats + Shop Crust",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.18,
+"at": [
+-11.01,
+-29.37,
+0.99
+]
+},
+{
+"kind": "off wall",
+"name": "Patience Trap wire",
+"why": "part of one built thing or let into its wall; judged from its sizes, not from a picture",
+"most": 0.39,
+"at": [
+12.16,
+-29.78,
+-0.93
+]
+}
+],
+"upstairs": [
+{
+"kind": "through",
+"name": "Rectifier",
+"why": "its cables go into it",
+"most": 0.041
+},
+{
+"kind": "through",
+"name": "Telephone",
+"why": "the handset lies in its cradle",
+"most": 0.023,
+"at": [
+1.72,
+12.2,
+8.37
+]
+},
+{
+"kind": "through",
+"name": "Umbrella",
+"why": "its own stick",
+"most": 0.03,
+"at": [
+-0.15,
+5.68,
+8.83
+]
+},
+{
+"kind": "through",
+"name": "Stream camera",
+"why": "its own handle",
+"most": 0.022,
+"at": [
+-4.7,
+11.96,
+8.17
+]
+},
+{
+"kind": "through",
+"name": "lightbulb_01",
+"why": "stands on the sill",
+"most": 0.024,
+"at": [
+-8.15,
+10.28,
+8.63
+]
+},
+{
+"kind": "through",
+"name": "Alley from above",
+"why": "distant scenery seen through the window",
+"most": 0.22,
+"at": [
+-10.7,
+12.0,
+3.05
+]
+},
+{
+"kind": "through",
+"name": "House from above",
+"why": "distant scenery seen through the window",
+"most": 0.22,
+"at": [
+0.0,
+25.4,
+3.75
+]
+},
+{
+"kind": "off wall",
+"name": "Dust sheet + Pedestal + Pedestal foot",
+"why": "machine under a dust sheet, in the middle of the floor so that one can work round it",
+"most": 0.52,
+"at": [
+-2.42,
+10.96,
+8.9
+]
+},
+{
+"kind": "through",
+"name": "Maya's chair",
+"most": 0.02,
+"why": "the suitcase leans against the chair's leg"
+},
+{
+"kind": "through",
+"name": "vintage_suitcase",
+"most": 0.02,
+"why": "the suitcase leans against the chair's leg"
+}
+]
+}

@@ -12,6 +12,7 @@ struct SliceView: View {
     private var wide: Bool { box.width > box.height }
     private var held: Bool { self.set.raised }                                    // a phone is up, right of the middle, or on its side across it
     private var side: Bool { held && set.wide }
+    private var high: Bool { self.set.atWheel && !held }                               // at the wheel advice stands at the top: below it are the dials, the buttons and what is said
 
     /// The measure is taken from outside. Taken from within, what is drawn could move it, and it what is drawn, without end.
     var body: some View {
@@ -24,17 +25,21 @@ struct SliceView: View {
         ZStack {
             if slice.black { Color.black.ignoresSafeArea().transition(.opacity) }
             Ripples(count: slice.ripples, side: slice.side, still: still)
-            if !slice.black { HandsetTouch(slice: slice, set: set) }
+            if !slice.black { HandsetTouch(slice: slice, set: set).ignoresSafeArea() }
             if !slice.black || slice.subtitle != nil { words }
             if !slice.black { corners }
             if self.set.helping, let p = self.set.page { plain(p) }
-            if slice.choices, !held { if !slice.showing { answers } else if self.set.rolling { pieces } }
+            if slice.choices, !slice.showing { answers }
+            if high, let h = slice.tip { Text(h).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 10).multilineTextAlignment(.center).frame(maxWidth: wide ? 330 : 240).padding(.top, wide ? 16 : 70).frame(maxHeight: .infinity, alignment: .top).allowsHitTesting(false).transition(.opacity) }
+            if slice.closing { Closing(slice: slice).transition(.opacity) }
             if slice.title {
                 Text("STILL LOGGED IN").font(.serif(54, .largeTitle)).kerning(5).minimumScaleFactor(0.5).lineLimit(1).foregroundStyle(Ink.cream).padding(30).transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: slice.black ? 0.25 : 1.1), value: slice.black)
         .animation(.easeInOut(duration: 1.6), value: slice.title)
+        .animation(.easeInOut(duration: 1.2), value: slice.closing)
+        .animation(.easeInOut(duration: 0.5), value: slice.tip)
         .animation(.easeInOut(duration: 0.35), value: held)
         .animation(.easeInOut(duration: 0.25), value: slice.choices)
         .sheet(isPresented: $slice.menu) { SlicePause(slice: slice) }
@@ -51,10 +56,11 @@ struct SliceView: View {
     /// What the glass offers, in letters: beside the phone, or at the foot of the picture when there is no room beside it.
     private func plain(_ p: Handset.Page) -> some View {
         let beside = held && wide && !side, room = beside ? max(270, self.set.seat.mid.x - self.set.seat.long * 0.25 - edge.leading - 20) : 460
-        return Ordinary(slice: slice, set: self.set, page: p).frame(maxWidth: min(room, 460)).padding(.leading, beside ? 6 : 0)
+        return Ordinary(slice: slice, set: self.set, page: p).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { letters = $0 }.frame(maxWidth: min(room, 460)).padding(.leading, beside ? 6 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: beside ? .bottomLeading : .bottom).padding(.bottom, p == .dash || p == .line && !held ? (wide ? 84 : 226) : 6)
     }
-    private var foot: CGFloat { if self.set.helping, held, !side, let p = self.set.page { return Ordinary.high(p) + (p == .pad && slice.canGiveUp ? 46 : 0) } else { return 0 } }
+    @State private var letters: CGFloat = 0                                            // how high the plain letters stand
+    private var foot: CGFloat { if self.set.helping, held, !side, self.set.page != nil { return letters } else { return 0 } }
     /// Under a phone held upright: half of what is left there.
     private var below: CGFloat { let s = self.set.seat; return max(14, (box.height - s.mid.y - s.long / 2 - 64) / 2 - edge.bottom) }
 
@@ -64,13 +70,13 @@ struct SliceView: View {
             if !side { Spacer() }
             if let c = slice.caption { Text(c).font(.footnote).foregroundStyle(Ink.cream.opacity(0.85)).padding(.horizontal, 10).padding(.vertical, 4).background(.black.opacity(0.5), in: Capsule()) }
             if let q = slice.subtitle ?? (slice.choices ? slice.standing : nil) { Said(q: q) }
-            else if held, slice.playing, let l = slice.maya.line(at: slice.t) { Said(q: .init(who: l.who, text: l.text, on: "on the recording")) }
-            else if let h = slice.hint { Text(h).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 10) }
+            if held, slice.playing, let l = slice.maya.line(at: slice.t) { Said(q: .init(who: l.who, text: l.text, on: "on the recording")) }
+            else if slice.subtitle == nil, !slice.choices, let h = slice.tip, !high { Text(h).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 10) }
             if side { Spacer() }
         }
-        .multilineTextAlignment(.center).frame(maxWidth: side ? 560 : held && wide ? min(330, self.set.seat.mid.x - self.set.seat.long * 0.25 - edge.leading - 34) : 520).padding(.leading, side ? 60 : wide ? (held ? 16 : slice.choices ? 74 : box.width * 0.18) : 28).padding(.trailing, side ? 60 : wide ? (held ? 0 : slice.choices ? dash : box.width * 0.18) : 28).padding(.top, side ? 14 : 0)
-        .padding(.bottom, side ? 0 : slice.choices && !held ? (wide ? (slice.showing ? 196 : 142) : slice.showing ? 398 : 294) : held ? max(wide ? 96 : below, foot > 0 ? foot + 10 : 0) : city ? (wide ? 26 : 168) : 84)
-        .frame(maxWidth: .infinity, alignment: held && wide && !side ? .leading : .center)
+        .multilineTextAlignment(.center).frame(maxWidth: side ? 560 : held && (wide || self.set.atWheel) ? min(330, self.set.seat.mid.x - self.set.seat.long * 0.25 - edge.leading - 34) : 520).padding(.leading, side ? 60 : wide ? (held ? 16 : slice.choices ? 74 : box.width * 0.18) : held && self.set.atWheel ? 14 : 28).padding(.trailing, side ? 60 : wide ? (held ? 0 : slice.choices ? dash : box.width * 0.18) : held && self.set.atWheel ? 0 : 28).padding(.top, side ? 14 : 0)
+        .padding(.bottom, side ? 0 : slice.choices && !slice.showing ? (wide ? 142 : 294) + (held && self.set.seat.mid.x - self.set.seat.long * 0.25 - (wide ? 74 : 14) < 290 ? 76 : 0) : held && self.set.atWheel ? max(wide ? 96 : 226, foot + 10) : held ? max(wide ? 96 : below, foot > 0 ? foot + 10 : 0) : city ? (wide ? 26 : 168) : 84)
+        .frame(maxWidth: .infinity, alignment: held && (wide || self.set.atWheel) && !side ? .leading : .center)
         .allowsHitTesting(false)
     }
 
@@ -79,11 +85,11 @@ struct SliceView: View {
         VStack {
             if !city { HStack { Spacer(); key("pause", "Pause") { slice.menu = true } } }
             Spacer()
-            if window, !held { HStack { Button { slice.handset.wind() } label: { Label("Window", systemImage: "arrow.turn.down.left").font(.system(.callout, weight: .semibold)).foregroundStyle(Ink.cream).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 9).frame(minWidth: 110, minHeight: 56) }.accessibilityLabel(slice.wound ? "Close the window" : "Wind the window down").tried("Window"); Spacer() }.padding(.bottom, wide ? 0 : 60).transition(.opacity) }
+            if window { HStack { Button { slice.handset.wind() } label: { Label("Window", systemImage: "arrow.turn.down.left").font(.system(.callout, weight: .semibold)).foregroundStyle(Ink.cream).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 9).frame(minWidth: 110, minHeight: 56) }.accessibilityLabel(slice.wound ? "Close the window" : "Wind the window down").tried("Window"); Spacer() }.padding(.bottom, wide ? 0 : 60).transition(.opacity) }
             HStack(alignment: .bottom, spacing: 12) {
                 if slice.hasTorch, !held { key(slice.game.hud.torch ? "flashlight.on.fill" : "flashlight.off.fill", slice.game.hud.torch ? "Torch off" : "Torch on") { slice.game.toggleTorch(); slice.objectWillChange.send() } }
                 Spacer()
-                PhoneKey(slice: slice, set: slice.handset, held: held) { key("iphone.gen1", "Phone") { slice.phone() } }
+                if !slice.watching || held { PhoneKey(slice: slice, set: slice.handset, held: held) { key(held ? "chevron.down" : "iphone.gen1", held ? "Put the phone away" : "Phone") { held ? self.set.lower() : slice.phone() } }.transition(.opacity) }
             }
             .padding(.bottom, city ? (wide ? 150 : 214) : 0)
         }
@@ -97,53 +103,43 @@ struct SliceView: View {
     private var shade: some View { RoundedRectangle(cornerRadius: 22).fill(.black.opacity(0.42)).blur(radius: 14).allowsHitTesting(false) }
     /// Three answers to anything. They wait, in the same quiet letters as what he said.
     private var answers: some View {
+        let left = self.set.seat.mid.x - self.set.seat.long * 0.25, room = held ? left - (wide ? 74 : 14) : 372, narrow = room < 290
         let row = Group {
-            Reply("Let it go") { slice.choose(.go) }
-            Reply("Press") { slice.choose(.press) }
-            Reply("Play it to him") { slice.choose(.play) }
+            Reply("Let it go", low: narrow) { slice.choose(.go) }
+            Reply("Press", low: narrow) { slice.choose(.press) }
+            Reply("Play it to him", low: narrow) { slice.choose(.play) }
         }
-        return HStack(spacing: 0) { row }.frame(maxWidth: 372).background(shade)      // clear of the wheel and of the pedals
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, wide ? 80 : 226).padding(.leading, wide ? 74 : 0).padding(.trailing, wide ? dash : 0).transition(.opacity)
-    }
-    /// On the move the phone stays on the dash, and what there is to play him stands where the answers were.
-    private var pieces: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: wide ? 3 : 2), spacing: 0) {
-            ForEach(slice.exhibits) { e in
-                Button { slice.show(e) } label: { VStack(spacing: 0) { Text(e.words.0).font(.system(.callout, weight: .semibold)).foregroundStyle(Ink.amber); Text(e.words.1).font(.system(.caption, weight: .medium)).foregroundStyle(Ink.cream) }.quiet() }.tried(e.words.0)
-            }
-            Button { slice.showing = false } label: { Text("Not now").font(.system(.callout, weight: .semibold)).foregroundStyle(Ink.cream).quiet() }
-        }
-        .frame(maxWidth: wide ? 372 : 330).background(shade).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, wide ? 78 : 226).padding(.leading, wide ? 74 : 0).padding(.trailing, wide ? dash : 0).transition(.opacity)
+        return Group { if narrow { VStack(spacing: 0) { row } } else { HStack(spacing: 0) { row } } }.frame(maxWidth: min(372, room)).background(shade)      // clear of the wheel, of the pedals and of the phone in the hand
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: held ? .bottomLeading : .bottom).padding(.bottom, wide ? 80 : 226).padding(.leading, wide ? 74 : held ? 10 : 0).padding(.trailing, wide && !held ? dash : 0).transition(.opacity)
     }
 }
-private extension View { func quiet() -> some View { lineLimit(1).minimumScaleFactor(0.75).shadow(color: .black, radius: 2).shadow(color: .black.opacity(0.85), radius: 8).frame(maxWidth: .infinity, minHeight: 54).contentShape(Rectangle()) } }
 
-/// In the car the phone sits on the dash and is its own button. This one is for when it is not in view.
+/// On foot. At the wheel the phone's button lies with the others there.
 private struct PhoneKey<K: View>: View {
     @ObservedObject var slice: Slice
     @ObservedObject var set: Handset
     @ObservedObject var spot: Handset.Spot
     let held: Bool, key: () -> K
     init(slice s: Slice, set h: Handset, held b: Bool, key k: @escaping () -> K) { slice = s; set = h; spot = h.spot; held = b; key = k }
-    var body: some View { if slice.canPhone, !held, slice.line != .calling, !set.parked || spot.quad.contains(where: { $0.x < 0.02 || $0.x > 0.98 || $0.y < 0.05 || $0.y > 0.98 }) { key() } }
+    var body: some View { if slice.canPhone, !set.atWheel, !slice.incoming, held || slice.line != .calling { key() } }
 }
 private struct SmallKey: View {
     let icon: String, name: String, go: () -> Void
     @State private var quiet = false
     var body: some View {
         Button { quiet = false; go(); rest() } label: { Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(Ink.cream).shadow(color: .black.opacity(0.7), radius: 3).frame(width: 50, height: 50).background(.black.opacity(0.32), in: Circle()) }
-            .accessibilityLabel(name).opacity(quiet && !UIAccessibility.isVoiceOverRunning && !UIAccessibility.isDarkerSystemColorsEnabled ? 0.4 : 1).animation(.easeInOut(duration: 0.8), value: quiet).onAppear { rest() }
+            .accessibilityLabel(name).opacity(quiet && !UIAccessibility.isVoiceOverRunning && !UIAccessibility.isDarkerSystemColorsEnabled ? 0.62 : 1).animation(.easeInOut(duration: 0.8), value: quiet).onAppear { rest() }
     }
     private func rest() { Task { try? await Task.sleep(for: .seconds(4)); quiet = true } }
 }
 
 private struct Reply: View {
-    let text: String, go: () -> Void
-    init(_ t: String, _ g: @escaping () -> Void) { (text, go) = (t, g) }
+    let text: String, low: Bool, go: () -> Void
+    init(_ t: String, low l: Bool, _ g: @escaping () -> Void) { (text, low, go) = (t, l, g) }
     var body: some View {
         Button(action: go) {
             Text(text).font(.system(.body, weight: .semibold)).foregroundStyle(Ink.amber).lineLimit(1).minimumScaleFactor(0.8).shadow(color: .black, radius: 2).shadow(color: .black.opacity(0.85), radius: 8)
-                .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
+                .frame(maxWidth: .infinity, minHeight: low ? 44 : 56).contentShape(Rectangle())
         }.tried(text)
     }
 }

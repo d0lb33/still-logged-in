@@ -250,7 +250,7 @@ D = lambda make, about, caption=None, takes=1, gain=-8, near=2.0: dict(make=make
 SHOTS = {
     "door_front_stuck": D(front_stuck, "Front door refuses: a shove, glass rattling, no give", "[The door jumps in its frame. It does not open.]", 2, -7),
     "door_front_open": D(front_open, "Front door sticks, is lifted, gives and swings", "[The front door sticks, then gives.]", 2, -6, 2.5),
-    "door_front_close": D(front_close, "Front door falls shut, latch, loose panes", "[The front door shuts behind you.]", 1, -5, 2.5),
+    "door_front_close": D(front_close, "Front door falls shut, latch, loose panes", "[The front door shuts.]", 1, -5, 2.5),
     "door_bar_push": D(bar_push, "Brass push bar pressed in, bolts withdraw", None, 2, -9),
     "door_bar_release": D(bar_release, "Push bar springs back out", None, 1, -11),
     "door_swing": D(swing, "Double swing door with felt edges, settling over five seconds", None, 2, -13),

@@ -78,23 +78,27 @@ import AVFoundation
     func line(_ name: String, _ v: Float = 1) { hit(line, name, v) }
     func fx(_ name: String, _ v: Float = 1, side: Float = 0) { hit(step, name, v, side * 0.6) }
     /// Somebody speaking. side: where they are, -1 left to 1 right; change it while they talk with `turn`. The room answers from all round (NAME_air), and stays where it is when the head turns.
-    func speak(_ name: String, side: Float = 0, _ v: Float = 1) {
-        if Date() < talks { quieten() }                                                        // otherwise the last one is done, and its room may ring out
+    func speak(_ name: String, side: Float = 0, _ v: Float = 1, from: Double = 0, over: Bool = false) {
+        if Date() < talks, !over { quieten() }                                                        // otherwise the last one is done, and its room may ring out
         speaker = 1 - speaker; said += 1; wake()
         let (n, air) = voices[speaker]
-        guard cue(n, name, common) else { return }
-        let both = cue(air, name + "_air", wide)
-        turn(side, v); talks = Date() + (Self.url(name).flatMap { try? AVAudioFile(forReading: $0) }.map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0) - 0.03
+        guard cue(n, name, common, from) else { return }
+        let both = cue(air, name + "_air", wide, from)
+        turn(side, v); talks = Date() + (Self.url(name).flatMap { try? AVAudioFile(forReading: $0) }.map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0) - from - 0.03
         guard both else { n.play(); return }
         n.prepare(withFrameCount: 8192); air.prepare(withFrameCount: 8192)
         let t = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.02))
         n.play(at: t); air.play(at: t)
     }
     /// Voices are read as they play: kept in memory, all of them would be three hundred megabytes.
-    private func cue(_ n: AVAudioPlayerNode, _ name: String, _ f: AVAudioFormat) -> Bool {
+    private func cue(_ n: AVAudioPlayerNode, _ name: String, _ f: AVAudioFormat, _ from: Double) -> Bool {
         n.stop()
         guard let u = Self.url(name) else { return false }
-        if let file = try? AVAudioFile(forReading: u), file.processingFormat.sampleRate == f.sampleRate, file.processingFormat.channelCount == f.channelCount { n.scheduleFile(file, at: nil); return true }
+        if let file = try? AVAudioFile(forReading: u), file.processingFormat.sampleRate == f.sampleRate, file.processingFormat.channelCount == f.channelCount {
+            let a = AVAudioFramePosition(from * f.sampleRate)
+            if a > 0, a < file.length - 480 { n.scheduleSegment(file, startingFrame: a, frameCount: AVAudioFrameCount(file.length - a), at: nil) } else { n.scheduleFile(file, at: nil) }
+            return true
+        }
         guard let b = buffer(name, f) else { return false }
         n.scheduleBuffer(b, at: nil); return true
     }
@@ -113,7 +117,7 @@ import AVFoundation
         }
     }
     /// Everything stands still, and goes on from there.
-    func hold(_ on: Bool) { for n in [voices[speaker].voice, voices[speaker].air, line, ring] { if on { n.pause() } else if engine.isRunning { n.play() } }; if on { pause() } }
+    func hold(_ on: Bool) { if !on { wake() }; for n in [voices[speaker].voice, voices[speaker].air, line, ring] { if on { n.pause() } else if engine.isRunning { n.play() } }; if on { pause() } }
     func hangUp() { line.stop(); ring.stop() }
 
     // The recording.

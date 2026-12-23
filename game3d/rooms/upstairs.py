@@ -13,6 +13,7 @@ zone("upstairs", layers=("night", "lit", "beam"), exposure=1.25, kelvin_=3700, a
 rng = random.Random(1982)
 
 import deco  # noqa: E402
+import craft as K_  # noqa: E402
 from deco import *  # noqa: E402,F403
 
 deco.dress(globals())
@@ -22,17 +23,31 @@ PI = math.pi
 XROT, YROT = (0, PI / 2, 0), (-PI / 2, 0, 0)            # turn a lathe to lie along +x, along +y
 
 # ---------------------------------------------------------------- surfaces
+def climbed(g):
+    """Stairs: a century of feet up the middle of each flight, grey dirt left where nobody treads."""
+    x, y, z = g.split(); d = g.min(g.m("ABSOLUTE", g.sub(x, 7.28)), g.m("ABSOLUTE", g.sub(x, 5.99)))
+    on = g.fit(g.add(d, g.mul(g.sub(g.noise(3.5, 6, 0.65), 0.5), 0.30)), 0.40, 0.12)
+    return g.fit(on, 0, 1, 0.80, 1.22), g.fit(on, 0, 1, 0.06, -0.13)
+
+
+def paced(g):
+    """Booth floor: from the door to the machines and the bench, and now and then to the far door. Varnish gone, boards grey."""
+    d = K_.near(g, [[(1.4, 6.6), (0.9, 8.4), (0.85, 11.2), (0.9, 12.2)], [(0.95, 9.2), (-1.3, 10.6), (-1.5, 11.8)], [(0.9, 8.4), (-3.5, 8.9), (-7.2, 9.3)]])
+    on = g.fit(g.add(d, g.mul(g.sub(g.noise(1.7, 7, 0.66), 0.5), 0.95)), 0.85, 0.12)
+    return g.fit(on, 0, 1, 0.92, 1.36), g.fit(on, 0, 1, -0.05, 0.13)
+
+
 green = mat("Green gloss brick", "own_upstairs_green", 1.6, (0.028, 0.082, 0.052), (0.10, 0.85), normal=0.9, coat=0.35, dirt=0.55, stain=0.3, stain_scale=0.7, low=0.4)
 cream = mat("Cream brick", "own_upstairs_cream", 1.6, (0.36, 0.285, 0.17), (0.3, 0.95), normal=0.9, dirt=0.6, stain=0.42, stain_scale=0.6)
 smoke = mat("Smoked brick", "own_upstairs_cream", 1.6, (0.27, 0.205, 0.125), (0.4, 1.0), normal=0.9, dirt=0.65, stain=0.5, stain_scale=0.5)
 black_wall = mat("Matt black brick", "own_upstairs_cream", 1.6, (0.040, 0.037, 0.034), (0.42, 1.0), normal=0.9, dirt=0.4, stain=0.3, stain_scale=0.9)
-conc = mat("Stair concrete", "concrete_floor_worn_001", 1.3, (0.145, 0.128, 0.104), (0.35, 0.95), normal=1.0, dirt=0.75, wear=0.35, stain=0.62, stain_scale=2.2)
+conc = mat("Stair concrete", "concrete_floor_worn_001", 1.3, (0.145, 0.128, 0.104), (0.35, 0.95), normal=1.0, dirt=0.75, wear=0.35, stain=0.62, stain_scale=2.2, paint=climbed)
 soffit = mat("Painted soffit", "painted_plaster_wall", 2.0, (0.33, 0.27, 0.17), (0.6, 1.0), normal=0.8, dirt=0.6, stain=0.45, stain_scale=0.7)
 iron = mat("Painted iron", None, 1, (0.020, 0.027, 0.024), 0.42, coat=0.25, dirt=0.5, wear=1.4, stain=0.35, stain_scale=5)
 rusty = mat("Rust", "rusty_metal_04", 0.8, (0.095, 0.042, 0.022), (0.5, 1.0), normal=1.2, dirt=0.5, stain=0.35, stain_scale=3)
 fresh = mat("Fresh rust", "rusty_metal_04", 0.25, (0.46, 0.135, 0.028), (0.55, 1.0), normal=1.4, dirt=0.2, stain=0.45, stain_scale=30)
 bare = mat("Bare scrape", None, 1, (0.50, 0.44, 0.36), 0.42, metal=0.35, dirt=0.1, stain=0.45, stain_scale=70)
-boards = mat("Booth boards", "old_wooden_floor_02", 2.4, (0.085, 0.046, 0.023), (0.22, 0.8), normal=0.9, coat=0.15, dirt=0.6, stain=0.4, stain_scale=0.9)
+boards = mat("Booth boards", "old_wooden_floor_02", 2.4, (0.085, 0.046, 0.023), (0.22, 0.8), normal=0.9, coat=0.15, dirt=0.6, stain=0.4, stain_scale=0.9, paint=paced)
 oak = mat("Oiled wood", "wood_table_worn", 1.1, (0.155, 0.068, 0.028), (0.22, 0.62), normal=0.7, coat=0.3, grain=True, dirt=0.55, wear=0.5, stain=0.35, stain_scale=3)
 grey = mat("Hammered grey", None, 1, (0.040, 0.046, 0.043), 0.36, coat=0.35, dirt=0.55, wear=0.9, stain=0.25, stain_scale=9)
 crackle = mat("Crackle black", "leather_red_02", 0.16, (0.020, 0.019, 0.018), (0.25, 0.6), normal=0.35, coat=0.35, dirt=0.5, wear=1.6, stain=0.3, stain_scale=6)
@@ -67,7 +82,7 @@ red_paint = mat("Red paint", None, 1, (0.24, 0.018, 0.012), 0.35, coat=0.4, dirt
 amber_glass = glass("Amber glass", (0.95, 0.45, 0.10), 0.2)
 old_glass = glass("Booth glass", (0.90, 0.95, 0.93), dirt=0.25)
 clear = glass("Head door glass", (0.92, 0.96, 0.95), dirt=0.08)
-handled = mat("Rail brass", None, 1, (0.56, 0.36, 0.15), 0.30, metal=1.0, dirt=0.6, wear=0.4, stain=0.6, stain_scale=11)
+handled = mat("Rail brass", "own_brass", 0.7, (0.58, 0.36, 0.14), (0.05, 1.0), metal=1.0, normal=1.0, dirt=0.6, wear=0.4, stain=0.3, stain_scale=11)
 rain_glass = glass("Rain glass", (0.90, 0.95, 0.96), dirt=0.22, rain=True)
 bulb = glow("Lamp bulb", (1.0, 0.56, 0.20), 42, "lit")
 shade_in = glow("Shade inside", (1.0, 0.50, 0.17), 1.5, "lit")
@@ -139,13 +154,20 @@ def rod(a, b, r, m, name="Rod", sides=8):
     return o
 
 
+FLOORS = (7.6,)
+
+
 def curve(pts, r, m, name="Lead", res=2, steps=6):
     cv = bpy.data.curves.new(name, "CURVE")
     cv.dimensions, cv.bevel_depth, cv.bevel_resolution, cv.resolution_u, cv.use_fill_caps = "3D", r, res, steps, True
     sp = cv.splines.new("BEZIER")
     sp.bezier_points.add(len(pts) - 1)
-    for b_, p in zip(sp.bezier_points, pts):
-        b_.co, b_.handle_left_type, b_.handle_right_type = p, "AUTO", "AUTO"
+    for i_, (b_, p) in enumerate(zip(sp.bezier_points, pts)):    # where it lies on the floor its handles lie flat too, so that it never dips through
+        p, a_, c_ = Vector(p), Vector(pts[max(0, i_ - 1)]), Vector(pts[min(len(pts) - 1, i_ + 1)]); t_ = c_ - a_
+        lies = any(0 <= p.z - f_ < 0.02 for f_ in FLOORS)
+        if not lies:
+            b_.co, b_.handle_left_type, b_.handle_right_type = p, "AUTO", "AUTO"; continue
+        t_.z = 0; t_.normalize(); b_.handle_left_type = b_.handle_right_type = "FREE"; b_.co, b_.handle_left, b_.handle_right = p, p - t_ * min(0.25, (p - a_).length * 0.33), p + t_ * min(0.25, (c_ - p).length * 0.33)
     cv.materials.append(m)
     return put(cv, name)
 
@@ -478,6 +500,7 @@ for x0, x1, y0, way, z0, well in ((EL, EX, YA, 1, G0, EL), (WX, WR, YB, -1, F1, 
             if (k * 2 + (t > 0.5)) in (9, 16) and z0 == F1:
                 continue                                 # two gone from the middle flight, and a bit of rope where they were
             box(xr, y, z0 + RISE * (k + 1) - 0.01, 0.013, 0.013, lo[2] + (hi[2] - lo[2]) * q - z0 - RISE * (k + 1) + 0.012, iron, 0, "Baluster", rot=(0, 0, rng.uniform(-0.1, 0.1)))
+            K_.turned((xr, y, z0 + RISE * (k + 1) - 0.004), (0, 0, 1), [(0.0165, 0), (0.0165, 0.004), (0.0125, 0.010), (0.0100, 0.012)], iron, 10, "Baluster shoe")
     lo2, hi2 = (xr, lo[1], lo[2] - 0.42), (xr, hi[1], hi[2] - 0.42)
     bar(lo2, hi2, 0.012, 0.026, iron, 0, "Mid rail")
 # level rails: the gallery at the top, and across the well on each landing
@@ -556,7 +579,7 @@ use("well", (6.63, 8.5, FL + 0.95), (0.4, 1.6, 0.3), "Down the well", 1.6)
 lite("wooden_crate_01", (5.98, 10.35, G0), 0.3, 0.9, wet=0, ratio=0.35)
 for k in range(3):
     lathe([(0.0001, 0.0), (0.185, 0.0), (0.188, 0.003), (0.188, 0.037), (0.18, 0.04), (0.0001, 0.038)], rusty, "Dropped can", 28, loc=(5.95 + 0.02 * k, 9.55 + 0.03 * k, G0 + 0.041 * k))
-lite("wooden_broom", (6.1, NY - 0.16, G0), 0.2, 1.0, wet=0, ratio=0.35)
+lite("wooden_broom", (6.1, NY - 0.165, G0 + 0.126), 0.2, 1.0, wet=0, ratio=0.35).rotation_euler = (-0.095, 0, 0.2)       # on its bristles, its handle against the wall
 
 # exit sign over the lobby door, seen from every flight
 box(6.6, SY + 0.05, G0 + 2.40, 0.36, 0.06, 0.15, plastic, 0.008, "Exit box", 3)
@@ -1507,7 +1530,7 @@ for k in range(15):
 use("trims", (TX - 0.05, 9.70, TZ - 0.42), (0.24, 1.8, 0.95), "Trims on pegs", 1.8, "film")
 
 # corkboard: nothing on it has a face
-cork = mat("Cork", "hessian_230", 0.12, (0.21, 0.12, 0.055), 0.95, normal=0.6, dirt=0.4, stain=0.4, stain_scale=30)
+cork = mat("Cork", "own_cork", 0.24, (0.23, 0.125, 0.056), (0.6, 1.0), normal=1.0, dirt=0.45, stain=0.25, stain_scale=6)
 CZ, CY = FL + 1.30, 8.16
 box(BX1 - 0.012, CY, CZ, 0.018, 0.96, 0.68, cork, 0.002, "Corkboard")
 surround("x", CY - 0.48, CY + 0.48, CZ, CZ + 0.68, BX1 - 0.016, 0.028, 0.030, oak, "Cork frame", 0.004)
@@ -1692,7 +1715,7 @@ CHX, CHY, CHR = 0.93, 11.42, -0.42
 group(lambda: (chair(), shirt()), "Maya's chair", (CHX, CHY, FL), (0, 0, CHR))
 use("shirt", (CHX - 0.08, CHY - 0.19, FL + 0.7), (0.5, 0.4, 0.6), "Green shirt", 1.6)
 # a film trunk under the counter, as in the photograph on her phone
-lite("vintage_suitcase", (0.93, 12.20, FL), 1.45, 1.15, wet=0, ratio=0.35)
+lite("vintage_suitcase", (0.93, 12.44, FL), 1.45, 1.0, wet=0, ratio=0.35, only=("vintage_suitcase_02",))
 
 # ================================================================ THE WEST END
 # steel shelves of prints along the back wall
@@ -1722,10 +1745,44 @@ box((SX0 + SX1) / 2, BY0 + SD / 2 + 0.025, FL + 2.10, SX1 - SX0 + 0.03, SD, 0.02
 bar((SX0, BY0 + 0.03, FL + 0.1), (SX0 + 1.0, BY0 + 0.03, FL + 2.08), 0.004, 0.03, iron, 0, "Shelf brace")
 bar((SX1, BY0 + 0.03, FL + 0.1), (SX1 - 1.0, BY0 + 0.03, FL + 2.08), 0.004, 0.03, iron, 0, "Shelf brace")
 use("cans", ((SX0 + SX1) / 2, BY0 + 0.3, FL + 1.1), (4.0, 0.5, 1.9), "Shelves of prints", 1.8)
-lite("vintage_suitcase", (-7.3, BY0 + 0.26, FL + 2.12), 1.5, 1.1, wet=0, ratio=0.35)
-lite("cardboard_box_01", (-6.4, BY0 + 0.26, FL + 2.12), 1.57, 0.9, wet=0, ratio=0.1)
+lite("vintage_suitcase", (-7.76, BY0 + 0.035, FL + 2.12 + 0.105), 0, 0.95, wet=0, ratio=0.35, only=("vintage_suitcase_02",)).rotation_euler = (PI / 2, 0, PI)    # flat on its side, handle to the front
+lite("cardboard_box_01", (-6.4, BY0 + 0.26, FL + 2.122), 1.57, 0.78, wet=0, ratio=0.1)
 stack(-4.35, BY0 + 0.26, FL + 2.12, 3, PI / 2, 20)
-lite("wooden_ladder", (-3.25, BY0 + 0.42, FL), 1.62, 1.0, wet=0, ratio=0.4)
+
+
+def stepladder(x, y, z, high=1.72, wide=0.41, foot=0.36):
+    """The house stepladder, folded and leaned on the wall between the shelves and the lockers. y: the wall's face. Treads housed in the stiles, a rod under every other one,
+    the back frame hinged to a strap, a bit of cord, paint of forty years."""
+    old = set(C.scene.objects); rl = random.Random(12); ash = mat("Ladder ash", "wood_table_worn", 0.9, (0.23, 0.145, 0.075), (0.45, 0.9), normal=0.9, grain=True, dirt=0.55, wear=0.7, stain=0.35, stain_scale=6)
+    w = wide / 2
+    for q in (-1, 1):
+        box(q * (w - 0.011), 0.0, 0.0, 0.022, 0.078, high, ash, 0.003, "Ladder stile", 2)                       # climbing side
+        box(q * (w - 0.036), -0.056, 0.012, 0.021, 0.030, high - 0.10, ash, 0.003, "Ladder back stile", 2)      # the back frame, folded in behind it
+        box(q * (w - 0.011), 0.0, 0.0, 0.0235, 0.080, 0.013, rubber, 0.003, "Ladder shoe", 2)
+        box(q * (w - 0.0225), -0.050, high - 0.150, 0.004, 0.026, 0.150, iron, 0.001, "Ladder hinge")
+        for zz in (high - 0.135, high - 0.030):
+            K_.turned((q * (w + 0.0002), -0.030 if zz < high - 0.1 else 0.012, zz), (q, 0, 0), [(0.0085, 0), (0.0080, 0.0022), (0.0045, 0.0036), (0.0001, 0.0038)], iron, 12, "Ladder rivet")
+    n = 6
+    for k in range(n):                                       # treads level when it stands open, so they tip a little now
+        zz = 0.215 + k * (high - 0.26) / n; dip = rl.uniform(0.000, 0.002)
+        o = box(0, 0, 0, wide - 0.030, 0.092, 0.021, ash, 0.004, "Ladder tread", 2); o.location, o.rotation_euler = (0, 0.004, zz - dip), (-0.21, 0, 0)
+        if k % 2 == 0:
+            K_.limb([(-w - 0.004, 0.004, zz - 0.020), (w + 0.004, 0.004, zz - 0.020)], 0.0030, iron, 8, "Ladder rod")
+            for q in (-1, 1):
+                K_.turned((q * w, 0.004, zz - 0.020), (q, 0, 0), [(0.0095, 0), (0.0095, 0.0012), (0.0052, 0.0014), (0.0052, 0.0048), (0.0001, 0.0050)], iron, 8, "Ladder nut")
+    box(0, 0.006, high - 0.002, wide + 0.030, 0.120, 0.022, ash, 0.004, "Ladder top", 2)
+    for zz in (0.17, 0.80, high - 0.23):
+        box(0, -0.058, zz, wide - 0.072, 0.016, 0.044, ash, 0.002, "Ladder back rail", 2)
+    K_.limb([Vector(p) for p in ((-w + 0.026, -0.030, 0.62), (-w + 0.050, 0.030, 0.50), (-w + 0.075, 0.046, 0.40), (-w + 0.060, 0.030, 0.33), (-w + 0.040, -0.035, 0.40))], 0.0032, hemp, 7, "Ladder cord")
+    new = [o for o in C.scene.objects if o not in old]
+    e = put(None, "Stepladder", (0, 0, 0)); C.view_layer.update()
+    for o in new: o.parent = e
+    lean = math.asin((foot - 0.079) / high)                  # its back frame rests on the wall at the top, its shoes stand flat enough on the boards
+    e.rotation_euler = (lean, 0, 0.02); e.location = (x, y + foot + 0.002, z + 0.039 * math.sin(lean) + 0.0005)
+    return e
+
+
+stepladder(-3.42, BY0, FL)
 
 
 def lockers():
@@ -1768,32 +1825,55 @@ surround("y", 1.02, 1.68, FL + 0.98, FL + 1.98, BY0 + 0.012, 0.030, 0.026, ebony
 
 # switchboard: slate, copper, and four knife switches, three of them thrown
 SWX = -6.25
-slate = mat("Slate", "concrete_floor_worn_001", 1.0, (0.030, 0.031, 0.034), (0.25, 0.7), normal=0.5, coat=0.2, dirt=0.4, wear=0.5, stain=0.3, stain_scale=4)
+slate = mat("Slate", "concrete_floor_worn_001", 0.8, (0.021, 0.022, 0.025), (0.30, 0.75), normal=0.7, coat=0.15, dirt=0.4, wear=0.5, stain=0.2, stain_scale=4)
 copper = mat("Copper", None, 1, (0.55, 0.22, 0.10), 0.28, metal=1.0, dirt=0.5, wear=0.5, stain=0.45, stain_scale=9)
 
 
 def board():
+    dark_ = mat("Shadow gap", None, 1, (0.006, 0.006, 0.006), 0.9, dirt=0.2, stain=0)
+    dial = mat("Dial card", None, 1, (0.80, 0.785, 0.74), 0.55, dirt=0.15, stain=0.08, stain_scale=9)
+    porcelain = mat("Porcelain", None, 1, (0.50, 0.47, 0.40), 0.16, coat=0.7, dirt=0.5, stain=0.2, stain_scale=9)
+    fibre = mat("Fuse fibre", None, 1, (0.30, 0.055, 0.03), 0.6, dirt=0.4, stain=0.25, stain_scale=30)
+    F_, UX, UZ = Vector((0, -1, 0)), Vector((1, 0, 0)), Vector((0, 0, 1)); face = -0.0175
     box(0, 0, 0, 1.25, 0.035, 1.00, slate, 0.006, "Switchboard", 3)
-    surround("y", -0.625, 0.625, 0, 1.0, -0.002, 0.03, 0.05, iron, "Board frame", 0.004)
+    K_.mould((0, -0.002, 0.5), UX, UZ, 1.31, 1.06, [(0, -0.02), (0, 0.040), (0.004, 0.044), (0.026, 0.044), (0.030, 0.040), (0.030, 0.012)], iron, "Board frame")   # angle iron, mitred and riveted
+    K_.screws([(Vector((a, -0.0458, b)), F_) for a in (-0.64, -0.21, 0.21, 0.64) for b in (-0.015, 1.015)] + [(Vector((a, -0.0458, b)), F_) for a in (-0.64, 0.64) for b in (0.33, 0.67)], 0.0075, iron, dark_, "Frame screws", 4)
+    K_.screws([(Vector((a, face, b)), F_) for a in (-0.575, 0.575) for b in (0.05, 0.95)], 0.011, brass, dark_, "Slate bolts", 6)
+    def stud(x, z, y=face, r=0.0075):                    # bolt, washer and nut: what holds copper to slate
+        K_.turned((x, y, z), F_, [(r * 1.5, 0), (r * 1.5, 0.0015), (r, 0.0018)], brass, 18, "Washer")
+        K_.turned((x, y - 0.0016, z), F_, [(r * 1.12, 0), (r * 1.12, 0.0050), (r * 0.95, 0.0058), (r * 0.55, 0.0058), (r * 0.55, 0.0105), (r * 0.40, 0.0115), (0.0001, 0.0115)], brass, 6, "Nut", 20)
     for i in range(4):
         x, on = -0.42 + i * 0.28, i != 2
+        K_.pan((x, face, 0.33), UX, UZ, 0.128, 0.285, porcelain, 0.012, 0.010, 0.004, name="Switch base")
         for q in (-0.035, 0.035):
-            for z in (0.22, 0.42):
-                box(x + q, -0.034, z, 0.018, 0.034, 0.036, copper, 0.003, "Knife jaw")
-            box(x + q, -0.030, 0.46, 0.014, 0.010, 0.16, copper, 0.002, "Busbar")
+            for z in (0.238, 0.438):                     # each jaw is two springs of folded copper on a foot
+                box(x + q, -0.0290, z - 0.017, 0.026, 0.004, 0.034, copper, 0.001, "Jaw foot")
+                for w in (-0.0048, 0.0048):
+                    box(x + q + w, -0.0425, z - 0.013, 0.0026, 0.026, 0.026, copper, 0.0008, "Knife jaw")
+                if z < 0.3:
+                    o = rod((x + q - 0.0105, -0.046, z), (x + q + 0.0105, -0.046, z), 0.0036, brass, "Hinge pin", 10)
+            box(x + q, face - 0.0035, 0.47, 0.018, 0.006, 0.15, copper, 0.0012, "Busbar")
+            stud(x + q, 0.492, face - 0.0065, 0.0055); stud(x + q, 0.602, face - 0.0065, 0.0055)
             a = Vector((x + q, -0.046, 0.238))
             b = a + (Vector((0, -0.004, 0.235)) if on else Vector((0, -0.19, 0.12)))
-            bar(a, b, 0.005, 0.022, copper, 0.001, "Knife blade")
+            bar(a, b, 0.0050, 0.022, copper, 0.001, "Knife blade")
         a = Vector((x, -0.046, 0.238)) + (Vector((0, -0.006, 0.235)) if on else Vector((0, -0.19, 0.12)))
-        bar(a - Vector((0.045, 0, 0)), a + Vector((0.045, 0, 0)), 0.014, 0.014, ebony, 0.002, "Knife bridge")
-        o = lathe([(0.008, 0), (0.013, 0.02), (0.012, 0.06), (0.0001, 0.068)], ebony, "Knife handle", 14, loc=a)
-        o.rotation_euler = (Vector((0, -1, 0.3)) if on else Vector((0, -0.6, 0.8))).to_track_quat("Z", "Y").to_euler()
-        for q in (-0.035, 0.035):                        # glass fuses
-            lathe([(0.0001, 0), (0.010, 0), (0.010, 0.022), (0.0085, 0.024), (0.0085, 0.066), (0.010, 0.068), (0.010, 0.09), (0.0001, 0.09)], copper if (i + (q > 0)) % 3 else brass, "Fuse", 12, loc=(x + q, -0.034, 0.075))
+        bar(a - Vector((0.050, 0, 0)), a + Vector((0.050, 0, 0)), 0.016, 0.016, ebony, 0.0025, "Knife bridge")
+        way = (Vector((0, -1, 0.3)) if on else Vector((0, -0.6, 0.8))).normalized()
+        K_.turned(a + way * 0.006, way, [(0.0125, 0), (0.0125, 0.004), (0.0075, 0.007), (0.0070, 0.014), (0.0105, 0.024), (0.0138, 0.040), (0.0140, 0.054), (0.0115, 0.066), (0.006, 0.0725), (0.0001, 0.0740)], ebony, 24, "Knife handle", 50)
+        K_.turned(a + way * 0.0800, way, [(0.0045, -0.001), (0.0040, 0.0012), (0.0001, 0.0018)], brass, 12, "Handle nut")
+        for q in (-0.035, 0.035):                        # cartridge fuses in spring clips
+            m_ = copper if (i + (q > 0)) % 3 else brass; y = -0.037
+            K_.turned((x + q, y, 0.075), UZ, [(0.0001, 0), (0.0095, 0.0004), (0.0102, 0.0015), (0.0102, 0.0205), (0.0095, 0.0216)], m_, 20, "Fuse cap"); K_.turned((x + q, y, 0.0955), UZ, [(0.0090, 0), (0.0090, 0.050)], fibre, 20, "Fuse body")
+            K_.turned((x + q, y, 0.1445), UZ, [(0.0095, 0), (0.0102, 0.0010), (0.0102, 0.0200), (0.0095, 0.0211), (0.0001, 0.0215)], m_, 20, "Fuse cap")
+            for z in (0.085, 0.154):
+                K_.limb([(x + q + 0.0118 * math.cos(t), y - 0.0118 * math.sin(t), z) for t in np.linspace(-0.55, math.pi + 0.55, 12)], [0.0011] * 12, copper, 6, "Fuse clip", squash=1.0); box(x + q, face - 0.004, z - 0.006, 0.016, 0.009, 0.012, copper, 0.001, "Clip foot")
     for x, k in ((-0.30, "volts"), (0.02, "amps"), (0.34, "volts")):
-        lathe([(0.0001, 0.0), (0.086, 0.0), (0.089, 0.005), (0.089, 0.026), (0.080, 0.030), (0.075, 0.020)], brass, "Board meter", 36, loc=(x, -0.018, 0.80), rot=(PI / 2, 0, 0))
+        lathe([(0.0001, 0.0), (0.094, 0.0), (0.094, 0.004), (0.090, 0.007), (0.0885, 0.026), (0.0905, 0.029), (0.0895, 0.033), (0.084, 0.0345), (0.079, 0.0320), (0.0775, 0.0205)], brass, "Board meter", 64, loc=(x, -0.018, 0.80), rot=(PI / 2, 0, 0))
+        lathe([(0.0001, 0.0188), (0.0780, 0.0188)], dial, "Meter dial", 48, loc=(x, -0.018, 0.80), rot=(PI / 2, 0, 0))
         slip(k, x, -0.0375, 0.745, 0.112, "-y")
-        lathe([(0.0001, 0.024), (0.076, 0.024)], case_glass, "Meter glass", 28, loc=(x, -0.018, 0.80), rot=(PI / 2, 0, 0))
+        K_.screws([(Vector((x + 0.0665 * math.cos(t), -0.0372, 0.80 + 0.0665 * math.sin(t))), F_) for t in (math.radians(200), math.radians(340))], 0.0028, brass, dark_, "Dial screws", 3)
+        lathe([(0.0001, 0.026), (0.079, 0.026)], case_glass, "Meter glass", 40, loc=(x, -0.018, 0.80), rot=(PI / 2, 0, 0))
     slip("breaker", 0, -0.019, 0.012, 0.30, "-y")
 
 
@@ -1895,12 +1975,35 @@ roll(-3.02, 11.55, FL + 0.030, 0.030, 0.9, paper, (PI / 2, 0, 0.5))
 # ---------------------------------------------------------------- the desk by the balcony door
 DX0, DX1, DY0, DY1, DZ = BX0, BX0 + 0.62, 9.72, 11.30, FL + 0.76
 box((DX0 + DX1) / 2, (DY0 + DY1) / 2, DZ - 0.032, DX1 - DX0, DY1 - DY0, 0.032, oak, 0.007, "Desk top", 3)
-for y in (DY0 + 0.20, DY1 - 0.20):
-    box((DX0 + DX1) / 2 - 0.01, y, FL + 0.05, 0.54, 0.36, DZ - FL - 0.082, oak, 0.005, "Desk pedestal")
-    box((DX0 + DX1) / 2 - 0.01, y, FL, 0.50, 0.32, 0.05, ebony, 0.004, "Desk plinth")
-    for i, (z, h) in enumerate(((0.075, 0.27), (0.36, 0.15), (0.525, 0.125))):
-        box(DX1 - 0.032, y, FL + z, 0.022, 0.325, h, oak, 0.005, "Desk drawer", 3)
-        tube([(DX1 - 0.018, y - 0.04, FL + z + h / 2 + 0.01), (DX1 + 0.002, y - 0.035, FL + z + h / 2), (DX1 + 0.002, y + 0.035, FL + z + h / 2), (DX1 - 0.018, y + 0.04, FL + z + h / 2 + 0.01)], 0.0038, brass, "Drawer pull", res=2)
+gap_ = mat("Shadow gap", None, 1, (0.006, 0.006, 0.006), 0.9, dirt=0.2, stain=0)
+for n_, y in enumerate((DY0 + 0.20, DY1 - 0.20)):
+    cx_, H_ = (DX0 + DX1) / 2 - 0.01, DZ - FL - 0.082; x1_ = cx_ + 0.27
+    box(cx_ - 0.004, y, FL + 0.05, 0.524, 0.346, H_, oak, 0.002, "Desk pedestal")
+    box(cx_, y, FL, 0.50, 0.32, 0.05, ebony, 0.004, "Desk plinth")
+    for s_ in (-1, 1):                                   # frame and panel sides
+        o_ = Vector((cx_, y + s_ * 0.173, FL + 0.05 + H_ / 2)); u_ = Vector((-s_, 0, 0)); zz_ = Vector((0, 0, 1))
+        for a_ in (-0.2425, 0.2425):
+            K_.pan(o_ + Vector((a_, 0, 0)), u_, zz_, 0.055, H_, oak, 0.001, 0.007, 0.001, name="Desk stile", rings=1, k=2)
+        for b_ in (-H_ / 2 + 0.032, H_ / 2 - 0.028):
+            K_.pan(o_ + Vector((0, 0, b_)), u_, zz_, 0.429, 0.056 if b_ > 0 else 0.064, oak, 0.001, 0.0068, 0.001, name="Desk rail", rings=1, k=2)
+        K_.mould(o_ + Vector((0, 0, 0.002)), u_, zz_, 0.431, H_ - 0.118, [(0, 0.006), (0.002, 0.0062), (0.0055, 0.0035), (0.008, 0.0005)], oak, "Desk bead")
+    box(x1_ - 0.012, y, FL + 0.05, 0.012, 0.346, H_, gap_, 0, "Desk shadow")
+    for q in (-1, 1):
+        box(x1_ - 0.007, y + q * 0.1655, FL + 0.05, 0.016, 0.029, H_, oak, 0.0015, "Desk post")
+    for z_ in (0.05, 0.3475, 0.5125, 0.656):
+        box(x1_ - 0.007, y, FL + z_, 0.015, 0.302, 0.0145 if z_ > 0.06 else 0.022, oak, 0.001, "Desk divider")
+    box(x1_ - 0.007, y, FL + 0.6705, 0.0155, 0.302, 0.0575, oak, 0.001, "Desk apron")
+    for i, (z, h) in enumerate(((0.0755, 0.2685), (0.3655, 0.1435), (0.5305, 0.122))):
+        out_ = (0.0, 0.004, -0.0015, 0.0025, 0.0, 0.0065)[n_ * 3 + i]        # none of them shuts quite true
+        o = box(0, 0, 0, 0.020, 0.2955, h, oak, 0.0025, "Desk drawer", 3); o.location, o.rotation_euler = (x1_ - 0.009 + out_, y, FL + z), ((0.004, -0.003, 0.002, -0.005, 0.003, -0.002)[n_ * 3 + i], 0, 0)
+        fx_, zc_ = x1_ + 0.001 + out_, FL + z + h * 0.56   # a pressed brass cup, screwed on at both ends, bright where fingers go under
+        prof_ = [(0.0, 0.017), (0.006, 0.0165), (0.013, 0.012), (0.018, 0.003), (0.0185, -0.008), (0.0172, -0.0095)]; W_ = 0.041; vs_ = []; K9 = 14
+        for a_ in range(K9 + 1):
+            t_ = -1 + 2 * a_ / K9; e_ = max(0.0, 1 - abs(t_) ** 3.2) ** 0.5; vs_ += [(fx_ + d_ * e_, y + t_ * W_, zc_ + (h_ if h_ < 0 else h_ * (0.35 + 0.65 * e_))) for d_, h_ in prof_]
+        m9 = len(prof_); o = mesh(vs_, [(a_ * m9 + b_, (a_ + 1) * m9 + b_, (a_ + 1) * m9 + b_ + 1, a_ * m9 + b_ + 1) for a_ in range(K9) for b_ in range(m9 - 1)], handled, "Drawer pull", 60); md = o.modifiers.new("Thick", "SOLIDIFY"); md.thickness = 0.0012
+        K_.pan((fx_ - 0.0006, y, zc_ + 0.003), Vector((0, 1, 0)), Vector((0, 0, 1)), 0.106, 0.030, handled, 0.012, 0.0016, 0.0006, name="Pull plate", rings=1)
+        K_.screws([((fx_ + 0.0010, y + q * 0.0465, zc_ + 0.003), (1, 0, 0)) for q in (-1, 1)], 0.0036, handled, gap_, "Pull screws", 20 + n_ * 3 + i)
+    K_.turned((x1_ - 0.0005, y + 0.10, FL + 0.6195), (1, 0, 0), [(0.0085, 0), (0.0085, 0.0014), (0.0068, 0.0022), (0.0001, 0.0022)], handled, 20, "Desk lock")
 box((DX0 + DX1) / 2 - 0.06, (DY0 + DY1) / 2, FL + 0.62, 0.42, 0.80, 0.10, oak, 0.004, "Desk middle")
 # the phone, where the list said: near the balcony, screen up, tape still holding its lead
 PHX, PHY, PHR = BX0 + 0.40, 9.93, PI / 2 - 0.22
@@ -2397,6 +2500,8 @@ shot("stairs_up", (6.35, 6.45, G0 + E15), (7.0, 10.6, F1 + 1.25), 19, res=(9, 12
 shot("stairs_down", (6.22, 7.55, FL + E15 + 0.02), (6.78, 9.35, 4.6), 17, res=(9, 12))
 shot("landing", (5.85, 6.78, FL + E15), (3.0, 6.7, FL + 1.2), 20)
 shot("passage", (5.2, 6.55, FL + E15), (2.0, 6.8, FL + 1.15), 20)
+shot("ladder", (-1.9, 8.0, FL + 1.55), (-3.4, 5.6, FL + 0.95), 28)
+shot("ladder2", (-3.3, 7.3, FL + 1.5), (-3.42, 5.6, FL + 0.9), 28)
 shot("booth", (1.62, 6.62, FL + E15), (-1.6, 11.6, FL + 1.12), 17)
 shot("painting", (1.18, 9.75, FL + 1.38), (0.62, 12.4, FL + 1.05), 24, res=(2, 3))
 shot("machine", (1.62, 10.05, FL + 1.62), (-0.10, 11.15, FL + 1.12), 18, res=(3, 4))
@@ -2415,6 +2520,8 @@ shot("back", (-3.9, 10.6, FL + E15), (-4.9, 5.6, FL + 1.0), 18)
 shot("balcony", (-9.72, 9.02, QZ + E15), (-10.75, 8.62, 6.6), 18, res=(9, 12))
 shot("balcony_out", (-8.75, 8.9, QZ + E15), (-20, 12.0, QZ + 0.55), 20)
 shot("rail", (-9.72, 8.95, QZ + 1.45), (-10.38, 8.70, RT - 0.06), 32)
+shot("switches", (SWX + 0.25, BY1 - 1.15, FL + 1.55), (SWX, BY1, FL + 1.42), 32)
+shot("drawers", (-6.75, 9.35, FL + 1.25), (-7.6, 9.95, FL + 0.45), 32)
 shot("dark", (1.62, 6.62, FL + E15), (-1.6, 11.6, FL + 1.12), 17, layers={"lit": 0})
 shot("dead", (1.62, 6.62, FL + E15), (-1.6, 11.6, FL + 1.12), 17, layers={"lit": 0, "beam": 0})
 shot("dark_stairs", (6.35, 6.45, G0 + E15), (7.0, 10.6, F1 + 1.25), 19, layers={"lit": 0}, res=(9, 12))
