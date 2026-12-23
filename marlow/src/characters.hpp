@@ -5,6 +5,7 @@
 
 class Drive;
 class Roads;
+namespace vehicles {struct Lamplight;struct Beams;}
 
 namespace characters {
 enum class Sam { absent, street, passenger };
@@ -57,6 +58,8 @@ struct SceneView {
     const float *right=nullptr,*front=nullptr,*up=nullptr;
     float mirrorZ=0,dome=0,door=0;
     bool indoors=false;
+    const vehicles::Beams* beams=nullptr; // the player's headlamps
+    float lights=0;                       // how much of them burns
 };
 void update(const Drive&,const Roads&,float time,SceneView view={});
 // Standalone performance studio. Head origin at the eyes, Z up, looks down -Y.
@@ -73,6 +76,9 @@ struct Studio {
 // The studio loads its own high-resolution HDR capture of the Marlow entrance.
 sg_view loadStudioSky();
 void studio(const Studio&,const float* eyeTime,float dt);
+// Everybody on foot or in other cars, into the picture that the player's
+// headlamps have of what is in their way: headlamps.glsl.
+void cast(const vehicles::Lamplight& light);
 void draw(const float* eyeTime,const float* camRight,const float* camFront,const float* camUp,float mirrorZ=0);
 void release();
 }

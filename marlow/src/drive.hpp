@@ -6,6 +6,7 @@
 
 #include <array>
 #include <memory>
+#include <utility>
 #include <vector>
 
 // World metres, +Y north, Z up, clockwise yaw in radians.
@@ -50,6 +51,9 @@ public:
     space::V3 normal(space::V2) const override;
     int surface(space::V2 p) const override { return surface(p.x,p.y); }
     space::Clear clear(space::V2) const override;
+    // Something that stood here stands no more: at, how thick.
+    void forget(space::V2 at,float r);
+    void recall(); // and all of it stands again
     float height(float x, float y) const;
     float rise(float x, float y) const; // Terrain without the kerb step.
     float clearance(float x, float y) const;
@@ -58,10 +62,13 @@ public:
 private:
     float read(float x, float y, int channel) const;
     std::vector<unsigned char> cells;
+    std::vector<std::pair<int,unsigned char>> lost; // as those were at first
     std::vector<float> hill;
-    float left = 0, bottom = 0, kerb = 0, cellScale = 1, hillScale = 1;
+    float left = 0, bottom = 0, kerb = 0, cellScale = 1, hillScale = 1, cellSize=1;
     int w = 0, h = 0, hw = 0, hh = 0;
 };
+
+namespace crash { class Ours; }
 
 class Drive {
 public:
@@ -102,6 +109,19 @@ public:
     struct Kick { int thing; space::V2 pace; };
     std::vector<Kick> kicks;
     motor::Mover solid() const; // The car as others see it.
+
+    // Its metal, the posts, and what lies about after a crash. There from
+    // load() on; Roads adds the metal of everybody else.
+    std::shared_ptr<crash::Ours> metal;
+    void mend();  // A whole car again: metal, glass, lamps.
+    void renew(); // The city as it was before anybody drove in it.
+    // For a story, which nothing may end: is somebody at the wheel of a car
+    // that is ready to go, and do they want to?
+    bool ready() const;
+    // The car on its way, clockwise yaw and m/s, for test runs.
+    void launch(float x,float y,float yaw,float speed);
+    int damage() const; // counts up while the metal changes; 0 is a whole car
+    bool wants() const;
 
     bool load();
     void reset();

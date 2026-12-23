@@ -13,12 +13,17 @@ public:
     };
     static constexpr int capacity=4800;
     std::vector<Instance> instances;
+    // Steam of a burst radiator and water of a broken hydrant, as Rain.swift has them.
+    struct Cloud {float at[4],go[4],how[4];};
+    static constexpr int cloudLimit=1000;
+    std::vector<Cloud> clouds;
     float velocity[2]={}; // camera velocity on foot
     float gust[4]={}; // accumulated displacement and velocity
     void load();
     float rainAt(float x,float y) const;
     void update(const Drive&,const Roads&,float now,float stepX,float stepY,float stepTime,bool ultra);
 private:
+    void burst(const Walk& eye,float now);
     struct Source {float x,y,z,rate;};
     struct Group {float x,y; unsigned start,end;};
     std::vector<Source> sources;

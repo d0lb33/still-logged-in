@@ -1,6 +1,8 @@
 // Read back the production solver on a Mac. The city terrain is real; a
 // constant water plate makes the reference road uniformly deep or dry.
+#define crash carbonCrash   // Script.h has one of its own
 #import <Metal/Metal.h>
+#undef crash
 #define SOKOL_LOG_IMPL
 #define SOKOL_GFX_IMPL
 #include "sokol_log.h"

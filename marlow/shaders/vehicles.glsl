@@ -1,5 +1,8 @@
 @include cabin_windows.glsl
 @include local_rays.glsl
+@include headlamps.glsl
+@include bent_skin.glsl
+@include bent.glsl
 // Rigid parts share a palette. A complete car, cockpit included, costs two
 // draws regardless of the number of moving parts and paint materials.
 @vs car_body_vs
@@ -63,7 +66,7 @@ layout(binding=1) uniform car_light {
     vec4 blade[2];
     vec4 cabinState;         // dome, instruments, driver door angle, mirror orientation
     vec4 bounce[4];      // indirect streetlight entering each window
-    vec4 headlamp[4];    // traffic beams facing the car
+    vec4 headlamp[4];    // traffic beams facing the car; for the traffic, whose cabins nobody sits in, the driver's own
     vec4 glint[10];      // what burns brightest around: place and size
     vec4 glow[10];       // its colour, as the wet air shows it
     vec4 air[6];         // baked directional lighting at this car
@@ -300,7 +303,8 @@ vec3 cabin(vec3 v,vec3 ng,vec3 n,vec3 base,float metal,float rough,float coat){
     float aperture=throughPane(p,localAxis(d),.02+rough*.30).w;
     vec3 seen=dim;
     if(aperture>.01)seen=mix(dim,sceneAt(world,d,max(rough,.18)*5.),aperture*(.85-.35*rough));
-
+    // Without this sheen the top of the dash and the wheel's rim are black by night.
+    c+=seen*envelope(f0,rough,nv)*sat(3.*sum+.25+cabinState.x);
     if(coat>.05){
         vec3 g=reflect(-v,ng);
         float fr=(.045+.955*pow(1.-sat(dot(ng,v)),5.))*coat;
@@ -370,6 +374,9 @@ void main(){
     float dist=length(v);
     v/=max(.001,dist);
     vec3 ng=normalize(normal+vec3(.00001));
+#ifdef BENT
+    ng=bentNormal(home,ng);
+#endif
     if(dot(ng,v)<-.02)ng=-ng;
     if(material.x==4.){
         frag=vec4(mirrorGlass(v,ng,dist),1.);
@@ -387,6 +394,23 @@ void main(){
         frag=vec4(cabin(v,ng,n,base,metal,rough,coat),1.);
         return;
     }
+#ifdef BENT
+    if(hurtKind.x>.5)metal*=shape.a;
+    if(coat>.9 && material.x!=1. && lensGone(home))discard;
+    if(dot(made,made)>.2){
+        int leaf=leafOf(home);
+        vec4 hurt=textureLod(sampler2DArray(skinHurt,leafed),vec3(leafAt(leaf,home),float(leaf)),0.);
+        ao*=1.-.58*hurt.w; // the bottom of a fold sees little of the street
+        if(material.x==1.){
+            vec2 gone=paintGone(home,leaf,hurt);
+            base=mix(base,vec3(.105,.088,.078),gone.x);
+            base=mix(base,vec3(.30,.295,.29),gone.y);
+            metal=mix(metal,.85,gone.y);
+            rough=mix(rough,.62,max(gone.x,gone.y*.5));
+            coat*=1.-gone.x;
+        }else rough=min(1.,rough+.25*sat(hurt.z+hurt.y*.4));
+    }
+#endif
     float nv=sat(abs(dot(n,v)))+.0001;
     vec3 f0=mix(vec3(.04),base,metal);
     float openLight=sat(ao*1.6);
@@ -428,12 +452,24 @@ void main(){
         color+=e*nl*mix(f0,vec3(1.),fr)*ggx(sat(dot(n,h)),nv,nl+.001,max(rough,.12))*1.5708;
         if(coat>.01)color+=e*cl*coat*(.04+.96*fr)*min(ggx(sat(dot(nc,h)),nv,cl+.001,.09),60.)*1.5708;
     }
+    if(weather.y<.5 && headlamp[0].w>0.){ // the driver's own headlamps
+        vec3 l=normalize(headlamp[0].xyz-world);
+        float nl=dot(n,l),power=nl>0.?beamThrough(world+ng*.03,headlamp[0],headlamp[1].xyz,headlamp[2].xy):0.;
+        if(power>0.){
+            vec3 h=normalize(v+l);
+            color+=TORCH*power*nl*(base*(1.-metal)+(f0+coat*.05)*ggx(sat(dot(n,h)),nv,nl+.001,max(rough,.1))*3.1416);
+        }
+    }
     if(paint.w>0.){
         float intensity=lamp.x;
         if(material.y==2.) intensity=colorBrake.a;
         // The traffic says when its indicators shine. The bar on a police
         // car's roof has the same lenses and stays dark.
         if(material.y==3.) intensity=home.z<1.42 && (lamp.y>1.5 || lamp.y*home.x<0.)?1.:0.;
+#ifdef BENT
+        if(hurtKind.x>.5)intensity=1.;
+        intensity*=lampLeft(int(material.y),home);
+#endif
         color+=base*paint.w*(.002+intensity);
     }
     frag=vec4(mix(vec3(.010,.017,.024),color,exp(-dist*.0045)),1.);
@@ -441,6 +477,7 @@ void main(){
 @end
 @fs car_paint_fs
 @include_block local_rays
+@include_block headlamps
 @include_block car_light
 @include_block wet_glass
 @include_block car_paint_fs_1
@@ -452,6 +489,7 @@ void main(){
 @fs car_paint_cut_fs
 #define CUT 1
 @include_block local_rays
+@include_block headlamps
 @include_block car_light
 @include_block wet_glass
 @include_block car_paint_fs_1
@@ -459,7 +497,22 @@ void main(){
 @include_block car_paint_fs_2
 @end
 
-@fs car_windows_fs
+// And what has been in a crash.
+@fs car_paint_bent_fs
+#define CUT 1
+#define BENT 1
+@include_block local_rays
+@include_block headlamps
+@include_block car_light
+@include_block wet_glass
+@include_block car_paint_fs_1
+@include_block cabin_windows
+@include_block bent_harm
+@include_block bent_paint
+@include_block car_paint_fs_2
+@end
+
+@block car_windows_1
 @include_block car_light
 @include_block wet_glass
 layout(binding=5) uniform texture2D lastScene;
@@ -474,7 +527,9 @@ in vec4 paint;
 in vec4 surface;
 flat in vec4 material;
 out vec4 frag;
+@end
 
+@block car_windows_2
 // Fold refraction back onto the previous resolved scene. Outside the image
 // and after a camera cut, use the reflection probes rather than edge streaks.
 vec2 projectGlass(vec3 d) {
@@ -496,6 +551,9 @@ vec3 refractStreet(vec3 d) {
 }
 void main(){
     if(weather.z<0.0 && world.z<weather.w+.004)discard;
+#ifdef BENT
+    if(lensGone(home))discard;
+#endif
     vec3 n=normalize(normal+vec3(.00001));
     vec3 v=viewTime.xyz-world;
     float dist=length(v);
@@ -506,13 +564,20 @@ void main(){
     float px=max(length(dFdx(home)),length(dFdy(home)))*1000.;
     float nv=sat(dot(n,v)),fr=.04+.96*pow(1.-nv,5.);
     float alpha=glass?(seated?.032:.155)+fr*.6:.043;
-    vec3 color=sceneAt(world,reflect(-v,n),.45+dist*.045)*fr*(seated?.18:1.2);
+    vec3 color=sceneAt(world,reflect(-v,n),.45+dist*.045)*fr*(seated?.18:mine?1.2:1.4*sat(surface.w*1.8)); // a pane deep in its frame sees less of the street
     int k=glassPlane(home);
     vec2 mm=glassPosition(home,k);
     vec3 x=k==0?glassX.xyz:k==1?-glassX.xyz:glassY.xyz;
     vec3 y=k==0?glassY.xyz*.73054+glassZ.xyz*.68287:
            k==1?-glassY.xyz*.64845+glassZ.xyz*.76126:
            glassZ.xyz*.936+glassX.xyz*(k==2?-.352:.352);
+    if(!mine){ // somebody else's pane: along its own plane, whichever that is
+        vec3 face=normalize(cross(dFdx(home),dFdy(home))+vec3(0.,0.,1e-9)),up=abs(face.z)>.8?vec3(0.,1.,0.):vec3(0.,0.,1.);
+        vec3 ly=normalize(up-face*dot(up,face)),lx=cross(ly,face);
+        mm=vec2(dot(home,lx),dot(home,ly))*1000.;
+        x=glassX.xyz*lx.x+glassY.xyz*lx.y+glassZ.xyz*lx.z;
+        y=glassX.xyz*ly.x+glassY.xyz*ly.y+glassZ.xyz*ly.z;
+    }
     float cover=0.,film=0.;
     vec2 slope=vec2(0.);
     if(glass && weather.z>0. && dist<18.){
@@ -533,7 +598,7 @@ void main(){
             sum+=glassAt(at+a,sheet)+glassAt(at-a,sheet)+glassAt(at+b,sheet)+glassAt(at-b,sheet);
             w=mix(w,sum*.125,smoothstep(1.2,2.4,px));
         }
-        float visible=(seated?1.-smoothstep(3.,14.,px):1.-smoothstep(1.5,8.,px))*(1.-smoothstep(7.,18.,dist));
+        float visible=(seated?1.-smoothstep(3.,14.,px):mine?1.-smoothstep(1.5,8.,px):1.-smoothstep(4.,16.,px))*(1.-smoothstep(7.,18.,dist));
         cover=w.a*visible;
         film=w.b*(1.-cover)*visible;
         slope=(2.*w.rg-w.aa)/max(.06,w.a);
@@ -620,23 +685,74 @@ void main(){
             alpha=mix(alpha,1.,strength);
         }
     }
-    if(!seated)for(int i=0;i<4;i++){
+    if(mine && !seated)for(int i=0;i<4;i++){
         vec3 l=bulbs[i].xyz-world;
         float r2=max(.01,dot(l,l));
         vec3 e=lampColor(bulbs[i].w)/(r2+1.);
         l*=inversesqrt(r2);
         color+=e*pow(sat(dot(normalize(l+v),n)),240.)*1.2;
     }
+#ifdef BENT
+    broken(home,v,color,alpha);
+#endif
     frag=vec4(color,sat(alpha));
 }
+@end
+@fs car_windows_fs
+@include_block car_windows_1
+@include_block car_windows_2
+@end
+@fs car_windows_bent_fs
+#define BENT 1
+@include_block car_windows_1
+@include_block bent_harm
+@include_block bent_glass
+@include_block car_windows_2
 @end
 
 @program auto_paint car_body_vs car_paint_fs
 @program auto_paint_cut car_body_vs car_paint_cut_fs
 @program auto_glass car_body_vs car_windows_fs
+@program bent_paint car_bent_vs car_paint_bent_fs
+@program bent_glass car_bent_vs car_windows_bent_fs
 
-// Soft contact patch, the two tail lamps on the wet road and a spill of
-// low-beam light. These sit just above the road, so walls occlude them.
+// What of a car stands in the way of the driver's headlamps: headlamps.glsl.
+// The metal, not the glass.
+@vs car_beam_vs
+@include_block headlamp_caster
+layout(binding=0) uniform car_transform {
+    vec4 eyeTime;
+    vec4 camRight;
+    vec4 camFront;
+    vec4 camUp;
+    vec4 plane;
+    vec4 joints[66];
+};
+layout(location=0) in vec3 position;
+layout(location=1) in vec4 axisJoint;
+void main(){
+    int i=int(127.0*axisJoint.w+0.5)*3;
+    vec4 p=vec4(position,1);
+    gl_Position=beamClip(vec3(dot(p,joints[i]),dot(p,joints[i+1]),dot(p,joints[i+2])));
+}
+@end
+@vs bent_beam_vs
+@include_block headlamp_caster
+@include_block bent_place
+layout(location=0) in vec3 position;
+layout(location=1) in vec4 axisJoint;
+layout(location=2) in vec4 grain;
+void main(){
+    int i=int(127.0*axisJoint.w+0.5)*3;
+    vec4 p=vec4(position+goneTo(int(grain.w*255.+.5)),1);
+    gl_Position=beamClip(vec3(dot(p,bentJoints[i]),dot(p,bentJoints[i+1]),dot(p,bentJoints[i+2])));
+}
+@end
+@program auto_beam car_beam_vs headlamp_fs
+@program bent_beam bent_beam_vs headlamp_fs
+
+// Soft contact patch, the red of the tail lamps on the wet road and the pool of
+// the headlamps. These sit just above the road, so walls occlude them.
 @vs car_mark_vs
 layout(binding=2) uniform car_marks {
     vec4 markEye;
@@ -649,6 +765,8 @@ layout(binding=2) uniform car_marks {
     vec4 energy;
 };
 out vec2 coord;
+out vec3 spot;
+out vec3 away;
 flat out vec4 level;
 void main(){
     coord=vec2(float(gl_VertexIndex&1),float(gl_VertexIndex>>1))*2.-1.;
@@ -657,9 +775,10 @@ void main(){
     vec2 scale=vec2(side.w*1.5,ahead.w*1.2);
     float offset=0.;
     if(which==1){ scale=vec2(1.5); offset=-ahead.w-.9; }
-    if(which==2){ scale=vec2(4.6,8.8); offset=ahead.w+7.8; }
+    if(which==2){ scale=vec2(4.2,8.); offset=ahead.w+8.; }
     vec3 p=origin.xyz+coord.x*scale.x*side.xyz+(offset+coord.y*scale.y)*ahead.xyz;
     vec3 rel=p-markEye.xyz;
+    spot=p;away=rel;
     float z=dot(rel,markFront.xyz);
     gl_Position=vec4(dot(rel,markRight.xyz)*markRight.w,dot(rel,markUp.xyz)*markFront.w,z-.045,z);
 }
@@ -667,21 +786,27 @@ void main(){
 
 @fs car_mark_fs
 in vec2 coord;
+in vec3 spot;
+in vec3 away;
 flat in vec4 level;
 out vec4 frag;
 void main() {
-    float r=length(coord);
     if(level.w==0.) {
         float shadow=1.-smoothstep(0.,1.,length(max(abs(coord)-vec2(.62,.80),vec2(0.))/vec2(.38,.20)));
         frag=vec4(0.,0.,0.,shadow*level.z);
-    } else if(level.w==1.) {
-        float pool=max(0.,1.-dot(coord,coord));
-        frag=vec4(vec3(1.,.05,.02)*pool*pool*(level.x*.012+level.y*.10),0.);
-    } else {
-        float cone=1.-smoothstep(.09,.42+(coord.y+1.)*.3,abs(abs(coord.x)-.22));
-        float glow=cone*smoothstep(-1.,-.64,coord.y)*(1.-smoothstep(-.58,1.,coord.y));
-        frag=vec4(vec3(1.,.69,.36)*glow*level.x*.12,0.);
+        return;
     }
+    vec3 light;
+    if(level.w==1.) {
+        float pool=max(0.,1.-dot(coord,coord));
+        light=vec3(1.,.05,.02)*pool*pool*(.012+.10*level.y);
+    } else { // from the bumper to sixteen metres ahead, wider as it goes
+        float u=coord.y*.5+.5,x=coord.x/(.22+.78*u);
+        light=vec3(1.,.86,.62)*.22*level.x*exp(-x*x*3.)*smoothstep(.02,.16,u)*pow(max(0.,1.-u),1.6);
+    }
+    // The road is not even, and wet air takes its share.
+    float grain=.88+.12*sin(spot.x*9.1+2.*sin(spot.y*5.3))*sin(spot.y*7.7);
+    frag=vec4(light*grain*exp(-length(away)*.006),0.);
 }
 @end
 @program auto_mark car_mark_vs car_mark_fs

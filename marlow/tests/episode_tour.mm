@@ -1,8 +1,10 @@
 // Run the same UI, story, movement, route, room and renderer code as the app.
 // Including the controller here lets the test observe its view without a
 // second script or a production shortcut for setting chapter or puzzle flags.
+#define crash carbonCrash   // Script.h has one of its own
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
+#undef crash
 #define SOKOL_LOG_IMPL
 #define SOKOL_GFX_IMPL
 #include "sokol_log.h"
@@ -50,11 +52,27 @@ void tap(float x, float y) {
     check(episode::contact(1,2,x,y,game,roads), "touch up");
 }
 
+// MARLOW_TOUR_CRASHES=1: every twenty seconds somebody is in the way, whatever is being said or asked just then.
+// Nothing of the scene may be lost by it. The same crashes as StoryTour.swift -crashes.
+struct Wild {
+    bool on=false;
+    float next=6,since=0;
+    int count=0,bent=0,cut=0,stuck=0,remarks=0,asked=0,open=0;
+} wild;
+
 void tick(Controls controls = {}) {
     if (!episode::paused()) {
         ++frames;
+        if (wild.on) {
+            static bool was=false;
+            wild.since+=dt;
+            const bool is=script.voice=="s.hit";
+            wild.remarks+=is && !was;was=is;
+        }
         roads.update(game, dt, frames * dt);
         episode::tick(game, roads, dt, controls);
+        roads.after(game);
+        roads.dark=0;                                    // the app fades its picture back in from it
         vehicles::cockpit(controls.handbrake, 0);
     }
     if (!muted) {
@@ -530,6 +548,77 @@ void meetSam() {
     capture("16-passenger");
 }
 
+std::string lamps() {
+    const auto* c=crash::scene.car(-1);
+    char text[64];
+    std::snprintf(text,sizeof text,"%.2f %.2f",c?c->harm.lamps[0]:1.f,c?c->harm.lamps[1]:1.f);
+    return text;
+}
+void crash_() {
+    static const char* kinds[]={"sedan","taxi","bus","police","estate"};
+    static constexpr float turned[]={1.5f,.2f,3.f},fast[]={16,20,24};
+    const int n=++wild.count;
+    wild.next=wild.since+20;
+    const std::string said=script.subtitle.text,voice=script.voice;
+    const bool asked=script.choices;
+    const int was=game.damage();
+    const auto& c=game.car;
+    const float ahead=c.yaw;
+    const MapPoint p{c.x,c.y},there{c.x+std::sin(ahead)*11,c.y+std::cos(ahead)*11};
+    roads.clear(p,25);
+    check(roads.put(kinds[n%5],there,ahead-turned[n%3])!=-1,"a car in the way");
+    game.launch(c.x,c.y,ahead,fast[n%3]);
+    // Eleven metres off, less two half cars: the slowest of them takes a little longer than half a second to be there.
+    for (int i=0;i<60 && (i<30 || game.damage()==was);++i) tick();
+    const bool bent=game.damage()!=was;
+    wild.bent+=bent;wild.asked+=asked;
+    std::printf("%6.1f   * crash %d, bent %s, said: %s, asked %s\n",wild.since,n,bent?"yes":"no",voice.empty()?"nothing":voice.c_str(),asked?"yes":"no");
+    if (n<5) capture(("crash-"+std::to_string(n)).c_str());
+    if (asked && !script.choices && script.subtitle.text.empty()) { ++wild.cut; std::puts("  ! the answers were gone"); }
+    if (!voice.empty() && script.broken==voice) { ++wild.cut; std::printf("  ! %s was broken off\n",voice.c_str()); }
+    if (n%3==0) {                                       // and then straight on, whatever is in the way
+        const float x=c.x,y=c.y;
+        const int helped=roads.rescues;
+        int f=0;
+        Controls on;on.throttle=.7f;
+        for (;f<24*60 && gap({x,y},{c.x,c.y})<14 && roads.rescues==helped;++f) tick(on);
+        std::printf("%6.1f   * on again after %d s, helped %d\n",wild.since,f/60,roads.rescues-helped);
+        if (f>=24*60) { ++wild.stuck; std::puts("  ! it cannot go on"); }
+    }
+}
+// The whole talk between the Marlow and the lookout with a crash every twenty seconds, then on to the top.
+void driveWild() {
+    static constexpr MarlowStoryAction plan[]={MarlowLetGo,MarlowLetGo,MarlowPlayEvidence,MarlowPress};
+    int k=0, waited=-1;
+    for (;script.s.beat==Beat::drive && wild.since<700;) {
+        if (wild.since>wild.next && game.driving && !script.black && roads.dark<.05f) crash_();
+        if (script.choices && !script.showing) {
+            // Every other question is still open when the next one comes: it is asked for early.
+            if (k%2 && waited!=k) { waited=k;wild.next=std::min(wild.next,wild.since+1.5f);wild.open=wild.count; }
+            if (waited==k && wild.count==wild.open) { tick();continue; }
+            const auto w=plan[k++%4];
+            if (w==MarlowPlayEvidence) {
+                episode::choose(w,game,roads);
+                check(script.showing,"show evidence");
+                wait(2);
+                key(script.s.caught?SAPP_KEYCODE_1:SAPP_KEYCODE_3);
+            } else episode::choose(w,game,roads);
+        }
+        if ((script.s.done.size()>=3 || script.atHill()) && gap({game.car.x,game.car.y},hill)>45) {
+            roads.travel(game,hill);wait(2);
+        }
+        if (script.page==story::Page::messages && script.screen==Screen::maya && !script.s.heard.count("seven")) {
+            run(Action::playSeven);wait(14);
+        }
+        tick();
+    }
+    std::printf("crashes %d, bent %d, answers lost %d, stuck %d, helped %d, remarks %d, lamps %s\n",wild.count,wild.bent,wild.cut,wild.stuck,roads.rescues,wild.remarks,lamps().c_str());
+    check(script.s.beat==Beat::lookout && script.s.done.size()==4,"the whole drive, in spite of it");
+    check(wild.count>5 && wild.bent>wild.count/2 && !wild.cut && !wild.stuck,"crashes lose nothing");
+    check(wild.asked>0,"a crash while a question is open");
+    check(wild.remarks,"he says something about it");
+}
+
 // The shortest route heads west. Turn on Harbour, then follow the production
 // navigation polyline. Inputs drive the vehicle, never move it by coordinates.
 void driveHill() {
@@ -699,6 +788,7 @@ int main() {
               std::filesystem::current_path()/"tour-story"/"saves","isolated tour save folder");
         early=std::getenv("MARLOW_TOUR_EARLY")!=nullptr;
         reload=std::getenv("MARLOW_TOUR_RELOAD")!=nullptr;
+        const bool crashes=std::getenv("MARLOW_TOUR_CRASHES")!=nullptr;
         std::printf("Live traffic, %s route, %s.\n", early?"early exit":"confrontation", reload?"three checkpoints":"one checkpoint");
         auto device=MTLCreateSystemDefaultDevice();
         check(device!=nil, "Metal device");
@@ -724,8 +814,11 @@ int main() {
             climb();
             phone();
             meetSam();
-            driveHill();
-            finish();
+            if (crashes) { wild.on=true;driveWild(); }
+            else {
+                driveHill();
+                finish();
+            }
         }
         episode::release();
         hud::release();

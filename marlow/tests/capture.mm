@@ -1,7 +1,9 @@
 // Use the production renderer in an offscreen Metal pass. The only native
 // test code here is device creation and image readback, never the scene.
+#define crash carbonCrash   // Script.h has one of its own
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
+#undef crash
 #define SOKOL_LOG_IMPL
 #define SOKOL_GFX_IMPL
 #include "sokol_log.h"

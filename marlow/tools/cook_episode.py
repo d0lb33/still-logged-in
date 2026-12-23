@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json, os, struct, subprocess, tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SIBLING = ROOT.parents[1]/'Still Logged In/game3d'
+SIBLING = ROOT / 'build/input/game3d'
 GAME = Path(os.environ.get('STORY_ROOT', SIBLING if SIBLING.exists() else ROOT.parent/'game3d'))
 out = ROOT/'build/content'
 out.mkdir(parents=True,exist_ok=True)
@@ -19,7 +19,10 @@ def current(dest, sources):
 
 
 def bank():
-    # Short clips are random-access signed PCM. Each clip retains its Swift ID.
+    # Clips are random-access signed PCM. Each clip retains its Swift ID. NAME_air, the room around a voice, is
+    # stereo with nothing in it over 8 kHz: 24 kHz, eight bits a sample and a scale for every 126 of them. What only
+    # a game without sounds.bank would ever play from here, the score and the beds, is IMA.
+    from cook_sounds import ima
     files = sorted((audio/'voice').glob('*.m4a')) + sorted(sound.glob('*.caf')) + sorted((audio/'score').glob('*.*'))
     for pattern in ('door_front_*', 'door_swing_*', 'door_fire_*', 'step_terrazzo_*', 'step_boards_*',
                     'phone_*', 'keys_*', 'car_door_*', 'torch_*', 'bed_lobby', 'bed_booth', 'bed_stairs'):
@@ -31,19 +34,37 @@ def bank():
     files=[f for f in files if f.suffix in {'.caf','.m4a'}]
     dest=out/'episode.pcm'
     if current(dest,files):return
+    def air(f):
+        return f.parent == audio/'voice' and f.stem.endswith('_air')
     def rate(f):
-        return 48000 if f.parent == audio/'voice' or f.stem == 'take_spoken' else 22050
+        return 24000 if air(f) else 48000 if f.parent == audio/'voice' or f.stem == 'take_spoken' else 22050
+    def scaled(data):
+        import numpy as np
+        x=np.frombuffer(data,'<i2').reshape(-1,2).astype(float)
+        x=np.pad(x,((0,-len(x)%126),(0,0))).reshape(-1,126,2).transpose(0,2,1)
+        k=np.clip(np.ceil(np.abs(x).max(2,keepdims=True)*2),1,65535)
+        made=np.zeros(x.shape[:2],[('scale','<u2'),('x','i1',126)])
+        made['scale']=k[:,:,0];made['x']=np.clip(np.rint(x*254/k),-127,127)
+        return made.tobytes()
     def convert(f):
-        return subprocess.check_output(['ffmpeg','-v','error','-i',f,'-ac','1','-ar',str(rate(f)),'-f','s16le','-'])
+        wide=2 if air(f) else 1
+        data=subprocess.check_output(['ffmpeg','-v','error','-i',f,'-ac',str(wide),'-ar',str(rate(f)),'-f','s16le','-'])
+        n=len(data)//(2*wide)
+        if wide==2:return n,wide,2,scaled(data)
+        if f.stem.startswith(('score_','bed_')):return n,wide,1,ima(data)
+        return n,wide,0,data
     assert len({p.stem for p in files})==len(files)
     with ThreadPoolExecutor(max_workers=6) as pool, tempfile.NamedTemporaryFile(dir=cache,delete=False) as tmp:
-        tmp.write(struct.pack('<4sII',b'MRV2',len(files),32000))
-        for f, data in zip(files,pool.map(convert,files)):
-            assert len(f.stem)<48 and len(data)>0
-            tmp.write(struct.pack('<48sII',f.stem.encode(),len(data)//2,rate(f)))
+        tmp.write(struct.pack('<4sII',b'MRV3',len(files),32000))
+        rooms=0
+        for f, (n,wide,kind,data) in zip(files,pool.map(convert,files)):
+            assert len(f.stem)<48 and n>0
+            tmp.write(struct.pack('<48sIIII',f.stem.encode(),n,rate(f),wide,kind))
             tmp.write(data)
+            if air(f):rooms+=len(data)
     Path(tmp.name).replace(dest)
-    print(f'{len(files)} voices, effects, score and beds, {dest.stat().st_size/2**20:.1f} MiB')
+    dest.chmod(0o644)
+    print(f'{len(files)} voices, rooms round them, effects, score and beds, {dest.stat().st_size/2**20:.1f} MiB, {rooms/2**20:.1f} of it rooms')
 
 
 def reel():
@@ -64,6 +85,7 @@ def reel():
     with tempfile.NamedTemporaryFile(dir=cache,delete=False) as tmp:
         tmp.write(data[i+8:i+8+n])
     Path(tmp.name).replace(dest)
+    dest.chmod(0o644)
     print('The last reel',n//1024,'independently seekable audio blocks')
 
 

@@ -1,4 +1,5 @@
 @include local_rays.glsl
+@include headlamps.glsl
 @include cabin_windows.glsl
 // Actors share the scene depth buffer and the street's HDR film curve.
 // All mesh coordinates, even the groom and the eye domes, are in metres.
@@ -1017,6 +1018,27 @@ void main(){
 @end
 @program face_shadow face_caster face_depth
 @program groom_shadow strand_caster face_depth
+// Sam on the pavement, and Jules seen over the shoulder, in the way of the
+// headlamps: headlamps.glsl.
+@vs actor_beam_vs
+@include_block headlamp_caster
+layout(binding=0) uniform beam_pose {
+    vec4 standX;
+    vec4 standY;
+    vec4 standZ;
+    vec4 neckX;
+    vec4 neckY;
+    vec4 neckZ;
+};
+layout(location=0) in vec3 casterPos;
+layout(location=1) in vec4 casterTex;
+void main(){
+    vec3 bent=mat3(neckX.xyz,neckY.xyz,neckZ.xyz)*casterPos+vec3(neckX.w,neckY.w,neckZ.w);
+    vec3 p=mix(casterPos,bent,min(1.,abs(casterTex.w)));
+    gl_Position=beamClip(mat3(standX.xyz,standY.xyz,standZ.xyz)*p+vec3(standX.w,standY.w,standZ.w));
+}
+@end
+@program actor_beam actor_beam_vs headlamp_fs
 
 // Jules's own arms. The skin arrives posed from src/hands.inl; the coat is
 // bent here, over half the elbow's turn first and then the rest.
@@ -1546,6 +1568,19 @@ void main(){
 }
 @end
 
+// What of them stands in the way of the headlamps: headlamps.glsl.
+@vs people_beam_vs
+@include_block headlamp_caster
+@include_block street_person
+@include_block person_cloth
+void main(){
+    vec3 p,n;
+    dressed(p,n);
+    gl_Position=beamClip(p);
+}
+@end
+@program people_beam people_beam_vs headlamp_fs
+
 @block person_hair
 layout(binding=2) uniform lock_of_hair {
     vec4 hSkull;    // where the head's joint is at rest; how much wider a hair is drawn, for having fewer
@@ -1659,6 +1694,15 @@ void main(){
     gl_Position=toLamp(p,lightDepth);
 }
 @end
+@vs people_hair_beam_vs
+@include_block headlamp_caster
+@include_block street_person
+@include_block person_hair
+void main(){
+    gl_Position=beamClip(strandAt(max(0.,walkRun.w))+vec3(.0006,.0004,0.)*sign(walkAt.w));
+}
+@end
+@program people_hair_beam people_hair_beam_vs headlamp_fs
 
 @block person_light
 layout(binding=1) uniform pedestrian_light {
@@ -1675,6 +1719,7 @@ layout(binding=1) uniform pedestrian_light {
     vec4 lampMeta;
     vec4 beam;       // the player's own headlamps
     vec4 beamWay;
+    vec4 beamLeft;   // what is left of each
 };
 vec3 airAt(vec3 p,vec3 n){
     float up=clamp((p.z-seat.w-.7)/1.9,0.,1.);
@@ -1688,25 +1733,10 @@ vec3 airAt(vec3 p,vec3 n){
 // In a car light comes through the windows only: not from above, and little of it below them.
 float cabinAt(vec3 p,vec3 n){return smoothstep(.55,1.05,p.z-seat.w)*(.62-.38*n.z)+.05;}
 vec3 hazeAt(vec3 c,vec3 p){return mix(c,vec3(.043,.058,.085),1.-exp(-.008*distance(observer.xyz,p)));}
-const vec3 LAMPS=vec3(1.02,.92,.74);
-float beamAt(vec3 p){
-    if(beam.w<.01)return 0.;
-    vec3 way=normalize(beamWay.xyz),side=normalize(vec3(way.y,-way.x,0.)),top=cross(side,way),d=p-beam.xyz;
-    float reach=dot(d,way);
-    if(reach<.05 || reach<.55*length(d))return 0.;
-    float power=0.;
-    for(int k=0;k<2;++k){
-        vec3 e=d-side*(k==0?-.56:.56);
-        float along=max(dot(e,way),.05),x=dot(e,side)/along,y=dot(e,top)/along;
-        float edge=.012+.10*clamp(x*1.2,0.,1.);
-        float b=exp(-x*x*3.6)*(.16+.84*exp(-x*x*26.))*(1.-smoothstep(edge-.03,edge+.045,y))*(.12+.88*exp(-(y+.02)*(y+.02)*95.));
-        b+=.010*exp(-(x*x+y*y)*5.);
-        power+=b/(dot(e,e)+2.5);
-    }
-    return power*beam.w;
-}
+float beamAt(vec3 p){return beamThrough(p,beam,beamWay.xyz,beamLeft.xy);}
 @end
 @fs people_hair_fs
+@include_block headlamps
 @include_block person_light
 in vec3 kP;
 in vec3 kT;
@@ -1721,7 +1751,7 @@ void main(){
     if(dot(n,v)<0.)n=-n;
     vec3 c=airAt(kP,n)*(seat.x>.5?cabinAt(kP,n):1.)*kLock.z*(kTint*.9+.003)*kLock.y+kGlow;
     float power=beamAt(kP);
-    if(power>0.)c+=LAMPS*power*kTint*kLock.y;
+    if(power>0.)c+=TORCH*power*kTint*kLock.y;
     // Thinner than a dot: only that share of the samples, and not the same ones for every hair.
     float f=clamp(kLock.w,0.,1.);
     color=vec4(hazeAt(c,kP),mix(f,smoothstep(-.08,.08,f-fract(kRnd*73.373+.17)),.76));
@@ -1729,6 +1759,7 @@ void main(){
 @end
 @fs people_fs
 @include_block local_rays
+@include_block headlamps
 @include_block person_light
 layout(binding=0) uniform texture2DArray fabric;
 layout(binding=1) uniform texture2D ownColor;
@@ -1768,7 +1799,7 @@ vec3 mirrorAt(vec3 p,vec3 d,float rough){
     // From the two places nearest to them, as for the cars: a ray walked along
     // the street leaves ragged edges in cloth, which only shines softly.
     ivec2 slot=ivec2(clamp(place.xy+vec2(352.,80.),vec2(0.),vec2(703.,519.)));
-    vec4 two=texelFetch(sampler2D(localPairs,localSampler),slot,0);
+    vec4 two=pairAt(slot);
     float a=distance(captureAt(two.x),place.xyz),b=distance(captureAt(two.y),place.xyz);
     float w=max(0.,1.-abs(b-a)*.125);
     w=.5*w*w*(3.-2.*w);
@@ -1908,7 +1939,7 @@ void main(){
     if(power>0.){
         vec3 l=normalize(beam.xyz-pWorld),h=normalize(l+v);
         float nl=sat(dot(n,l));
-        c+=LAMPS*power*nl*(base+.04*ggx(sat(dot(n,h)),nv,nl+1e-3,max(rough,.16))*3.14159265);
+        c+=TORCH*power*nl*(base+.04*ggx(sat(dot(n,h)),nv,nl+1e-3,max(rough,.16))*3.14159265);
     }
     color=vec4(hazeAt(c,pWorld),1.);
 }

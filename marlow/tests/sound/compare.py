@@ -12,8 +12,8 @@ R = 44100
 edges = [40, 120, 300, 800, 2000, 4500, 9000, 16000]
 # scene, seconds in a stretch, what is dropped from its start while one thing gives way to the next
 scenes = [("run_inside", 0, 0), ("run_outside", 0, 0), ("sweep_on", 5.5, 0), ("sweep_off", 5.5, 0), ("sweep_cabin", 5.5, 0), ("roads", 6, 1), ("hits", 2.5, 0),
-          ("passing", 0, 0), ("districts", 8, 2), ("things", 4, .5), ("tails", 2, 0), ("score", 10, 3), ("radio", 6, 1)]
-cuts = {"run_inside": [0, 6, 19, 27, 33, 36, 38, 43, 46], "run_outside": [0, 6, 19, 27, 33, 36, 38, 43, 46], "passing": [0, 3, 6, 9, 12, 15, 18, 23, 30]}
+          ("passing", 0, 0), ("districts", 8, 2), ("things", 4, .5), ("tails", 2, 0), ("strikes", 2.5, 0), ("crash_seat", 0, 0), ("crash_street", 0, 0), ("crash_spoken", 0, 0), ("score", 10, 3), ("radio", 6, 1)]
+cuts = {"run_inside": [0, 6, 19, 27, 33, 36, 38, 43, 46], "run_outside": [0, 6, 19, 27, 33, 36, 38, 43, 46], "crash_seat": [0, .5, 1.5, 3, 7], "crash_street": [0, .5, 1.5, 3, 7], "crash_spoken": [0, .5, 1.5, 3, 7], "passing": [0, 3, 6, 9, 12, 15, 18, 23, 30]}
 
 
 def read(path):

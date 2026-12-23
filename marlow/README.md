@@ -26,6 +26,7 @@ The shared C++17 runtime handles the story, movement, voice timing, film grading
 
 Walk into the street facing the Marlow and look down at the reflected lettering. Walk under the awning to see runoff around its curved edge. In the car, change to the cabin camera, drive past the theater, and look left as you pass. Larger drops merge and run along the side glass while the blades clear the windshield.
 
+- [Headlamps](shaders/headlamps.glsl): while the player's lamps burn, a 1024 by 1024 depth picture taken from between them decides where their light stops: blocks, posts, other cars, loose things and people, as in the Swift game. It is given back a few seconds after they go out.
 - [Storm](shaders/street.glsl) draws wind-driven sheets of rain. A 12 m patch near the camera uses 9,216 timed cells. Each cell shares a landing point and time between the falling drop, its splash, and its ripple. The ground shader fades to cheaper disturbance farther away. The roof map, marquee edge, streetlights and headlights control shelter and lighting.
 - [Puddles](src/pond.cpp) keep a moving 24 m simulation around the player. Footfalls and tire contacts disturb the surface. Flow follows slopes and gutters. [Spray](src/atmosphere.cpp) also follows the car and nearby traffic.
 - [Glass](src/glass_water.hpp) tracks beads and trails on each pane in millimeters. Wiper sweeps follow the two modeled blades. Refraction uses the previous resolved image and nearby panoramas at the edges.
@@ -82,7 +83,7 @@ The first transfer includes the cast, interiors, dialogue, collision map, distan
 
 Use an Apple silicon Mac, Xcode with the iOS and macOS SDKs, XcodeGen, FFmpeg and a Python 3 environment with NumPy, SciPy, Pillow and Matplotlib. Run from this directory. The first cook fetches a checksum-verified, pinned sokol-shdc executable or accepts an existing path via SHDC.
 
-For the initial asset cook use a full original game3d checkout with baked city, marlow and people packs, Slice, audio and listen assets. The default is `../../Still Logged In/game3d`. Set `CITY_PACK` to the path to packs/city and optionally `STORY_ROOT` to the project containing the story and cast. The game reads the original files during cooking and bundles independent runtime copies. Set `COOK_PYTHON` if the environment differs from /opt/miniconda3/bin/python3.
+For the initial asset cook use a full original game3d checkout with baked city, marlow and people packs, Slice, audio and listen assets. `tools/inputs.sh` freezes them in `build/input/game3d`: everything in git from this checkout, the baked packs from `../../Still Logged In/game3d` or the directory you pass. Run it after each merge of main, so work going on in that folder never leaks into a build. Set `CITY_PACK` to the path to packs/city and optionally `STORY_ROOT` to the project containing the story and cast. The game reads the original files during cooking and bundles independent runtime copies. Set `COOK_PYTHON` if the environment differs from /opt/miniconda3/bin/python3.
 
 ```sh
 tools/prepare.sh
@@ -143,6 +144,7 @@ tools/test_tour.sh
 MARLOW_TOUR_EARLY=1 MARLOW_TOUR_RELOAD=1 tools/test_tour.sh
 MARLOW_TOUR_FERRY=1 tools/test_tour.sh
 MARLOW_THRESHOLD=1 tools/test_tour.sh
+MARLOW_TOUR_CRASHES=1 tools/test_tour.sh  # a crash every twenty seconds of the drive
 ```
 
 The remaining checks exercise platform controls, logging, traffic and weather.
@@ -152,6 +154,7 @@ tools/bridge-test.sh
 tools/controls-test.sh
 tools/diagnostics-test.sh --gpu
 tools/pond-test.sh
+tools/parity-crash.sh
 tools/test.sh
 tools/test.sh mobile
 tools/tour.sh --full
@@ -180,9 +183,13 @@ The extended tour samples three frames per simulated second over about 2 km. It 
 - [Blocks](src/blocks.cpp) reads distant geometry once. Detailed meshes, lighting and shared materials stream from disk on demand. The loader looks ahead 1.6 seconds and uploads on the render thread. Detail residency caps are eight on mobile and twelve on desktop. The renderer culls individual material groups by bounds and visibility.
 - [Renderer](src/renderer.cpp) and [Vehicles](src/vehicles.cpp) share the HDR scene, reflections and camera. GLSL is translated to Metal, D3D11 and GLES 3 sources. Android needs renderable and filterable float buffers. [Sokol](https://github.com/floooh/sokol/tree/31978f3d7ab41157be054b6864322a51658ed9cd) supplies the graphics, windowing and audio APIs. Its headers and license are vendored in third_party, alongside the DejaVu font license.
 - [Audio](src/ambience.cpp) mixes the engine, weather, tires, traffic, location sounds and two radio stations. FM tracks are compact mono versions of the original programs.
+- [Crash sounds](src/din.cpp) are made from what the metal does. `test_sound.sh --native` folds a car with the Swift engine and plays the same crash through both.
 - [Shared sound engine](src/stage_sound.inl) mixes voices, engine loops, districts, reverb and the score. `tools/test_sound.sh --native` plays the same scenes through the Swift engine and compares them.
 - [Car](src/motor.inl), [traffic](src/traffic.inl), [route guide](src/network.inl), [places](src/places.inl) and [loose things](src/loose.inl) follow the Swift city code. `tools/parity-city.sh` runs both side by side.
+- Crashes follow the Swift code file by file: the [metal](src/crush.inl) that folds, [what it meets](src/smash.inl), [lamps, glass and steam](src/wreck.inl), [everybody else's cars](src/pileup.inl), [posts that give way](src/posts.inl) and [what lies about afterwards](src/shards.inl). [Ours](src/ours.inl) ties them to the player's car and fills [crash::scene](src/crash.hpp) for the renderer and `crash::sounds` for the audio. `tools/cook_crash.py` writes the shapes they need. `tools/parity-crash.sh` holds the numbers against the Swift benches, then crashes a car through the whole city and runs two hundred pile-ups. `tools/native-crash-tour.sh` prints the same tour from the Swift game. In a story, a car that gets nowhere for nine seconds is put back on the road.
 
 The same-camera picture comparison is `tests/parity/swift.sh`, then `tests/parity/cpp.sh`, then `tests/parity/pairs.py`. Pictures and numbers go to `build/parity`.
+
+What a crash does to the street is drawn by [felled](src/felled.cpp) (posts lifted out of their block's mesh, stubs, debris, marks on the road; cooked by `tools/cook_felled.py`) and [dark](src/dark.cpp) (lamps that are out). The baked light of a dead lamp is taken away with a depth atlas of six looks per lamp, made with the first damage; an undamaged city uses the old shaders. `tests/parity/cpp.sh damage NOTES OUT.png W H [mobile] [time=frames] [away]` draws one written-down crash and prints its memory and GPU time.
 
 The eight-chapter case from the Swift title page ("The earlier version") is deliberately not part of this engine.

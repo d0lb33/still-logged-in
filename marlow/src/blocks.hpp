@@ -29,7 +29,12 @@ void stream(const Drive& drive, bool wait);
 // Before each picture: leave out what can be seen from neither place.
 void look(float ax,float ay,float bx,float by);
 const std::vector<const Tile*>& visible();
+std::vector<const Tile*> close(); // every block that is here in full, seen or not
 sg_view material(unsigned id);
+void need(unsigned id);          // reads a material no block near by has brought
+const char* name(int index);     // of a block, by Tile::index
+struct Box {float x0,y0,x1,y1;};
+Box box(int index);
 void release();
 int resident();
 }

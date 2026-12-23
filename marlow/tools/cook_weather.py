@@ -12,7 +12,7 @@ root = Path(__file__).resolve().parents[1]
 out = root / "build/content"
 only = '--light' in sys.argv   # just airlight.bin and the w_ sheets
 args = [a for a in sys.argv[1:] if a!='--light']
-city = Path(args[0]) if args else root.parents[1]/"Still Logged In/game3d/packs/city"
+city = Path(args[0]) if args else root / "build/input/game3d/packs/city"
 rng = np.random.default_rng(7321)
 
 # Quintic periodic value noise, five octaves like Rain.metal. The first two

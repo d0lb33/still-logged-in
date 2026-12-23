@@ -3,8 +3,10 @@
 // From marlow/: clang++ -std=c++17 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG
 // -Ithird_party/sokol -Ibuild/generated -Isrc tests/rooms.mm src/{rooms,walk,assets}.cpp
 // -framework Metal -framework AppKit -o build/room-test && (cd build && ./room-test)
+#define crash carbonCrash   // Script.h has one of its own
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
+#undef crash
 #define SOKOL_LOG_IMPL
 #define SOKOL_GFX_IMPL
 #include "sokol_log.h"

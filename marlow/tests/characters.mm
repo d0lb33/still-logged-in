@@ -2,8 +2,10 @@
 // clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG -Ithird_party/sokol
 // -Ibuild/generated -Isrc tests/characters.mm src/{characters,drive,walk,assets}.cpp
 // -framework AppKit -framework Metal -framework QuartzCore -o build/acting && (cd build && ./acting)
+#define crash carbonCrash   // Script.h has one of its own
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
+#undef crash
 #define SOKOL_LOG_IMPL
 #define SOKOL_GFX_IMPL
 #include "sokol_log.h"

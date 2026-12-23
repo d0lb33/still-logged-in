@@ -91,6 +91,7 @@ void visit(float dt){
     const bool now=!episode::storyMode() && (episode::paused() || !episode::modal());
     if(now!=exploring){
         exploring=roads.exploring=now;
+        game.renew(); // every visit begins with a whole car and all the lamps standing
         if(now){
             if(smoke)roads.park(game,{-10,-24},false);
             else if(!roads.resume(game,places::recall()))roads.begin(game);
@@ -213,7 +214,9 @@ void frame(){
             controls.brake=std::max(controls.brake,game.pad.brake);
         }
         roads.update(game,dt,clockTime);
+        if(roads.dark>0){dark=roads.dark;roads.dark=0;}
         episode::tick(game,roads,dt,controls);
+        roads.after(game);
         if(wasInside && !rooms::active())game.follow();
         wasInside=rooms::active();
         vehicles::cockpit(controls.handbrake, station);

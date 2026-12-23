@@ -3,10 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work=build/work/city; mkdir -p "$work"
-pack="${PACK:-../../Still Logged In/game3d/packs/city}"
+pack="${PACK:-build/input/game3d/packs/city}"
 G=../game3d/city
-swiftc -O -wmo -swift-version 5 -suppress-warnings $G/{Ground,CityGround,Car,Rig}.swift tests/city/main.swift -o $work/car-swift
-clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/city/car.cpp src/{walk,drive,assets}.cpp -framework CoreFoundation -o $work/car-cpp
+swiftc -O -wmo -swift-version 5 -suppress-warnings $G/{Ground,CityGround,Car,Crush,Smash,Rig}.swift tests/city/main.swift -o $work/car-swift
+clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/city/car.cpp src/{walk,drive,crash,assets}.cpp -framework CoreFoundation -o $work/car-cpp
 python3 -c "
 import json,sys
 c=json.load(open(sys.argv[1]+'/city.json'))
@@ -19,10 +19,10 @@ $work/car-swift "$pack" -0.00001 > $work/car-aside.txt
 python3 tests/city/compare.py $work/car-swift.txt $work/car-cpp.txt $work/car-aside.txt
 
 # The same evening of traffic, second by second, and every loose thing knocked over.
-swiftc -O -wmo -swift-version 5 -suppress-warnings $G/{Ground,CityGround,Route,Traffic}.swift tests/city/traffic/main.swift -o $work/traffic-swift
-swiftc -O -wmo -swift-version 5 -suppress-warnings $G/{Ground,CityGround,Route,Traffic,Loose}.swift tests/city/loose/main.swift -o $work/loose-swift
+swiftc -O -wmo -swift-version 5 -suppress-warnings $G/{Ground,CityGround,Route,Car,Crush,Smash,Traffic}.swift tests/city/traffic/main.swift -o $work/traffic-swift
+swiftc -O -wmo -swift-version 5 -suppress-warnings $G/{Ground,CityGround,Route,Car,Crush,Smash,Traffic,Loose}.swift tests/city/loose/main.swift -o $work/loose-swift
 for n in traffic loose; do
-  clang++ -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -Isrc tests/city/{parts,$n}.cpp src/{walk,drive,assets}.cpp -framework CoreFoundation -o $work/$n-cpp
+  clang++ -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -Isrc tests/city/{parts,$n}.cpp src/{walk,drive,crash,assets}.cpp -framework CoreFoundation -o $work/$n-cpp
 done
 for seed in 1984 7 3; do
   $work/traffic-swift "$pack" "${SECONDS_OF_TRAFFIC:-600}" $seed build/content > $work/traffic-swift.txt
@@ -45,7 +45,7 @@ PY
 # classes sit among the views, so their lines are taken out of that file.
 { echo 'import QuartzCore'; echo 'import simd'; sed -n '/^struct CityPlace/,/^enum CityGlyph/p' $G/MapViews.swift | sed '$d'; } > $work/words.swift
 swiftc -O -swift-version 5 -suppress-warnings $G/{Ground,CityGround}.swift $work/words.swift tests/city/guide/main.swift -o $work/guide-swift
-clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/city/{parts,guide}.cpp src/{walk,drive,assets}.cpp -framework CoreFoundation -o $work/guide-cpp
+clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/city/{parts,guide}.cpp src/{walk,drive,crash,assets}.cpp -framework CoreFoundation -o $work/guide-cpp
 $work/guide-swift "$pack" > $work/guide-swift.txt
 (cd build && work/city/guide-cpp > work/city/guide-cpp.txt)
 python3 - $work/guide-swift.txt $work/guide-cpp.txt <<'PY'

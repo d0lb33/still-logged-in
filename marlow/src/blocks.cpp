@@ -188,6 +188,7 @@ void stream(const Drive& d,bool wait){
         };
         float now=distance(p.x,p.y);
         block.dist=now;
+        block.full.index=block.far.index=i;
         if(d.driving) block.dist=std::min(now,8+distance(p.x+1.6f*d.car.vx,p.y+1.6f*d.car.vy));
         block.full.distance=block.far.distance=now;
         order.push_back(i);
@@ -239,12 +240,25 @@ void stream(const Drive& d,bool wait){
         auto& box=b.box;
         float ahead=(x>0 ? box.x1-p.x:box.x0-p.x)*x+(y>0 ? box.y1-p.y:box.y0-p.y)*y;
         if(ahead < -22 && std::abs(p.pitch)<.52f)continue;
-        b.full.index=b.far.index=id;
         view.push_back(b.full.verts.id ? &b.full:&b.far);
     }
 }
 const std::vector<const Tile*>& visible(){return view;}
+std::vector<const Tile*> close(){
+    std::vector<const Tile*> list;
+    for(auto& b:all)if(b.full.verts.id)list.push_back(&b.full);
+    return list;
+}
 sg_view material(unsigned id){return materials.at(id).view;}
+void need(unsigned id){
+    if(!id || id>=materials.size() || shared.test(id))return;
+    const auto bytes=readAsset(("c_"+std::to_string(id)+".tex").c_str());
+    if(bytes.empty())return; // the browser has let it go: whoever wears it goes without
+    texture(bytes,materials[id].image,materials[id].view,phone?768:2048);
+    shared.set(id);
+}
+const char* name(int index){return all.at(size_t(index)).box.name;}
+Box box(int index){const auto& a=all.at(size_t(index)).box;return {a.x0,a.y0,a.x1,a.y1};}
 void release(){
 #if !defined(__EMSCRIPTEN__)
     if(pending>=0){loading.wait();loading={};pending=-1;}

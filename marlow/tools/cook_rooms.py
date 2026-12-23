@@ -13,7 +13,7 @@ from cook_room_astc import generate
 from room_chunks import CHUNK, validate_chunks
 
 ROOT = Path(__file__).resolve().parents[1]
-PACK = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parents[1] / "Still Logged In/game3d/packs/marlow"
+PACK = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build/input/game3d/packs/marlow"
 OUT = ROOT / 'build/content'
 TMP = ROOT / 'build/rooms'
 OUT.mkdir(parents=True, exist_ok=True)

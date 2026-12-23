@@ -1,5 +1,6 @@
 #include "stage_sound.inl"
 #include "narration.hpp"
+#include "din.hpp"
 #include "ambience.hpp"
 #include "settings.hpp"
 #include "drive.hpp"
@@ -29,7 +30,8 @@ void mix(float* out,int frames,int channels){
     stagesound::setOn(prefs::audible.load(std::memory_order_relaxed));      // it is changed from a menu, where the game stands still
     stagesound::hush(still?.75f:narration::hush());
     stagesound::mix(out,frames,rate);
-    if(still)return;
+    if(gone)return;
+    narration::hold(still);
     if(prefs::audible.load(std::memory_order_relaxed)){narration::mix(out,frames,rate);return;}
     // The switch is off. Lines still take their time, so that the story and its words stay together.
     float unheard[512];
@@ -92,7 +94,7 @@ void motor(const Drive& drive,float dt,bool horn,float wipe,float through){
     now.rpm=c.rpm>0?c.rpm:820;now.load=clamp(c.load,0.f,1.f);
     now.throttle=ear.throttle>=0?ear.throttle:now.load;
     now.brake=ear.brake>=0?ear.brake:c.braking?1:0;
-    now.speed=c.speed;now.scrape=c.scrape;
+    now.speed=c.speed;now.scrape=std::max(std::abs(c.scrape),din::rub(-1));
     now.surface=drive.ground.surface(c.x,c.y);
     float spray=0;
     for(auto& w:c.wheels){now.slip=std::max(now.slip,w.slip);spray=std::max(spray,w.spray);}
@@ -112,8 +114,8 @@ void motor(const Drive& drive,float dt,bool horn,float wipe,float through){
         }
         ear.knock-=dt;ear.splash-=dt;
         if(c.impact>.25f && ear.knock<=0){
-            stagesound::car::hit(c.impact>5?"car_crash_heavy":c.impact>1.6f?"car_crash_light":"car_thump",std::min(1.f,.25f+.12f*c.impact));
-            if(c.impact>8)stagesound::car::hit("car_glass",.6f);
+            // A hard one is the metal's own affair: see Din.
+            stagesound::car::hit(c.impact>1.6f?"car_crash_light":"car_thump",std::min(1.f,.25f+.12f*c.impact));
             ear.knock=.09f;
         }
         if(c.kerb>0)stagesound::car::hit("car_kerb",std::min(1.f,c.kerb*.5f));
@@ -279,9 +281,21 @@ void update(float dt,const Drive& drive,bool horn,Roads* roads,float wipe,bool i
     // From the lobby some of the street is seen through the glass, and heard as far as the doors stand open.
     const float through=!indoors?1:ear.room==1?.22f+.78f*ear.open:0;
     if(!drive.driving && !indoors)feet(drive,dt);
+    // What a crash sounds like. How much of the street comes into the car: less behind shut windows.
+    // The lobby hears what it hears of everything else out there; deeper inside, the street is let go.
+    if(through>0){
+        const bool cabin=!indoors && drive.driving && drive.view==1;float lid=through;
+        if(cabin){
+            float open=drive.window;
+            if(auto* own=crash::scene.car(-1))for(int i=1;i<4;i++)open=std::max(open,std::min(1.f,own->harm.cracks[i].w));
+            lid=.6f+.4f*open;
+        }
+        din::reports();
+        din::update(dt,{ear.eye.x,ear.eye.y,ear.eye.z},cabin,lid);
+    }else{din::reports();din::close();}
     motor(drive,dt,horn,wipe,through);
     std::vector<stagesound::traffic::Car> cars;
-    if(roads)for(auto& c:roads->visible)
+    if(roads)for(auto& c:roads->visible)if(!c.wrecked)
         cars.push_back({c.driverId,{c.x,c.y,c.z+.5f},c.speed,c.model=="bus" || c.model=="lorry"});
     if(roads){
         // What has been knocked over, and who has lost patience. Both are ours to empty.
@@ -327,6 +341,7 @@ void stop(){
     narration::host(nullptr);
     if(active)saudio_shutdown();
     active=ready=false;
+    din::close();
     shelter={};
     stagesound::release();
 }

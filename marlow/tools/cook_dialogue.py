@@ -8,7 +8,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("game3d", nargs="?", type=Path, help="game3d source directory")
 args = parser.parse_args()
 sources = [args.game3d] if args.game3d else [
-    root.parents[1] / "Still Logged In/game3d", root.parent / "game3d"
+    root / "build/input/game3d", root.parent / "game3d"
 ]
 files = ["Slice/voices.json", "listen/sound/recording.json"]
 source = next((p for p in sources if all((p / f).is_file() for f in files)), None)

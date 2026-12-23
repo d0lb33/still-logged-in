@@ -3,6 +3,7 @@
 #include "sokol_app.h"
 #define sokol_main app_main
 #include "../../src/main.cpp"
+#include "ours.hpp"
 #include <cstdlib>
 #undef sokol_main
 
@@ -16,6 +17,7 @@ static void press(int key){
 }
 static bool second=false;
 static float wasX=0,wasY=0;
+static int hit=0; // when the car met the lamp post; -1 once that is dealt with
 static void played(){
     frame();
     if(!loaded)return;
@@ -40,7 +42,16 @@ static void played(){
             wasX=game.car.x;wasY=game.car.y;
             need(roads.found>=0,"a place is found and named");
         }
-        if(step>30 && wasX && step%60==0){
+        // Into a lamp post, with the picture and the sound of it, and whole again from the pause page.
+        if(wasX && !hit){hit=step;game.launch(-62,-4.35f,space::pi/2,14);}
+        if(hit>0 && step==hit+240){
+            need(game.damage()>0 && !crash::scene.cars.empty(),"a lamp post bends the car");
+            need(!crash::scene.downs.empty() && !crash::scene.deadLamps.empty(),"and comes down, and its light with it");
+            MarlowInput(MarlowReset,1);
+            need(game.damage()==0 && dark>.9f,"put back on the road, it is whole again");
+            hit=-1;
+        }
+        if(step>30 && hit<0 && step%60==0){
             keep();
             MarlowTravel(int(std::find(roads.visited.begin(),roads.visited.end(),true)-roads.visited.begin()));
             need(dark>.9f,"travel goes through the dark");

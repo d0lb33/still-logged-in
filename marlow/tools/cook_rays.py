@@ -12,7 +12,7 @@ import sys
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT = ROOT.parents[1] / 'Still Logged In/game3d/packs/city'
+DEFAULT = ROOT / 'build/input/game3d/packs/city'
 W, H = 704, 520
 X0, Y0 = -352, -80
 

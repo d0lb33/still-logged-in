@@ -30,11 +30,13 @@ build() { # source: again when it, a header or a shader is newer than its object
 }
 rm -f "$work/failed"
 n=0
-for f in tests/parity.mm src/{walk,assets,renderer,rooms,characters,roads,narration,ambience,vehicles,drive,blocks,atmosphere,pond,glass,rays}.cpp; do
+for f in tests/parity.mm src/{walk,assets,renderer,felled,dark,rooms,characters,roads,narration,ambience,din,vehicles,bent,drive,crash,blocks,atmosphere,pond,glass,rays}.cpp; do
     build "$f" & n=$((n+1)); [ $((n%4)) -ne 0 ] || wait
 done
 wait
 [ ! -e "$work/failed" ]
 clang++ "$work"/obj/*.o -framework AppKit -framework Metal -framework QuartzCore -o "$work/parity"
 cd build
+[ "${1:-}" != damage ] || exec "$work/parity" "$@"
+[ "${1:-}" != build ] || exit 0
 exec "$work/parity" "$root/tests/parity/views.txt" "${STATE:-$work/swift/state.txt}" "${OUT:-$work/cpp}" "$@"

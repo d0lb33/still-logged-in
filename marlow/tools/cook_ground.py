@@ -7,7 +7,7 @@ import struct
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT = ROOT.parent.parent / "Still Logged In/game3d/packs/city"
+DEFAULT = ROOT / "build/input/game3d/packs/city"
 
 
 def frontages(path, plan, grid, w, h):

@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-game = root.parents[1] / 'Still Logged In/game3d'
+game = root / 'build/input/game3d'
 folder = Path(sys.argv[1]) if len(sys.argv)>1 else Path(os.environ.get('STORY_ROOT',game))/'packs/people/sam'
 out = root/'build/content'
 out.mkdir(parents=True,exist_ok=True)

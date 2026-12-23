@@ -1,5 +1,6 @@
 @include pond_common.glsl
 @include local_rays.glsl
+@include headlamps.glsl
 // World axes and radiance match the original Marlow bake. All passes share a
 // linear HDR working space until the last pass applies the camera response.
 @block vertex_frame
@@ -52,31 +53,88 @@ vec3 skyTone(vec3 t) {
 
 @block headlights
 @include_block local_rays
+@include_block headlamps
 layout(binding=2) uniform headlights {
     vec4 carPose;  // headlamp midpoint, intensity
     vec4 forwardCar;
+    vec4 lampsCar;       // what is left of the left one and the right one
 };
-const vec3 TORCH=vec3(1.02,.92,.74);
-// Dipped beams: wide and low, cut off above, with a kick toward the kerb.
-float beamPower(vec3 p){
-    if(carPose.w<.01)return 0.0;
-    vec3 way=normalize(forwardCar.xyz),side=normalize(vec3(way.y,-way.x,0)),top=cross(side,way);
-    vec3 d=p-carPose.xyz;
-    float reach=dot(d,way);
-    if(reach<.05 || reach<.55*length(d))return 0.0;
-    float power=0.0;
-    for(int k=0;k<2;++k){
-        vec3 e=d-side*(k==0?-.56:.56);
-        float along=max(dot(e,way),.05),x=dot(e,side)/along,y=dot(e,top)/along;
-        float edge=.012+.10*clamp(x*1.2,0.0,1.0);
-        float b=exp(-x*x*3.6)*(.16+.84*exp(-x*x*26.0))*(1.0-smoothstep(edge-.03,edge+.045,y))
-                *(.12+.88*exp(-(y+.02)*(y+.02)*95.0));
-        b+=.010*exp(-(x*x+y*y)*5.0);
-        power+=b/(dot(e,e)+2.5);
+float beamPower(vec3 p){return beamThrough(p,carPose,forwardCar.xyz,lampsCar.xy);}
+@end
+
+// Street lamps that are out. Their light is baked into the blocks with everybody
+// else's; here their share of it is taken away again, shadows and all. What each
+// used to light is in a sheet: six looks round for every lamp, 256 wide.
+@block dark_light
+layout(binding=4) uniform dark_lamps {
+    vec4 darkAt[6];      // w: how much of it is gone
+    vec4 darkWay[6];     // where a tall one points, w: 1 = tall
+    vec4 darkGrid;       // the light in the air: where it starts, 1 / its step, the ground
+    vec4 darkSpan;       // texels in x and y
+    vec4 burst[2];       // water out of the ground: x y, for how many seconds, how hard
+    vec4 bare[4];        // eight places, x y x y, where something stood that kept the rain off
+};
+layout(binding=17) uniform texture2D airCells;
+layout(binding=18) uniform texture2D unlit;
+layout(binding=5) uniform samplerShadow unlitSampler;
+float unshaded(int lamp,vec3 d,float z){
+    vec3 a=abs(d);
+    int face;vec2 at;
+    if(a.x>=a.y && a.x>=a.z){face=d.x>0.0?0:1;at=d.yz/a.x;}
+    else if(a.y>=a.z){face=d.y>0.0?2:3;at=d.zx/a.y;}
+    else{face=d.z>0.0?4:5;at=d.xy/a.z;}
+    vec2 tile=vec2(float((lamp&1)*3+face%3),float((lamp>>1)*2+face/3));
+    vec2 uv=(tile+clamp(at*.5+.5,.5/256.0,1.0-.5/256.0))*256.0/vec2(textureSize(sampler2DShadow(unlit,unlitSampler),0));
+    return textureLod(sampler2DShadow(unlit,unlitSampler),vec3(uv,z),0.0);
+}
+vec3 lost(vec3 p,vec3 n){
+    vec3 sum=vec3(0);
+    for(int i=0;i<6;i++){
+        vec3 l=darkAt[i].xyz-p;
+        float r2=dot(l,l);
+        if(r2>900.0 || darkAt[i].w<=0.0)continue;
+        float r=sqrt(r2),nl=dot(n,l)/r;
+        if(nl<=-.05)continue;
+        bool tall=darkWay[i].w>.5;
+        float E=(clamp(nl,0.0,1.0)+.02)/(r2+.01);
+        if(tall){float k=clamp((dot(-l/r,darkWay[i].xyz)-.2588)/(.7412*.8),0.0,1.0);E*=k*k*(3.0-2.0*k);}
+        float big=max(max(abs(l.x),abs(l.y)),abs(l.z))-.05-.008*r,z=26.0*(big-.07)/(big*25.93);
+        vec3 u=normalize(cross(l,abs(l.z)>.9*r?vec3(1,0,0):vec3(0,0,1))),v=cross(u,l/r);
+        float w=.010*r,open=0.0;
+        for(int k=0;k<4;k++)open+=.25*unshaded(i,-l+(u*((k&1)==1?1.0:-1.0)+v*((k&2)==2?1.0:-1.0))*w,z);
+        // And a little of what its light threw back from the walls and the road.
+        sum+=(tall?vec3(590,285,92):vec3(80,25.5,1.8))*(E*open+.035/(r2+9.0))*darkAt[i].w*(1.0-smoothstep(600.0,900.0,r2));
     }
-    power*=620.0*carPose.w;
-    if(forwardCar.w>.5 && power>.004)power*=localShadow(p,carPose.xyz);
-    return power;
+    return sum;
+}
+// The coarse light of the air, which has forgotten the lamp already.
+vec3 coarse(vec3 p,vec3 n){
+    vec2 grid=darkSpan.xy,at=clamp((p.xy-darkGrid.xy)*darkGrid.z,vec2(0.0),grid-1.0)+1.5;
+    float up=clamp((p.z-darkGrid.w-.7)/1.9,0.0,1.0);
+    vec2 cell=grid+2.0,size=cell*vec2(6,2);
+    vec3 k=n*n,a=vec3(1e-6);
+    for(int i=0;i<3;++i){
+        vec2 uv=at+vec2((float(i*2)+(n[i]>0.0?0.0:1.0))*cell.x,0);
+        a+=k[i]*mix(textureLod(sampler2D(airCells,linearSampler),uv/size,0.0).rgb,
+                    textureLod(sampler2D(airCells,linearSampler),(uv+vec2(0,cell.y))/size,0.0).rgb,up);
+    }
+    return a;
+}
+// What is left of the light e. Baked light is grainy, and a small rest of two
+// large numbers is all grain: so it is brought down in proportion to what the
+// street without that lamp would give here (the coarse light of the air, which
+// has forgotten the lamp already), unless clearly more than that is left over.
+vec3 without(vec3 e,vec3 p,vec3 n){
+    vec3 l=lost(p,n);
+    if(l.r<=0.0)return e;
+    vec3 a=coarse(p,n);
+    vec3 rest=max(e*a/(a+l),e-l*1.18),lum=vec3(.3,.5,.2);
+    // Of two large numbers' small rest neither the colour nor the last bit of
+    // brightness can be believed: both come from the street round about, as far
+    // as the lamp was what lit this place.
+    float share=dot(l,lum)/dot(a+l,lum),low=dot(a,lum),y=dot(rest,lum);
+    y=max(y,min(low*.8,dot(e,lum))*share);
+    return mix(rest,a*(y/max(low,1e-6)),share);
 }
 @end
 
@@ -94,9 +152,7 @@ void main(){
 }
 @end
 
-@fs building_fs
-@include_block headlights
-@include_block sky_light
+@block building_fs_1
 layout(binding=1) uniform material {
     vec4 observer;
     vec4 mode; // type, tube power, mirror sign
@@ -107,6 +163,8 @@ in vec3 world;
 in vec3 surface;
 in vec2 coord;
 out vec4 color;
+@end
+@block building_fs_2
 void main(){
     if(mode.z<0.0 && world.z<mode.w+.01) discard;
     // The shell's old east storefront would poke through the ticket hall.
@@ -117,6 +175,11 @@ void main(){
     vec3 c;
     if(mode.x<0.5){
         c=radiance(texture(sampler2D(sheet,linearSampler),coord).rgb);
+#ifdef DARK
+        // The plate has light and stone in one: both go down in proportion.
+        vec3 there=coarse(world,n);
+        c*=there/(there+lost(world,n));
+#endif
         c+=TORCH*beamPower(world)*clamp(dot(n,normalize(carPose.xyz-world)),0.0,1.0)*min(vec3(.45),c*4.0+.05);
         c=haze(c,world,observer.xyz);
     } else if(mode.x<1.5) {
@@ -150,7 +213,23 @@ void main(){
     color=vec4(c,1);
 }
 @end
+@fs building_fs
+@include_block headlights
+@include_block sky_light
+@include_block building_fs_1
+@include_block building_fs_2
+@end
 @program building mesh_vs building_fs
+
+@fs building_dark_fs
+#define DARK 1
+@include_block headlights
+@include_block sky_light
+@include_block building_fs_1
+@include_block dark_light
+@include_block building_fs_2
+@end
+@program building_dark mesh_vs building_dark_fs
 
 @vs fullscreen
 out vec2 screen;
@@ -406,6 +485,16 @@ vec3 running(vec2 p,vec2 drift,float time,float span){
     return mix(flowNoise((p-drift*((k.x-.5)/.9))/span),
                flowNoise((p-drift*((k.y-.5)/.9))/span+.37),abs(1.0-2.0*k.x));
 }
+#ifdef DARK
+// Strong water glitters far off unless it is read as coarsely as it is seen.
+vec3 pouring(vec2 p,vec2 drift,float time,float span,float lod){
+    vec2 k=fract(time*.9+vec2(0,.5));
+    lod=max(0.0,lod-log2(span));
+    vec3 n=mix(textureLod(sampler2D(windField,repeatSampler),(p-drift*((k.x-.5)/.9))/span,lod).rgb,
+               textureLod(sampler2D(windField,repeatSampler),(p-drift*((k.y-.5)/.9))/span+.37,lod).rgb,abs(1.0-2.0*k.x));
+    return vec3(n.xy*2.0-1.0,n.z-.067);
+}
+#endif
 float bank(vec2 uv){
     return textureLod(sampler2D(terrain,linearSampler),uv,0.0).z;
 }
@@ -433,6 +522,12 @@ void main(){
         float edge=length(max(vec2(abs(p.x)-3.8,-2.51-p.y),vec2(0.0)));
         openAir=smoothstep(1.19,1.27,edge);
     }
+#ifdef DARK
+    for(int j=0;j<4;j++){
+        vec2 a=abs(p-bare[j].xy),b=abs(p-bare[j].zw);
+        if(min(max(a.x,a.y),max(b.x,b.y))<.8)openAir=1.0;
+    }
+#endif
     vec2 a=p/(slab ? 2.7:setts?5.0:3.0);
     vec2 b=mat2(-.5885,.8085,-.8085,-.5885)*a*.91+vec2(.37,.61);
     float pick=smoothstep(.44,.56,w.g);
@@ -460,7 +555,7 @@ void main(){
     // persistent, pinned to world metres and damped at the water's edge.
     slope=(slope+flowNoise(p/3.1-roadWind.xy*.05).xy*.010)*openAir+live.xy*3.4;
     float steep=length(ng.xy);
-    float lift=live.z;
+    float lift=live.z,froth=live.w;
     if(steep>.02 && dist<48.0 && calm.x<.5){
         vec2 down=ng.xy/steep;
         vec3 n=running(p,down*(.5+4.0*steep),t,.62);
@@ -470,16 +565,44 @@ void main(){
         lift+=k*(.010*(m.z-.45)+.006*(n.z-.45));
     }
     float gutter=slab?0.0:gutterAt(field.z);
+#ifdef DARK
+    float coarse_=log2(256.0*sqrt(length(dFdx(p))*length(dFdy(p)))+1e-6);
+#endif
     if(gutter>.01 && dist<45.0 && calm.x<.5){
         vec2 e=.3/vec2(704,520);
         vec2 dx=vec2(bank(mapUV+vec2(e.x,0))-bank(mapUV-vec2(e.x,0)),bank(mapUV+vec2(0,e.y))-bank(mapUV-vec2(0,e.y)));
         vec2 along=normalize(vec2(dx.y,-dx.x)+1e-5);
-        float way=clamp(dot(along,ng.xy)*60.0+.9,-1.6,1.6);
+        float way=clamp(dot(along,ng.xy)*60.0+.9,-1.6,1.6),river=0.0;
+#ifdef DARK
+        // It runs off along the kerb, and its front is seen going.
+        vec2 from=vec2(0);
+        for(int j=0;j<2;j++)if(burst[j].w>0.0){
+            float r=distance(p,burst[j].xy);
+            if(r<26.0){river=max(river,burst[j].w*(1.0-smoothstep(0.0,1.0,(r-min(burst[j].z*1.6,17.0))/3.0+.5)));from=burst[j].xy;}
+        }
+        if(river>0.0){river*=smoothstep(-2.6,-1.0,dot(along,p-from)*sign(way));way*=1.0+2.2*river;}
+#endif
         vec3 n=running(p,along*way*.42,t,.42);
         vec3 m=running(p,along*way*.55,t*1.21,1.2);
-        slope+=min(gutter,1.0)*(n.xy*.15+m.xy*.09);
-        lift+=min(gutter,1.0)*.010*(m.z-.5);
+#ifdef DARK
+        if(river>0.0){n=pouring(p,along*way*.42,t,.42,coarse_);m=pouring(p,along*way*.55,t*1.21,1.2,coarse_);}
+#endif
+        slope+=min(gutter,1.0)*(n.xy*.15+m.xy*.09)*(1.0+1.3*river);
+        lift+=min(gutter,1.0)*(.010*(m.z-.5)+.016*river);
+        froth+=min(gutter,1.0)*river*.7*smoothstep(.52,.72,m.z);
     }
+#ifdef DARK
+    for(int j=0;j<2;j++)if(burst[j].w>0.0 && dist<45.0){      // round the hole it stands and boils, and spreads
+        vec2 d=p-burst[j].xy;
+        float r=length(d),wide=min(1.0+burst[j].z*.5,3.4);
+        if(r>wide+1.2)continue;
+        vec3 n=pouring(p,d/max(r,.05)*.9,t*1.3,.55,coarse_);
+        float k=burst[j].w*(1.0-smoothstep(-.6,1.2,r-wide+(n.z-.5)*1.4));
+        slope+=k*n.xy*.45*exp(-r*.35);
+        lift+=k*(.030+.012*(n.z-.5));
+        froth+=k*.8*exp(-r*1.1)*smoothstep(.35,.7,n.z);
+    }
+#endif
     float depth=poolLevel(w.r,shape.b,slab,setts,clamp((1.0-ng.z)*40.0,0.0,1.0))
                  +gutter+lift*55.0+eavesAt(p)*2.2-(1.0-openAir)*2.5;
     float pool=max(smoothstep(-.7,.5,depth),min(stir*14.0,1.0)*smoothstep(-2.6,-.6,depth));
@@ -492,6 +615,9 @@ void main(){
     vec4 leaning=texture(sampler2D(way,linearSampler),coord);
     // The block's light has its walls' age in it. A road does not want that.
     vec3 glow=radiance(bake.rgb)*.5/max(leaning.a,.15);
+#ifdef DARK
+    glow=without(glow,world,ng);
+#endif
     vec3 lean=leaning.rgb*2.0-1.0;
     c*=glow*max(.15,1.0+1.6*dot(stone,lean.xy)*(1.0-pool));
     float flatN=clamp(dot(v,ng),0.0,1.0);
@@ -537,7 +663,7 @@ void main(){
         image=mix(image,live,level);
     }
     c=mix(c,image,fresnel*film);
-    c+=(glow+image)*.10*live.w*smoothstep(.35,.75,w.g*.4+shape.b*.8)*(.3+.7*pool);
+    c+=(glow+image)*.10*froth*smoothstep(.35,.75,w.g*.4+shape.b*.8)*(.3+.7*pool);
     vec3 halfDir=normalize(v+normalize(carPose.xyz-world));
     float torch=beamPower(world);
     if(torch>0.0)c+=TORCH*torch*(dry*(paint?2.6:1.5)+pow(max(0.0,dot(normalWet,halfDir)),mix(24.0,400.0,pool))*mix(.10,.9,pool));
@@ -578,8 +704,23 @@ void main(){
 @include_block soft_mirror
 @include_block ground_fs_2
 @end
+// Only where a street lamp is out or water comes out of the ground.
+@fs ground_dark_fs
+#define CUT 1
+#define DARK 1
+@include_block passing_lights
+@include_block headlights
+@include_block sky_light
+@include_block pond_common
+@include_block road_uniforms
+@include_block ground_fs_1
+@include_block soft_mirror
+@include_block dark_light
+@include_block ground_fs_2
+@end
 @program road road_vs ground_fs
 @program road_cut road_vs ground_cut_fs
+@program road_dark road_vs ground_dark_fs
 
 @block air
 @include_block passing_lights
@@ -1334,8 +1475,14 @@ void main(){
         vec3 dn=fwidth(n);
         rough=sqrt(min(1.0,rough*rough+min(.18,.4*dot(dn,dn))));
         nv=clamp(abs(dot(n,v)),0.0,1.0)+.0001;
-        vec3 lean=texture(sampler2D(way,linearSampler),lightCoord).rgb*2.0-1.0;
+        vec4 leaning=texture(sampler2D(way,linearSampler),lightCoord);
+        vec3 lean=leaning.rgb*2.0-1.0;
         vec3 e=lit*max(0.0,1.0+dot(n-ng,lean));
+#ifdef DARK
+        // The walls' age is in the block's light, and was not in the lamp's.
+        float age=2.0*max(leaning.a,.15);
+        e=without(e/age,world,n)*age;
+#endif
         vec3 f0=mix(vec3(.04),base,metal);
         c=base*(1.0-metal)*e+base*info.x;
         vec3 sky=vec3(.012,.019,.026);
@@ -1399,5 +1546,354 @@ void main(){
 @include_block shine
 @include_block block_fs_2
 @end
+@fs block_dark_fs
+#define CUT 1
+#define DARK 1
+@include_block sky_light
+@include_block headlights
+@include_block block_fs_1
+@include_block dark_light
+@include_block randoms
+@include_block shine
+@include_block block_fs_2
+@end
 @program city city_vs block_fs
 @program city_cut city_vs block_cut_fs
+@program city_dark city_vs block_dark_fs
+
+// What a lamp sees that has just gone out.
+@vs look_vs
+layout(binding=0) uniform look_frame {
+    vec4 lookAt;       // the lamp, w: nothing over this height
+    vec4 lookFace;     // which way: axis 0 to 2, 1 or -1. z: turns the picture over, w: depth runs from -1
+};
+layout(location=0) in vec3 position;
+out float over;
+void main(){
+    vec3 d=position-lookAt.xyz;
+    over=lookAt.w-position.z;
+    int a=int(lookFace.x+.5);
+    float ahead=d[a]*lookFace.y;
+    // The same three axes as in unshaded().
+    gl_Position=vec4(d[(a+1)%3],d[(a+2)%3]*lookFace.z,(26.0*ahead-26.0*.07)/25.93,ahead);
+    if(lookFace.w>.5)gl_Position.z=gl_Position.z*2.0-gl_Position.w;
+}
+@end
+@fs look_fs
+in float over;
+void main(){
+    if(over<0.0)discard;
+}
+@end
+@program look look_vs look_fs
+@vs look_clear_vs
+void main(){
+    gl_Position=vec4(gl_VertexIndex==1 ? 3.0:-1.0,gl_VertexIndex==2 ? 3.0:-1.0,1.0,1.0);
+}
+@end
+@fs look_clear_fs
+void main(){}
+@end
+@program look_clear look_clear_vs look_clear_fs
+
+// What stands in the way of the headlamps: headlamps.glsl.
+@vs beam_vs
+@include_block headlamp_caster
+layout(location=0) in vec3 position;
+void main(){gl_Position=beamClip(position);}
+@end
+@program beam beam_vs headlamp_fs
+@vs beam_thing_vs
+@include_block headlamp_caster
+layout(binding=3) uniform thing_pose {
+    vec4 rowX;
+    vec4 rowY;
+    vec4 rowZ;
+};
+layout(location=0) in vec3 position;
+void main(){
+    vec4 p=vec4(position,1);
+    gl_Position=beamClip(vec3(dot(rowX,p),dot(rowY,p),dot(rowZ,p)));
+}
+@end
+@program beam_thing beam_thing_vs headlamp_fs
+
+// Something that lies in the street: a post out of its block, its broken end,
+// bits of cars. Its light is the coarse one of the air, two of the captures and
+// the four nearest lamps. City.metal, thingFragment.
+@vs thing_vs
+@include_block vertex_frame
+layout(binding=3) uniform thing_pose {
+    vec4 rowX;
+    vec4 rowY;
+    vec4 rowZ;
+};
+layout(location=0) in vec3 position;
+layout(location=1) in vec4 normal;
+layout(location=2) in vec2 uv;
+layout(location=3) in vec2 lookUV;     // how open it lies, how it aged
+out vec3 world;
+out vec3 surface;
+out vec2 coord;
+out vec3 worn;
+void main(){
+    vec4 p=vec4(position,1);
+    world=vec3(dot(rowX,p),dot(rowY,p),dot(rowZ,p));
+    surface=vec3(dot(rowX.xyz,normal.xyz),dot(rowY.xyz,normal.xyz),dot(rowZ.xyz,normal.xyz));
+    coord=uv;
+    worn=vec3(lookUV,normal.w);
+    gl_Position=project(world);
+}
+@end
+@block thing_light
+layout(binding=1) uniform thing_material {
+    vec4 thingEye;
+    vec4 tint;         // w: the kind, as in the blocks
+    vec4 roughness;    // two ends, metal, relief
+    vec4 more;         // glow, metal is in the picture, coat
+    vec4 flags;        // has a colour, a relief, 1 or -1 in the mirror, the mirror's height
+    vec4 around2;      // two captures, how much of the second, what its lamp still gives
+    vec4 thingGrid;    // the light in the air: where it starts, 1 / its step, the ground
+    vec4 thingSpan;
+    vec4 bulbs[4];
+};
+layout(binding=1) uniform texture2D albedo;
+layout(binding=2) uniform texture2D normals;
+layout(binding=17) uniform texture2D airCells;
+layout(binding=0) uniform sampler linearSampler;
+layout(binding=1) uniform sampler repeatSampler;
+in vec3 world;
+in vec3 surface;
+in vec2 coord;
+in vec3 worn;
+out vec4 color;
+vec3 airAt(vec3 p,vec3 n){
+    vec2 grid=thingSpan.xy,at=clamp((p.xy-thingGrid.xy)*thingGrid.z,vec2(0.0),grid-1.0)+1.5;
+    float up=clamp((p.z-thingGrid.w-.7)/1.9,0.0,1.0);
+    vec2 cell=grid+2.0,size=cell*vec2(6,2);
+    vec3 k=n*n,a=vec3(0);
+    for(int i=0;i<3;++i){
+        vec2 uv=at+vec2((float(i*2)+(n[i]>0.0?0.0:1.0))*cell.x,0);
+        a+=k[i]*mix(textureLod(sampler2D(airCells,linearSampler),uv/size,0.0).rgb,
+                    textureLod(sampler2D(airCells,linearSampler),(uv+vec2(0,cell.y))/size,0.0).rgb,up);
+    }
+    return a;
+}
+vec3 around(vec3 p,vec3 d,float rough){
+    vec3 c=boxReflection(p,d,around2.x,rough);
+    if(around2.z>.01)c=mix(c,boxReflection(p,d,around2.y,rough),around2.z);
+    return c;
+}
+@end
+@fs thing_fs
+@include_block sky_light
+@include_block headlights
+@include_block shine
+@include_block thing_light
+void main(){
+    vec4 tex=texture(sampler2D(albedo,repeatSampler),coord),shape=texture(sampler2D(normals,repeatSampler),coord);
+    if(flags.x<.5)tex=vec4(1);
+    if(flags.y<.5)shape=vec4(.5,.5,.5,1);
+    if(tex.a<.5 || (flags.z<0.0 && world.z<flags.w+.004))discard;
+    vec3 v=normalize(thingEye.xyz-world),ng=normalize(surface);
+    vec3 c;
+    if(tint.w>2.5){              // it glows, as long as its lamp does
+        c=tint.rgb*around2.w*mix(.55,1.0,sqrt(clamp(abs(dot(ng,v)),0.0,1.0)))+tint.rgb/max(max(tint.r,max(tint.g,tint.b)),.01)*.014;
+        color=vec4(distant(c,world,thingEye.xyz),1);
+        return;
+    }
+    vec3 base=tex.rgb*tint.rgb*worn.y*2.0;
+    float metal=roughness.z*(more.y>.5?shape.a:1.0);
+    float rough=clamp(mix(roughness.x,roughness.y,shape.b)+worn.z-.5,.04,1.0);
+    if(dot(ng,v)<-.02)ng=-ng;
+    vec3 n=flags.y<.5?ng:bend(ng,(shape.rg*2.0-1.0)*roughness.w,world,coord);
+    vec3 dn=fwidth(n);
+    rough=sqrt(min(1.0,rough*rough+min(.18,.4*dot(dn,dn))));
+    float nv=clamp(abs(dot(n,v)),0.0,1.0)+.0001,open=clamp(worn.x,0.0,1.0);
+    vec3 e=airAt(world,n)*open,f0=mix(vec3(.04),base,metal);
+    c=base*(1.0-metal)*e+base*more.x*around2.w;
+    float shut=clamp(open*1.6,0.0,1.0);         // deep places reflect nothing
+    c+=around(world,reflect(-v,n),rough)*envelope(f0,rough,nv)*shut;
+    float coat=more.z;
+    if(coat>0.0){
+        float cv=clamp(abs(dot(ng,v)),0.0,1.0)+.0001,fr=(.045+.955*pow(1.0-cv,5.0))*coat;
+        c=c*(1.0-fr)+around(world,reflect(-v,ng),.03)*fr*shut;
+    }
+    for(int i=0;i<4;i++){                       // each street lamp, as a light of its own
+        vec3 l=bulbs[i].xyz-world;
+        float r2=dot(l,l);
+        if(r2>900.0)continue;
+        l/=sqrt(r2);
+        vec3 h=normalize(l+v),E=(bulbs[i].w>.5?vec3(95,47.5,16.15):vec3(40,12.8,1.2))*(1.0-smoothstep(500.0,900.0,r2))/(r2+1.0)*shut;
+        float nl=clamp(dot(n,l),0.0,1.0),cl=clamp(dot(ng,l),0.0,1.0),fr=pow(1.0-clamp(dot(h,v),0.0,1.0),5.0);
+        c+=E*nl*(f0+(1.0-f0)*fr)*ggx(clamp(dot(n,h),0.0,1.0),nv,nl+.001,max(rough,.12))*1.5707963;
+        if(coat>0.0)c+=E*cl*coat*(.04+.96*fr)*min(ggx(clamp(dot(ng,h),0.0,1.0),nv,cl+.001,.09),60.0)*1.5707963;
+    }
+    float torch=beamPower(world+ng*.02);
+    if(torch>0.0){
+        vec3 l=normalize(carPose.xyz-world),h=normalize(l+v);
+        float nl=clamp(dot(n,l),0.0,1.0);
+        c+=TORCH*torch*nl*(base*(1.0-metal)+(f0+coat*.05)*ggx(clamp(dot(n,h),0.0,1.0),nv,nl+.001,max(rough,.1))*3.14159265);
+    }
+    color=vec4(distant(c,world,thingEye.xyz),1);
+}
+@end
+@program thing thing_vs thing_fs
+@fs shard_fs
+@include_block sky_light
+@include_block local_rays
+@include_block thing_light
+void main(){
+    vec3 v=normalize(thingEye.xyz-world),n=normalize(surface);
+    if(dot(n,v)<0.0)n=-n;
+    float fr=.04+.96*pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
+    vec3 c=around(world,reflect(-v,n),.03)*fr*clamp(worn.x*1.8,0.0,1.0)*1.4;
+    float veil=fr*.6+(1.0-tint.g)*.9;
+    c+=airAt(world,-v)*.004;
+    color=vec4(distant(c,world,thingEye.xyz),clamp(veil,0.0,1.0));
+}
+@end
+@program shard thing_vs shard_fs
+
+// What a crash leaves on the road: crumbs of glass, coolant, and the hole a
+// post stood in. City.metal, spillFragment.
+@vs spill_vs
+@include_block vertex_frame
+layout(location=0) in vec4 spillAt;     // w: 10 crumbs, 11 coolant, 12 torn paving
+layout(location=1) in vec4 spillX;      // w: how much
+layout(location=2) in vec4 spillY;      // w: a number of its own
+out vec3 world;
+out vec2 st;
+flat out vec2 sort;
+void main(){
+    st=vec2((gl_VertexIndex&1)==1?1.0:-1.0,(gl_VertexIndex&2)==2?1.0:-1.0);
+    world=spillAt.xyz+spillX.xyz*st.x+spillY.xyz*st.y;
+    sort=vec2(spillAt.w,spillX.w);
+    gl_Position=project(world);
+    gl_Position.z-=.00006;
+}
+@end
+@fs spill_fs
+@include_block sky_light
+@include_block headlights
+layout(binding=1) uniform spill_light {
+    vec4 spillEye;
+    vec4 spillGrid;
+    vec4 spillSpan;
+};
+layout(binding=1) uniform texture2DArray pictures;
+layout(binding=17) uniform texture2D airCells;
+layout(binding=0) uniform sampler linearSampler;
+layout(binding=1) uniform sampler repeatSampler;
+in vec3 world;
+in vec2 st;
+flat in vec2 sort;
+out vec4 color;
+void main(){
+    float edge=length(st);
+    vec3 v=normalize(spillEye.xyz-world);
+    // Straight up, on the ground: the low half of the sheet's fifth picture.
+    vec2 cell=spillSpan.xy+2.0,at=clamp((world.xy-spillGrid.xy)*spillGrid.z,vec2(0.0),spillSpan.xy-1.0)+1.5;
+    vec3 lit=textureLod(sampler2D(airCells,linearSampler),(at+vec2(4.0*cell.x,0))/(cell*vec2(6,2)),0.0).rgb;
+    float torch=beamPower(world+vec3(0,0,.02));
+    if(torch>0.0)lit+=TORCH*torch*(.15+.5*clamp(normalize(carPose.xyz-world).z,0.0,1.0));
+    // All three are read here, where every branch sees the same derivatives.
+    float layer=sort.x-10.0;
+    vec2 q=st*.5;
+    vec4 k=texture(sampler2DArray(pictures,repeatSampler),vec3(q+.5,layer));
+    vec4 more=texture(sampler2DArray(pictures,repeatSampler),vec3(vec2(-q.y,q.x)*1.35+.5,layer));
+    if(sort.x<10.5){
+        if(more.r>k.r)k=more;                       // the same heap once more, turned and smaller
+        float a=k.r*(1.0-smoothstep(.9,1.0,edge))*step(k.b,sort.y);     // fewer of them, not fainter ones
+        if(a<.02)discard;
+        // Every crumb is a small mirror that lies its own way: a few of them answer from where you stand.
+        vec2 turn=v.xy*9.0+v.z*5.0;
+        float hit=pow(clamp(cos((k.b*40.0+turn.x)*1.7)*cos(k.b*91.0+turn.y*1.3),0.0,1.0),60.0);
+        vec3 c=lit*(.07+.25*k.g)+lit*hit*5.0*k.g+vec3(.0010,.0016,.0020)*k.g;
+        color=vec4(c*a,a*(.25+.5*k.g));
+    }else if(sort.x>11.5){                          // the slab broke where a post stood: cracks, earth, and no edge of its own
+        float round=1.0-smoothstep(.86,1.0,edge),a=max(k.r*.85,k.g*.92)*round,lean=(k.b-.5)*.5;
+        vec3 earth=vec3(.055,.042,.030)*lit*k.g*(1.0-k.r)*.5;
+        float shade=max(-lean,0.0)*(1.0-a)*round;
+        color=vec4(earth*a+lit*.05*max(lean,0.0)*(1.0-a),a+shade);
+    }else{
+        float a=clamp(k.r*sort.y*(1.0-smoothstep(.8,1.0,edge)),0.0,1.0);
+        if(a<.01)discard;
+        float shine=.02+.98*pow(1.0-clamp(v.z,0.0,1.0),5.0);
+        vec3 green=vec3(.10,.42,.16)*lit*.20*k.g+lit*k.b*.05;
+        color=vec4((green+vec3(.004,.007,.012)*shine*2.0)*a,a*.42);
+    }
+}
+@end
+@program spill spill_vs spill_fs
+
+// Steam from under a bonnet, a broken hydrant's water and what it beats out of
+// the road. Rain.metal, cloudVertex and cloudFragment.
+@vs cloud_vs
+@include_block air
+layout(location=0) in vec4 cloudAt;     // w: how old, 0 to 1
+layout(location=1) in vec4 cloudGo;     // how it flies; w: how thick
+layout(location=2) in vec4 cloudHow;    // size, height of the ground, a number of its own; w: 0 mist, 1 steam, 4 thrown water
+out vec3 cloudWorld;
+flat out vec4 cloudMore;
+void main(){
+    across=quadCorner();
+    lighting=vec3(0);
+    cloudWorld=vec3(0);
+    cloudMore=vec4(cloudHow.z,cloudAt.w,cloudHow.y,cloudHow.w);
+    gl_Position=vec4(2,2,2,1);
+    vec3 p=cloudAt.xyz,v=eyeTime.xyz-p;
+    float dist=length(v);
+    v/=dist;
+    float near=smoothstep(.35,2.2,dist);
+    if(near<=0.0)return;
+    float a=cloudHow.z*6.28+cloudAt.w*.8;
+    vec2 r=vec2(across.x*cos(a)-across.y*sin(a),across.x*sin(a)+across.y*cos(a));
+    vec3 w=p+(camRight.xyz*r.x+camUp.xyz*r.y)*cloudHow.x;
+    if(cloudHow.w>3.5){                 // drawn out along the way it flies
+        float fast=length(cloudGo.xyz);
+        vec3 along=cloudGo.xyz/max(fast,.01),side=normalize(cross(along,v)+1e-4);
+        w=p+side*across.x*cloudHow.x+along*across.y*cloudHow.x*(1.0+fast*.42);
+    }
+    vec4 c=project(w);
+    if(c.w<.2)return;
+    gl_Position=c;
+    cloudWorld=w;
+    lighting=(airLight(p)+.35*airGlow(p,vec3(0,0,1))+(cloudHow.w<.5?.25:.12)*airGlow(p,v))*cloudGo.w*near*exp(-dist*.018);
+}
+@end
+@fs cloud_fs
+in vec2 across;
+in vec3 lighting;
+in vec3 cloudWorld;
+flat in vec4 cloudMore;
+layout(binding=4) uniform cloud_clock { vec4 cloudTime; };
+layout(binding=9) uniform texture2D steamNoise;
+layout(binding=1) uniform sampler cloudRepeat;
+out vec4 color;
+float noiseAt(vec2 uv){return texture(sampler2D(steamNoise,cloudRepeat),uv).b;}
+void main(){
+    float r2=dot(across,across),t=cloudTime.x,high=cloudWorld.z-cloudMore.z;
+    // Both kinds read the same picture three times, outside of any branch.
+    bool rope=cloudMore.w>3.5;
+    vec2 uv=across*(cloudMore.w<.5?vec2(.27,.34):vec2(.17))+cloudMore.x*vec2(7.3,3.9);
+    vec2 q=across*vec2(.21,.055)+cloudMore.x*vec2(5.1,8.7);
+    float a=noiseAt(rope?q:uv+vec2(.02,-.08)*t);
+    float b=noiseAt(rope?q*vec2(3.7,3.1)+.3:uv*2.3+vec2(-.03,-.07)*t+a*.12);
+    float d=noiseAt(q*vec2(9.0,7.0)+.7);
+    if(r2>1.0)discard;
+    float k;
+    if(rope){                           // ropes and drops, sharp where a cloud is soft
+        float edge=1.0-abs(across.x),rag=cloudMore.y;       // the older, the more torn
+        a-=.067;b-=.067;d-=.067;        // the native game's noise lies a little lower than wind.tex
+        float sheet=smoothstep(.42+.20*rag,.62+.20*rag,a*.45+b*.35+d*.20+.16*edge);
+        float drops=smoothstep(.62,.74,d*.7+b*.3)*rag;
+        k=(sheet*(1.0-.6*rag)+drops*1.3)*smoothstep(0.0,.45,edge)*(1.0-smoothstep(.45,1.0,abs(across.y)))*smoothstep(0.0,.10,high);
+    }else{
+        float body=(1.0-r2)*(1.0-r2);
+        k=body*smoothstep(.30,.74,a*.62+b*.38+.22*body)*smoothstep(0.0,.22,high);
+    }
+    color=vec4(lighting*k,0);
+}
+@end
+@program cloud cloud_vs cloud_fs

@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-CITY = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT.parent.parent / 'Still Logged In/game3d/packs/city').resolve()
+CITY = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / 'build/input/game3d/packs/city').resolve()
 BUILD = ROOT / 'build'
 OUT = BUILD / 'content'
 TMP = BUILD / 'car-cook'
@@ -90,6 +90,24 @@ def textures(city):
     return probes, SHEETS+scans
 
 
+def shades(mesh, corners, light, w, h):
+    """The baked shade at each point of a part, looked up a little inside the
+    faces round it: right at the corner of a large panel lies only the dark of its seam."""
+    points = {i: RAW.unpack_from(mesh,8+RAW.size*i) for i in set(corners)}
+    sums = {i: [0.,0.] for i in points}
+    for k in range(0,len(corners),3):
+        face = corners[k:k+3]
+        p = [points[i] for i in face]
+        a = [p[1][n]-p[0][n] for n in range(3)]
+        b = [p[2][n]-p[0][n] for n in range(3)]
+        area = math.hypot(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])+1e-9
+        for n,i in enumerate(face):
+            u,v = [sum(p[m][c]*(.76 if m==n else .12) for m in range(3)) for c in (9,10)]
+            sums[i][0] += area*light[12+4*(int((65535-v)*h)//65536*w + int(u*w)//65536)+1]
+            sums[i][1] += area
+    return {i: round(total/area) for i,(total,area) in sums.items()}
+
+
 def vertices_for(name, textures, vertices, indices):
     folder = CITY/'things'/name
     obj = json.loads((folder/'room.json').read_text())
@@ -135,10 +153,12 @@ def vertices_for(name, textures, vertices, indices):
             grain = mat.get('normal',1) if mat.get('s') else 0
             first = begin + part['first']*4
             mapping = {}
-            for (i,) in INT.iter_unpack(mesh[first:first+4*part['count']]):
+            corners = [i for (i,) in INT.iter_unpack(mesh[first:first+4*part['count']])]
+            shade = shades(mesh,corners,light,w,h)
+            for i in corners:
                 if i not in mapping:
                     x,y,z,nx,ny,nz,_,u,v,lx,ly = RAW.unpack_from(mesh,8+RAW.size*i)
-                    occlusion = light[12+4*((65535-ly)*h//65536*w + lx*w//65536)+1]
+                    occlusion = shade[i]
                     mapping[i] = len(vertices)//VERT.size
                     vertices.extend(VERT.pack(x,y,z,nx,ny,nz,bone,u,1-v,*color,emit,
                                              r,m,c,occlusion,role,layer,tex,cabin,lx,65535-ly,

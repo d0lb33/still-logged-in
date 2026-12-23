@@ -9,6 +9,7 @@ void reset();
 void send(const story::Event&);
 void stage(int room, float window, float pan, float gain);
 void mix(float* stereo, int frames, int rate);
+void hold(bool);  // whoever is speaking, the line, the ring and the recording stand still, and go on from there. Any thread
 
 // This is what sits against the ear: voices, the line, the ring and the recording. With a host, everything
 // that belongs to the world (the score, the beds, doors, steps, things that are touched) is given to it

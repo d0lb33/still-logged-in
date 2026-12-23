@@ -2,9 +2,13 @@
 //   sound_test            checks levels, silence, clicks, side, pitch, ducking, loops and what it costs
 //   sound_test --write D  also writes the scenes that tools/test_sound.sh can hold against the Swift engine
 #include "../src/stage_sound.inl"
+#include "../src/din.cpp"
 #include <cstdio>
 #include <thread>
 #include <fstream>
+#include <sstream>
+
+namespace crash {Scene scene;Sounds sounds;int felt_=0;void felt(int,float) {felt_++;}}
 
 namespace ss=stagesound;
 using ss::At;
@@ -99,7 +103,49 @@ void run(const char* name,bool inside,bool bed){
         ss::car::update(dt,n);
     });
 }
+/// The crash the native engine folded and wrote down, frame for frame: tests/sound/reference.swift.
+struct Crash {
+    crash::Bones bones[2];
+    struct Frame {std::vector<crash::One> cars;std::vector<crash::Broke> broke;};
+    std::vector<Frame> frames;
+    bool read(const std::string& path){
+        std::ifstream f(path);std::string line;
+        while(std::getline(f,line)){
+            std::istringstream s(line);char k;int i;s>>k;
+            if(k=='F'){frames.emplace_back();continue;}
+            s>>i;
+            if(k=='B'){float span,half;s>>bones[i].total>>bones[i].length>>span>>half;bones[i].shape.rows={0,span};bones[i].shape.half={half};}
+            if(k=='C'){
+                crash::One c;c.id=i?i:-1;c.own=!i;c.bones=&bones[i];
+                s>>c.at.x>>c.at.y>>c.at.z>>c.ahead.x>>c.ahead.y>>c.velocity.x>>c.velocity.y>>c.velocity.z>>c.awake>>c.folded>>c.torn>>c.struck>>c.struckAt.x>>c.struckAt.y>>c.struckAt.z>>c.scraped>>c.steam>>c.leaks;
+                frames.back().cars.push_back(c);
+            }
+            if(k=='X'){int what,side;bool both;s>>what>>side>>both;frames.back().broke.push_back({crash::Broke::What(what),i?i:-1,side,both,false,{}});}
+        }
+        return frames.size()>60;
+    }
+};
+void crashes(){
+    for(int n=0;n<3;n++){
+        const char* name=n==0?"crash_seat":n==1?"crash_street":"crash_spoken";
+        Crash c;if(!c.read(folder+"/../native/"+name+".txt"))continue;
+        const bool inside=n!=1;const At eye=inside?At{0,0,1.2f}:At{7,0,1.6f};
+        size_t k=0;Once o;
+        const auto p=record(name,7,[&](float t){
+            o("s",[&]{din::close();ss::enter("oldtown",.1f);ss::car::running(true);ss::listener(eye,0);});
+            if(n==2)ss::hush(t>.55f?.57f:0);
+            if(k<c.frames.size()){crash::sounds.cars=c.frames[k].cars;crash::sounds.broke=c.frames[k].broke;k++;}
+            din::reports();din::update(dt,{eye.x,eye.y,eye.z},inside,inside?.6f:1);
+            ss::car::Now now;now.rain=0;now.inside=inside;now.distance=3;now.scrape=din::rub(-1);ss::car::update(dt,now);});
+        std::string told;bool hit=false,other=false;
+        for(auto& w:din::takeNews()){static constexpr const char* names[]={"hit","headlight","lamp","windscreen","window","steam","post","other"};told+=std::string(" ")+names[w.kind];hit|=w.kind==crash::News::hit && w.side==0 && w.hard>5;other|=w.kind==crash::News::other;}
+        CHECK(hit && other,"%s: peak %.2f; told:%s",name,peak(p),told.c_str());
+        if(n==2){float top=0;for(size_t i=size_t(.62f*44100)*2;i<p.size();i++)top=std::max(top,std::abs(p[i]));CHECK(top<.15f,"a crash while somebody speaks stays 17 dB down: peak %.3f",top);}
+        din::close();crash::sounds.clear();
+    }
+}
 void scenes(){
+    crashes();
     run("run_inside",true,true);run("run_outside",false,true);
     for(int k=0;k<3;k++)record(k==0?"sweep_on":k==1?"sweep_off":"sweep_cabin",44,[&](float t){
         ss::car::running(true);ss::car::Now n;n.rain=0;n.rpm=820*std::pow(5600/820.f,t<22?t/22:2-t/22);n.throttle=n.load=k==1?0:1;n.inside=k==2;n.distance=3;ss::car::update(dt,n);});
@@ -107,9 +153,9 @@ void scenes(){
         static constexpr struct{int s;float v,slip;} kinds[]={{0,5,.2f},{0,20,.2f},{2,9,.2f},{5,7,.2f},{4,5,.2f},{0,14,3.5f},{3,12,.2f},{7,8,.2f}};
         const auto& k=kinds[std::min(7,int(t/6))];
         ss::car::Now n;n.speed=k.v;n.slip=k.slip;n.surface=k.s;n.rain=0;n.distance=3;ss::car::update(dt,n);});
-    const char* hits[]={"car_kerb","car_thump","car_splash","car_crash_light","car_crash_heavy","car_glass","car_horn","car_door_open","car_door_close","car_handbrake","car_indicator_tick","car_indicator_tock","car_gear"};
+    const char* hits[]={"car_kerb","car_thump","car_splash","car_crash_light","car_crash_heavy","car_glass","car_horn","car_door_open","car_door_close","car_handbrake","car_indicator_tick","car_indicator_tock","car_gear","car_crunch","car_buckle","car_tear","car_lamp","car_screen","car_debris","car_settle"};
     Once h;
-    record("hits",13*2.5f,[&](float t){const int k=int(t/2.5f);if(k<13)h(std::to_string(k),[&]{ss::car::hit(hits[k]);});ss::car::Now n;n.rain=0;n.inside=true;ss::car::update(dt,n);});
+    record("hits",20*2.5f,[&](float t){const int k=int(t/2.5f);if(k<20)h(std::to_string(k),[&]{ss::car::hit(hits[k]);});ss::car::Now n;n.rain=0;n.inside=true;ss::car::update(dt,n);});
     auto others=[](std::vector<ss::traffic::Car> c){ss::listener({0,0,1.6f},0);ss::traffic::update(dt,c);};
     record("passing",30,[&](float t){
         std::vector<ss::traffic::Car> c;
@@ -132,6 +178,13 @@ void scenes(){
         e("z"+std::to_string(k),[&]{ss::enter(where[k],.1f);ss::muffle("bed",1);});
         const int j=int(std::fmod(t,8)/2);
         if(j)e("k"+std::to_string(k*8+j),[&]{const At at{0,j*4.f,0};ss::play("knock_bin",&at);});});
+    const char* strikes[]={"post_hit","post_fall","post_iron","car_crash_heavy","car_crunch","car_buckle","car_tear","car_lamp","car_screen","car_debris","car_settle"};
+    Once k;
+    record("strikes",35.5f,[&](float t){
+        const int n=int(t/2.5f);
+        if(n<11)k(std::to_string(n),[&]{const At at{0,6,0};ss::play(strikes[n],&at);});
+        if(t>27.5f)k("jet",[]{ss::emit("jet","loop_jet",{0,6,0});});
+        if(t>31.5f)k("hiss",[]{ss::stop("jet",.1f);ss::emit("hiss","car_hiss",{0,6,0});});});
     record("score",40,[&](float t){
         static Once s;
         s("a",[]{ss::stems::play({"score_drive_floor","score_drive_calm","score_drive_pressed","score_drive_broken"});ss::stems::blend({1,0,0,0},1);});
@@ -252,7 +305,7 @@ void checks(){
             ss::car::update(dt,n);
             std::vector<ss::traffic::Car> c;for(int i=0;i<4;i++)c.push_back({i,{3,float(i),0},15,false});
             ss::traffic::update(dt,c,1,true);});
-        CHECK(peak(p)<=.95f && peak(p)>.5f,"everything at once: peak %.3f, no clipping",peak(p));
+        CHECK(peak(p)<=.709f && peak(p)>.5f,"everything at once: peak %.3f, three decibels of room",peak(p));
     }
     {   // stealing: far more than there is room for, and the loops keep their places
         ss::load();ss::listener({0,0,0},0);

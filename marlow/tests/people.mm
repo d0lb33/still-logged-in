@@ -2,8 +2,10 @@
 // rows, walking, face by face, from behind, far off and in a car. Pictures go
 // to the folder given. The Swift pictures beside them are made from the same
 // places (build/parity/people-*.jpg). Run from build/, after tools/shaders.sh.
+#define crash carbonCrash   // Script.h has one of its own
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
+#undef crash
 #define SOKOL_LOG_IMPL
 #define SOKOL_GFX_IMPL
 #include "sokol_log.h"

@@ -53,7 +53,8 @@ func writePlate(_ spec: [String]) throws {
     let start=max(0,texture.width.trailingZeroBitCount-top.trailingZeroBitCount)
     let hdr=spec[4]=="hdr"
     let srgb=spec[4]=="srgb"
-    let height=hdr ? texture.height >> start : top
+    // Wide pictures keep their shape, and the smaller copies they were drawn with.
+    let height=hdr || spec[4]=="wide" ? texture.height >> start : top
     var header=[UInt32(top),UInt32(height),UInt32(levels) | (srgb ? 0x8000_0000 : 0)]
     var bytes=header.withUnsafeMutableBytes { Data($0) }
     let cmd=queue.makeCommandBuffer()!

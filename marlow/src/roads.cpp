@@ -10,9 +10,8 @@
 #include "traffic.inl"
 #include "loose.inl"
 #include "places.inl"
+#include "pileup.inl"
 
-using space::V2;
-using space::V3;
 namespace {
 // The lamps are asked for by anybody, so their clock belongs to nobody.
 network::Signals clocks;
@@ -180,6 +179,26 @@ void Roads::travel(Drive& d,MapPoint to) {
     park(d,to,true);
 }
 
+// In the story nothing may end the drive. Wanting to go for nine seconds and
+// getting nowhere, or for twenty and only to and fro, wedged or behind a wreck:
+// the picture goes dark and the car stands at the kerb, the road clear.
+void Roads::stranded(Drive& d,float dt) {
+    const V2 p{d.car.x,d.car.y};
+    if(!d.own || !d.ready()){stuck={p,0};penned=stuck;return;}
+    const bool wants=d.wants();
+    if(space::gap(p,stuck.at)>3.5f)stuck={p,0};else if(wants)stuck.t+=dt;
+    if(space::gap(p,penned.at)>12)penned={p,0};else if(wants)penned.t+=dt;
+    if(!(stuck.t>9 || penned.t>20))return;
+    stuck={p,0};penned=stuck;
+    rescues++;dark=1;
+    travel(d,{p.x,p.y});
+}
+int Roads::put(const std::string& model,MapPoint at,float yaw,float speed) {
+    for(int k=0;k<traffic::kinds;k++)if(city && model==traffic::kindNames[k])
+        return city->put(traffic::Kind(k),{at.x,at.y},space::pi/2-yaw,speed);
+    return -1;
+}
+
 // MARK: each frame
 
 // What the car and the walker did to the others in their last step.
@@ -207,7 +226,11 @@ void Roads::react(Drive& d) {
 void Roads::surround(Drive& d) {
     const V2 p{d.car.x,d.car.y},at{d.camera.x,d.camera.y};
     cars.clear();sent.clear();
+    if(pileup)pileup->before(p,{d.car.vx,d.car.vy});
+    city->litter.clear();
+    if(d.metal)for(auto& l:d.metal->posts.litter)city->litter.push_back({l.at,l.along,l.half});
     city->solids(p,9+std::abs(d.car.speed)*.4f,sent,cars);
+    if(pileup)for(size_t i=0;i<sent.size();i++)if(auto* g=pileup->find(cars[i])){sent[i].soft=true;sent[i].trimmed=g->hurt();}
     things->near(p,6+std::abs(d.car.speed)*.2f,small);
     for(int i:small)sent.push_back(things->things[i].solid());
     d.movers=sent;
@@ -228,6 +251,9 @@ void Roads::update(Drive& d,float dt,float time) {
         auto& cast=figures;
         city->paceOf=[cast](int id){return cast[size_t(id)%cast.size()].pace*(1.05f+float(id*37%21)*.01f);};
     }
+    if(d.metal && !pileup)pileup=std::make_shared<Pileup>(*city,d.metal,d.ground);
+    crash::sounds.cars.clear();          // filled again when the car moves
+    if(dt>0)stranded(d,dt);
     const Walk& lens=d.lens();
     const V3 eye(lens.x,lens.y,lens.z);
     const V3 ahead(std::sin(lens.yaw)*std::cos(lens.pitch),std::cos(lens.yaw)*std::cos(lens.pitch),std::sin(lens.pitch));
@@ -282,6 +308,9 @@ void Roads::show(const Drive& d,float dt,float time) {
         c.pitch=std::asin(space::clamp(-a.along.z,-1,1));
         c.roll=std::asin(space::clamp(a.across.z/std::max(.1f,std::cos(c.pitch)),-1,1));
         c.dive=a.lean.x;c.tip=a.lean.y;c.pitch+=c.dive;c.roll+=c.tip;
+        c.wrecked=a.wrecked;
+        const auto* g=pileup?pileup->find(a.id):nullptr;
+        if(a.tumbled() || (g && (g->hurt() || g->metal.awake)))place(c,a);
         c.steer=-a.steer;c.spin=a.wheel;c.speed=a.speed;
         c.lights=a.lamps&traffic::head?1:0;c.brake=a.lamps&traffic::brake?1:0;
         const bool left=a.lamps&traffic::left,right=a.lamps&traffic::right;
@@ -315,6 +344,22 @@ void Roads::show(const Drive& d,float dt,float time) {
                          !t.moving || t.velocity.z<.4f};
         props.push_back(p);
     }
+}
+
+// Exactly as its body stands, however that is.
+void Roads::place(vehicles::Car& c,const traffic::Auto& a) {
+    const auto& b=a.body;
+    c.x=b.at.x;c.y=b.at.y;c.z=b.at.z;
+    c.yaw=std::atan2(-b.y.x,-b.y.y);
+    c.pitch=-std::asin(space::clamp(b.y.z,-1,1));
+    c.roll=std::atan2(b.x.z,b.z.z);
+    c.dive=c.tip=0;
+    c.speed=a.speed;c.wrecked=a.wrecked;
+}
+// After the cars have moved: the metal took some of them further.
+void Roads::after(const Drive&) {
+    if(!pileup)return;
+    for(auto& g:pileup->guests)if(g->up || g->hurt())for(auto& c:visible)if(c.driverId==g->id)place(c,*g->car);
 }
 
 // How somebody in a car is pressed forward, back and aside, and what they

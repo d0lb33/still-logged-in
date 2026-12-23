@@ -40,6 +40,10 @@ def stage(source, dest, apple=True):
         for f in source.iterdir():
             if not f.is_file() or f.name.startswith('.') or f.name == 'nav.bin':
                 continue
+            # The same pictures lie beside it as ASTC, which every iPhone reads.
+            if apple and f.name == 'spill.bin' and (source / 'spill.astc').is_file():
+                (dest / f.name).unlink(missing_ok=True)
+                continue
             target = dest / f.name
             total += f.stat().st_size
             copy = staging / f.name

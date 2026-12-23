@@ -57,6 +57,19 @@ for (k, n) in ["flat", "hill", "kerb", "wall"].enumerated() {
         if i % 30 == 29 { row(n, t, car, rig) }
     }
 }
+// Into the wall with bones: the car folds, the belt holds, the eye flies on.
+for v in [Float(6), 13, 24] {
+    let g = Made(3), car = Car(), rig = Rig(), metal = Crush(.halden), smash = Smash()
+    smash.cars = [metal]; car.metal = metal; car.smash = smash
+    car.put(F3(nudge, 0, 0), yaw: 1.4, on: g)
+    rig.view = .cabin; rig.reset()
+    car.launch(F3(sin(1.4), cos(1.4), 0) * v)
+    for i in 0..<240 {
+        car.controls = .init(steer: 0, throttle: 0.5, brake: 0, handbrake: 0)
+        car.step(1.0 / 60, on: g); rig.step(1.0 / 60, car, on: g)
+        if i % 3 == 2 { row("crash", Float(i) / 60, car, rig) }
+    }
+}
 // Something heavy across the road, and something light.
 do {
     let g = Made(0), car = Car(), rig = Rig()

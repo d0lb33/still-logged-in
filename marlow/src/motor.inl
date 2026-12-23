@@ -33,11 +33,16 @@ float torque(float rpm) {
 float finite(float x,float lo) {return std::isfinite(x)?clamp(x,lo,1):0;}
 }
 
-Car::Car() {
+std::vector<V2> Car::outline(const Spec& spec) {
+    std::vector<V2> rings;
     const float r=disc,w=spec.body.x/2-r,l=spec.body.y/2-r;
     const int a=int(std::ceil(2*w/.26f)),b=int(std::ceil(2*l/.32f));
     for(int i=0;i<=a;i++) {const float x=-w+2*w*i/a;rings.push_back({x,-l});rings.push_back({x,l});}
     for(int i=1;i<b;i++) {const float y=-l+2*l*i/b;rings.push_back({-w,y});rings.push_back({w,y});}
+    return rings;
+}
+Car::Car() {
+    rings=outline(spec);
     const float front=(spec.axle+spec.wheelbase-spec.middle.y)/spec.wheelbase,m=spec.mass-4*spec.hub;
     rest[0]=front*m*g/2;rest[1]=(1-front)*m*g/2;
     rubber=spec.mass*g/4/spec.tyreSpring;
@@ -45,6 +50,7 @@ Car::Car() {
 }
 
 void Car::put(V3 at,float heading,const Floor* ground) {
+    if(metal && metal->awake){metal->awake=false;folding=false;struck.told=true;fit();} // put somewhere in the middle of a crash
     Quat q=Quat::about(pi-heading,{0,0,1});
     V3 p=at;
     if(ground) {
@@ -108,6 +114,11 @@ void Car::step(float dt,const Floor& ground,std::vector<Mover>& movers) {
             if(len2(m.at.plan()-pose.at.plan())<36+len2(m.half)*4)hit(m);
         }
         if(asleep)idle();else settle(ground);
+        if(smash) {
+            if(metal)metal->stand(pose.at,pose.q,velocity,turning);
+            smash->tick(tickTime,ground);
+            if(metal && (metal->awake || folding))back();
+        }
     }
     if(ticks) {
         const float a=std::min(1.f,ticks*tickTime*14);
@@ -434,6 +445,10 @@ void Car::drive(float dt,float side) {
         const float spun=std::abs(yawRate())>std::abs(want) || yawRate()*want<0?over:0;
         help=(extra*.95f-spun*.085f)*steerHelp*smooth(4,9,speed)*(hand>.2f?.25f:1);
     }
+    // A blow that folds the car takes the wheel out of Jules's hands for a moment: nobody catches a slide in the
+    // middle of a crash, and their arms would fly across the picture.
+    if(folding || (metal && metal->awake))shaken=1.3f;else if(shaken>0)shaken=std::max(0.f,shaken-dt);
+    if(shaken>0)help*=std::max(0.f,1-shaken);
     aid+=(help-aid)*std::min(1.f,dt*22);
     goal=clamp(goal+aid,-s.steer,s.steer);
     if(hand>.2f)goal=mix(goal,std::atan(std::tan(s.steer*.8f)*thumb),.6f);
@@ -480,6 +495,12 @@ void Car::steadyHand(float dt,int contacts,V3 U,V3 F,V3& twist) {
 // Move, then get out of whatever was run into.
 void Car::settle(const Floor& ground) {
     const float dt=tickTime;
+    if(metal && metal->awake) {                   // the metal has the car: tell it what wheels, weight and wind did, and it moves by itself
+        floor(ground);
+        metal->push(velocity-metal->velocity,turning-metal->turning);
+        still=0;
+        return;
+    }
     if(tipped>.6f && velocity.z<1.2f && pose.at.z<ground.height(pose.at.plan())+1)velocity.z+=14*dt;
     pose.at+=velocity*dt;
     const V3 w=turning*dt;
@@ -537,6 +558,11 @@ void Car::walls(const Floor& ground) {
     }
     room=std::max(0.f,free-.02f);
     if(hits.empty())return;
+    if(metal && smash) {
+        float hard=0;
+        for(auto& h:hits)hard=std::max(hard,-dot(velocity+cross(turning,V3(spot(h.p),pose.at.z)-pose.at),V3(h.away,0)));
+        if(hard>crash::Smash::from){fold(hard);return;}
+    }
 
     // Out of the wall, deepest first.
     V2 moved;
@@ -582,6 +608,41 @@ void Car::walls(const Floor& ground) {
     if(blow>.35f && sinceHit>.09f) {sinceHit=0;if(onImpact)onImpact(blow,hardest.at);}
 }
 
+// Hard enough to bend it: from where it was a tick ago the metal takes over.
+void Car::fold(float hard) {
+    if(metal->awake)return;
+    wake();folding=true;room=0;
+    struck={velocity,true,0};
+    sinceHit=0;
+    if(onImpact)onImpact(hard,pose.at);
+    pose=last;
+    metal->wake(pose.at,pose.q,velocity,turning);
+}
+// The outline of the bent car, or of the new one.
+void Car::fit() {
+    rings=outline(spec);
+    trim={};
+    if(!metal)return;
+    if(metal->version)for(V2& p:rings)p+=metal->pushed(p);
+    trim=metal->shorter();
+}
+void Car::mend() {if(metal)metal->mend();folding=false;struck.told=true;fit();wake();}
+// What the metal says the car is doing now.
+void Car::back() {
+    if(metal->awake && !folding){struck={velocity,false,0};wake();}
+    struck.t+=tickTime;
+    if(!struck.told && (struck.t>.03f || !metal->awake)) {
+        struck.told=true;
+        const float k=len(metal->velocity-struck.from);
+        if(k>.35f){sinceHit=0;if(onImpact)onImpact(k*1.6f,metal->struckAt);}
+    }
+    folding=metal->awake;
+    pose={metal->place,metal->pose};
+    velocity=metal->velocity;turning=metal->turning;
+    room=0;
+    if(!metal->awake)fit();
+}
+
 // The body itself on the ground: a kerb under the sill, a bad landing, lying on the roof.
 void Car::floor(const Floor& ground) {
     const V3 U=pose.q.act({0,0,1}),h=spec.body/2;
@@ -608,9 +669,10 @@ void Car::floor(const Floor& ground) {
 float Car::hit(Mover& o) {
     const V3 foot=pose.at-pose.q.act(spec.middle);
     if(!(o.at.z<foot.z+spec.body.z && o.at.z+o.half.z*2>foot.z+.1f))return 0;
+    if(o.soft && metal && metal->awake)return 0;
     const V3 f=pose.q.act({0,-1,0});
     const V2 a1=unit(f.plan()),a0{a1.y,-a1.x},b1{std::sin(o.yaw),std::cos(o.yaw)},b0{b1.y,-b1.x};
-    const V2 ha{spec.body.x/2,spec.body.y/2},hb{o.half.x,o.half.y},ca=foot.plan(),cb=o.at.plan(),d=ca-cb;
+    const V2 ha{spec.body.x/2,(spec.body.y-trim.x-trim.y)/2},hb{o.half.x,o.half.y},ca=trim==V2{}?foot.plan():foot.plan()+a1*((trim.y-trim.x)/2),cb=o.at.plan(),d=ca-cb;
     const V3 v=velocity-o.velocity;
     // The way out that is shortest, counting that a fast one has gone deeper than it looks.
     float best=1e9f,deep=0;
@@ -623,6 +685,7 @@ float Car::hit(Mover& o) {
         const float score=in+std::max(0.f,dot(v.plan(),way))*.02f;
         if(score<best) {best=score;out=way;deep=in;}
     }
+    if(o.soft && smash && -dot(v.plan(),out)>crash::Smash::from)return 0;
     // Where: the corners of each that are inside the other, or the middle of them.
     V2 sum;
     float count=0;
@@ -635,7 +698,7 @@ float Car::hit(Mover& o) {
     }
     const V2 p=count>0?sum/count:(ca+cb)/2;
     wake();
-    const float share=o.mass/(o.mass+spec.mass),most=std::min(deep,.25f);
+    const float share=o.mass/(o.mass+spec.mass),most=std::min(deep,o.soft && (!(trim==V2{}) || o.trimmed)?.004f:.25f);
     pose.at+=V3(out,0)*(most*share);
     o.at-=V3(out,0)*(most*(1-share));
 
@@ -789,14 +852,28 @@ void Rig::inside(float dt,const Car& car,V3 place,float loose) {
     tilt.x+=(nose-tilt.x)*follow;
     tilt.y+=(lean*(steady?.2f:.55f+.45f*(1-loose))-tilt.y)*follow;
 
-    const V3 s=shake(car);
-    eye=car.world(place+V3(-look.x*.05f*loose,0,0))+r*(head.x+s.x*.5f)+f*head.y+u*(head.z+s.y*.6f);
+    const V3 s=shake(car),b=belt(dt,car)*loose;
+    eye=car.world(place+V3(-look.x*.05f*loose,0,0))+r*(head.x+b.x+s.x*.5f)+f*(head.y+b.y)+u*(head.z+b.z-std::max(b.y,0.f)*.35f+s.y*.6f);
     yaw=turnOf(std::atan2(f.x,f.y)+glance+clamp(look.x,-2.5f,2.5f));
     // Looking to the side, the car's nose going down is a lean, not a nod.
     const float c=std::cos(look.x),z=std::sin(look.x);
-    pitch=tilt.x*c-tilt.y*z+clamp(look.y,-.6f,.6f)+(loose==1?-.045f:-.03f)-head.y*.12f*loose+s.y*.35f;
-    roll=tilt.y*c+tilt.x*z+head.x*.10f+s.z*.4f;
+    pitch=tilt.x*c-tilt.y*z+clamp(look.y,-.6f,.6f)+(loose==1?-.045f:-.03f)-head.y*.12f*loose-b.y*.85f+s.y*.35f;
+    roll=tilt.y*c+tilt.x*z+head.x*.10f+b.x*.5f+s.z*.4f;
     wide+=(smooth(8,42,std::abs(car.speed))-wide)*std::min(1.f,dt*2.2f);
     fov=(tall?66:54)+5*wide;
+}
+// In a crash the belt holds the body and the head flies on. Only from a blow no brake can give; otherwise all of it is zero.
+V3 Rig::belt(float dt,const Car& car) {
+    const V3 d=known?car.velocity-before:V3{};
+    before=car.velocity;known=true;
+    if(len(d)>std::max(.35f,32*dt))
+        thrownSpeed-=V3(dot(d,car.right())*.30f,dot(d,car.forward())*.36f,dot(d,car.up())*.15f);
+    if(len2(thrown)==0 && len2(thrownSpeed)==0)return {};
+    const int n=std::max(1,int(std::ceil(dt*240)));
+    const float h=dt/n;
+    for(int i=0;i<n;i++){thrownSpeed+=(thrown*-150-thrownSpeed*13)*h;thrown+=thrownSpeed*h;}
+    thrown={clamp(thrown.x,-.14f,.14f),clamp(thrown.y,-.12f,.21f),clamp(thrown.z,-.05f,.05f)};
+    if(len(thrown)<.0004f && len(thrownSpeed)<.004f)thrown=thrownSpeed={};
+    return thrown;
 }
 }

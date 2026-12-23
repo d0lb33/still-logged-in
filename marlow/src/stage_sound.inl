@@ -597,6 +597,10 @@ struct StemSet {
 struct Machine {
     Voice voice[voices];StreamVoice stream[streams];
     CarVoice car;Passing passing;RadioSet radio;StemSet stems;
+    // dB the loudest instant of the game stays under full scale, and how far while somebody speaks, stepping back
+    // included. Voices are mixed in after this: they need the room.
+    static constexpr float roof=3,low=17;
+    float roofNow=roof;
     float quiet=0,master=0,out=0,squeeze=1,ahead[2][chunk]={};
     uint32_t seq=0;
     // Between our rate and the device's.
@@ -613,6 +617,10 @@ struct Machine {
         const float want=storyOver.load(std::memory_order_relaxed)?1:clamp(hushed.load(std::memory_order_relaxed),0.f,1.f);
         quiet=toward(quiet,want,dt*(want>quiet?2.5f:.5f));      // quick to step back for a voice, slow to come forward again
         master=toward(master,live?1:0,dt*5);
+        // A line begins at once and the game takes a fifth of a second to step back: until then the roof is what is
+        // low, afterwards a bang is as strong as ever beside it.
+        const float roofGoal=want>0?max(roof,low+40*std::log10(max(.01f,1-quiet))):roof;
+        roofNow=toward(roofNow,roofGoal,dt*(roofGoal>roofNow?250:120));
         for(int i=0;i<voices;i++)if(a.voice[i].serial!=voice[i].serial)voice[i].begin(a.voice[i]);
         car.orders(a);
         if(!live && master==0){
@@ -636,7 +644,7 @@ struct Machine {
         // A limiter that looks one block ahead, so a door slamming in a downpour never clips.
         float top=0;
         for(int k=0;k<chunk;k++)top=max(top,max(std::abs(l[k]),std::abs(r[k])));
-        const float need=min(1.f,.92f/max(top,1e-6f)),now=min(need,limit),next=min(now,squeeze+(1-squeeze)*lag(dt,.05f));
+        const float need=min(1.f,decibels(-roofNow)/max(top,1e-6f)),now=min(need,limit),next=min(now,squeeze+(1-squeeze)*lag(dt,.05f));
         limit=need;
         const float goal=master*master*(1-quiet)*(1-quiet);
         Glide g{squeeze,(next-squeeze)/chunk},v{out,(goal-out)/chunk};
@@ -1084,7 +1092,7 @@ void hit(const std::string& name,float volume,float rate){
     if(!s || s->loop || s->takes.empty())return;
     // How much of each the bodywork keeps out. What comes through the seat, or happens beside the hand, is not kept out at all.
     static const std::map<std::string,float> lids={
-        {"car_start",1.f},{"car_stop",.9f},{"car_pop",1.f},{"car_horn",.75f},{"car_splash",.6f},{"car_crash_light",.3f},{"car_crash_heavy",.2f},{"car_glass",.1f},{"car_kerb",.25f},{"car_thump",.15f},
+        {"car_start",1.f},{"car_stop",.9f},{"car_pop",1.f},{"car_horn",.75f},{"car_splash",.6f},{"car_crash_light",.3f},{"car_crash_heavy",.2f},{"car_glass",.1f},{"car_crunch",.25f},{"car_buckle",.2f},{"car_tear",.35f},{"car_lamp",.55f},{"car_screen",0.f},{"car_debris",.6f},{"car_settle",.3f},{"car_kerb",.25f},{"car_thump",.15f},
         {"car_gear",0.f},{"car_handbrake",0.f},{"car_indicator_tick",0.f},{"car_indicator_tock",0.f},{"car_wiper_out",.15f},{"car_wiper_back",.15f},{"car_door_open",0.f},{"car_door_close",.1f}};
     auto lid=lids.find(name);
     auto& a=desk->aim;

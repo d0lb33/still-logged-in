@@ -5,6 +5,8 @@
 #include <functional>
 #include <vector>
 
+namespace crash {class Crush;class Smash;}
+
 // The Halden and the eye that follows it, as in city/Car.swift and
 // city/Rig.swift of the native game. No drawing, no sound: thumbs and a floor
 // go in, and where everything is comes out. Model space has the nose toward
@@ -49,6 +51,8 @@ struct Mover {
     V3 half;
     V3 velocity;
     float spin=0,mass=1300,struck=0;
+    bool trimmed=false;                           // and has been in a crash already
+    bool soft=false;                              // a car that folds: a hard blow is not for boxes
 };
 
 class Car {
@@ -57,6 +61,10 @@ public:
     Hands controls;
     float wet=1;
     float brakeHelp=1,traction=.75f,steerHelp=.85f,stability=.6f;
+    // The metal, and what it is breaking against. Without them the car is a
+    // stiff box; with them it still is, until something hits it hard.
+    crash::Crush* metal=nullptr;
+    crash::Smash* smash=nullptr;
     std::function<void(float,V3)> onImpact;       // change of speed, m/s, and where
     std::function<void(float,int)> onKerb;
     std::function<void(float)> onLanding;
@@ -80,6 +88,8 @@ public:
     float yawRate() const {return -turning.z;}
     float road() const {return bearing;}
     int grounded() const {int n=0;for(auto& w:wheels)n+=w.touching;return n;}
+    Frame frame() const {return {axisX,axisY,axisZ,base};}
+    void mend();                                  // a whole car again
     V3 world(V3 p) const {return base+axisX*p.x+axisY*p.y+axisZ*p.z;}
     V3 shownWheel(int i) const {return shown[i];} // steer, turned, travel between ticks
     void put(V3 at,float yaw,const Floor* ground=nullptr);
@@ -99,8 +109,16 @@ private:
     float thumb=0,bearing=0,aid=0,cut=1,pedal=0,mood=0,stop=0,hand=0,pulled=0,sinceHand=9;
     float still=0,tipped=0,air=0,fall=0,sinceSafe=0,sinceHit=9,room=0;
     float rest[2]{},rubber=0;
-    std::vector<V2> rings;
+    std::vector<V2> rings;                        // the outline, as small discs
+    bool folding=false;
+    float shaken=0;
+    struct {V3 from;bool told=false;float t=0;} struck;
+    V2 trim;                                      // how much shorter it has become, in front and behind
 
+    static std::vector<V2> outline(const Spec&);
+    void fold(float hard);
+    void fit();
+    void back();
     void show(float a);
     V3 hub(int i) const {
         return {i%2==0?spec.track/2:-spec.track/2,i<2?spec.axle:spec.axle+spec.wheelbase,spec.radius};
@@ -146,6 +164,9 @@ private:
     bool turned=false,fresh=true;
     V2 sink,tilt;
     V3 head,headSpeed;
+    V3 thrown,thrownSpeed,before;
+    bool known=false;
+    V3 belt(float dt,const Car& car);
     float glance=0,time=0,jolt=0,joltAge=9,round=0,lastRise=0;
     float noise(float rate,float seed) const {
         return std::sin(time*rate+seed)*.6f+std::sin(time*rate*1.73f+seed*2.1f)*.4f;

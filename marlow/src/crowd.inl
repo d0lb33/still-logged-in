@@ -455,7 +455,7 @@ struct Crowd {
 
     Maps maps;
     std::vector<sg_shader> shaders;
-    sg_pipeline body{},hair{},bodyShade{},hairShade{},patches{};
+    sg_pipeline body{},hair{},bodyShade{},hairShade{},bodyBeam{},hairBeam{},patches{};
     sg_sampler linear{},nearest{};
     // The strongest lamp's view of whoever is nearest.
     static constexpr int darkSize=1024;
@@ -465,7 +465,7 @@ struct Crowd {
     float lampRows[4][4]{};
     std::map<int,std::pair<sg_buffer,int>> strips; // for so many points on a hair, in the order of the hairs; below 0: every second point
     bool mobile=false,ultra=true;
-    float rain=1,flip=1,beam[4]{},beamWay[4]{};
+    float rain=1,flip=1,beam[4]{},beamWay[4]{},beamLeft[4]{};
 
     const std::pair<sg_buffer,int>& strip(int points,bool coarse){
         coarse=coarse && points%2==1;
@@ -499,7 +499,7 @@ struct Crowd {
         v={};v.depth_stencil_attachment.image=darkDepth;darkZ=sg_make_view(v);
         v={};v.texture.image=darkColor;dark=sg_make_view(v);
         enum Kind {cloth,fibre,plate};
-        auto make=[&](const sg_shader_desc* desc,Kind kind,bool shade,bool blend){
+        auto make=[&](const sg_shader_desc* desc,Kind kind,bool shade,bool blend,bool beam=false){
             sg_pipeline_desc p{};
             p.shader=sg_make_shader(desc);
             shaders.push_back(p.shader);
@@ -528,6 +528,7 @@ struct Crowd {
                 b.src_factor_rgb=b.src_factor_alpha=SG_BLENDFACTOR_ONE;
                 b.dst_factor_rgb=b.dst_factor_alpha=SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
             }
+            if(beam)rays::caster(p);
             auto made=sg_make_pipeline(p);
             check(sg_query_pipeline_state(made)==SG_RESOURCESTATE_VALID,"Street people pipeline failed");
             return made;
@@ -537,6 +538,8 @@ struct Crowd {
         hair=make(pedestrian_hair_shader_desc(backend),fibre,false,false);
         bodyShade=make(pedestrian_shade_shader_desc(backend),cloth,true,false);
         hairShade=make(pedestrian_hair_shade_shader_desc(backend),fibre,true,false);
+        bodyBeam=make(people_beam_shader_desc(backend),cloth,true,false,true);
+        hairBeam=make(people_hair_beam_shader_desc(backend),fibre,true,false,true);
         patches=make(crowd_patch_shader_desc(backend),plate,false,true);
         sg_buffer_desc b{};
         b.size=most*sizeof(Corner);b.usage.write_transient=true;
@@ -563,7 +566,7 @@ struct Crowd {
             for(auto& q:one.lamps)q.z=-10000;
             for(auto& l:roads.lamps){
                 float far=(Vec{l.x,l.y,l.z}-at).squared();
-                if(far>=near[3])continue;
+                if(far>=near[3] || dark::off(l.x,l.y,l.z))continue;
                 int i=3;
                 while(i && far<near[i-1]){one.lamps[i]=one.lamps[i-1];near[i]=near[i-1];i--;}
                 one.lamps[i]=l;near[i]=far;
@@ -652,9 +655,11 @@ struct Crowd {
         if(visible.empty() && !starred)return;
         if(!maps.view.id)maps.load("actor_crowd_maps.bin",roads.crowdLayers,512);
         // The player's own headlamps.
-        const auto& c=d.car;
-        const float sx=std::sin(c.yaw),sy=std::cos(c.yaw);
-        put(beam,{c.x+2.21f*sx,c.y+2.21f*sy,c.z+.66f+2.21f*c.pitch},!d.cold && (d.driving || std::hypot(d.camera.x-c.x,d.camera.y-c.y)<32)?1.f:0.f);put(beamWay,{sx,sy,c.pitch},0);
+        beam[3]=0;
+        if(view.beams){
+            put(beam,vec(view.beams->at),view.lights);put(beamWay,vec(view.beams->way),0);
+            beamLeft[0]=view.beams->left;beamLeft[1]=view.beams->right;
+        }
         cast();
         for(auto& v:visible)if(v.seat<0 && v.dist<60 && v.dist>.4f)shadows(v);
         if(starred)shadows(star);
@@ -697,7 +702,7 @@ struct Crowd {
                 bind.samplers[SMP_weave]=linear;bind.samplers[SMP_nearest]=nearest;
                 if(reflections)reflections(bind);
                 else{
-                    bind.views[VIEW_localField]=bind.views[VIEW_localPairs]=blank;
+                    bind.views[VIEW_localField]=blank;
                     bind.views[VIEW_localPanoramas]=maps.view;bind.samplers[SMP_localSampler]=linear;
                 }
                 light->weather[2]=float(own!=nullptr);
@@ -747,7 +752,10 @@ struct Crowd {
             if(found==strips.end())continue;
             sg_bindings bind{};
             bind.vertex_buffers[0]=l.hairs;bind.index_buffer=found->second.first;
-            if(light){bind.views[VIEW_hairShade]=dark;bind.samplers[SMP_hairNearest]=nearest;}
+            if(light){
+                bind.views[VIEW_hairShade]=dark;bind.samplers[SMP_hairNearest]=nearest;
+                if(reflections)reflections(bind);
+            }
             sg_apply_bindings(bind);
             sg_apply_uniforms(UB_walking,sg_range{&u,sizeof u});
             sg_apply_uniforms(UB_lock_of_hair,sg_range{&h,sizeof h});
@@ -789,6 +797,26 @@ struct Crowd {
         locks(u,v,.12f,true,nullptr);
         sg_end_pass();
     }
+    // Everybody the headlamps fall on, into their picture. Hair as in the lamp's.
+    void block(const vehicles::Lamplight& light){
+        headlamp_view_t view{};
+        std::copy_n(light.at,4,view.lampAt);std::copy_n(light.way,4,view.lampWay);
+        const auto wear=[&](sg_pipeline next){
+            sg_apply_pipeline(next);
+            sg_apply_uniforms(UB_headlamp_view,sg_range{&view,sizeof view});
+        };
+        for(const auto& v:visible){
+            if(v.dist>=25 || !vehicles::inLamplight(light,v.p.x,v.p.y,v.p.z+1,1.1f,45))continue;
+            walking_t u{};
+            figure(u,v);
+            wear(bodyBeam);
+            if(v.seat>=0)pieces(u,v,v.model->seats[v.seat].body,true,1,-1,nullptr);
+            else pieces(u,v,v.model->cloth,false,1,-1,nullptr);
+            pieces(u,v,v.model->stiff,true,1,v.seat>=0?1:-1,nullptr);
+            wear(hairBeam);
+            locks(u,v,.12f,true,nullptr);
+        }
+    }
     ReflectionBinder reflections=nullptr;
     sg_view blank{};
 
@@ -816,7 +844,7 @@ struct Crowd {
                 std::copy_n(lampRows[0],4,l.lampX);std::copy_n(lampRows[1],4,l.lampY);
                 std::copy_n(lampRows[2],4,l.lampZ);std::copy_n(lampRows[3],4,l.lampMeta);
             }
-            std::copy_n(beam,4,l.beam);std::copy_n(beamWay,4,l.beamWay);
+            std::copy_n(beam,4,l.beam);std::copy_n(beamWay,4,l.beamWay);std::copy_n(beamLeft,4,l.beamLeft);
             sg_apply_pipeline(body);
             if(riding){
                 pieces(u,v,v.model->seats[v.seat].body,true,far<2.6f && !light?0:far<11?1:2,-1,&l);
@@ -851,7 +879,7 @@ struct Crowd {
         if(!body.id)return;
         sg_destroy_view(dark);sg_destroy_view(darkTarget);sg_destroy_view(darkZ);
         sg_destroy_image(darkColor);sg_destroy_image(darkDepth);sg_destroy_buffer(flat);
-        for(auto p:{body,hair,bodyShade,hairShade,patches})sg_destroy_pipeline(p);
+        for(auto p:{body,hair,bodyShade,hairShade,bodyBeam,hairBeam,patches})sg_destroy_pipeline(p);
         for(auto sh:shaders)sg_destroy_shader(sh);
         shaders.clear();body={};
         sg_destroy_sampler(linear);sg_destroy_sampler(nearest);

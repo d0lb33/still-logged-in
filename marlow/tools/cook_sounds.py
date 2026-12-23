@@ -10,7 +10,7 @@ from pathlib import Path
 import array, json, os, re, struct, subprocess, sys, tempfile, wave
 
 ROOT = Path(__file__).resolve().parents[1]
-SIBLING = ROOT.parents[1]/'Still Logged In/game3d'
+SIBLING = ROOT / 'build/input/game3d'
 GAME = Path(os.environ.get('STORY_ROOT', SIBLING if SIBLING.exists() else ROOT.parent/'game3d'))
 SOURCES = ROOT.parent/'game3d'
 OUT = ROOT/'build/content'

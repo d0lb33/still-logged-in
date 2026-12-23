@@ -1,8 +1,10 @@
 // Two five-second clips from the shipping game cameras. No alternate shaders,
 // scripted particle sources or camera paths. Replay walking, gas and look input
 // at a fixed cadence so GPU readback time cannot change the simulation.
+#define crash carbonCrash   // Script.h has one of its own
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
+#undef crash
 #define SOKOL_LOG_IMPL
 #define SOKOL_GFX_IMPL
 #include "sokol_log.h"

@@ -160,6 +160,7 @@ void start(Mode mode,bool resume,Drive& d,Roads& roads){
     script.menu=false;
     d.window=d.lamp=0;d.cold=false;
     d.ownEyes(mode==Mode::story); // told through Jules's own eyes, never over a shoulder
+    d.renew();                    // a whole car, and every post where it stood
     ambience::hold(false);
     if(prefs::calm())prefs::values[PrefSteady]=1;
     if(mode==Mode::story){

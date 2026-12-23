@@ -3,6 +3,7 @@
 #include "vehicles.hpp"
 #include "loose.hpp"
 #include "places.hpp"
+#include "pileup.hpp"
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -20,6 +21,7 @@ class Roads {
 public:
     void load();
     void update(Drive& drive, float dt, float time);
+    void after(const Drive& drive); // once the car has moved too: where a crash took the others
     static int light(int node, int branch, float time);
     std::vector<vehicles::Car> visible;
     std::vector<Road> streets;
@@ -66,7 +68,14 @@ public:
     std::string remember(const Drive&) const;
     void park(Drive&,MapPoint near,bool seated);
     void travel(Drive&,MapPoint to);
-    void recover(Drive& d) {travel(d,{d.car.x,d.car.y});}
+    void recover(Drive& d) {d.mend();travel(d,{d.car.x,d.car.y});} // whole again, at the kerb
+    int rescues=0;       // how often a story had to be helped on: see stranded()
+    float dark=0;        // 1 when that happened, for whoever draws the picture; he sets it back
+    // For test runs of crashes.
+    void clear(MapPoint round,float within) {if(city)city->clear({round.x,round.y},within);}
+    int put(const std::string& model,MapPoint at,float yaw,float speed=0); // its number, or -1
+    const Pileup* others() const {return pileup.get();}
+    const traffic::City* streetLife() const {return city.get();}
 private:
     struct Figure {float pace,mouth,ahead;};
     // How whoever sits in a car is thrown about, and where they look.
@@ -79,6 +88,7 @@ private:
     std::shared_ptr<Plan> plan;
     std::shared_ptr<places::Streets> known;
     std::shared_ptr<traffic::City> city;
+    std::shared_ptr<Pileup> pileup;      // after the traffic, whose cars it bends
     std::shared_ptr<loose::Things> things;
     std::vector<Figure> figures;
     std::unordered_map<int,Sitting> seats;
@@ -88,6 +98,9 @@ private:
     bool fresh=true;
     float wait=5;
     space::V2 last;
+    struct {space::V2 at;float t=0;} stuck,penned;
+    void stranded(Drive&,float dt);
+    static void place(vehicles::Car&,const traffic::Auto&);
     void react(Drive&);
     void surround(Drive&);
     void show(const Drive&,float dt,float time);

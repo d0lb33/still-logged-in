@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 root = Path(__file__).resolve().parents[1]
-city = Path(sys.argv[1]) if len(sys.argv) > 1 else root.parents[1] / "Still Logged In/game3d/packs/city"
+city = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "build/input/game3d/packs/city"
 out = root / "build/content"
 out.mkdir(exist_ok=True, parents=True)
 plan = json.loads((city / "city.json").read_text())

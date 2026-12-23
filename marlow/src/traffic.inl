@@ -143,19 +143,17 @@ void City::solids(V2 p,float r,std::vector<Solid>& out,std::vector<int>& ids) co
     }
 }
 Solid City::solid(const Auto& a) const {
-    const bool loose=a.state==State::sliding;
     Solid s;
-    s.at=V3(a.at,a.z);s.yaw=a.yaw();s.half={a.make.width/2,a.make.length/2,a.make.height/2};
-    s.velocity=V3(loose?a.velocity:a.ahead()*a.speed,0);
-    s.spin=loose?-a.spin:-a.speed*std::sin(a.steer)/a.make.base;s.mass=a.make.mass;
+    s.at=V3(a.at+a.ahead()*((a.cut.y-a.cut.x)/2),a.z);s.yaw=a.yaw();s.half={a.make.width/2,(a.make.length-a.cut.x-a.cut.y)/2,a.make.height/2};
+    s.velocity=V3(a.going(),0);s.spin=-a.turning();s.mass=a.make.mass;
     return s;
 }
 // Give a car back after the player's has run into it. blow: N s it took.
 void City::pushed(int id,const Solid& s,float blow) {
     Auto* a=const_cast<Auto*>(find(id));
-    if(!(blow>0) || !a)return;
+    if(!(blow>0) || !a || a->state==State::folding)return;
     const float hard=blow/a->make.mass;
-    a->at=s.at.plan();a->heading=pi/2-s.yaw;
+    a->heading=pi/2-s.yaw;a->at=s.at.plan()-a->ahead()*((a->cut.y-a->cut.x)/2);
     a->front=a->at+a->ahead()*a->make.front;
     a->settled=false;
     if(hard<.2f && a->state!=State::sliding) { // a nudge
@@ -187,6 +185,44 @@ V2 City::blow(Solid& a,Solid& b,const Touch& t) {
 void City::knock(Auto& a,V2 v,float spin) {
     a.state=State::sliding;a.velocity=v;a.spin=clamp(spin,-5,5);a.settled=false;
     a.shift={};a.claims.clear();a.tries=0;a.dwell=0;
+}
+
+// MARK: folding
+
+void City::carry(Auto& a,const Frame& m,V3 v,float spin) {
+    if(a.state!=State::folding){knock(a,v.plan(),spin);a.state=State::folding;a.wrecked=a.wrecked || a.lies;}
+    const V2 f=-m.y.plan();
+    a.at=m.at.plan();a.z=m.at.z;
+    if(len(f)>.1f)a.heading=std::atan2(f.y,f.x);
+    a.front=a.at+a.ahead()*a.make.front;
+    a.velocity=v.plan();a.spin=clamp(spin,-5,5);a.speed=dot(a.velocity,a.ahead());a.pull=0;
+    a.across=m.x;a.along=m.y;a.up=m.z;a.body=m;a.settled=false;
+}
+void City::release(Auto& a,V2 cut,bool wrecked,float hard) {
+    a.cut=cut;a.wrecked=a.wrecked || wrecked;a.blow=std::max(a.blow,hard);a.state=State::sliding;
+    if(a.body.z.z<.75f) {
+        a.lies=a.wrecked=true;a.state=State::dead;a.speed=0;a.velocity={};a.rest=INFINITY;
+        return;
+    }
+    const Frame was=a.body;
+    level(a,0,true);
+    const Frame m(a.across,a.along,a.up,{});
+    a.over=Frame(m.own(was.x),m.own(was.y),m.own(was.z),{}).turn().unit();
+}
+void City::clear(V2 p,float d) {
+    autos.erase(std::remove_if(autos.begin(),autos.end(),[&](auto& a){return gap(a->at,p)<d;}),autos.end());
+}
+int City::put(Kind kind,V2 p,float heading,float speed) {
+    const auto& choice=paints(kind);
+    auto made=std::make_unique<Auto>(number,kind,light(choice[size_t(number)%choice.size()].rgb),uint64_t(number+77));
+    Auto& a=*made;
+    number++;
+    a.at=p;a.heading=heading;a.front=p+a.ahead()*a.make.front;a.z=ground->height(p);
+    a.state=speed==0?State::dead:State::sliding;a.rest=1e9f;a.velocity=a.ahead()*speed;a.speed=speed;
+    level(a,0,true);
+    a.body={a.across,a.along,a.up,V3(a.at,a.z)};
+    autos.push_back(std::move(made));
+    return a.id;
 }
 
 // Cars and people about, as if they had always been there.
@@ -237,6 +273,7 @@ void City::tick(float dt) {
         case State::sliding:slide(a,dt);break;
         case State::hurt:recover(a,dt);break;
         case State::shuffling:shuffle(a,dt);break;
+        case State::folding:break;
         case State::dead: // another go, now and then
             a.speed=0;a.rest-=dt;if(a.rest<0){a.state=State::hurt;a.tries=6;}
             break;
@@ -260,6 +297,7 @@ void City::gather() {
         boxes.push_back({at,u,h,v,playerCar});
         if(len2(v)>4)boxes.push_back({at+v*.6f,u,h,v,playerSoon});
     }
+    for(auto& q:litter)boxes.push_back({q.at,q.along,q.half,{},thing});
     if(hasFoot)boxes.push_back({foot,{1,0},{.55f,.55f},{},onFoot});
     for(auto& w:walkers)if(w.crossing)boxes.push_back({w.at.plan(),{1,0},{.4f,.4f},{},person});
     if(hasFoot)for(size_t i=0;i<roads.zebras.size();i++) { // the player at a zebra counts like anybody
@@ -746,7 +784,7 @@ void City::crash(float dt) {
     const size_t n=autos.size();
     for(size_t i=0;i<n;i++)for(size_t j=i+1;j<n;j++) { // things at rest that were pushed into each other ease apart
         Auto &a=*autos[i],&b=*autos[j];
-        if((a.state==State::driving && b.state==State::driving) || a.state==State::sliding || b.state==State::sliding || !(len2(a.at-b.at)<150))continue;
+        if((a.state==State::driving && b.state==State::driving) || a.loose() || b.loose() || !(len2(a.at-b.at)<150))continue;
         Touch t;
         if(!touch(solid(a),solid(b),t) || !(t.depth>.002f))continue;
         const float one=a.state!=State::driving && b.state!=State::driving?.5f:1;
@@ -757,16 +795,17 @@ void City::crash(float dt) {
     for(int round=0;round<4;round++) {
         for(size_t i=0;i<n;i++)for(size_t j=i+1;j<n;j++) {
             Auto &a=*autos[i],&b=*autos[j];
-            if((a.state!=State::sliding && b.state!=State::sliding) || !(len2(a.at-b.at)<150))continue;
+            if((a.state!=State::sliding && b.state!=State::sliding) || a.state==State::folding || b.state==State::folding || !(len2(a.at-b.at)<150))continue;
             Solid x=solid(a),y=solid(b);
             Touch t;
             if(!touch(x,y,t))continue;
+            if(metal && metal(a.id) && metal(b.id) && -dot((x.velocity-y.velocity).plan(),t.normal)>1.7f)continue; // Smash.from: that is for the metal
             const float share=y.mass/(x.mass+y.mass);
             const V2 out=t.normal*(t.depth*1.02f);
             x.at+=V3(out*share,0);y.at-=V3(out*(1-share),0);
             const float hard=len(blow(x,y,t));
             auto give=[&](Auto& c,const Solid& s) {
-                c.at=s.at.plan();c.front=c.at+c.ahead()*c.make.front;c.settled=false;
+                c.at=s.at.plan()-c.ahead()*((c.cut.y-c.cut.x)/2);c.front=c.at+c.ahead()*c.make.front;c.settled=false;
                 if(hard/c.make.mass>.15f || c.state==State::sliding){knock(c,s.velocity.plan(),-s.spin);c.knock=std::max(c.knock,hard/c.make.mass);}
             };
             give(a,x);give(b,y);
@@ -784,6 +823,7 @@ void City::crash(float dt) {
 }
 void City::recover(Auto& a,float dt) {
     a.speed=0;a.pull=0;
+    if(a.wrecked){a.state=State::dead;a.rest=INFINITY;return;}
     a.rest-=dt;
     if(!(a.rest<=0))return;
     a.rest=1.5f;
@@ -880,20 +920,33 @@ void City::show(Auto& a,float dt) {
         if(on && a.state!=State::sliding)l|=left|right;
     }
     a.lamps=uint8_t(l);
+    if(a.lies){a.body.at.x=a.at.x;a.body.at.y=a.at.y;}
+    if(a.state==State::folding || a.lies)return;
     // The body on its springs: nose down on the brakes, out in the bends.
     const float push=a.state==State::driving?a.pull:a.state==State::sliding?-3*clamp(a.speed,-1,1):0,out=a.speed*a.speed*std::sin(a.steer)/m.base;
     const V2 to=V2{clamp(push*.0065f,-.05f,.03f),clamp(out*.011f,-.07f,.07f)}*(m.length>6?.7f:1);
     const float k=m.length>6?45:80;
     a.leaning+=((to-a.lean)*k-a.leaning*(std::sqrt(k)*.7f))*dt;
     a.lean+=a.leaning*dt;
-    if(a.settled)return;
+    if(a.settled && len2(a.leaning)<1e-7f)return;
+    if(!a.settled)level(a,dt,false);
+    // Pitch about x and roll about y, near the ground.
+    const Quat bend=Quat::about(-a.lean.x,{1,0,0})*Quat::about(-a.lean.y,{0,1,0});
+    const Frame stands(a.across,a.along,a.up,V3(a.at,a.z));
+    a.body=stands*bend;
+    a.body.at=stands.point(V3(0,0,.3f)-bend.act({0,0,.3f}));
+    if(std::abs(a.over.w)<.99999f){a.body=a.body*a.over;a.over=slerp(a.over,{},std::min(1.f,dt*7));a.settled=false;}
+}
+// Its wheels on the ground, the way it points.
+void City::level(Auto& a,float dt,bool now) {
+    const Make& m=a.make;
     const V2 u=a.ahead(),n=leftOf(u);
     const float hf=ground->height(a.at+u*m.front),hb=ground->height(a.at+u*(m.front-m.base));
     const float hl=ground->height(a.at+n*(m.width/2-.15f)),hr=ground->height(a.at-n*(m.width/2-.15f));
     const float rise=(hf-hb)/m.base,tilt=clamp((hl-hr)/(m.width-.3f),-.2f,.2f);
     float z=hb+rise*(m.base-m.front);
     if(a.state!=State::driving)z=std::max(z,(hl+hr)/2);
-    a.z=a.z==0 && a.odo==0?z:a.z+(z-a.z)*std::min(1.f,dt*18); // a kerb is climbed, not jumped
+    if(!now)a.z=a.z==0 && a.odo==0?z:a.z+(z-a.z)*std::min(1.f,dt*18); // a kerb is climbed, not jumped
     const V3 f=unit(V3(u,rise)),s=unit(V3(n,tilt));
     a.up=unit(cross(f,s));a.across=cross(a.up,f);a.along=-f;  // nose toward -Y, so +X is the car's left
     a.settled=a.speed==0 && a.state!=State::sliding && std::abs(z-a.z)<.001f;

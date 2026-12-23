@@ -1,7 +1,9 @@
 // Drive on the production physics clock and sample the production renderer
 // intermittently. This exercises asynchronous tile streaming with no teleports.
+#define crash carbonCrash   // Script.h has one of its own
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
+#undef crash
 #include <mach/mach.h>
 #include <sys/resource.h>
 #define SOKOL_LOG_IMPL

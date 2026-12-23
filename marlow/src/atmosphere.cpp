@@ -1,5 +1,6 @@
 #include "atmosphere.hpp"
 #include "assets.hpp"
+#include "crash.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -175,4 +176,53 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
             }
         }
     }
+    burst(p,now);
+}
+void Atmosphere::burst(const Walk& eye,float now){
+    clouds.clear();
+    const auto& scene=crash::scene;
+    if(scene.steam.empty() && scene.jets.empty())return;
+    auto ease=[](float a,float b,float x){x=std::clamp((x-a)/(b-a),0.f,1.f);return x*x*(3-2*x);};
+    auto die=[](int n){return hash(unsigned(n));};
+    auto far2=[&](space::V3 a){return sq(a.x-eye.x)+sq(a.y-eye.y)+sq(a.z-eye.z);};
+    for(int i=0;i<int(scene.steam.size());i++){
+        const auto& e=scene.steam[i];
+        if(far2(e.at)>=40*40)continue;
+        for(int j=0;j<44;j++){  // hot: it climbs fast, then the wind has it
+            float x=now/2.6f+(j+.7f*die(i*53+j))/44,k=fract(x),t=k*2.6f;
+            float s=die(i*23+j*31+int(x)*17),z=die(i*7+j*41+int(x)*5);
+            float px=e.at.x+(s-.5f)*(.55f+.30f*t)+gust[2]*t*t*.13f,py=e.at.y+(z-.5f)*(.30f+.30f*t)+gust[3]*t*t*.13f;
+            float pz=e.at.z+.85f*(1-std::exp(-1.3f*t))+.16f*t;
+            clouds.push_back({{px,py,pz,k},{0,0,0,.42f*e.hard*(.5f+.5f*z)*ease(0,.10f,k)*std::pow(1-k,1.5f)},{.07f+.50f*k,pz-9,s,1}});
+        }
+    }
+    for(int i=0;i<int(scene.jets.size());i++){
+        const auto& e=scene.jets[i];
+        if(far2(e.at)>=70*70)continue;
+        for(int j=0;j<190;j++){
+            float x=now/2+(j+.8f*die(i*59+j))/190,k=fract(x),t=k*2;
+            int n=i*29+j*37+int(x)*19;
+            float s=die(n),z=die(n+7),a=6.283f*die(n+13);
+            // It comes in gulps: some throw high and thick, some hardly come up.
+            // And the higher it is, the more the wind has of it.
+            float born=now-t,gulp=.5f+.28f*std::sin(born*7.3f+i*2)+.22f*std::sin(born*17.9f+1.3f*std::sin(born*3.1f));
+            float pull=.30f+.14f*std::sin(born*1.1f)+.12f*s,up=(6.6f+1.7f*gulp+1.3f*z*z)*std::sqrt(e.hard),wide=.12f+1.05f*s*s;
+            float gx=std::cos(a)*wide*t+gust[2]*t*t*pull,gy=std::sin(a)*wide*t+gust[3]*t*t*pull,gz=up*t-4.9f*t*t;
+            if(gz<=-.1f)continue;
+            float fall=ease(.55f,1.10f,t); // whole on its way up, rags on its way down
+            float px=e.at.x+gx,py=e.at.y+gy,pz=e.at.z+gz;
+            clouds.push_back({{px,py,pz,fall},
+                {std::cos(a)*wide+gust[2]*t*2*pull,std::sin(a)*wide+gust[3]*t*2*pull,up-9.8f*t,e.hard*(.50f-.16f*fall)*(.15f+.85f*gulp)*(.4f+.6f*z)},
+                {.055f+.07f*std::min(t,1.f)+.12f*fall,e.at.z-(t<.2f?1.f:.02f),s,4}});
+            if(j%5==0)clouds.push_back({{px,py,pz,k},{0,0,0,e.hard*.10f*ease(.3f,.8f,t)},{.25f+.3f*fall,e.at.z-.02f,s,0}});
+        }
+        for(int j=0;j<22;j++){  // and what it beats out of the road
+            float x=now/.7f+(j+die(i*43+j))/22,k=fract(x);
+            int n=i*11+j*47+int(x)*23;
+            float s=die(n),a=6.283f*die(n+5),r=.3f+1.5f*std::sqrt(s);
+            clouds.push_back({{e.at.x+std::cos(a)*r,e.at.y+std::sin(a)*r,e.at.z+.05f+.5f*k,k},
+                {0,0,0,.16f*e.hard*(1-k)*ease(0,.15f,k)},{.16f+.4f*k,e.at.z-.02f,s,0}});
+        }
+    }
+    if(clouds.size()>cloudLimit)clouds.resize(cloudLimit);
 }

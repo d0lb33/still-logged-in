@@ -1,5 +1,7 @@
 #pragma once
 #include "sokol_gfx.h"
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,7 @@ struct Car {
     float dive=0,tip=0;  // the part of pitch and roll that is the body on its springs
     bool individual=false;
     struct Tire { float steer=0, spin=0, travel=0; } tires[4];
+    bool wrecked=false;       // it does not go any more: its motor is silent
 };
 // Something loose in the street, by its number in loose::makes. Roads says
 // what is near; draw() finds it here.
@@ -43,6 +46,24 @@ void halos(const Car& car, float viewerX, float viewerY, float (&out)[2][4]);
 // they are in wet air: heads, tails, brakes and indicators.
 struct Glow {float at[3],size,color[3],halo;};
 void flares(const Car& car,float x,float y,float z,std::vector<Glow>& out);
+// The player's headlamps: from between them, which way, and what is left of
+// each. Behind a folded nose their light starts further back.
+struct Beams {float at[3],way[3],left=1,right=1;};
+Beams beams(const Car& player);
+// What the headlamps see, for what stands in their way: headlamps.glsl.
+struct Lamplight {float at[4],way[4];};     // w: 1, or -1 where a picture's first row is its lowest; _
+inline bool inLamplight(const Lamplight& l,float x,float y,float z,float radius,float reach){
+    const float dx=x-l.at[0],dy=y-l.at[1],dz=z-l.at[2],wide=std::max(.2f,std::hypot(l.way[0],l.way[1]));
+    const float along=dx*l.way[0]+dy*l.way[1]+dz*l.way[2];
+    // Forty-four degrees to each side, up and down.
+    const float across=std::abs(dx*l.way[1]-dy*l.way[0])/wide,over=std::abs(dz-along*l.way[2])/wide;
+    return along>-radius && along<reach+radius && std::max(across,over)<std::max(0.f,along)*.965689f+radius*1.40f;
+}
+// The metal of all other cars and what can be knocked over, into that picture.
+void cast(const Lamplight& light,const std::vector<Car>& others);
+// Once a frame, outside any pass and before the first one that draws cars:
+// writes the shape of every car in crash::scene whose metal has moved.
+void fold();
 void load(sg_pixel_format hdr, int samples);
 void release();
 // Call after opaque scenery. The rear-view pass omits the player to avoid mirror feedback.

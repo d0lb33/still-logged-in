@@ -7,11 +7,17 @@
 #include "rays.hpp"
 #include "glass.hpp"
 #include "pond.hpp"
+#include "dark.hpp"
+#include "felled.hpp"
+#include "governor.hpp"
 #include "assets.hpp"
 #include "street.glsl.h"
 #include <algorithm>
 #ifdef __APPLE__
 #include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#include <os/proc.h>
+#endif
 #endif
 #include <array>
 #include <cmath>
@@ -155,6 +161,8 @@ static_assert(sizeof(Part)==24);
 struct Mesh {
     sg_buffer vertices{},indices{};
     std::vector<Part> parts;
+    struct Extent {float lo[3]={1e9f,1e9f,1e9f},hi[3]={-1e9f,-1e9f,-1e9f};};
+    std::vector<Extent> extents; // parallel to parts
     void load(){
         auto data=readAsset("street.bin");
         uint32_t nv=read<uint32_t>(data,0), ni=read<uint32_t>(data,4), np=read<uint32_t>(data,8);
@@ -180,6 +188,13 @@ struct Mesh {
             parts.push_back(p);
         }
         for(unsigned i=0;i<ni;i++) require(read<uint32_t>(data,base+vsize+i*4)<nv,"Bad triangle");
+        for(const auto& p:parts){
+            auto& e=extents.emplace_back();
+            for(unsigned i=0;i<p.count;i++)for(int k=0;k<3;k++){
+                const float x=read<float>(data,base+read<uint32_t>(data,base+vsize+4*(p.start+i))*32+k*4);
+                e.lo[k]=std::min(e.lo[k],x);e.hi[k]=std::max(e.hi[k],x);
+            }
+        }
         sg_buffer_desc b{};
         b.data={data.data()+base,vsize};
         vertices=sg_make_buffer(b);
@@ -198,7 +213,7 @@ struct Mesh {
 };
 
 using ShaderFn = const sg_shader_desc* (*)(sg_backend);
-enum class Geometry { screen, mesh, particles, spray, flare, block, pavement };
+enum class Geometry { screen, mesh, particles, spray, flare, block, pavement, bare, hull }; // bare, hull: only the places, of a block and of the mesh
 enum class Depth { none, read, write };
 struct State {
     Mesh mesh;
@@ -206,7 +221,8 @@ struct State {
     Texture sky, film, ground[6], weather, wind;
     Atmosphere air;
     sg_buffer instances{},flares{};
-    Texture airLight;
+    Texture airLight,airLeft; // airLeft: without the lamps that are out
+    int airVersion=0;
     float airGrid[4]={},airSpan[4]={};
     struct Beacon { float x,y,z,r,g,b,size,every,phase,turns; };
     struct Flare { float x,y,z,hot,r,g,b,halo,dx,dy,dz,length; };
@@ -217,6 +233,26 @@ struct State {
     std::vector<Flare> burning;
     headlights_t beams{};
     storm_t storm{};
+    // Only while a street lamp is out or a hydrant broken: what each dead lamp
+    // used to light, and the programs that know of it.
+    struct Dark {
+        sg_image image{};
+        sg_view view{},target{};
+        sg_sampler compare{};
+        sg_pipeline city{},road{},walls{},look{},wipe{};
+        dark_lamps_t light{};
+        bool on=false,wet=false;
+    } dark;
+    // What stands in the way of the player's headlamps, as they see it. The picture
+    // is made when they come on, given back when they have been off for a while.
+    struct Shade {
+        sg_image image{};
+        sg_view view{},target{};
+        sg_pipeline tiles{},hero{},things{};
+        int idle=0;
+    } shade;
+    // What lies in the street. Made with the first crash.
+    struct Lying {sg_pipeline solid{},glass{},spill{},cloud{};sg_buffer marks{},clouds{};} lying;
     vehicles::Car driver{};
     float level=1; // how much of the live mirror the road shows
     float mirrorZ=0, lastRear=-1, rearX=0, rearY=0, rearYaw=0;
@@ -246,11 +282,18 @@ struct State {
         p.depth.pixel_format=depth==Depth::none ? SG_PIXELFORMAT_NONE:SG_PIXELFORMAT_DEPTH;
         p.depth.compare=depth==Depth::none ? SG_COMPAREFUNC_ALWAYS:SG_COMPAREFUNC_LESS_EQUAL;
         p.depth.write_enabled=depth==Depth::write;
+        if(fn==look_shader_desc || fn==look_clear_shader_desc){ // no colour, only how far
+            p.colors[0].pixel_format=SG_PIXELFORMAT_NONE;
+            p.depth.pixel_format=format;
+            if(fn==look_clear_shader_desc)p.depth.compare=SG_COMPAREFUNC_ALWAYS;
+        }
+        if(fn==beam_shader_desc || fn==beam_thing_shader_desc)rays::caster(p);
         if(additive){
             auto& b=p.colors[0].blend;
             b.enabled=true; b.src_factor_rgb=SG_BLENDFACTOR_ONE; b.dst_factor_rgb=fn==restore_bloom_shader_desc?SG_BLENDFACTOR_SRC_ALPHA:
                 // Panes and beads hide some of what is behind them. Light in the air has no cover.
-                fn==city_shader_desc || fn==rain_shader_desc || fn==spray_shader_desc || fn==flare_shader_desc?SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA:SG_BLENDFACTOR_ONE;
+                fn==city_shader_desc || fn==rain_shader_desc || fn==spray_shader_desc || fn==flare_shader_desc ||
+                fn==shard_shader_desc || fn==spill_shader_desc?SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA:SG_BLENDFACTOR_ONE;
         }
         if(geometry==Geometry::mesh){
             p.index_type=SG_INDEXTYPE_UINT32;
@@ -272,8 +315,12 @@ struct State {
                 p.layout.attrs[3].format=SG_VERTEXFORMAT_USHORT2N;
                 p.layout.attrs[3].offset=24;
             }
+        } else if(geometry==Geometry::bare || geometry==Geometry::hull){
+            p.index_type=SG_INDEXTYPE_UINT32;
+            p.layout.buffers[0].stride=geometry==Geometry::hull?32:28;
+            p.layout.attrs[0].format=SG_VERTEXFORMAT_FLOAT3;
         } else if(geometry==Geometry::spray || geometry==Geometry::flare){
-            static_assert(sizeof(Atmosphere::Instance)==48 && sizeof(Flare)==48);
+            static_assert(sizeof(Atmosphere::Instance)==48 && sizeof(Flare)==48 && sizeof(felled::Mark)==48 && sizeof(Atmosphere::Cloud)==48);
             p.primitive_type=SG_PRIMITIVETYPE_TRIANGLE_STRIP;
             p.layout.buffers[0].stride=48;
             p.layout.buffers[0].step_func=SG_VERTEXSTEP_PER_INSTANCE;
@@ -390,6 +437,9 @@ void setup(sg_pixel_format output,bool mobile){
     s.flare=s.pipeline(flare_shader_desc,Geometry::flare,Depth::read,s.hdr,true,s.samples);
     s.rain=s.pipeline(rain_shader_desc,Geometry::particles,Depth::read,s.hdr,true,s.samples);
     s.spray=s.pipeline(spray_shader_desc,Geometry::spray,Depth::read,s.hdr,true,s.samples);
+    s.shade.tiles=s.pipeline(beam_shader_desc,Geometry::bare,Depth::write,SG_PIXELFORMAT_NONE);
+    s.shade.hero=s.pipeline(beam_shader_desc,Geometry::hull,Depth::write,SG_PIXELFORMAT_NONE);
+    s.shade.things=s.pipeline(beam_thing_shader_desc,Geometry::bare,Depth::write,SG_PIXELFORMAT_NONE);
     sg_buffer_desc buffer{};
     buffer.size=sizeof(Atmosphere::Instance)*Atmosphere::capacity;
     buffer.usage.write_transient=true;
@@ -482,6 +532,389 @@ bool seesDoors(const vertex_frame_t& cam){
 bool underLobby(const blocks::Surface& p){
     return p.lo[0]<7.8f && p.hi[0]>-4.4f && p.lo[1]<6 && p.hi[1]>.7f && p.lo[2]<.2f && p.hi[2]>.12f;
 }
+// The light in the air, without the lamps that are out.
+sg_view airView(){return s.airLeft.view.id?s.airLeft.view:s.airLight.view;}
+bool inTheDark(const blocks::Tile& tile){
+    if(!s.dark.on || !tile.detailed)return false;
+    const auto b=blocks::box(tile.index);
+    return dark::reaches(b.x0,b.y0,b.x1,b.y1);
+}
+// Water out of the ground runs along the kerbs of this block, or something fell in it.
+bool awash(const blocks::Tile& tile){
+    if(!s.dark.wet || !tile.detailed)return false;
+    const auto b=blocks::box(tile.index);
+    for(const auto& j:s.dark.light.burst)if(j[3]>0 &&
+        std::max({b.x0-j[0],j[0]-b.x1,b.y0-j[1],j[1]-b.y1})<26)return true;
+    for(const auto& q:s.dark.light.bare)for(int i=0;i<4;i+=2)
+        if(std::max({b.x0-q[i],q[i]-b.x1,b.y0-q[i+1],q[i+1]-b.y1})<1)return true;
+    return false;
+}
+void darkness(sg_bindings& bind){
+    bind.views[VIEW_airCells]=airView();
+    bind.views[VIEW_unlit]=s.dark.view;
+    bind.samplers[SMP_unlitSampler]=s.dark.compare;
+}
+// Everything of dark lamps and burst hydrants that a picture needs before its
+// first pass. While all is whole this is a look at three empty lists.
+void dim(const Drive& d,float pavement){
+    const auto& p=rooms::active()?d.camera:d.lens();
+    dark::update(d.ground,{p.x,p.y,p.z});
+    auto& k=s.dark;
+    if(const float* air=dark::air()){
+        if(s.airVersion!=dark::version() || !s.airLeft.view.id){
+            s.airVersion=dark::version();
+            const int nx=int(s.airSpan[0]),ny=int(s.airSpan[1]),w=6*(nx+2),h=2*(ny+2);
+            std::vector<uint16_t> sheet(size_t(w)*h*4);
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                const int side=x/(nx+2)+6*(y/(ny+2));
+                const int i=std::clamp(x%(nx+2)-1,0,nx-1),j=std::clamp(y%(ny+2)-1,0,ny-1);
+                const float* c=air+((size_t(j)*nx+i)*12+side)*3;
+                auto* to=&sheet[(size_t(y)*w+x)*4];
+                for(int n=0;n<3;n++){
+                    int e=0;
+                    const float m=std::frexp(std::min(c[n],65000.f),&e);
+                    to[n]=c[n]<=0?0:e>=-13?uint16_t(((e+14)<<10)+std::lround((m*2-1)*1024)):uint16_t(std::lround(std::ldexp(c[n],24)));
+                }
+                to[3]=0x3c00;
+            }
+            s.airLeft.clear();
+            sg_image_desc img{};
+            img.width=w;img.height=h;img.pixel_format=SG_PIXELFORMAT_RGBA16F;
+            img.data={sheet.data(),sheet.size()*2};
+            s.airLeft.setup(img);
+        }
+    }else if(s.airLeft.view.id)s.airLeft.clear();
+    k.on=dark::any();k.wet=false;
+    k.light={};
+    // The two nearest holes that water comes out of.
+    const crash::Jet* jets[2]={};
+    auto away=[&](const crash::Jet& a){return space::len2(a.at-space::V3(p.x,p.y,p.z));};
+    for(const auto& j:crash::scene.jets){
+        const auto* next=&j;
+        for(auto& slot:jets){
+            if(!slot || away(*next)<away(*slot))std::swap(slot,next);
+            if(!next)break;
+        }
+    }
+    for(int i=0;i<2;i++)if(const auto* j=jets[i];j && away(*j)<120*120){
+        k.wet=true;
+        const float b[4]={j->at.x,j->at.y,j->age,j->hard};
+        std::copy_n(b,4,k.light.burst[i]);
+    }
+    // And where rain falls again that a post kept off.
+    int bare=0;
+    for(const auto& one:crash::scene.downs)if(bare<8 && space::len2(one.foot-space::V3(p.x,p.y,p.z))<45*45){
+        auto* to=k.light.bare[bare/2]+bare%2*2;
+        to[0]=one.foot.x;to[1]=one.foot.y;++bare;
+    }
+    k.wet|=bare>0;
+    for(;bare<8;bare++)k.light.bare[bare/2][bare%2*2]=1e6f;
+    if(!k.on && !k.wet)return;
+    std::copy_n(s.airGrid,3,k.light.darkGrid);k.light.darkGrid[3]=pavement;
+    std::copy_n(s.airSpan,4,k.light.darkSpan);
+    constexpr int size=256;
+    if(!k.image.id){
+        const auto f=sg_query_pixelformat(SG_PIXELFORMAT_DEPTH16);
+        sg_image_desc img{};
+        img.width=img.height=size*6;
+        img.pixel_format=f.sample && f.render && f.depth?SG_PIXELFORMAT_DEPTH16:SG_PIXELFORMAT_DEPTH;
+        img.usage.depth_stencil_attachment=true;
+        img.label="what dead lamps lit";
+        k.image=sg_make_image(img);
+        sg_view_desc v{};v.texture.image=k.image;k.view=sg_make_view(v);
+        v={};v.depth_stencil_attachment.image=k.image;k.target=sg_make_view(v);
+        require(sg_query_view_state(k.view)==SG_RESOURCESTATE_VALID && sg_query_view_state(k.target)==SG_RESOURCESTATE_VALID,"No room for the dark");
+        sg_sampler_desc q{};
+        q.min_filter=q.mag_filter=SG_FILTER_LINEAR;q.compare=SG_COMPAREFUNC_LESS_EQUAL;
+        q.wrap_u=q.wrap_v=q.wrap_w=SG_WRAP_CLAMP_TO_EDGE;
+        k.compare=sg_make_sampler(q);
+        k.city=s.pipeline(city_dark_shader_desc,Geometry::block,Depth::write,s.hdr,false,s.samples);
+        k.road=s.pipeline(road_dark_shader_desc,Geometry::pavement,Depth::write,s.hdr,false,s.samples);
+        k.walls=s.pipeline(building_dark_shader_desc,Geometry::mesh,Depth::write,s.hdr,false,s.samples);
+        k.look=s.pipeline(look_shader_desc,Geometry::bare,Depth::write,img.pixel_format);
+        k.wipe=s.pipeline(look_clear_shader_desc,Geometry::screen,Depth::write,img.pixel_format);
+        sg_pass pass{};
+        pass.attachments.depth_stencil=k.target;
+        pass.action.depth={SG_LOADACTION_CLEAR,SG_STOREACTION_STORE,1};
+        sg_begin_pass(pass);sg_end_pass();
+    }
+    auto* lamps=dark::lamps();
+    // One look round from each new one tells what it used to light.
+    bool looking=false;
+    for(int n=0;n<dark::most;n++){
+        auto& l=lamps[n];
+        if(l.gone<=0)continue;
+        const float at[4]={l.at.x,l.at.y,l.at.z,l.gone},way[4]={l.way.x,l.way.y,l.way.z,l.tall?1.f:0.f};
+        std::copy_n(at,4,k.light.darkAt[n]);std::copy_n(way,4,k.light.darkWay[n]);
+        if(!l.fresh)continue;
+        l.fresh=false;
+        if(!looking){
+            looking=true;
+            sg_pass pass{};
+            pass.attachments.depth_stencil=k.target;
+            pass.action.depth={SG_LOADACTION_LOAD,SG_STOREACTION_STORE,1};
+            sg_begin_pass(pass);
+        }
+        const auto own=felled::post(l.post);
+        for(int face=0;face<6;face++){
+            const int x=((n&1)*3+face%3)*size,y=((n>>1)*2+face/3)*size;
+            sg_apply_viewport(x,y,size,size,s.orientation>0);
+            sg_apply_scissor_rect(x,y,size,size,s.orientation>0);
+            sg_apply_pipeline(k.wipe);
+            sg_draw(0,3,1);
+            sg_apply_pipeline(k.look);
+            const int axis=face/2;
+            const float sign=face%2?-1.f:1.f;
+            look_frame_t u{{l.at.x,l.at.y,l.at.z,1e6f},{float(axis),sign,-s.orientation,s.orientation>0?0.f:1.f}};
+            for(const auto* tile:blocks::close()){
+                const auto b=blocks::box(tile->index);
+                if(std::max({b.x0-l.at.x,l.at.x-b.x1,b.y0-l.at.y,l.at.y-b.y1})>40)continue;
+                sg_bindings bind{};
+                bind.vertex_buffers[0]=tile->verts;bind.index_buffer=tile->indices;
+                sg_apply_bindings(bind);
+                uniforms(UB_look_frame,u);
+                for(size_t i=0;i<tile->parts.size();++i){
+                    const auto& part=tile->parts[i];
+                    if(part.kind()!=0)continue;
+                    float far=0;
+                    for(int a=0;a<3;a++){
+                        const float c=(&l.at.x)[a],off=c-std::clamp(c,part.lo[a],part.hi[a]);
+                        far+=off*off;
+                    }
+                    if((sign>0?part.hi[axis]-(&l.at.x)[axis]:(&l.at.x)[axis]-part.lo[axis])<.07f)continue;
+                    const float reach=part.info[3]>0?std::min(45.f,part.info[3]*.8f):45.f;
+                    if(far>reach*reach)continue;
+                    felled::spans(own,tile->index,i,part.first,part.count,[](uint32_t first,uint32_t count){sg_draw(int(first),int(count),1);});
+                    // The thin bars round the flame throw no shadow anybody could see.
+                    for(const auto& r:own)if(r.tile==uint32_t(tile->index) && r.part==i){
+                        u.lookAt[3]=l.at.z-.33f;
+                        uniforms(UB_look_frame,u);
+                        sg_draw(int(r.first),int(r.count),1);
+                        u.lookAt[3]=1e6f;
+                        uniforms(UB_look_frame,u);
+                    }
+                }
+            }
+        }
+    }
+    if(looking)sg_end_pass();
+}
+
+// What the player's headlamps see, and so where their light stops. City.swift, shadows().
+void cast(const Drive& d,const Roads& roads){
+    auto& k=s.shade;
+    if(s.driver.lights<=0){
+        // While nothing burns this costs neither time nor memory.
+        if(k.image.id && ++k.idle>240){
+            rays::headlamps({});
+            sg_destroy_view(k.view);sg_destroy_view(k.target);sg_destroy_image(k.image);
+            k.image={};k.view=k.target={};
+        }
+        return;
+    }
+    k.idle=0;
+    if(!k.image.id){
+        sg_image_desc img{};
+        img.width=img.height=1024;
+        img.pixel_format=SG_PIXELFORMAT_DEPTH;
+        img.usage.depth_stencil_attachment=true;
+        img.label="in the way of the headlamps";
+        k.image=sg_make_image(img);
+        sg_view_desc v{};v.texture.image=k.image;k.view=sg_make_view(v);
+        v={};v.depth_stencil_attachment.image=k.image;k.target=sg_make_view(v);
+        require(sg_query_view_state(k.view)==SG_RESOURCESTATE_VALID && sg_query_view_state(k.target)==SG_RESOURCESTATE_VALID,"No room for the headlamps");
+        rays::headlamps(k.view);
+    }
+    vehicles::Lamplight l{};
+    std::copy_n(s.beams.carPose,3,l.at);l.at[3]=s.orientation;
+    std::copy_n(s.beams.forwardCar,3,l.way);
+    headlamp_view_t view{};
+    std::copy_n(l.at,4,view.lampAt);std::copy_n(l.way,4,view.lampWay);
+    // As much of a box as a ball round it says.
+    const auto lit=[&](const float* lo,const float* hi,float reach){
+        float far=0;
+        for(int i=0;i<3;i++){const float off=l.at[i]-std::clamp(l.at[i],lo[i],hi[i]);far+=off*off;}
+        if(far>reach*reach)return false;
+        // Outside one of the four sides, or behind.
+        const float wide=std::max(.2f,std::hypot(l.way[0],l.way[1]));
+        const float side[3]={l.way[1]/wide,-l.way[0]/wide,0};
+        const float top[3]={-l.way[2]*l.way[0]/wide,-l.way[2]*l.way[1]/wide,wide};
+        for(int plane=0;plane<5;plane++){
+            float most=0;
+            for(int i=0;i<3;i++){
+                const float n=l.way[i]*(plane==4?1.f:.965689f)+(plane==4?0.f:(plane&1?1.f:-1.f)*(plane<2?side:top)[i]);
+                most+=n*((n>0?hi[i]:lo[i])-l.at[i]);
+            }
+            if(most<0)return false;
+        }
+        return true;
+    };
+    sg_pass pass{};
+    pass.attachments.depth_stencil=k.target;
+    pass.action.depth={SG_LOADACTION_CLEAR,SG_STOREACTION_STORE,1};
+    pass.label="headlamps";
+    sg_begin_pass(pass);
+    sg_apply_pipeline(k.tiles);
+    uniforms(UB_headlamp_view,view);
+    blocks::look(d.car.x,d.car.y,l.at[0],l.at[1]);
+    for(const auto* tile:blocks::visible()){
+        bool bound=false;
+        for(size_t i=0;i<tile->parts.size();++i){
+            const auto& part=tile->parts[i];
+            if((part.kind()!=0 && part.kind()!=1) || !tile->inSight(i))continue;
+            if(!lit(part.lo,part.hi,part.info[3]>0?std::min(90.f,part.info[3]*.7f):90.f))continue;
+            if(!bound){
+                bound=true;
+                sg_bindings bind{};
+                bind.vertex_buffers[0]=tile->verts;bind.index_buffer=tile->indices;
+                sg_apply_bindings(bind);
+            }
+            felled::spans(felled::gone,tile->detailed?tile->index:-1,i,part.first,part.count,[](uint32_t first,uint32_t count){sg_draw(int(first),int(count),1);});
+        }
+    }
+    // The Marlow's own front.
+    bool worn=false;
+    for(size_t i=0;i<s.mesh.parts.size();i++){
+        const auto& part=s.mesh.parts[i];
+        if(!std::strcmp(part.name,"pane") || !std::strcmp(part.name,"ground") || !lit(s.mesh.extents[i].lo,s.mesh.extents[i].hi,90))continue;
+        if(!worn){worn=true;sg_apply_pipeline(k.hero);uniforms(UB_headlamp_view,view);sg_apply_bindings(s.mesh.binding());}
+        sg_draw(int(part.start),int(part.count),1);
+    }
+    worn=false;
+    for(const auto& t:felled::things()){
+        if(!vehicles::inLamplight(l,t.middle.x,t.middle.y,t.middle.z,t.radius,60))continue;
+        if(!worn){worn=true;sg_apply_pipeline(k.things);uniforms(UB_headlamp_view,view);}
+        thing_pose_t pose{};
+        std::copy_n(t.pose[0],4,pose.rowX);std::copy_n(t.pose[1],4,pose.rowY);std::copy_n(t.pose[2],4,pose.rowZ);
+        sg_bindings bind{};
+        bind.vertex_buffers[0]=t.verts;bind.index_buffer=t.indices;
+        sg_apply_bindings(bind);
+        uniforms(UB_thing_pose,pose);
+        for(size_t i=0;i<t.count;i++)if(t.paints[t.pieces[i].paint].tint[3]!=5)sg_draw(int(t.pieces[i].first),int(t.pieces[i].count),1);
+    }
+    vehicles::cast(l,roads.visible);
+    characters::cast(l);
+    sg_end_pass();
+}
+
+// Posts out of their blocks, their stumps, bits of cars.
+void drawThings(const vertex_frame_t& cam,bool glass){
+    if(felled::things().empty())return;
+    const float sign=cam.camUp[3];
+    bool worn=false;
+    for(const auto& t:felled::things()){
+        blocks::Surface box{};
+        for(int a=0;a<3;a++){
+            box.lo[a]=(&t.middle.x)[a]-t.radius;
+            box.hi[a]=(&t.middle.x)[a]+t.radius;
+        }
+        if(!inView(cam,box))continue;
+        thing_material_t u{};
+        std::copy_n(cam.eyeTime,4,u.thingEye);
+        if(sign<0)u.thingEye[2]=2*s.mirrorZ-u.thingEye[2];
+        u.flags[2]=sign;u.flags[3]=s.mirrorZ;
+        float near[3];
+        rays::nearest(t.home.x,t.home.y,t.home.z,near);
+        std::copy_n(near,3,u.around2);u.around2[3]=t.lamp;
+        std::copy_n(s.airGrid,3,u.thingGrid);u.thingGrid[3]=s.storm.impacts[2];
+        std::copy_n(s.airSpan,4,u.thingSpan);
+        const Lamp* close[4]={};
+        auto far=[&](const Lamp& l){return space::len2(space::V3(l.x,l.y,l.z)-t.home);};
+        for(const auto& l:s.lamps){
+            if(dark::off(l.x,l.y,l.z))continue;
+            const Lamp* next=&l;
+            for(auto& slot:close){
+                if(!slot || far(*next)<far(*slot))std::swap(slot,next);
+                if(!next)break;
+            }
+        }
+        for(int i=0;i<4;i++){
+            if(close[i])std::memcpy(u.bulbs[i],close[i],16);
+            else u.bulbs[i][2]=1e5f;
+        }
+        thing_pose_t pose{};
+        std::copy_n(t.pose[0],4,pose.rowX);std::copy_n(t.pose[1],4,pose.rowY);std::copy_n(t.pose[2],4,pose.rowZ);
+        sg_bindings bind{};
+        bind.vertex_buffers[0]=t.verts;bind.index_buffer=t.indices;
+        rays::bind(bind,vehicles::panoramas());
+        bind.views[VIEW_airCells]=airView();
+        bind.samplers[SMP_linearSampler]=s.clamp;
+        bind.samplers[SMP_repeatSampler]=s.tiled;
+        for(size_t i=0;i<t.count;i++){
+            const auto& piece=t.pieces[i];
+            const auto& paint=t.paints[piece.paint];
+            if((paint.tint[3]==5)!=glass)continue;
+            const auto color=felled::texture(paint.color),shape=felled::texture(paint.shape);
+            if(!worn){
+                worn=true;
+                sg_apply_pipeline(glass?s.lying.glass:s.lying.solid);
+                uniforms(UB_vertex_frame,cam);
+                if(!glass)uniforms(UB_headlights,s.beams);
+            }
+            if(!glass){
+                bind.views[VIEW_albedo]=color.id?color:s.sky.view;
+                bind.views[VIEW_normals]=shape.id?shape:s.sky.view;
+            }
+            sg_apply_bindings(bind);
+            uniforms(UB_thing_pose,pose);
+            std::copy_n(paint.tint,4,u.tint);
+            std::copy_n(paint.rough,4,u.roughness);
+            std::copy_n(paint.more,4,u.more);
+            u.flags[0]=color.id?1.f:0.f;u.flags[1]=shape.id?1.f:0.f;
+            uniforms(UB_thing_material,u);
+            sg_draw(int(piece.first),int(piece.count),1);
+        }
+    }
+}
+constexpr size_t markLimit=128;
+void drawSpill(const vertex_frame_t& cam){
+    const auto n=std::min(felled::marks().size(),markLimit);
+    if(!n)return;
+    sg_apply_pipeline(s.lying.spill);
+    sg_bindings bind{};
+    bind.vertex_buffers[0]=s.lying.marks;
+    bind.views[VIEW_pictures]=felled::spill();
+    bind.views[VIEW_airCells]=airView();
+    rays::bind(bind,vehicles::panoramas());
+    bind.samplers[SMP_linearSampler]=s.clamp;
+    bind.samplers[SMP_repeatSampler]=s.tiled;
+    sg_apply_bindings(bind);
+    uniforms(UB_vertex_frame,cam);
+    uniforms(UB_headlights,s.beams);
+    spill_light_t u{};
+    std::copy_n(cam.eyeTime,4,u.spillEye);
+    std::copy_n(s.airGrid,3,u.spillGrid);u.spillGrid[3]=s.storm.impacts[2];
+    std::copy_n(s.airSpan,4,u.spillSpan);
+    uniforms(UB_spill_light,u);
+    sg_draw(0,4,int(n));
+}
+// What fell and what flies, before the first pass.
+void gather(const Drive& d){
+    const auto& p=rooms::active()?d.camera:d.lens();
+    felled::update(d.ground,{p.x,p.y,p.z});
+    auto& l=s.lying;
+    if(felled::things().empty() && felled::marks().empty() && s.air.clouds.empty())return;
+    if(!l.solid.id){
+        l.solid=s.pipeline(thing_shader_desc,Geometry::block,Depth::write,s.hdr,false,s.samples);
+        l.glass=s.pipeline(shard_shader_desc,Geometry::block,Depth::read,s.hdr,true,s.samples);
+        l.spill=s.pipeline(spill_shader_desc,Geometry::spray,Depth::read,s.hdr,true,s.samples);
+        l.cloud=s.pipeline(cloud_shader_desc,Geometry::spray,Depth::read,s.hdr,true,s.samples);
+        sg_buffer_desc buffer{};
+        buffer.usage.write_transient=true;
+        buffer.size=sizeof(felled::Mark)*markLimit;
+        l.marks=sg_make_buffer(buffer);
+        buffer.size=sizeof(Atmosphere::Cloud)*Atmosphere::cloudLimit;
+        l.clouds=sg_make_buffer(buffer);
+    }
+    auto send=[](sg_buffer to,const void* from,size_t bytes){
+        if(!bytes)return;
+        sg_write_buffer_desc write{};
+        write.src.data={from,bytes};write.dst.buffer=to;
+        sg_write_buffer_transient(write);
+    };
+    send(l.marks,felled::marks().data(),std::min(felled::marks().size(),markLimit)*sizeof(felled::Mark));
+    send(l.clouds,s.air.clouds.data(),s.air.clouds.size()*sizeof(Atmosphere::Cloud));
+}
 void drawTiles(const vertex_frame_t& cam,bool glass){
     const float sign=cam.camUp[3];
     sg_pipeline now{};
@@ -491,6 +924,7 @@ void drawTiles(const vertex_frame_t& cam,bool glass){
         sg_apply_pipeline(now);
         uniforms(UB_vertex_frame,cam);
         uniforms(UB_headlights,s.beams);
+        if(now.id==s.dark.city.id)uniforms(UB_dark_lamps,s.dark.light);
     };
     for(const auto* tile:blocks::visible()){
         if(glass && !tile->detailed)continue;
@@ -501,13 +935,15 @@ void drawTiles(const vertex_frame_t& cam,bool glass){
         rays::bind(bind,vehicles::panoramas());
         bind.samplers[SMP_linearSampler]=s.clamp;
         bind.samplers[SMP_repeatSampler]=s.tiled;
+        const bool unlit=!glass && inTheDark(*tile);
+        if(unlit)darkness(bind);
         for(size_t i=0;i<tile->parts.size();++i){
             const auto& part=tile->parts[i];
             if(!tile->inSight(i))continue;
             if(part.kind()==2 || (part.kind()==5)!=glass)continue;
             if(!inView(cam,part))continue;
             // The mirror clips at its plane and leaves out what faces away.
-            wear(glass?s.glass:sign<0 || part.kind()==1 || underLobby(part)?s.cityCut:s.city);
+            wear(glass?s.glass:unlit?s.dark.city:sign<0 || part.kind()==1 || underLobby(part)?s.cityCut:s.city);
             bind.views[VIEW_albedo]=part.color ? blocks::material(part.color):tile->light;
             bind.views[VIEW_normals]=part.shape ? blocks::material(part.shape):tile->light;
             bind.views[VIEW_way]=tile->way;
@@ -522,7 +958,7 @@ void drawTiles(const vertex_frame_t& cam,bool glass){
             u.flags[2]=sign;u.flags[3]=s.mirrorZ;
             u.capture[0]=rays::first(tile->index);
             uniforms(UB_block_material,u);
-            sg_draw(int(part.first),int(part.count),1);
+            felled::spans(felled::gone,tile->detailed?tile->index:-1,i,part.first,part.count,[](uint32_t first,uint32_t count){sg_draw(int(first),int(count),1);});
         }
     }
 }
@@ -559,7 +995,9 @@ void kindle(const Drive& d,const Roads& roads,float time){
         }
     }
     auto from=[&](float x,float y){return (p.x-x)*(p.x-x)+(p.y-y)*(p.y-y);};
+    const auto& blind=crash::scene.blindSignals;
     for(const auto& sig:roads.signals){
+        if(!blind.empty() && std::count(blind.begin(),blind.end(),int(&sig-roads.signals.data())))continue;
         float d2=from(sig.x,sig.y);
         if(d2>170*170)continue;
         float facing=((p.x-sig.x)*sig.fx+(p.y-sig.y)*sig.fy)/std::max(.1f,std::sqrt(d2));
@@ -580,10 +1018,11 @@ void kindle(const Drive& d,const Roads& roads,float time){
     for(const auto& c:roads.visible)lampsOf(c);
     if(!(d.driving && d.view==1))lampsOf(s.driver);
     for(const auto& l:s.lamps){
-        if(from(l.x,l.y)>420*420)continue;
+        if(from(l.x,l.y)>420*420 || dark::off(l.x,l.y,l.z))continue;
         bool tall=l.tall>.5f;
         add(&l.x,.05f,tall?1.3f:1.f,tall?.65f:.36f,tall?.221f:.085f,tall?1.7f:1.15f);
     }
+    for(const auto& k:crash::scene.sparks)add(&k.at.x,k.size,k.color.x,k.color.y,k.color.z,.35f);
     if(list.empty())return;
     sg_write_buffer_desc write{};
     write.src.data={list.data(),list.size()*sizeof(State::Flare)};
@@ -611,19 +1050,23 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     if(rooms::active() && p.y>0)blocks::look(-2.4f,-.5f,2.4f,-.5f);
     else if(d.driving && !rear)blocks::look(p.x,p.y,d.car.x,d.car.y);
     else blocks::look(p.x,p.y,p.x,p.y);
+    bool dimmed=false;
     auto drawPart=[&](const Part& part,sg_view sheet,float type,float power){
         auto bind=s.mesh.binding();
         bind.views[VIEW_sheet]=sheet;
         rays::bind(bind,vehicles::panoramas());
         bind.samplers[SMP_linearSampler]=s.clamp;
+        if(dimmed)darkness(bind);
         sg_apply_bindings(bind);
         uniforms(UB_material,material_t{{p.x,p.y,(p.z-s.mirrorZ)*sign+s.mirrorZ,time},{type,power,sign,s.mirrorZ}});
         sg_draw(int(part.start),int(part.count),1);
     };
     if(theatre){
-    sg_apply_pipeline(s.solids);
+    dimmed=s.dark.on && dark::reaches(-34,-12,35,21);
+    sg_apply_pipeline(dimmed?s.dark.walls:s.solids);
     uniforms(UB_headlights,s.beams);
     uniforms(UB_vertex_frame,cam);
+    if(dimmed)uniforms(UB_dark_lamps,s.dark.light);
     for(size_t i=0;i<s.mesh.parts.size();++i){
         const auto& part=s.mesh.parts[i];
         if(s.plates[i].view.id) drawPart(part,s.plates[i].view,0,0);
@@ -631,8 +1074,10 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         if(!std::strcmp(part.name,"name")) drawPart(part,s.sky.view,1,9);
         if(!std::strcmp(part.name,"bulb")) drawPart(part,s.sky.view,2,0);
     }
+    dimmed=false;
     }
     drawTiles(cam,false);
+    drawThings(cam,false);
     if(!mirrored) {
         sg_apply_pipeline(s.sea);
         auto b=s.mesh.binding();
@@ -658,21 +1103,25 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         b.views[VIEW_pond]=pond::view();
         b.views[VIEW_terrain]=s.weather.view;
         rays::bind(b,vehicles::panoramas());
-        bool cut=true;
-        const auto pave=[&](bool holes){
-            cut=holes;
-            sg_apply_pipeline(cut?s.pavingCut:s.paving);
+        sg_pipeline now{};
+        const auto pave=[&](sg_pipeline next){
+            if(now.id==next.id)return;
+            now=next;
+            sg_apply_pipeline(now);
             uniforms(UB_vertex_frame,cam);
             uniforms(UB_headlights,s.beams);
+            if(now.id==s.dark.road.id)uniforms(UB_dark_lamps,s.dark.light);
         };
-        pave(false);
         for(const auto* tile:blocks::visible()) if(tile->detailed){
             b.vertex_buffers[0]=tile->verts;b.index_buffer=tile->indices;
             b.views[VIEW_sheet]=tile->light;
             b.views[VIEW_way]=tile->way;
             frame.calm[1]=rays::first(tile->index);
+            const bool hurt=inTheDark(*tile) || awash(*tile);
+            if(hurt)darkness(b);
+            else{b.views[VIEW_airCells]={};b.views[VIEW_unlit]={};b.samplers[SMP_unlitSampler]={};}
             for(size_t i=0;i<tile->parts.size();++i)if(const auto& part=tile->parts[i];part.kind()==2 && tile->inSight(i) && inView(cam,part)){
-                if(cut!=underLobby(part))pave(!cut);
+                pave(hurt?s.dark.road:underLobby(part)?s.pavingCut:s.paving);
                 frame.pavement[0]=part.info[1];
                 bool setts=part.info[1]==3;
                 int stone=part.info[1]==4 ? 4:2;
@@ -698,7 +1147,9 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     uniforms(UB_sky_camera,c);
     sg_draw(0,3,1);
     if(!mirrored) {
+        drawSpill(cam);
         drawTiles(cam,true);
+        drawThings(cam,true);
         sg_apply_pipeline(s.panes);
         uniforms(UB_headlights,s.beams);
         uniforms(UB_vertex_frame,cam);
@@ -726,7 +1177,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         rain.views[VIEW_steamNoise]=s.wind.view;
         rain.views[VIEW_sheets]=s.wind.view;
         rain.views[VIEW_reflectedLight]=s.pastReflection.color.view;
-        rain.views[VIEW_airSheet]=s.airLight.view;
+        rain.views[VIEW_airSheet]=airView();
         rain.views[VIEW_impactWater]=s.ground[1].view;
         rain.samplers[SMP_rainSample]=s.smooth;
         rain.samplers[SMP_airRepeat]=s.tiled;
@@ -747,6 +1198,21 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
             uniforms(UB_vertex_frame,cam);
             sg_draw(0,4,int(s.air.instances.size()));
         }
+        if(!s.air.clouds.empty()){
+            sg_apply_pipeline(s.lying.cloud);
+            sg_bindings cloud{};
+            cloud.vertex_buffers[0]=s.lying.clouds;
+            cloud.views[VIEW_rainMap]=s.weather.view;
+            cloud.views[VIEW_steamNoise]=s.wind.view;
+            cloud.views[VIEW_airSheet]=airView();
+            cloud.samplers[SMP_rainSample]=s.smooth;
+            cloud.samplers[SMP_cloudRepeat]=s.tiled;
+            sg_apply_bindings(cloud);
+            uniforms(UB_storm,s.storm);
+            uniforms(UB_vertex_frame,cam);
+            uniforms(UB_cloud_clock,cloud_clock_t{{time,0,0,0}});
+            sg_draw(0,4,int(s.air.clouds.size()));
+        }
     }
     sg_end_pass();
 }
@@ -756,14 +1222,26 @@ void configure(sg_desc& desc){
     desc.buffer_pool_size=768;
     desc.image_pool_size=1152;
     desc.view_pool_size=1536;
-    desc.shader_pool_size=96;
-    desc.pipeline_pool_size=128;
+    desc.shader_pool_size=112;
+    desc.pipeline_pool_size=144;
     desc.uniform_buffer_size=12*1024*1024;
 }
 void setUltra(bool enabled){s.ultra=enabled;}
 bool isUltra(){return s.ultra;}
 void load(sg_pixel_format outputFormat, bool mobile) { setup(outputFormat,mobile); }
 
+// How many of the other cars may be bent at one time, by the memory there is.
+// Engine/Means.swift: a bent one costs about 4.5 MB.
+static int wrecksHeld(){
+#if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+    const auto left=os_proc_available_memory();
+    static const auto first=left;
+    if(left<350000000u+12000000u)return 0;
+    return first>4200000000u?4:first>2500000000u?2:1;
+#else
+    return s.mobile?2:4;
+#endif
+}
 static void renderScene(const Drive& d,const Roads& roads,int width,int height,float time,bool wait){
     const auto& p=rooms::active()?d.camera:d.lens();
     const auto& car=d.car;
@@ -772,6 +1250,7 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     // On a phone the governor says when faces must go lighter, as in the native app.
     bool faces=s.mobile && performance::governor.mode>=0 ? !performance::governor.lighter:s.ultra;
     characters::quality(faces,s.scene.h);
+    crash::wrecks=std::min(s.mobile && performance::governor.mode>=0?performance::governor.effort().wrecks:4,wrecksHeld());
     float pavement=d.ground.rise(p.x,p.y);
     float approach=std::clamp((p.y+4.f)/2.5f,0.f,1.f)*std::clamp((7.f-std::abs(p.x))/3.f,0.f,1.f);
     if(rooms::active())approach=1;
@@ -781,8 +1260,9 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     // road shows what the nearest captures saw.
     s.level=rooms::active()?1.f:std::clamp(5.5f-p.z,0.f,1.f)*std::clamp((252-p.y)*.1f,0.f,1.f);
     auto mainView=camera(p,time,s.scene,false);
+    const auto left=vehicles::beams(s.driver);
     characters::update(d,roads,time,{mainView.camRight,mainView.camFront,mainView.camUp,
-                                    s.mirrorZ,s.driver.dome,s.driver.door,rooms::active()});
+                                    s.mirrorZ,s.driver.dome,s.driver.door,rooms::active(),&left,s.driver.lights});
     const float aspect=float(s.scene.w)/s.scene.h;
     if(rooms::active())rooms::prepare(p,time,aspect);
     // Keep nearby blocks resident and complete pending uploads even when
@@ -805,8 +1285,9 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
         sg_end_pass();
     }else{
     float sx=std::sin(car.yaw),sy=std::cos(car.yaw);
-    s.beams={{car.x+2.21f*sx,car.y+2.21f*sy,car.z+.66f+2.21f*car.pitch,s.driver.lights},
-             {sx,sy,car.pitch,s.ultra?1.f:0.f}};
+    s.beams={{left.at[0],left.at[1],left.at[2],s.driver.lights},
+             {left.way[0],left.way[1],left.way[2],s.ultra?1.f:0.f},{left.left,left.right,0,0}};
+    dim(d,pavement);
     auto& u=s.storm;
     u={};
     u.car[0]=car.x; u.car[1]=car.y; u.car[2]=car.z; u.car[3]=std::abs(car.speed);
@@ -817,8 +1298,9 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     u.impacts[2]=pavement;
     std::copy_n(s.airGrid,4,u.airGrid);
     std::copy_n(s.airSpan,4,u.airSpan);
-    u.axle[0]=sx;u.axle[1]=sy;u.axle[2]=s.orientation;u.axle[3]=s.driver.lights;
+    u.axle[0]=sx;u.axle[1]=sy;u.axle[2]=s.orientation;u.axle[3]=s.driver.lights*(left.left+left.right)*.5f;
     auto lamps=s.lamps;
+    if(s.dark.on)lamps.erase(std::remove_if(lamps.begin(),lamps.end(),[](const auto& l){return dark::off(l.x,l.y,l.z);}),lamps.end());
     auto closer=[&](const auto& a,const auto& b){
         auto dist=[&](const auto& v){return (v.x-p.x)*(v.x-p.x)+(v.y-p.y)*(v.y-p.y);};
         return dist(a)<dist(b);
@@ -866,8 +1348,11 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
         write.dst.buffer=s.instances;
         sg_write_buffer_transient(write);
     }
+    gather(d);
     float rain=s.air.rainAt(car.x+sx*.85f,car.y+sy*.85f);
     glass::update(d,s.driver,time,rain,s.air.gust[2],s.air.gust[3]);
+    vehicles::fold();
+    cast(d,roads);
     pond::update(d,roads,time,s.ground[1].view,s.weather.view,s.lastX,s.lastY,s.lastStep);
     s.waves.begin();
     sg_apply_pipeline(s.ripple);
@@ -980,6 +1465,14 @@ void release() {
     s.scene.clear(); s.reflection.clear(); s.waves.clear();
     s.rear.clear();s.smaller.clear();s.softReflection.clear();s.pastReflection.clear();s.wind.clear();s.airLight.clear();
     sg_destroy_buffer(s.instances);sg_destroy_buffer(s.flares);
+    s.airLeft.clear();
+    if(s.lying.solid.id){sg_destroy_buffer(s.lying.marks);sg_destroy_buffer(s.lying.clouds);}
+    if(s.dark.image.id){
+        sg_destroy_view(s.dark.view);sg_destroy_view(s.dark.target);sg_destroy_image(s.dark.image);
+        sg_destroy_sampler(s.dark.compare);
+    }
+    if(s.shade.image.id){sg_destroy_view(s.shade.view);sg_destroy_view(s.shade.target);sg_destroy_image(s.shade.image);}
+    felled::release();dark::release();
     for(auto& g:s.glow)g.clear();
     for(auto& t:s.plates)t.clear();
     for(auto& t:s.ground)t.clear();

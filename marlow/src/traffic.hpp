@@ -51,7 +51,9 @@ struct Make {
 extern const Make makes[kinds];
 
 enum Lamp:uint8_t {head=1,brake=2,left=4,right=8,reverse=16,sign=32};
-enum class State:uint8_t {driving,sliding,hurt,shuffling,dead};
+// sliding: knocked; hurt: stopped with the hazards on; shuffling: turning itself
+// round; dead: stays; folding: its metal has it.
+enum class State:uint8_t {driving,sliding,hurt,shuffling,dead,folding};
 
 struct Auto {
     int id;
@@ -69,6 +71,17 @@ struct Auto {
     float yaw() const {return space::pi/2-heading;}
     V2 half() const {return {make.width/2,make.length/2};}
     V2 ahead() const {return {std::cos(heading),std::sin(heading)};}
+    // How it moves over the ground, and turns, anticlockwise.
+    bool loose() const {return state==State::sliding || state==State::folding;}
+    V2 going() const {return loose()?velocity:ahead()*speed;}
+    float turning() const {return loose()?spin:speed*std::sin(steer)/make.base;}
+    // What a crash did to it.
+    V2 cut;                              // how much shorter it is, in front and behind
+    bool wrecked=false;                  // it does not go any more
+    bool lies=false;
+    Quat over;                           // how a crash left it standing: that settles
+    Frame body;                          // on its springs, or as the metal has it
+    bool tumbled() const {return state==State::folding || lies || !(std::abs(over.w)>=.99999f);}
     bool dwelling() const {return dwell>0;}
 
     struct Hold {int way;float start;};
@@ -106,6 +119,18 @@ public:
     std::function<float(int)> paceOf;
     Autos autos;
     std::vector<Walker> walkers;
+    // Told by whoever has the metal of a car: is there any, for this one?
+    std::function<bool(int)> metal;
+    // What the traffic must not drive over, besides cars: a lamp post across the road.
+    struct Litter {V2 at,along,half;};
+    std::vector<Litter> litter;
+    // The metal has the car: this is where it is now.
+    void carry(Auto&,const Frame& m,V3 v,float spin);
+    // It has come to rest inside: a stiff car again, shorter, and perhaps one that will not go. hard: m/s it was struck.
+    void release(Auto&,V2 cut,bool wrecked,float hard);
+    // An empty street, and a car put somewhere, for a test run: standing for good, or on its way and out of hand.
+    void clear(V2 round,float within);
+    int put(Kind,V2 at,float heading,float speed=0);
     struct Stop {std::string name;V2 at,facing;int road,way=0;float s=0;int link=-1;float linkS=0;};
     std::vector<Stop> stops;
     Lanes roads;
@@ -120,7 +145,7 @@ public:
     void settle(float t,V3 eye,V3 look,const Solid* car,const V2* foot);
     void step(float dt,float t,V3 eye,V3 look,const Solid* car,const V2* foot);
 private:
-    static constexpr int playerCar=-2,playerSoon=-3,onFoot=-4,person=-5,nobody=-1000000;
+    static constexpr int playerCar=-2,playerSoon=-3,onFoot=-4,person=-5,thing=-6,nobody=-1000000;
     struct Box {V2 at,u,h,v;int tag;};
     struct Post {int way;float s;};
     struct Stroll {int link;float s,many;};
@@ -169,6 +194,7 @@ private:
     void recover(Auto&,float dt);
     void shuffle(Auto&,float dt);
     void show(Auto&,float dt);
+    void level(Auto&,float dt,bool now);
     bool hidden(V2 p,V2 u) const {return !seen(p) && !seen(p+u*5) && !seen(p-u*5);}
     void enter(float least);
     void leave();

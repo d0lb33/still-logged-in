@@ -11,10 +11,13 @@
 namespace narration {
 namespace {
 using namespace story;
+// How a clip is kept: 16-bit samples, IMA blocks, or eight bits a sample under a scale for every 126 of them.
+enum Form { plain, ima, scaled };
 struct Sound {
     std::string name;
-    const unsigned char* pcm;
-    int count, hz;
+    const unsigned char* data;
+    int count, hz, wide=1;
+    Form form=plain;
 };
 std::vector<unsigned char> bank, reel;
 std::vector<Sound> clips;
@@ -26,18 +29,16 @@ int sample(const unsigned char* p){
 }
 // One independently seekable IMA block. Only the audio thread touches the decoder.
 struct Decoder {
-    int block=-1;
+    const unsigned char* block=nullptr;
     int16_t frames[2041]{};
-    float get(int at){
-        const int id=at/2041;
-        if(block!=id){
+    float get(const unsigned char* p,int at){
+        if(block!=p){
             static constexpr int steps[]={7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,
               88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,
               963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,
               6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767};
             static constexpr int jumps[]={-1,-1,-1,-1,2,4,6,8};
-            block=id;
-            auto p=reel.data()+id*1024;
+            block=p;
             int level=sample(p), index=std::min(88,int(p[2]));
             frames[0]=int16_t(level);
             for(int i=0;i<2040;++i){
@@ -48,12 +49,12 @@ struct Decoder {
                 frames[i+1]=int16_t(level);
             }
         }
-        return frames[at%2041]/32768.f;
+        return frames[at]/32768.f;
     }
 };
 // Adjacent samples can cross an IMA boundary in either direction. Keeping both
 // blocks avoids decoding 2,041 samples again for each tap at a boundary.
-Decoder blocks[2];
+using Blocks=Decoder[2];
 constexpr int radius=10, phases=256;
 float kernels[2][phases][radius*2];
 void initKernels(){
@@ -70,21 +71,23 @@ void initKernels(){
         for(float& k:row)k/=float(sum);
     }
 }
-float sourceFrame(const Sound& s,int i){
-    if(s.pcm)return sample(s.pcm+i*2)/32768.f;
-    return blocks[(i/2041)&1].get(i);
+float sourceFrame(const Sound& s,int i,int side,Blocks& blocks){
+    if(s.form==plain)return sample(s.data+(i*s.wide+side)*2)/32768.f;
+    if(s.form==ima)return blocks[(i/2041)&1].get(s.data+size_t(i/2041*s.wide+side)*1024,i%2041);
+    auto p=s.data+size_t(i/126*s.wide+side)*128;
+    return float(static_cast<signed char>(p[2+i%126]))*float(p[0]|p[1]<<8)*(1/(254*32768.f));
 }
-float resample(const Sound& s,double at,int rate){
+float resample(const Sound& s,double at,int rate,int side,Blocks& blocks){
     int i=int(at);
-    if(rate==s.hz && at==i)return sourceFrame(s,i);
+    if(rate==s.hz && at==i)return sourceFrame(s,i,side,blocks);
     int p=int((at-i)*phases+.5);
     if(p==phases){p=0;i++;}
-    if(!p && rate>=s.hz)return sourceFrame(s,std::min(i,s.count-1));
+    if(!p && rate>=s.hz)return sourceFrame(s,std::min(i,s.count-1),side,blocks);
     const auto& row=kernels[rate<s.hz][p];
     float value=0;
     for(int j=0;j<2*radius;j++){
         int k=std::clamp(i+j-radius+1,0,s.count-1);
-        value+=row[j]*sourceFrame(s,k);
+        value+=row[j]*sourceFrame(s,k,side,blocks);
     }
     return value;
 }
@@ -94,26 +97,44 @@ struct Clip {
     float gain=0, goal=0, pan=0, fade=0;
     bool loop=false;
     float back=0;           // how far the world steps back while it plays
-    float next(double dt,int rate){
+    bool on() const {return src && goal>0;}
+    void leave(float seconds){fade=gain/seconds;goal=0;loop=false;}
+    float next(double dt,int rate,Blocks* blocks,float* other=nullptr){
         if(!src)return 0;
         gain+=std::clamp(goal-gain,-fade*float(dt),fade*float(dt));
         if(gain==0 && !loop && goal==0){src=nullptr;return 0;}
-        float s=resample(*src,at,rate);
+        float s=resample(*src,at,rate,0,blocks[0]);
+        if(other)*other=(src->wide>1?resample(*src,at,rate,1,blocks[1]):s)*gain;
         at+=src->hz*dt;
         if(at>=end){if(loop)at-=end;else src=nullptr;}
         return s*gain;
     }
 };
-constexpr int voice=0,line=1,ring=2,tape=3,bed=4,fx=5,music=15,total=31;
+// Somebody's voice and the room around it, twice: a line which is broken off can fade while the next one begins,
+// and the room of one that is done may ring out.
+constexpr int voices=0,airs=2,line=4,ring=5,tape=6,bed=7,fx=8,music=18,total=34;
+constexpr int clear=-1,quieten=-2;
 std::array<Clip,total> channels{};
+Blocks blocks[total][2];
 int nextFx=0;
-struct Job { int slot=0;Clip clip; };
+struct Speaker { uint32_t serial=0;float pan=0,volume=1; } speakers[2];
+int speaker=0;
+struct Job { int slot=0;Clip clip,air;uint32_t serial=0; };
 // Single producer (game), single consumer (device). No locks, copies of asset data
 // or string lookups on the real-time audio callback.
 std::array<Job,256> queue;
 std::atomic<unsigned> head{0},tail{0};
-std::atomic<float> rain{1},pan{0},loud{1};
-float wet=1,duck=1,listenerPan=0,listenerVolume=1;
+std::atomic<float> rain{1};
+// Where the one who speaks is, and how loud: serial of the line, pan and volume in one piece, so that the end of
+// one line is never heard from the place of the next.
+std::atomic<uint64_t> turned{0};
+uint32_t said=0;
+void turn(float pan,float volume){
+    turned=uint64_t(said)<<32|uint64_t(uint16_t(int16_t(std::lround(std::clamp(pan,-1.f,1.f)*32767))))<<16|
+        uint64_t(std::lround(std::clamp(volume,0.f,1.f)*32768));
+}
+std::atomic<bool> still{false};
+float wet=1,duck=1;
 int lastBed=0;
 const Host* world=nullptr;
 std::atomic<bool> hosted{false}, talking{false};
@@ -123,20 +144,20 @@ void sides(float pan,float& l,float& r){
     const float a=(std::clamp(pan,-1.f,1.f)+1)*.78539816f;
     l=pan>=1?0:std::cos(a);r=pan<=-1?0:std::sin(a);
 }
-void enqueue(int slot,Clip clip={}){
+void enqueue(int slot,Clip clip={},Clip air={}){
     unsigned i=head.load(std::memory_order_relaxed);
     if(i-tail.load(std::memory_order_acquire)>=queue.size())return;
-    queue[i%queue.size()]={slot,clip};
+    queue[i%queue.size()]={slot,clip,air,said};
     head.store(i+1,std::memory_order_release);
 }
-Clip make(const std::string& id,float gain,float side=0,double from=0,double to=0){
+Clip make(const std::string& id,float gain,float side=0,double from=0,double to=0,bool must=true){
     for(auto& c:clips)if(c.name==id){
         int hz=c.hz;
         double end=to>0?std::min(double(c.count),to*hz):c.count;
         if(from<0 || !std::isfinite(from) || from*hz>=end)return {};
         return {&c,from*hz,end,gain,gain,side,500,false};
     }
-    if(!id.empty())std::fprintf(stderr,"Missing Voicemail sound %s\n",id.c_str());
+    if(must && !id.empty())std::fprintf(stderr,"Missing Voicemail sound %s\n",id.c_str());
     return {};
 }
 }
@@ -144,35 +165,40 @@ void load(){
     bank=readAsset("episode.pcm");
     reel=readAsset("episode.ima");
     initKernels();
-    const bool modern=bank.size()>=12 && !std::memcmp(bank.data(),"MRV2",4);
-    const int tapeHz=modern?int(word(bank.data()+8)):16000;
-    if(bank.size()<4 || (modern && tapeHz!=32000) || reel.size()%1024 ||
+    if(bank.size()<12 || std::memcmp(bank.data(),"MRV3",4))throw std::runtime_error("Old voice bank. Refresh episode assets.");
+    const int tapeHz=int(word(bank.data()+8));
+    if(tapeHz!=32000 || reel.size()%1024 ||
        reel.size()/1024*2041<size_t(7091*tapeHz) || reel.size()/1024*2041>=size_t(7092*tapeHz))
         throw std::runtime_error("Invalid or mismatched recording. Refresh episode assets.");
-    auto p=bank.data()+(modern?12:4), end=bank.data()+bank.size();
-    const int header=modern?56:52;
-    for(unsigned i=0;i<word(bank.data()+(modern?4:0));i++){
-        if(end-p<header || p[47] || !word(p+48) || word(p+48)>unsigned((end-p-header)/2))throw std::runtime_error("Invalid voice bank");
-        const int hz=modern?int(word(p+52)):22050;
-        if(hz!=48000 && hz!=44100 && hz!=22050)throw std::runtime_error("Invalid sample rate");
-        clips.push_back({reinterpret_cast<char*>(p),p+header,int(word(p+48)),hz});
-        p+=header+word(p+48)*2;
+    auto p=bank.data()+12, end=bank.data()+bank.size();
+    constexpr int header=64;
+    for(unsigned i=0;i<word(bank.data()+4);i++){
+        if(end-p<header || p[47])throw std::runtime_error("Invalid voice bank");
+        const uint32_t count=word(p+48),hz=word(p+52),wide=word(p+56),form=word(p+60);
+        if(!count || count>48000u*7200 || wide<1 || wide>2 || form>scaled)throw std::runtime_error("Invalid voice bank");
+        if(hz!=48000 && hz!=44100 && hz!=24000 && hz!=22050)throw std::runtime_error("Invalid sample rate");
+        const size_t size=size_t(wide)*(form==plain?count*size_t(2):form==ima?(count+size_t(2040))/2041*1024:(count+size_t(125))/126*128);
+        if(size>size_t(end-p-header))throw std::runtime_error("Invalid voice bank");
+        clips.push_back({reinterpret_cast<char*>(p),p+header,int(count),int(hz),int(wide),Form(form)});
+        p+=header+size;
     }
     if(p!=end)throw std::runtime_error("Trailing voice bank data");
-    clips.push_back({"recording",nullptr,int(reel.size()/1024*2041),tapeHz});
+    clips.push_back({"recording",reel.data(),int(reel.size()/1024*2041),tapeHz,1,ima});
     reset();
 }
 void release(){
-    channels={};head=0;tail=0;for(auto& block:blocks)block.block=-1;
+    channels={};head=0;tail=0;still=false;
+    for(auto& clip:blocks)for(auto& side:clip)for(auto& block:side)block.block=nullptr;
     clips.clear();bank={};reel={};
 }
 void host(const Host* h){world=h;hosted=h!=nullptr;}
 float hush(){return stepBack.load(std::memory_order_relaxed);}
 bool speaking(){return talking.load(std::memory_order_relaxed);}
-void reset(){if(world)world->reset();enqueue(-1);lastBed=0;rain=1;pan=0;loud=1;}
+void hold(bool on){still=on;}
+void reset(){if(world)world->reset();enqueue(clear);lastBed=0;rain=1;turn(0,1);}
 void stage(int room,float window,float side,float gain){
     rain=room==3?.025f:room==2?.065f:room==1?.12f:.55f+.45f*window;
-    pan=std::clamp(side,-1.f,1.f);loud=std::clamp(gain,0.f,2.f);
+    turn(side,gain);
     if(world){world->stage(room);return;}
     if(room!=lastBed){
         Clip bg;
@@ -200,13 +226,22 @@ void send(const Event& e){
         }
         return;
     }
-    case Kind::voice:case Kind::line:case Kind::ring:case Kind::effect:case Kind::tape:{
-        int slot=e.kind==Kind::voice?voice:e.kind==Kind::line?line:e.kind==Kind::ring?ring:e.kind==Kind::tape?tape:fx+(nextFx++%(music-fx));
+    case Kind::voice:{
+        // Broken off, or somebody speaking. The room answers from all round, and stays where it is when the head turns.
+        if(e.name.empty()){enqueue(quieten);return;}
+        Clip c=make(e.name,1,e.pan,e.start,e.end),air=make(e.name+"_air",1,0,0,0,false);
+        // Slice.say: less for Jules, who is in the same head as the listener.
+        c.back=e.name.compare(0,2,"j.")==0?.47f:.57f;
+        ++said;turn(e.pan,e.gain);
+        enqueue(voices,c,air);
+        return;
+    }
+    case Kind::line:case Kind::ring:case Kind::effect:case Kind::tape:{
+        int slot=e.kind==Kind::line?line:e.kind==Kind::ring?ring:e.kind==Kind::tape?tape:fx+(nextFx++%(music-fx));
         Clip c=make(e.name,e.gain,e.pan,e.start,e.end);
-        // Slice.say and Slice.clip: less for Jules, who is in the same head as the listener, and least for the
-        // recording played out loud in the car. In the hand it does not disturb the street at all.
-        if(slot==voice)c.back=e.name.compare(0,2,"j.")==0?.47f:.57f;
-        else if(slot==tape && e.gain<1)c.back=.45f;
+        // Slice.clip: least for the recording played out loud in the car. In the hand it does not disturb the
+        // street at all.
+        if(slot==tape && e.gain<1)c.back=.45f;
         enqueue(slot,c);
         return;
     }
@@ -218,7 +253,18 @@ void mix(float* out,int frames,int rate){
     auto start=tail.load(std::memory_order_relaxed), stop=head.load(std::memory_order_acquire);
     while(start!=stop){
         auto j=queue[start++%queue.size()];
-        if(j.slot<0){channels={};continue;}
+        if(j.slot==clear){channels={};continue;}
+        // Not chopped off: thirty milliseconds, so that nothing clicks.
+        auto leave=[]{for(int n:{voices,airs})channels[n+speaker].leave(.03f);};
+        if(j.slot==quieten){leave();continue;}
+        if(j.slot==voices){
+            const auto& last=channels[voices+speaker];
+            if(last.on() && last.end-last.at>.03*last.src->hz)leave();     // otherwise the last one is done, and its room may ring out
+            speaker=1-speaker;
+            channels[voices+speaker]=j.clip;channels[airs+speaker]=j.air;
+            speakers[speaker]={j.serial,j.clip.pan,1};
+            continue;
+        }
         auto& c=channels[j.slot];
         if(j.slot>=music){
             if(c.src==j.clip.src){j.clip.at=c.at;j.clip.gain=c.gain;}
@@ -227,30 +273,51 @@ void mix(float* out,int frames,int rate){
         c=j.clip;
     }
     tail.store(start,std::memory_order_release);
-    float target=rain, side=pan, vol=loud;
+    const float target=rain;
+    const bool guest=hosted.load(std::memory_order_relaxed),held=still.load(std::memory_order_relaxed);
     // Interpolate listener motion across the buffer instead of stepping at the
     // frame rate. A newly started line can go straight to its initial position.
-    if(!channels[voice].src || channels[voice].at==0){listenerPan=side;listenerVolume=vol;}
-    const bool guest=hosted.load(std::memory_order_relaxed);
+    auto& who=speakers[speaker];
+    const uint64_t t=turned.load(std::memory_order_acquire);
+    float side=who.pan,vol=who.volume;
+    if(uint32_t(t>>32)==who.serial){side=int16_t(uint16_t(t>>16))/32767.f;vol=(t&65535)/32768.f;}
+    if(!channels[voices+speaker].src || channels[voices+speaker].at==0){who.pan=side;who.volume=vol;}
     float ears[total][2];
-    for(int n=0;n<total;n++)if(channels[n].src)sides(channels[n].pan,ears[n][0],ears[n][1]);
-    float l0,r0,l1,r1;sides(listenerPan,l0,r0);sides(side,l1,r1);
-    const float dl=(l1-l0)/frames,dr=(r1-r0)/frames,dv=(vol-listenerVolume)/frames;
+    for(int n=line;n<total;n++)if(channels[n].src)sides(channels[n].pan,ears[n][0],ears[n][1]);
+    // Far away, less of a voice is the voice itself and more of it the street.
+    struct Heard {float l=0,r=0,air=0,dl=0,dr=0,da=0;} heard[2];
+    auto hear=[](float pan,float volume){Heard h;sides(pan,h.l,h.r);h.l*=volume;h.r*=volume;h.air=std::pow(volume,.6f);return h;};
+    for(int k=0;k<2;k++)heard[k]=hear(speakers[k].pan,speakers[k].volume);
+    const auto to=hear(side,vol);
+    auto& h=heard[speaker];
+    h.dl=(to.l-h.l)/frames;h.dr=(to.r-h.r)/frames;h.da=(to.air-h.air)/frames;
+    // What stands still while the game does: whoever speaks now, the line, the ring and the recording.
+    bool runs[total];
+    for(int n=0;n<total;n++)runs[n]=!held || !(n==voices+speaker || n==airs+speaker || n==line || n==ring || n==tape);
     double dt=1./rate;
     for(int i=0;i<frames;i++,out+=2){
-        l0+=dl;r0+=dr;listenerVolume+=dv;
-        ears[voice][0]=i+1==frames?l1:l0;ears[voice][1]=i+1==frames?r1:r0;
-        bool speaking=channels[voice].src || channels[line].src || channels[tape].src;
+        bool speaking=channels[voices].src || channels[voices+1].src || channels[line].src || channels[tape].src;
         duck+=((speaking?.42f:1.f)-duck)*(speaking?.0018f:.00008f);
         wet+=(target-wet)*.00024f;
         const float bg=guest?1:wet*duck;
         float left=out[0]*bg,right=out[1]*bg;
-        for(int n=0;n<total;n++){
+        if(i+1==frames)h=to;
+        else{h.l+=h.dl;h.r+=h.dr;h.air+=h.da;}
+        for(int k=0;k<2;k++){
+            if(channels[voices+k].src && runs[voices+k]){
+                const float x=channels[voices+k].next(dt,rate,blocks[voices+k]);
+                left+=x*heard[k].l;right+=x*heard[k].r;
+            }
+            if(channels[airs+k].src && runs[airs+k]){
+                float y=0;const float x=channels[airs+k].next(dt,rate,blocks[airs+k],&y);
+                left+=x*heard[k].air;right+=y*heard[k].air;
+            }
+        }
+        for(int n=line;n<total;n++){
             auto& c=channels[n];
-            if(!c.src)continue;
-            float x=c.next(dt,rate);
+            if(!c.src || !runs[n])continue;
+            float x=c.next(dt,rate,blocks[n]);
             if(n>=music || n==bed)x*=duck;
-            if(n==voice)x*=listenerVolume;
             left+=x*ears[n][0];right+=x*ears[n][1];
         }
         // Link both ears and roll off only the peaks of overlapping sounds.
@@ -258,9 +325,9 @@ void mix(float* out,int frames,int rate){
         float trim=peak>.85f?(.85f+.15f*(peak-.85f)/(peak-.7f))/peak:1.f;
         out[0]=left*trim;out[1]=right*trim;
     }
-    listenerPan=side;
-    float back=0;for(auto& c:channels)if(c.src)back=std::max(back,c.back);
+    who.pan=side;who.volume=vol;
+    float back=0;for(auto& c:channels)if(c.on())back=std::max(back,c.back);
     stepBack.store(back,std::memory_order_relaxed);
-    talking.store(channels[voice].src!=nullptr,std::memory_order_relaxed);
+    talking.store(channels[voices+speaker].on(),std::memory_order_relaxed);
 }
 }

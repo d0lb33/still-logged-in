@@ -4,6 +4,7 @@
 #include "roads.hpp"
 #include "ambience.hpp"
 #include "narration.hpp"
+#include "din.hpp"
 #include "stage_sound.hpp"
 #include "settings.hpp"
 #include "sokol_audio.h"
@@ -93,6 +94,24 @@ int main(int argc,char** argv){
     ambience::suspend(true);play(.5f,{},true);const float away=play(1,{},true);
     ambience::suspend(false);play(1,{},true);const float again=play(2,{},true);
     CHECK(away<-150 && again>shut-3,"away from the app %.0f dB, and %.1f after it",away,again);
+    // Into the front of the Marlow, and once more while Sam is speaking.
+    narration::stage(0,1,0,1);indoors=false;
+    drive.spawn(0,-14,0,true);const float whole=play(2);din::takeNews();
+    drive.launch(0,-14,0,17);
+    size_t from=all.size();const float crash=play(1.5f);
+    float loudest=0;for(size_t i=from;i<all.size();i++)loudest=std::max(loudest,std::abs(all[i]));
+    int hits=0,broken=0;float hard=0;
+    for(auto& n:din::takeNews()){hits+=n.kind==crash::News::hit;broken+=n.kind>=crash::News::headlight && n.kind<=crash::News::window;hard=std::max(hard,n.hard);}
+    CHECK(crash>whole+4 && hits && broken && hard>5,"a wall at 17 m/s: %.1f dB after %.1f, peak %.2f, %d hits, the hardest %.1f m/s, %d lamps and panes",crash,whole,loudest,hits,hard,broken);
+    play(3);drive.renew();drive.spawn(0,-14,0,true);play(1);
+    drive.launch(0,-14,0,17);
+    play(.3f);narration::send({story::Kind::voice,"s.maya"});play(.1f);
+    from=all.size();play(.5f);
+    const bool goes=narration::speaking() && narration::hush()==.57f;
+    loudest=0;for(size_t i=from;i<all.size();i++)loudest=std::max(loudest,std::abs(all[i]));
+    din::takeNews();
+    CHECK(goes,"the line goes on through a crash, peak %.2f",loudest);
+    narration::send({story::Kind::voice,""});play(2);drive.renew();
     e={story::Kind::score,"score_title"};e.fade=.9f;narration::send(e);play(2,{},true);
     const float title=play(4,{},true);
     e={story::Kind::score,"score_end"};e.fade=.1f;narration::send(e);const float end=play(5,{},true);

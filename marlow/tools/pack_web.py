@@ -24,7 +24,8 @@ def bundles(source):
                  "room_lobby.bin", "room_upstairs.bin", "actor_sam.bin", "jules_hands.bin", "room_light.dat",
                  "actor_jules_face.bin", "actor_jules_groom.bin", "actor_walker.bin", "actor_walker_maps.bin",
                  "crowd.dat", "actor_crowd_maps.bin", *(f"actor_p{i:02}_far.bin" for i in range(1,11)),
-                 "episode.ui", "episode.pcm", "episode.ima"):
+                 "episode.ui", "episode.pcm", "episode.ima",
+                 "frames.dat", "uproot.dat", "bent-halden.bin", "bent-haldenbay.bin", "bent-art.bin"):
         if name not in files:
             raise SystemExit(f"Missing {source / name}. Run tools/prepare.sh first.")
     index = files["tiles.bin"].read_bytes()

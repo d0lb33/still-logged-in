@@ -1,16 +1,20 @@
 @block local_rays
-// Local, world-space tracing beyond the planar mirror. The first map is
-// distance to masonry, its vertical span, and ground height. The second
+// Local, world-space tracing beyond the planar mirror. The upper part of the
+// map is distance to masonry, its vertical span, and ground height. The lower
 // selects two baked city panoramas visible from the street, with a row of
-// capture positions. No per-object probe switches as the camera moves.
+// capture positions. No per-object probe switches as the camera moves. They are
+// one map because a street already asks for sixteen, all that GLES3 has.
 layout(binding=14) uniform texture2D localField;
-layout(binding=15) uniform texture2D localPairs;
 layout(binding=16) uniform texture2DArray localPanoramas;
 layout(binding=4) uniform sampler localSampler;
 
 vec4 facadeField(vec2 p) {
     vec2 uv=(p+vec2(352,80))/vec2(704,520);
-    return textureLod(sampler2D(localField,localSampler),clamp(uv,vec2(.0006),vec2(.9994)),0.0);
+    return textureLod(sampler2D(localField,localSampler),clamp(uv,vec2(.0006),vec2(.9994))*vec2(1.0,1040.0/1301.0),0.0);
+}
+// The 704 wide table, two of its rows in each of the map's (src/rays.cpp).
+vec4 pairAt(ivec2 at) {
+    return texelFetch(sampler2D(localField,localSampler),ivec2(at.x+704*(at.y&1),1040+(at.y>>1)),0);
 }
 float wallDistance(vec4 f,float z) {
     return max(f.x,max(f.y-z,z-f.z));
@@ -61,7 +65,7 @@ float localShadow(vec3 p,vec3 source) {
 }
 
 vec3 captureAt(float id) {
-    return texelFetch(sampler2D(localPairs,localSampler),ivec2(int(id+.5),520),0).xyz;
+    return pairAt(ivec2(int(id+.5),520)).xyz;
 }
 vec3 localPanorama(float id,vec3 ray,float lod) {
     vec2 q=vec2(.5+atan(ray.x,ray.y+1e-7)/6.283185,.5-asin(clamp(ray.z,-1.0,1.0))/3.141593);
@@ -76,7 +80,7 @@ vec3 localReflection(vec3 p,vec3 dir,float rough,vec3 fallback) {
     // Project a hit from each capture's actual centre, not from the viewer.
     vec3 streetAt=p+dir*mix(1.3,min(hit*.42,10.0),correct);
     ivec2 slot=ivec2(clamp(streetAt.xy+vec2(352,80),vec2(0),vec2(703,519)));
-    vec4 pair=texelFetch(sampler2D(localPairs,localSampler),slot,0);
+    vec4 pair=pairAt(slot);
     vec3 a=captureAt(pair.x), b=captureAt(pair.y);
     vec2 error=vec2(distance(a,streetAt),distance(b,streetAt))+pair.zw;
     float blend=smoothstep(-9.0,9.0,error.x-error.y);
@@ -100,8 +104,8 @@ vec3 localReflection(vec3 p,vec3 dir,float rough,vec3 fallback) {
 // lobe of that roughness, or bumpy stone sparkles.
 vec3 boxReflection(vec3 p,vec3 d,float id,float rough) {
     int k=int(id+.5);
-    vec3 lo=texelFetch(sampler2D(localPairs,localSampler),ivec2(176+k,520),0).xyz;
-    vec3 hi=texelFetch(sampler2D(localPairs,localSampler),ivec2(352+k,520),0).xyz;
+    vec3 lo=pairAt(ivec2(176+k,520)).xyz;
+    vec3 hi=pairAt(ivec2(352+k,520)).xyz;
     vec3 way=d+mix(vec3(-1e-5),vec3(1e-5),step(vec3(0),d));
     vec3 far=max((hi+.05-p)/way,(lo-.05-p)/way);
     float t=max(.05,min(far.x,min(far.y,far.z)));
@@ -112,7 +116,7 @@ vec3 boxReflection(vec3 p,vec3 d,float id,float rough) {
 // slower machines.
 vec3 nearReflection(vec3 p,vec3 dir,float rough,vec3 fallback) {
     ivec2 slot=ivec2(clamp(p.xy+dir.xy*1.3+vec2(352,80),vec2(0),vec2(703,519)));
-    vec4 pair=texelFetch(sampler2D(localPairs,localSampler),slot,0);
+    vec4 pair=pairAt(slot);
     vec3 a=captureAt(pair.x);
     float confidence=1.0-smoothstep(21.0,48.0,distance(a,p)+pair.z);
     float lod=clamp(sqrt(max(0.0,rough))*4.0,.22,4.0);

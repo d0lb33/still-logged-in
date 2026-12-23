@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/build/sandbox"
 resources="$out/resources"
-source_root="${STORY_ROOT:-../../Still Logged In/game3d}"
+source_root="${STORY_ROOT:-build/input/game3d}"
 root="$(cd "$source_root" && pwd)"
 mkdir -p "$resources/content" "$resources/voice" "$out/generated"
 if [[ tools/cook_characters.py -nt build/content/actor_sam.bin || ! -s build/content/actor_sam.bin || ! -s build/content/actor_sam_maps.bin ||

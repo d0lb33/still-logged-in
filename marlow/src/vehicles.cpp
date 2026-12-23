@@ -1,6 +1,8 @@
 #include "vehicles.hpp"
 #include "drive.hpp"
 #include "glass.hpp"
+#include "bent.hpp"
+#include "dark.hpp"
 #include "rays.hpp"
 #include "assets.hpp"
 #include "vehicles.glsl.h"
@@ -71,6 +73,8 @@ struct Instance {
     Frame frame;
     car_transform_t pose;
     car_light_t light;
+    const bent::Look* bent=nullptr;       // after a crash: the mesh that folds
+    std::uint32_t bolts=0;                // where its joints are, in s.bolts
 };
 
 void check(bool condition, const char* error) {
@@ -144,10 +148,11 @@ struct Air {
         int a=std::min(int(x),nx-2), b=std::min(int(y),ny-2);
         x-=a; y-=b;
         const float up=(1.2f-.7f)/1.9f;
+        const Vec* now=dark::air()?reinterpret_cast<const Vec*>(dark::air()):field.data(); // without the lamps that are out
         for(int k=0;k<6;++k){
             auto at=[&](int dx,int dy){
                 auto i=12*((b+dy)*nx+a+dx)+k;
-                return field[i]*(1-up)+field[i+6]*up;
+                return now[i]*(1-up)+now[i+6]*up;
             };
             Vec v=(at(0,0)*(1-x)+at(1,0)*x)*(1-y)+(at(0,1)*(1-x)+at(1,1)*x)*y;
             u.air[k][0]=v.x;u.air[k][1]=v.y;u.air[k][2]=v.z;
@@ -190,22 +195,27 @@ struct Trim {
 struct LooseModel {char name[16];std::uint32_t start,glass,end;};
 struct LooseItem {const LooseModel* model;const Prop* prop;float distance;car_transform_t pose;car_light_t light;};
 struct State {
-    sg_pipeline pipelines[4]{}; // body, glass, marks, and what of the body has holes in it
-    sg_shader shaders[4]{};
+    // Body, glass, marks, what of the body has holes in it, and body and glass of a car that is bent.
+    sg_pipeline pipelines[6]{};
+    sg_shader shaders[6]{};
+    sg_pipeline shades[2]{};              // in the headlamps' picture: whole, bent
+    sg_shader shaded[2]{};
+    std::vector<bent_transform_t> bolts;  // of each bent car, and of the bay of the player's
     sg_buffer vertices{},indices{};
     // What can be knocked over, with a street sheet and scans of its own.
     std::vector<LooseModel> looseModels;
     std::vector<LooseItem> looseVisible;
     sg_buffer looseVertices{},looseIndices{};
     Map looseMaps[3];
-    sg_sampler wrap{};
+    sg_sampler wrap{},exact{},leafed{};
     Map maps[10];
     Air air;
     Trim trim;
     sg_view rear{};
     float hand=0;
     int station=0;
-    sg_view history{};
+    sg_view history{},shown{};
+    struct {float glint[10][4],glow[10][4];} shining{};
     Vec lastEye{}, lastForward{};
     float historyTime=-1;
     std::vector<Model> models;
@@ -299,14 +309,14 @@ void looseThings(){
     }
     check(file.at==file.bytes.size(),"Trailing data in loose.bin");
 }
-template<std::size_t N> auto closest(const std::vector<Point>& points,Vec p){
+template<std::size_t N> auto closest(const std::vector<Point>& points,Vec p,bool burning=false){
     struct Entry {float d2; Point point;};
     std::array<Entry,N> result{};
     for(auto& e:result) e.d2=1e20f;
     for(auto q:points){
         Vec d=p-Vec{q.x,q.y,q.z};
         float d2=d.dot(d);
-        if(d2>=result[N-1].d2) continue;
+        if(d2>=result[N-1].d2 || (burning && dark::off(q.x,q.y,q.z))) continue;
         size_t i=N-1;
         for(;i>0 && result[i-1].d2>d2;--i) result[i]=result[i-1];
         result[i]={d2,q};
@@ -321,6 +331,14 @@ template<typename T> void bind(int slot,const T& u){
     sg_range data{&u,sizeof u};
     sg_apply_uniforms(slot,data);
 }
+// Rows of a joint, as the vertex shader takes them.
+void put(float (*to)[4],const Frame& f){
+    put(to[0],{f.x.x,f.y.x,f.z.x},f.p.x);
+    put(to[1],{f.x.y,f.y.y,f.z.y},f.p.y);
+    put(to[2],{f.x.z,f.y.z,f.z.z},f.p.z);
+}
+Vec place(crash::V3 p){return {p.x,p.y,p.z};}
+constexpr Vec crank{.7977f,-.288f,.565f}; // of the driver's window
 Frame driverWindow(float open){
     // The glass initially slides along its rake, then the bottom guide
     // straightens it to fit inside the door skin.
@@ -343,12 +361,23 @@ void articulate(Instance& e){
         0,-deg*280*t.volume,-deg*140*(t.tune+1),deg*11*t.wiping,
         c.dome>.02f?deg*14:0,deg*28*std::min(1.f,c.door*3)};
     int num=c.individual || c.model=="halden" ? 22:5;
+    // What is bolted to a bent body goes where it goes.
+    const auto* hurt=e.bent?e.bent->hurt:nullptr;
+    const auto gone=[&](Vec p){return place(crash::moved(*hurt->bones,hurt->harm,{p.x,p.y,p.z}).xyz());};
+    const auto shift=[&](Vec p){Frame f=e.frame;f.p=f.p+f.apply(gone(p));return f;};
+    const Vec screen{.25f,-.55f,1.05f};
     for(int i=0;i<num;++i){
         Frame f=e.frame;
+        if(hurt && i>4){
+            // The door stays in its folded frame until somebody opens it, and its pane with it.
+            if(i==8 || i==9)f=shift(screen);
+            else if(i==21)f=shift(crank);
+            else if(i!=20 && (i!=13 || c.door>=.02f))f=shift(e.model->joints[i].p);
+        }
         if(i>=20){
             Frame door=rotate(e.model->joints[13],angles[13]);
             Frame part=i==20?driverWindow(c.window):
-                rotate({{.7977f,-.288f,.565f},{-1,0,0}},deg*1150*c.window);
+                rotate({crank,{-1,0,0}},deg*1150*c.window);
             f=f*door*part;
         } else if(i>0 && i<=4){
             Pivot pivot=e.model->joints[i];
@@ -356,6 +385,11 @@ void articulate(Instance& e){
             Frame joint=rotate({pivot.p,{0,0,1}},-tire.steer)*rotate(pivot,tire.spin);
             joint.p.z+=tire.travel;
             f=axles(c)*joint;
+            if(hurt){ // it stands where its hub was pushed to
+                Frame turn=rotate({pivot.p,{0,0,1}},hurt->wheelTurn[i-1]);
+                turn.p=turn.p+place(hurt->wheelMove[i-1]);
+                f=e.frame*turn*joint;
+            }
         } else if(i>4){
             Pivot pivot=e.model->joints[i];
             Frame joint=rotate(pivot,angles[i]);
@@ -365,13 +399,62 @@ void articulate(Instance& e){
             if(i==19)joint=rotate(e.model->joints[13],angles[13])*joint;
             f=f*joint;
         }
-        auto matrix=e.pose.joints+i*3;
-        put(matrix[0],{f.x.x,f.y.x,f.z.x},f.p.x);
-        put(matrix[1],{f.x.y,f.y.y,f.z.y},f.p.y);
-        put(matrix[2],{f.x.z,f.y.z,f.z.z},f.p.z);
+        put(e.pose.joints+i*3,f);
+    }
+    if(!hurt)return;
+    e.bolts=std::uint32_t(s.bolts.size());
+    auto& u=s.bolts.emplace_back();
+    std::copy_n(e.pose.eyeTime,20,u.bentEye);
+    u.bentPlane[1]=float(e.bent->across);
+    std::copy_n(e.pose.joints[0],num*12,u.bentJoints[0]);
+    if(!e.bent->pivots)return;
+    for(int i=0;i<bent::bolted;i++){
+        const auto& p=e.bent->pivots[i];
+        Frame f=shift(place(p));
+        if(i==bent::bolted-1)f=f*rotate(e.model->joints[13],angles[13]); // the crank's foot turns with the door
+        put(u.bentJoints+(22+i)*3,f);
+    }
+    if(!e.bent->bayPivots)return;
+    auto& bay=s.bolts.emplace_back(s.bolts.back());
+    for(int i=0;i<bent::blocks;i++)put(bay.bentJoints+(1+i)*3,shift(place(e.bent->bayPivots[i])));
+}
+// What the shaders of a bent car ask for besides the rest.
+bent_harm_t harm(const Instance& e,bool bay){
+    const auto& h=e.bent->hurt->harm;
+    bent_harm_t u{};
+    std::copy_n(e.bent->box,4,u.hurtBox);std::copy_n(e.bent->look,4,u.hurtLook);std::copy_n(e.bent->pane,4,u.hurtPane);
+    std::copy_n(h.lamps.begin(),10,u.hurtLamp[0]);
+    u.hurtLamp[2][2]=1;u.hurtLamp[2][3]=bay?0.f:1.f;
+    for(int i=0;i<4;i++)put(u.hurtCrack[i],place(h.cracks[i].xyz()),h.cracks[i].w);
+    u.hurtPane[3]=s.shown.id?(sg_query_features().origin_top_left?-1.f:1.f):0.f;
+    u.hurtKind[0]=bay?1.f:0.f;
+    return u;
+}
+// The ten brightest things about: each is a point of light in every drop.
+void glints(const Car& mine,const std::vector<Car>& others,Vec eye){
+    static std::vector<Glow> shining;
+    shining.clear();
+    for(auto& l:s.lamps){
+        if(dark::off(l.x,l.y,l.z))continue;
+        bool tall=l.w>.5f;
+        shining.push_back({{l.x,l.y,l.z},.05f,{tall?1.3f:1.f,tall?.65f:.36f,tall?.221f:.085f},1});
+    }
+    for(auto& car:others)flares(car,eye.x,eye.y,eye.z,shining);
+    if(mine.view!=1)flares(mine,eye.x,eye.y,eye.z,shining);
+    auto power=[&](const Glow& g){
+        Vec to=Vec{g.at[0],g.at[1],g.at[2]}-eye;
+        return std::max({g.color[0],g.color[1],g.color[2]})*g.size*g.size/(4+to.dot(to));
+    };
+    auto most=std::min(shining.size(),size_t(10));
+    std::partial_sort(shining.begin(),shining.begin()+most,shining.end(),[&](auto& a,auto& b){return power(a)>power(b);});
+    s.shining={};
+    for(size_t k=0;k<most;k++){
+        auto& g=shining[k];
+        put(s.shining.glint[k],{g.at[0],g.at[1],g.at[2]},g.size);
+        put(s.shining.glow[k],{g.color[0],g.color[1],g.color[2]},0);
     }
 }
-void lights(Instance& e,bool mine,const std::vector<Car>& others,bool rearPass){
+void lights(Instance& e,bool mine,const Car& driver,const std::vector<Car>& others,bool rearPass){
     auto& c=*e.car;
     auto& q=e.light;
     std::copy_n(e.pose.eyeTime,4,q.viewTime);
@@ -399,28 +482,24 @@ void lights(Instance& e,bool mine,const std::vector<Car>& others,bool rearPass){
         put(q.probeHigh[k],box.high,0);
     }
     int i=0;
-    for(auto v:closest<4>(s.lamps,roof)) std::memcpy(q.bulbs[i++],&v.point,16);
-    if(!mine)return;
+    for(auto v:closest<4>(s.lamps,roof,true)) std::memcpy(q.bulbs[i++],&v.point,16);
+    if(e.distance<18*18){
+        std::copy_n(s.shining.glint[0],40,q.glint[0]);
+        std::copy_n(s.shining.glow[0],40,q.glow[0]);
+    }
+    if(!mine){
+        // The cars before you stand in your light.
+        const Frame m=worldFrame(driver);
+        const Beams beam=beams(driver);
+        const Vec from{beam.at[0],beam.at[1],beam.at[2]},to=f.p-from;
+        if(driver.lights>0 && to.dot(m.y)<3 && to.dot(to)<80*80){
+            put(q.headlamp[0],from,driver.lights);
+            put(q.headlamp[1],{beam.way[0],beam.way[1],beam.way[2]},0);
+            put(q.headlamp[2],{beam.left,beam.right,0},0);
+        }
+        return;
+    }
     glass::blade(0,q.blade[0]);glass::blade(1,q.blade[1]);
-    // The ten brightest things about: each is a point of light in every drop.
-    static std::vector<Glow> shining;
-    shining.clear();
-    for(auto& l:s.lamps){
-        bool tall=l.w>.5f;
-        shining.push_back({{l.x,l.y,l.z},.05f,{tall?1.3f:1.f,tall?.65f:.36f,tall?.221f:.085f},1});
-    }
-    for(auto& car:others)flares(car,f.p.x,f.p.y,f.p.z+1.1f,shining);
-    auto power=[&](const Glow& g){
-        Vec to=Vec{g.at[0],g.at[1],g.at[2]}-f.p;
-        return std::max({g.color[0],g.color[1],g.color[2]})*g.size*g.size/(4+to.dot(to));
-    };
-    auto most=std::min(shining.size(),size_t(10));
-    std::partial_sort(shining.begin(),shining.begin()+most,shining.end(),[&](auto& a,auto& b){return power(a)>power(b);});
-    for(size_t k=0;k<most;k++){
-        auto& g=shining[k];
-        put(q.glint[k],{g.at[0],g.at[1],g.at[2]},g.size);
-        put(q.glow[k],{g.color[0],g.color[1],g.color[2]},0);
-    }
     float flip=!rearPass && c.view==1 && q.weather[2]>0 && s.rear.id ?
         (sg_query_features().origin_top_left?-1.f:1.f):0.f;
     put(q.cabinState,{c.dome,c.gear?c.lights:0.f,c.door*1.08f},flip);
@@ -452,7 +531,7 @@ void lights(Instance& e,bool mine,const std::vector<Car>& others,bool rearPass){
             float light=std::max(0.f,d.dot(n)/std::sqrt(r2))/(1+r2);
             amount=amount+energy*(light*soft*soft*(3-2*soft)*.32f);
         };
-        for(auto& l:s.lamps)incoming({l.x,l.y,l.z},l.w>.5f?Vec{95,47.5f,16.15f}:Vec{40,12.8f,1.2f});
+        for(auto& l:s.lamps)if(!dark::off(l.x,l.y,l.z))incoming({l.x,l.y,l.z},l.w>.5f?Vec{95,47.5f,16.15f}:Vec{40,12.8f,1.2f});
         for(auto& b:q.headlamp)if(b[3]>0)incoming({b[0],b[1],b[2]},Vec{1,.86f,.66f}*b[3]);
         put(q.bounce[k],amount,0);
     }
@@ -465,15 +544,24 @@ void marks(const Instance& e){
     std::copy_n(pose.camRight,4,u.markRight);
     std::copy_n(pose.camFront,4,u.markFront);
     std::copy_n(pose.camUp,4,u.markUp);
-    const bool bus=c.model=="bus", lorry=c.model=="lorry";
+    // Half of what they are wide and long, as the traffic knows them.
+    struct Size {const char* model;float wide,deep;};
+    static constexpr Size sizes[]={
+        {"sedan",.88f,2.26f},{"halden",.86f,2.375f},{"hatch",.805f,1.845f},{"estate",.89f,2.365f},{"taxi",.925f,2.455f},{"coupe",.885f,2.18f},
+        {"pickup",.915f,2.525f},{"van",.98f,2.545f},{"bus",1.25f,5.485f},{"lorry",1.175f,3.465f}
+    };
+    const Size* size=&sizes[0]; // The police cruiser uses the sedan's body.
+    for(const auto& one:sizes)if(c.model==one.model){size=&one;break;}
+    const bool player=e.light.weather[1]>.5f;
     const Frame flat=axles(c);
     put(u.origin,flat.p+Vec{0,0,.024f},0);
-    put(u.side,flat.x,bus?1.28f:lorry?1.1f:.89f);
-    put(u.ahead,flat.y*(-1),bus?5.42f:lorry?3.48f:c.model=="hatch"?1.75f:2.25f);
-    put(u.energy,{c.lights,c.brake*c.lights,.8f},0);
+    put(u.side,flat.x,size->wide);
+    put(u.ahead,flat.y*(-1),size->deep);
+    // The pool stays when both lamps are broken, as in the native game: without
+    // it only the red is left on the road between wrecks.
+    put(u.energy,{c.lights,player?c.brake*c.lights:c.brake,.8f},0);
     bind(UB_car_marks,u);
-    bool player=e.light.weather[1]>.5f;
-    sg_draw(0,4,c.lights>0 && !player?3:(c.brake+c.lights>0?2:1));
+    sg_draw(0,4,c.lights>0 && !player?3:2);
 }
 void shadow(const LooseItem& e){
     const auto& p=*e.prop;
@@ -544,6 +632,79 @@ Car player(const Drive& d,float time){
     return c;
 }
 
+// What a crash left of a car. Null while it is whole.
+static const crash::Hurt* hurtOf(const Car& c){
+    if(crash::scene.cars.empty())return nullptr;
+    const auto* h=crash::scene.car(c.individual?-1:c.driverId);
+    return h && h->harm.version?h:nullptr;
+}
+Beams beams(const Car& c){
+    Beams b;
+    float ahead=2.20f;
+    const auto* h=crash::scene.car(-1);
+    if(h && h->harm.version){
+        b.left=h->harm.lamps[0];b.right=h->harm.lamps[1];
+        ahead=(b.left>.02f?-h->lamps[0].y:b.right>.02f?-h->lamps[1].y:2.166f)+.034f;
+    }
+    const Frame m=worldFrame(c);
+    const Vec at=m.p+m.apply({0,-ahead,.678f}),way=m.apply(Vec{0,-1,-.030f}*(1/std::sqrt(1.0009f)));
+    b.at[0]=at.x;b.at[1]=at.y;b.at[2]=at.z;
+    b.way[0]=way.x;b.way[1]=way.y;b.way[2]=way.z;
+    return b;
+}
+void cast(const Lamplight& light,const std::vector<Car>& others){
+    if(s.models.empty())return;
+    headlamp_view_t view{};
+    std::copy_n(light.at,4,view.lampAt);std::copy_n(light.way,4,view.lampWay);
+    s.bolts.clear();
+    sg_pipeline now{};
+    const auto wear=[&](int which){
+        if(now.id==s.shades[which].id)return;
+        now=s.shades[which];
+        sg_apply_pipeline(now);
+        bind(UB_headlamp_view,view);
+    };
+    sg_bindings whole{};
+    whole.vertex_buffers[0]=s.vertices;whole.index_buffer=s.indices;
+    for(const auto& c:others){
+        if(!inLamplight(light,c.x,c.y,c.z+1,c.model=="bus"?6.f:c.model=="lorry"?4.f:3.f,75))continue;
+        const auto model=std::find_if(s.models.begin(),s.models.end(),[&](const Model& m){return c.model==m.name;});
+        if(model==s.models.end())continue;
+        Instance e{&*model,&c,0,worldFrame(c),{},{},bent::of(c.driverId)};
+        articulate(e);
+        if(!e.bent){
+            wear(0);
+            sg_apply_bindings(whole);
+            bind(UB_car_transform,e.pose);
+            sg_draw(int(model->start),int(model->glass-model->start),1);
+            continue;
+        }
+        const auto& runs=bent::runs(c.driverId,false,false,false);
+        if(runs.empty())continue;
+        wear(1);
+        sg_bindings b{};
+        b.vertex_buffers[0]=e.bent->vertices;b.index_buffer=e.bent->indices;
+        b.views[VIEW_places]=e.bent->places;b.samplers[SMP_placed]=s.exact;
+        sg_apply_bindings(b);
+        bind(UB_bent_transform,s.bolts[e.bolts]);
+        for(const auto& run:runs)sg_draw(run.first,run.count,1);
+    }
+    whole.vertex_buffers[0]=s.looseVertices;whole.index_buffer=s.looseIndices;
+    for(const auto& p:props){
+        if(p.kind<0 || p.kind>=int(s.looseModels.size()) || !inLamplight(light,p.at[0],p.at[1],p.at[2],1.2f,45))continue;
+        const auto& m=s.looseModels[size_t(p.kind)];
+        if(m.start==m.glass)continue;
+        car_transform_t pose{};
+        put(pose.joints,{{p.axes[0][0],p.axes[0][1],p.axes[0][2]},{p.axes[1][0],p.axes[1][1],p.axes[1][2]},
+                         {p.axes[2][0],p.axes[2][1],p.axes[2][2]},{p.at[0],p.at[1],p.at[2]}});
+        wear(0);
+        sg_apply_bindings(whole);
+        bind(UB_car_transform,pose);
+        sg_draw(int(m.start),int(m.glass-m.start),1);
+    }
+}
+void fold(){bent::fold();}
+
 void halos(const Car& c,float viewerX,float viewerY,float (&out)[2][4]){
     // Lens positions in the original models, mirrored across the car.
     struct Pair {const char* model; Vec head,tail;};
@@ -569,9 +730,18 @@ void halos(const Car& c,float viewerX,float viewerY,float (&out)[2][4]){
     local.y+=head?-.054f:.054f;
     float glow=head?c.lights:-std::max(c.lights,c.brake);
     if(std::abs(facing)<.18f*std::sqrt(to.dot(to))) glow=0;
-    put(out[0],frame.apply(local)+frame.p,glow);
-    local.x=-local.x;
-    put(out[1],frame.apply(local)+frame.p,glow);
+    const auto* hurt=hurtOf(c);
+    for(int k=0;k<2;k++){
+        Vec at=local;
+        float left=1;
+        if(hurt){
+            at=place(hurt->lamps[size_t(head?k:4+k)]);
+            at.y+=head?-.054f:.054f;
+            left=head?hurt->harm.lamps[size_t(k)]:std::max(hurt->harm.lamps[size_t(4+k)]*c.lights,hurt->harm.lamps[size_t(6+k)]*c.brake)/std::max(.001f,std::max(c.lights,c.brake));
+        }
+        put(out[k],frame.apply(at)+frame.p,glow*left);
+        local.x=-local.x;
+    }
 }
 
 void flares(const Car& c,float x,float y,float z,std::vector<Glow>& out){
@@ -594,15 +764,25 @@ void flares(const Car& c,float x,float y,float z,std::vector<Glow>& out){
     const Frame f=worldFrame(c);
     const Vec to=Vec{x,y,z}-f.p;
     const float k=-f.y.dot(to)/std::max(.01f,std::sqrt(to.dot(to)));
+    // Close by you see the bulb behind its glass; only from further off is a lamp one blinding spot.
+    const float t=std::clamp((std::sqrt(to.dot(to))-4)/14,0.f,1.f),hot=.014f+.041f*t*t*(3-2*t);
+    const auto* hurt=hurtOf(c);
     for(float side:{-1.f,1.f}){
-        auto add=[&](Vec p,float ahead,float size,Vec color,float halo){
-            const Vec at=f.p+f.apply({p.x*side,p.y+ahead,p.z});
+        // which: of crash::Harm::lamps, the left one of the pair.
+        auto add=[&](int which,Vec p,float ahead,float size,Vec color,float halo){
+            p.x*=side;
+            if(hurt){ // each where it is now, as bright as it still is
+                const size_t i=size_t(which+(side>0?0:1));
+                p=place(hurt->lamps[i]);
+                color=color*hurt->harm.lamps[i];
+            }
+            const Vec at=f.p+f.apply({p.x,p.y+ahead,p.z});
             out.push_back({{at.x,at.y,at.z},size,{color.x,color.y,color.z},halo});
         };
-        if(c.lights>0 && k>0)add(l->head,-.05f,.055f,Vec{1,.86f,.62f}*(c.lights*k*k*k*1.6f),.35f+std::pow(k,8.f));
-        if(c.lights>0 && k<0)add(l->tail,.05f,.045f,Vec{1,.05f,.02f}*(-.085f*k),.40f);
-        if(c.brake>0 && k<0)add(l->brake,.05f,.055f,Vec{1,.05f,.02f}*(-.55f*k),.5f);
-        if(c.blink==2 || c.blink*side<0)add(k>0?l->front:l->rear,k>0?-.05f:.05f,.04f,Vec{1,.42f,.03f}*.3f,.35f);
+        if(c.lights>0 && k>0)add(0,l->head,-.05f,hot,Vec{1,.86f,.62f}*(c.lights*k*k*k*1.6f),.35f+std::pow(k,8.f));
+        if(c.lights>0 && k<0)add(4,l->tail,.05f,.045f,Vec{1,.05f,.02f}*(-.085f*k),.40f);
+        if(c.brake>0 && k<0)add(6,l->brake,.05f,.055f,Vec{1,.05f,.02f}*(-.55f*k),.5f);
+        if(c.blink==2 || c.blink*side<0)add(k>0?2:8,k>0?l->front:l->rear,k>0?-.05f:.05f,.04f,Vec{1,.42f,.03f}*.3f,.35f);
     }
 }
 
@@ -610,6 +790,7 @@ void load(sg_pixel_format hdr,int samples){
     geometry();
     looseThings();
     s.air.load();
+    bent::load();
     s.maps[VIEW_cabins].load("v-cabin.array",true);
     s.maps[VIEW_trimNormals].load("v-normal.array",true);
     s.maps[VIEW_panoramas].load("v-probes.array",true);
@@ -621,19 +802,24 @@ void load(sg_pixel_format hdr,int samples){
     wrap.mag_filter=wrap.min_filter=wrap.mipmap_filter=SG_FILTER_LINEAR;
     wrap.wrap_u=wrap.wrap_v=SG_WRAP_REPEAT;
     s.wrap=sg_make_sampler(wrap);
+    wrap.wrap_u=wrap.wrap_v=SG_WRAP_CLAMP_TO_EDGE;
+    s.leafed=sg_make_sampler(wrap);
+    wrap.mag_filter=wrap.min_filter=wrap.mipmap_filter=SG_FILTER_NEAREST;
+    s.exact=sg_make_sampler(wrap);
     auto backend=sg_query_backend();
     const sg_shader_desc* desc[]={auto_paint_shader_desc(backend),auto_glass_shader_desc(backend),
-                                  auto_mark_shader_desc(backend),auto_paint_cut_shader_desc(backend)};
-    for(int i=0;i<4;i++){
+                                  auto_mark_shader_desc(backend),auto_paint_cut_shader_desc(backend),
+                                  bent_paint_shader_desc(backend),bent_glass_shader_desc(backend)};
+    for(int i=0;i<6;i++){
         sg_pipeline_desc p{};
         p.shader=s.shaders[i]=sg_make_shader(desc[i]);
         check(sg_query_shader_state(p.shader)==SG_RESOURCESTATE_VALID,"Vehicle shader failed");
         p.sample_count=samples;
         p.depth.pixel_format=SG_PIXELFORMAT_DEPTH;
         p.depth.compare=SG_COMPAREFUNC_LESS_EQUAL;
-        p.depth.write_enabled=i==0 || i==3;
+        p.depth.write_enabled=i==0 || i==3 || i==4;
         p.colors[0].pixel_format=hdr;
-        if(i==1 || i==2){
+        if(i==1 || i==2 || i==5){
             auto& b=p.colors[0].blend;
             b.enabled=true;
             b.src_factor_rgb=SG_BLENDFACTOR_ONE;
@@ -655,12 +841,26 @@ void load(sg_pixel_format hdr,int samples){
         s.pipelines[i]=sg_make_pipeline(p);
         check(sg_query_pipeline_state(s.pipelines[i])==SG_RESOURCESTATE_VALID,"Vehicle pipeline failed");
     }
+    for(int i=0;i<2;i++){
+        sg_pipeline_desc p{};
+        p.shader=s.shaded[i]=sg_make_shader(i?bent_beam_shader_desc(backend):auto_beam_shader_desc(backend));
+        rays::caster(p);
+        p.index_type=SG_INDEXTYPE_UINT32;
+        p.layout.buffers[0].stride=48;
+        p.layout.attrs[0].format=SG_VERTEXFORMAT_FLOAT3;
+        p.layout.attrs[1].format=SG_VERTEXFORMAT_BYTE4N;
+        p.layout.attrs[1].offset=12;
+        if(i){p.layout.attrs[2].format=SG_VERTEXFORMAT_UBYTE4N;p.layout.attrs[2].offset=44;}
+        s.shades[i]=sg_make_pipeline(p);
+        check(sg_query_pipeline_state(s.shades[i])==SG_RESOURCESTATE_VALID,"Vehicle shadow failed");
+    }
 }
 
 void draw(const float* eye,const float* right,const float* front,const float* up,
           const Car& mine,const std::vector<Car>& others,float mirrorZ,sg_view previousScene,bool rearPass,bool ultra){
     if(s.models.empty()) return;
     s.visible.clear();
+    s.bolts.clear();
     const bool mirror=up[3]<0;
     // Only sample the previous resolved scene if the same cabin and drawable
     // survived this frame. Resizing, switching cameras or jumping resets it.
@@ -668,12 +868,15 @@ void draw(const float* eye,const float* right,const float* front,const float* up
     if(!mirror && !rearPass){
         Vec at{eye[0],eye[1],eye[2]};
         Vec shift=at-s.lastEye;
-        history=mine.view==1 && previousScene.id && s.history.id==previousScene.id &&
-            shift.dot(shift)<9.f && s.lastForward.dot(front)>.94f &&
+        const bool steady=previousScene.id && shift.dot(shift)<9.f && s.lastForward.dot(front)>.94f &&
             eye[3]>=s.historyTime && eye[3]-s.historyTime<.125f;
+        history=mine.view==1 && s.history.id==previousScene.id && steady;
         s.history=mine.view==1?previousScene:sg_view{};
+        s.shown=steady?previousScene:sg_view{};     // broken glass shows it whoever looks
         s.lastEye=at; s.lastForward={front[0],front[1],front[2]}; s.historyTime=eye[3];
     }
+    else s.shown={};
+    glints(mine,others,{eye[0],eye[1],eye[2]});
     auto include=[&](const Car& c,bool player){
         Vec delta{c.x-eye[0],c.y-eye[1],c.z+1.f-eye[2]};
         float d2=delta.dot(delta);
@@ -685,12 +888,13 @@ void draw(const float* eye,const float* right,const float* front,const float* up
         if(model==s.models.end()) return;
         auto& item=s.visible.emplace_back();
         item.car=&c; item.model=&*model; item.distance=d2; item.frame=worldFrame(c);
+        item.bent=bent::of(player?-1:c.driverId);
         auto& pose=item.pose;
         std::copy_n(eye,4,pose.eyeTime); std::copy_n(right,4,pose.camRight);
         std::copy_n(front,4,pose.camFront); std::copy_n(up,4,pose.camUp);
         pose.plane[0]=mirrorZ;
         articulate(item);
-        lights(item,player,others,rearPass);
+        lights(item,player,mine,others,rearPass);
         if(ultra && !mirror && !rearPass && d2<24*24)item.light.probes[0]=1;
         if(player && history) item.light.probes[3]=sg_query_features().origin_top_left?-1.f:1.f;
     };
@@ -716,14 +920,14 @@ void draw(const float* eye,const float* right,const float* front,const float* up
         put(one.pose.joints[0],{f.x.x,f.y.x,f.z.x},f.p.x);
         put(one.pose.joints[1],{f.x.y,f.y.y,f.z.y},f.p.y);
         put(one.pose.joints[2],{f.x.z,f.y.z,f.z.z},f.p.z);
-        lights(one,false,others,rearPass);
+        lights(one,false,mine,others,rearPass);
         item.pose=one.pose;item.light=one.light;
     }
     if(s.visible.empty() && s.looseVisible.empty()) return;
     std::sort(s.visible.begin(),s.visible.end(),[](const auto& a,const auto& b){return a.distance<b.distance;});
     if(!mirror){
         sg_apply_pipeline(s.pipelines[2]);
-        for(auto& item:s.visible) if(item.distance<78.f*78.f) marks(item);
+        for(auto& item:s.visible) marks(item);
         for(auto& item:s.looseVisible) if(item.prop->grounded) shadow(item);
     }
     sg_bindings b{};
@@ -739,13 +943,44 @@ void draw(const float* eye,const float* right,const float* front,const float* up
     paint.views[VIEW_rearStreet]=!rearPass && !mirror && s.rear.id ? s.rear:s.maps[VIEW_coach].view;
     rays::bind(paint,panoramas());
     b.views[VIEW_lastScene]=history?previousScene:s.maps[VIEW_coach].view;
+    // A car that is bent, and what shows under its bonnet. Finer where the native
+    // game is: up to ten metres, and never in the wet road.
+    const auto folded=[&](const Instance& e,bool glass){
+        const int id=e.car==&mine?-1:e.car->driverId;
+        const bool fine=!mirror && e.distance<100;
+        const auto& art=bent::art();
+        for(int bay=0;bay<(e.bent->bayPivots?2:1);bay++){
+            const auto& runs=bent::runs(id,bay,glass,fine);
+            if(runs.empty())continue;
+            auto own=glass?b:paint;
+            own.vertex_buffers[0]=bay?e.bent->bayVertices:e.bent->vertices;
+            own.index_buffer=bay?e.bent->bayIndices:e.bent->indices;
+            own.views[VIEW_places]=bay?e.bent->bayPlaces:e.bent->places;
+            own.samplers[SMP_placed]=s.exact;own.samplers[SMP_leafed]=s.leafed;
+            if(glass){
+                own.views[VIEW_cracks]=art.crack;own.views[VIEW_crumbs]=art.crumbs;
+                if(s.shown.id)own.views[VIEW_lastScene]=s.shown;
+            }else{
+                own.views[VIEW_scuffs]=art.scuffs;own.views[VIEW_skinWay]=e.bent->way;own.views[VIEW_skinHurt]=e.bent->hurts;
+                if(bay){own.views[VIEW_upholstery]=art.color;own.views[VIEW_trimNormals]=art.shape;}
+            }
+            sg_apply_pipeline(s.pipelines[glass?5:4]);
+            sg_apply_bindings(own);
+            bind(UB_bent_transform,s.bolts[e.bolts+size_t(bay)]);
+            auto light=e.light;
+            if(bay){light.weather[1]=0;light.headlamp[0][3]=0;} // its shade is its own, not the cabin's
+            bind(UB_car_light,light);
+            bind(UB_bent_harm,harm(e,bay));
+            for(const auto& run:runs)sg_draw(run.first,run.count,1);
+        }
+    };
     if(!mirror){ // the mirror clips at its plane, so there everything may leave holes
         sg_apply_pipeline(s.pipelines[0]);
         sg_apply_bindings(paint);
         for(const auto& e:s.visible){
             const auto& m=*e.model;
             const auto edge=s.holes[std::size_t(&m-s.models.data())];
-            if(edge==m.start)continue;
+            if(edge==m.start || e.bent)continue;
             bind(UB_car_transform,e.pose);
             bind(UB_car_light,e.light);
             sg_draw(m.start,edge-m.start,1);
@@ -758,6 +993,12 @@ void draw(const float* eye,const float* right,const float* front,const float* up
             auto& e=s.visible[i==0?j:s.visible.size()-1-j];
             const auto& m=*e.model;
             if(i==1 && (m.glass==m.end || e.distance>95.f*95.f)) continue;
+            if(e.bent){
+                folded(e,i==1);
+                sg_apply_pipeline(s.pipelines[i==0?3:1]);
+                sg_apply_bindings(i==0?paint:b);
+                continue;
+            }
             const auto from=i==1?m.glass:mirror?m.start:s.holes[std::size_t(&m-s.models.data())],to=i==1?m.end:m.glass;
             if(from==to)continue;
             bind(UB_car_transform,e.pose);
@@ -785,12 +1026,16 @@ void draw(const float* eye,const float* right,const float* front,const float* up
 }
 
 void release(){
+    bent::release();
+    sg_destroy_sampler(s.exact);sg_destroy_sampler(s.leafed);
     for(auto& map:s.looseMaps)if(map.image.id){sg_destroy_view(map.view);sg_destroy_image(map.image);}
     sg_destroy_buffer(s.looseVertices);sg_destroy_buffer(s.looseIndices);
     for(auto& map:s.maps)if(map.image.id){sg_destroy_view(map.view);sg_destroy_image(map.image);}
     sg_destroy_buffer(s.vertices); sg_destroy_buffer(s.indices); sg_destroy_sampler(s.wrap);
     for(auto p:s.pipelines) sg_destroy_pipeline(p);
     for(auto shader:s.shaders) sg_destroy_shader(shader);
+    for(auto p:s.shades)sg_destroy_pipeline(p);
+    for(auto shader:s.shaded)sg_destroy_shader(shader);
     s=State{};
 }
 }

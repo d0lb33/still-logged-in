@@ -9,7 +9,7 @@ import struct
 
 
 MARLOW = Path(__file__).resolve().parents[1]
-CITY = Path(sys.argv[1]) if len(sys.argv)>1 else MARLOW.parents[1]/"Still Logged In/game3d/packs/city"
+CITY = Path(sys.argv[1]) if len(sys.argv)>1 else MARLOW / "build/input/game3d/packs/city"
 ASSETS = MARLOW.parent / "benchmark" / "Assets"
 CONTENT = MARLOW / "build" / "content"
 SOURCE_VERTEX = struct.Struct("<3f3bx2H")

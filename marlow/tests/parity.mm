@@ -2,9 +2,11 @@
 // tests/parity/swift.sh writes the pictures and state.txt, this draws the same cameras.
 // parity VIEWS STATE OUTFOLDER [only=a,b] [time=frames]
 #include "roads.hpp"        // before AppKit, which has a global pi of its own
+#define crash carbonCrash     // and a crash
 #import <Metal/Metal.h>
 #import <objc/runtime.h>
 #import <AppKit/AppKit.h>
+#undef crash
 #define SOKOL_LOG_IMPL
 #define SOKOL_GFX_IMPL
 #include "sokol_log.h"
@@ -16,6 +18,7 @@
 #include "blocks.hpp"
 #include "governor.hpp"
 #include "assets.hpp"
+#include "crash.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -144,8 +147,97 @@ void start(id<MTLDevice> device,bool mobile){
 }
 }
 
+// What a crash left in the native game (the notes of a patched Harness/blow.swift):
+// parity damage NOTES OUT.png W H [mobile] [time=frames] [whole] [away], whole: the same without the damage,
+// away: after a trip so far that the blocks were streamed out and in again
+int damage(int argc,char** argv){
+    if(argc<6)return 2;
+    bool mobile=false,whole=false,away=false;
+    int repeats=0;
+    for(int i=6;i<argc;i++){
+        const std::string a=argv[i];
+        mobile|=a=="mobile";whole|=a=="whole";away|=a=="away";
+        if(a.rfind("time=",0)==0)repeats=std::stoi(a.substr(5));
+    }
+    float eye[7]={},car[5]={};
+    crash::Scene scene;
+    std::ifstream f(argv[2]);std::string line;
+    while(std::getline(f,line)){
+        std::stringstream s(line);std::string what;s>>what;
+        auto v3=[&](space::V3& v){s>>v.x>>v.y>>v.z;};
+        auto turn=[&](space::Quat& q){s>>q.x>>q.y>>q.z>>q.w;};
+        if(what=="shot")for(float& x:eye)s>>x;
+        else if(what=="car")for(float& x:car)s>>x;
+        else if(what=="down"){crash::Down d{};int loose;s>>d.post>>loose>>d.lamp>>d.kink>>d.way.x>>d.way.y;v3(d.foot);v3(d.at);v3(d.middle);turn(d.q);d.loose=loose;scene.downs.push_back(d);}
+        else if(what=="bit"){crash::Bit b;s>>b.shape;v3(b.at);turn(b.q);scene.bits.push_back(b);}
+        else if(what=="stain"){crash::Stain t;v3(t.at);s>>t.yaw>>t.size>>t.much>>t.seed>>t.kind;scene.stains.push_back(t);}
+        else if(what=="spark"){crash::Spark t;v3(t.at);s>>t.size;v3(t.color);scene.sparks.push_back(t);}
+        else if(what=="jet"){crash::Jet j;v3(j.at);s>>j.hard>>j.age;scene.jets.push_back(j);}
+        else if(what=="steam"){crash::Steam j;v3(j.at);s>>j.hard;scene.steam.push_back(j);}
+        else if(what=="dead"){crash::V4 l;s>>l.x>>l.y;scene.deadLamps.push_back(l);}
+        else if(what=="lamps"){ // of the car: its metal is new here, only its light is not
+            scene.cars.emplace_back();auto& h=scene.cars.back();
+            h.bones=crash::bones("halden");h.harm.version=1;
+            for(const auto& p:h.bones->at)h.harm.joints.emplace_back(p,0);
+            for(int i=0;i<10;i++)h.lamps[i]={(i%2?-1.f:1.f)*(i<2?.479f:.62f),i<4?-2.17f:2.16f,i<4?.678f:.748f};
+            for(float& x:h.harm.lamps)s>>x;
+        }
+        else if(what=="blind"){int i;s>>i;scene.blindSignals.push_back(i);}
+        if(!s && !s.eof())throw std::runtime_error("Bad note: "+line);
+    }
+    scene.bitsVersion=1;
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+    if(!device || !game.load())return 3;
+    roads.load();
+    start(device,mobile);
+    {
+        Target target(std::stoi(argv[4]),std::stoi(argv[5]));
+        game.setAspect(float(target.w)/target.h);
+        game.spawn(car[0],car[1],car[3],false);
+        game.car.x=car[0];game.car.y=car[1];game.car.yaw=car[3];
+        auto& e=game.camera;
+        e.x=eye[0];e.y=eye[1];e.z=eye[2];e.yaw=eye[3];e.pitch=eye[4];e.roll=0;e.fov=eye[5];
+        rooms::house(true);
+        for(int i=0;i<150;i++)frame(target,eye[6]-3+i/60.f,false);
+        auto weigh=[&](const char* when){std::printf("%s %.1f MB on the chip\n",when,device.currentAllocatedSize/1e6);};
+        auto clock=[&](const char* when){
+            if(!repeats)return;
+            std::vector<double> times;
+            for(int i=0;i<repeats;i++,usleep(9000))times.push_back(frame(target,eye[6]+(i+1)/60.f,false));
+            std::sort(times.begin(),times.end());
+            std::printf("%s gpu quick %.2f ms, median %.2f, p90 %.2f\n",when,times[times.size()/10],times[times.size()/2],times[times.size()*9/10]);
+        };
+        weigh("whole");clock("whole");
+        if(!whole)crash::scene=scene;
+        for(int i=0;i<31;i++){frame(target,eye[6]-.5f+i/60.f,false);usleep(3000);}
+        if(away){
+            auto here=[]{std::vector<int> out;for(auto* t:blocks::close())out.push_back(t->index);return out;};
+            const auto near=here();
+            auto go=[&](float x,float y,int frames){
+                e.x=eye[0]+x;e.y=eye[1]+y;game.car.x=car[0]+x;game.car.y=car[1]+y;
+                for(int i=0;i<frames;i++){frame(target,eye[6],false);usleep(3000);}
+            };
+            go(260,150,500);
+            const auto then=here();
+            int still=0;
+            for(int t:near)still+=int(std::count(then.begin(),then.end(),t));
+            go(0,0,500);
+            std::printf("away: %d blocks in full before, %d of them still held there, %d in full again\n",int(near.size()),still,int(here().size()));
+        }
+        target.save(argv[3]);
+        weigh("damaged");clock("damaged");
+        crash::scene.clear();
+        for(int i=0;i<700;i++)frame(target,eye[6]+i/60.f,false);
+        weigh("mended");clock("mended");
+    }
+    street::release();
+    sg_shutdown();
+    return 0;
+}
+
 int main(int argc,char** argv){
     @autoreleasepool {
+        if(argc>1 && std::string(argv[1])=="damage")return damage(argc,argv);
         if(argc<4)return 2;
         std::set<std::string> only;
         int repeats=0;

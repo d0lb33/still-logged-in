@@ -15,7 +15,7 @@ import numpy as np
 import cook_characters as cook
 
 ROOT = Path(__file__).resolve().parents[1]
-CITY = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parents[1] / 'Still Logged In/game3d/packs/city'
+CITY = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'build/input/game3d/packs/city'
 HANDS = CITY / 'things/hands_jules'
 # The order of src/hands.inl's enum Clip.
 CLIPS = ['steer', 'phone_up', 'phone_down', 'phone_hold', 'wide_up', 'wide_down', 'wide_hold',

@@ -1,6 +1,6 @@
 // The native engine's side of the comparison in tools/test_sound.sh: the scenes of tests/sound_test.cpp,
 // through the real SoundStage, CarVoice, PassingCars, Radio and Stems, with no sound card.
-//   reference OUT_FOLDER      OUT_FOLDER/assets holds the game's audio and sounds.json
+//   reference OUT_FOLDER FRAMES_JSON      OUT_FOLDER/assets holds the game's audio and sounds.json
 import AVFoundation
 import simd
 
@@ -82,7 +82,7 @@ try record("roads", 48) { k, t in
     k.car.rain = 0
     k.car.update(dt: dt, rpm: 820, throttle: 0, load: 0, speed: r.1, slip: r.2, surface: r.0, inside: false, wet: 1)
 }
-let hits = ["car_kerb", "car_thump", "car_splash", "car_crash_light", "car_crash_heavy", "car_glass", "car_horn", "car_door_open", "car_door_close", "car_handbrake", "car_indicator_tick", "car_indicator_tock", "car_gear"]
+let hits = ["car_kerb", "car_thump", "car_splash", "car_crash_light", "car_crash_heavy", "car_glass", "car_horn", "car_door_open", "car_door_close", "car_handbrake", "car_indicator_tick", "car_indicator_tock", "car_gear", "car_crunch", "car_buckle", "car_tear", "car_lamp", "car_screen", "car_debris", "car_settle"]
 try record("hits", Float(hits.count) * 2.5) { k, t in
     let n = Int(t / 2.5)
     if n < hits.count { once("h\(n)") { k.car.hit(hits[n]) } }
@@ -118,6 +118,72 @@ try record("score", 40) { k, t in
     if t > 10 { once("b") { k.stems.mix(["score_drive_floor": 1, "score_drive_calm": 1], over: 2) } }
     if t > 20 { once("c") { k.stems.mix(["score_drive_floor": 1, "score_drive_pressed": 1], over: 2) } }
     if t > 30 { once("d") { k.stems.mix(["score_drive_floor": 0.7, "score_drive_broken": 1], over: 2) } }
+}
+// What a crash brings: each by itself, in the street in front of us.
+let strikes = ["post_hit", "post_fall", "post_iron", "car_crash_heavy", "car_crunch", "car_buckle", "car_tear", "car_lamp", "car_screen", "car_debris", "car_settle"]
+try record("strikes", 35.5) { k, t in
+    let n = Int(t / 2.5)
+    if n < strikes.count { once("s\(n)") { k.stage.play(strikes[n], at: [0, 6, 0]) } }
+    if t > 27.5 { once("jet") { k.stage.emit(id: "jet", sound: "loop_jet", at: [0, 6, 0]) } }
+    if t > 31.5 { once("hiss") { k.stage.stop(id: "jet", fade: 0.1); k.stage.emit(id: "hiss", sound: "car_hiss", at: [0, 6, 0]) } }
+}
+
+// A real crash, folded by the game's own metal: our car into the side of a parked one, heard through Din. What Din was
+// given goes into a list, so that the other engine can be given the very same.
+final class Yard: Ground {
+    var reach: Float { 6 }
+    func height(_ p: SIMD2<Float>) -> Float { 0 }
+    func normal(_ p: SIMD2<Float>) -> V3 { [0, 0, 1] }
+    func surface(_ p: SIMD2<Float>) -> Surface { .tar }
+    func clear(_ p: SIMD2<Float>) -> (distance: Float, away: SIMD2<Float>) { (6, .zero) }
+}
+typealias V3 = SIMD3<Float>
+final class Posts { enum Kind { case tall } }
+struct Harm { var version = 0, joints: [SIMD4<Float>] = [], rub: [Float] = [], lamps = [Float](repeating: 1, count: 10), cracks = [SIMD4<Float>](repeating: .zero, count: 4), leaks = false }
+let shapes = Bones.Shape.traffic(try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
+let lamps = [V3(0.505, -2.11, 0.605), V3(0.686, -2.08, 0.605), V3(0.655, 2.12, 0.705), V3(0.426, 2.15, 0.705), V3(0.531, 2.14, 0.747)]
+for (name, speed, eye, inside, spoken) in [("crash_seat", Float(17), V3(0, 0, 1.2), true, false), ("crash_street", 17, V3(7, 0, 1.6), false, false), ("crash_spoken", 22, V3(0, 0, 1.2), true, true)] {
+    let us = Crush(.halden), them = Crush(Bones(shapes["sedan"]!, rate: Bones.rate)), smash = Smash(), yard = Yard()
+    let own = Wreck(us, lamps: lamps), other = Wreck(them, lamps: lamps, own: false)
+    smash.cars = [us, them]
+    // They stand across our way, 0.6 s off. Up is up and we drive toward -Y in the car's own space.
+    them.stand(at: V3(0, -speed * 0.6 - 3.4, 0) + them.bones.shape.middle * V3(0, 0, 1), simd_quatf(angle: .pi / 2, axis: [0, 0, 1]), velocity: .zero, turning: .zero)
+    us.stand(at: us.bones.shape.middle * V3(0, 0, 1), simd_quatf(angle: 0, axis: [0, 0, 1]), velocity: [0, -speed, 0], turning: .zero)
+    var din: Din?, list = "", now = ""
+    for (i, c) in [us, them].enumerated() { let s = c.bones.shape; list += "B \(i) \(c.bones.total) \(c.bones.long) \(s.rows.last! - s.rows[0]) \(s.half.max()!)\n" }
+    func one(_ w: Wreck, _ i: Int) -> Din.One { let c = w.metal; return .init(id: i == 0 ? -1 : i, metal: c, wreck: w, at: c.place, ahead: c.pose.act([0, -1, 0]), velocity: c.velocity, own: i == 0) }
+    for (i, w) in [own, other].enumerated() { w.onEvent = { e in
+        let kind: Int, side: Int, both: Bool
+        switch e {
+        case .hard: return
+        case .headlight(let left, let b): (kind, side, both) = (0, left ? 0 : 1, b)
+        case .lampOut: (kind, side, both) = (1, 0, false)
+        case .glass(let g): (kind, side, both) = (g == 0 ? 2 : 3, 0, false)
+        }
+        now += "X \(i) \(kind) \(side) \(both ? 1 : 0)\n"
+        din?.broke(e, one(w, i), nil)
+    } }
+    try record(name, 7) { k, t in
+        once("din") { k.stage.enter(zone: "oldtown", fade: 0.1); din = Din(k.stage, k.car); k.car.running = true; k.car.rain = 0; k.stage.listener(position: eye, yaw: 0) }
+        if spoken, t > 0.55 { once("speaks") { k.stage.hush(0.57) } }
+        for _ in 0..<4 {
+            smash.tick(dt / 4, on: yard)
+            for c in [us, them] {
+                if c.awake { let l = simd_length(c.velocity); if l > 1e-3 { c.push(-c.velocity / l * min(l, 5 * dt / 4), .zero) } }
+                else { let l = simd_length(c.velocity); c.stand(at: c.place + c.velocity * dt / 4, c.pose, velocity: us.version == 0 ? c.velocity : l > 0 ? c.velocity / l * max(0, l - 5 * dt / 4) : .zero, turning: .zero) }
+            }
+        }
+        now = ""; own.update(dt); other.update(dt)
+        list += "F\n"
+        for (i, w) in [own, other].enumerated() { let o = one(w, i), m = w.metal
+            list += "C \(i) \(o.at.x) \(o.at.y) \(o.at.z) \(o.ahead.x) \(o.ahead.y) \(o.velocity.x) \(o.velocity.y) \(o.velocity.z) \(m.awake ? 1 : 0) \(m.folded) \(m.torn) \(m.struck) \(m.struckAt.x) \(m.struckAt.y) \(m.struckAt.z) \(m.scraped) \(w.steam) \(w.harm.leaks ? 1 : 0)\n" }
+        list += now
+        din!.update(dt, [one(own, 0), one(other, 1)], water: [], eye: eye, inside: inside, lid: inside ? 0.6 : 1)
+        k.car.scrape = din!.rub(-1)
+        k.car.away = (3, 0)
+        k.car.update(dt: dt, rpm: 820, throttle: 0, load: 0, speed: 0, slip: 0, surface: .tar, inside: inside, wet: 1)
+    }
+    try list.write(to: out.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
 }
 var from = CACurrentMediaTime()
 try record("radio", 12) { k, t in

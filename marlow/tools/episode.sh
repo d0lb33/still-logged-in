@@ -2,16 +2,17 @@
 # A pre-cooked checkout needs neither the Swift game nor the authoring tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-city="${CITY_PACK:-../../Still Logged In/game3d/packs/city}"
+[[ -n "${CITY_PACK:-}" ]] || tools/inputs.sh --need
+city="${CITY_PACK:-build/input/game3d/packs/city}"
 export STORY_ROOT="${STORY_ROOT:-$city/../..}"
 python="${COOK_PYTHON:-/opt/miniconda3/bin/python3}"
 [[ -x "$python" ]] || python=python3
 mkdir -p build/content build/generated build/matplotlib
 export MPLCONFIGDIR="$PWD/build/matplotlib"
-if [[ "${1:-}" == --refresh || ! -s build/generated/story_data.hpp || ! -s build/generated/things.hpp ]]; then
+if [[ "${1:-}" == --refresh || ! -s build/generated/story_data.hpp || ! -s build/generated/things.hpp || "$STORY_ROOT/Slice/voices.json" -nt build/generated/story_data.hpp ]]; then
     python3 tools/cook_dialogue.py "$STORY_ROOT"
 fi
-if [[ "${1:-}" == --refresh || ! -s build/content/episode.ui || ! -s build/content/episode.pcm || ! -s build/content/episode.ima || ( -d "$STORY_ROOT/audio/voice" && tools/cook_episode.py -nt build/content/episode.pcm ) ]]; then
+if [[ "${1:-}" == --refresh || ! -s build/content/episode.ui || ! -s build/content/episode.pcm || ! -s build/content/episode.ima || ( -d "$STORY_ROOT/audio/voice" && ( tools/cook_episode.py -nt build/content/episode.pcm || "$STORY_ROOT/Slice/voices.json" -nt build/content/episode.pcm ) ) ]]; then
     "$python" tools/cook_episode.py
 fi
 # Recreate a partial cook even if its first texture survived.
@@ -28,7 +29,8 @@ fi
 if [[ "${1:-}" == --refresh ]] || missing_files build/content/actor_{jules_face,jules_groom,walker,walker_maps,sam,sam_maps,sam_groom}.bin \
         build/content/actor_{sam,jules}_{skin-c,skin-s,neck-c,neck-s,crease0,crease1,eye}.bin; then
     "$python" tools/cook_characters.py "$city"
-elif [[ -f "$STORY_ROOT/packs/people/sam/face.bin" && ( tools/cook_characters.py -nt build/content/actor_sam_groom.bin ||
+elif [[ -f "$STORY_ROOT/packs/people/sam/face.bin" && ( "$STORY_ROOT/Slice/lips.json" -nt build/content/actor_sam.bin ||
+        tools/cook_characters.py -nt build/content/actor_sam_groom.bin ||
         "$STORY_ROOT/packs/people/sam/face.bin" -nt build/content/actor_sam_groom.bin ||
         "$STORY_ROOT/packs/people/jules/face.bin" -nt build/content/actor_jules_groom.bin ||
         "$STORY_ROOT/packs/people/walkers/jules.bin" -nt build/content/actor_walker.bin ||

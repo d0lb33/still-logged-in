@@ -1,6 +1,7 @@
 // The C++ side of tests/parity/car.swift. Same grounds, same thumbs, same rows.
 #include "drive.hpp"
 #include "motor.hpp"
+#include "ours.hpp"
 #include <cstdio>
 #include <cstring>
 using namespace space;
@@ -47,6 +48,19 @@ int main(int argc,char** argv) {
             }
             car.step(dt,g);rig.step(dt,car,g);
             if(i%30==29)row(names[k],t,car,rig);
+        }
+    }
+    for(float v:{6.f,13.f,24.f}) { // into the wall with bones: the car folds, the belt holds, the eye flies on
+        Made g(3);
+        motor::Car car;motor::Rig rig;
+        crash::Crush metal(crash::halden());crash::Smash smash;
+        smash.cars={&metal};car.metal=&metal;car.smash=&smash;
+        car.put({},1.4f,&g);rig.view=1;
+        car.launch(V3(std::sin(1.4f),std::cos(1.4f),0)*v);
+        for(int i=0;i<240;i++) {
+            car.controls={0,.5f,0,0};
+            car.step(dt,g);rig.step(dt,car,g);
+            if(i%3==2)row("crash",i/60.f,car,rig);
         }
     }
     {

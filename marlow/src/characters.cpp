@@ -1,8 +1,11 @@
 #include "characters.hpp"
 #include "rooms.hpp"
 #include "assets.hpp"
+#include "dark.hpp"
 #include "samtex.hpp"
 #include "roads.hpp"
+#include "rays.hpp"
+#include "vehicles.hpp"
 #include "characters.glsl.h"
 
 #include <algorithm>
@@ -957,8 +960,8 @@ struct State {
     Sit sit;
     Frame car;
     sg_pipeline pipe{},lensPipe{};
-    sg_shader shader{},strandShader{};
-    sg_pipeline strandPipe{};
+    sg_shader shader{},strandShader{},beamShader{};
+    sg_pipeline strandPipe{},beamPipe{};    // beam: in the headlamps' picture, made for a street only
     sg_sampler sampler{};
     sg_image fallback{};
     sg_view blank{};
@@ -1000,7 +1003,7 @@ void paint(Actor& actor,const Mesh& mesh,const Maps& map,const Frame& pose,const
     b.views[VIEW_actorMaps]=map.view;
     if(s.reflections)s.reflections(b);
     else{
-        b.views[VIEW_localField]=b.views[VIEW_localPairs]=s.blank;
+        b.views[VIEW_localField]=s.blank;
         b.views[VIEW_localPanoramas]=s.marquee.view.id?s.marquee.view:map.view;
         b.samplers[SMP_localSampler]=s.sampler;
     }
@@ -1051,6 +1054,17 @@ void load(sg_pixel_format hdr,int samples,bool mobile,ReflectionBinder reflectio
     s.reflections=reflections;
     s.crowd.setup(hdr,samples);
     s.mobile=mobile;s.hdr=hdr;s.samples=samples;
+    if(reflections){
+        sg_pipeline_desc p{};
+        p.shader=s.beamShader=sg_make_shader(actor_beam_shader_desc(sg_query_backend()));
+        rays::caster(p);
+        p.index_type=SG_INDEXTYPE_UINT32;
+        p.layout.buffers[0].stride=sizeof(Vertex);
+        p.layout.attrs[0].format=SG_VERTEXFORMAT_FLOAT3;
+        p.layout.attrs[1].format=SG_VERTEXFORMAT_FLOAT4;p.layout.attrs[1].offset=24;
+        s.beamPipe=sg_make_pipeline(p);
+        check(sg_query_pipeline_state(s.beamPipe)==SG_RESOURCESTATE_VALID,"Actor shadow pipeline failed");
+    }
     // Separate studio and offscreen runs do not load the handset atlas.
     U32 black=0xff000000u;
     sg_image_desc bitmap{};
@@ -1442,7 +1456,7 @@ void posts(Rig& rig,const Roads& roads,bool seated,float strength){
     for(auto l:roads.lamps){
         Vec pos{l.x,l.y,l.z};
         float d2=(pos-rig.mid).squared();
-        if(d2>=45*45)continue;
+        if(d2>=45*45 || dark::off(l.x,l.y,l.z))continue;
         float fade=(1-smooth((std::sqrt(d2)-30)/15))*window(pos);
         bool tall=l.tall>.5f;
         rig.add(pos,(tall?Vec{1,.5f,.17f}*47:Vec{1,.36f,.085f}*24)*fade,tall?.30f:.20f);
@@ -1669,6 +1683,33 @@ static void drawActor(Actor& actor,const float* eyeTime,const float* right,const
     }
 }
 
+void cast(const vehicles::Lamplight& light){
+    s.crowd.block(light);
+    if(!s.beamPipe.id)return;
+    const auto stand=[&](Actor& actor,const Mesh& coat){
+        const Vec p=actor.body.p;
+        if(!actor.visible || !vehicles::inLamplight(light,p.x,p.y,p.z+1,1.1f,45))return;
+        headlamp_view_t view{};
+        std::copy_n(light.at,4,view.lampAt);std::copy_n(light.way,4,view.lampWay);
+        sg_apply_pipeline(s.beamPipe);
+        sg_apply_uniforms(UB_headlamp_view,sg_range{&view,sizeof view});
+        const auto show=[&](const Mesh& mesh,const Frame& at,const Frame& neck){
+            if(!mesh.count)return;
+            beam_pose_t u{};
+            at.copy(u.standX,u.standY,u.standZ);neck.copy(u.neckX,u.neckY,u.neckZ);
+            sg_bindings b{};
+            b.vertex_buffers[0]=mesh.vertices;b.index_buffer=mesh.indices;
+            sg_apply_bindings(b);
+            sg_apply_uniforms(UB_beam_pose,sg_range{&u,sizeof u});
+            sg_draw(0,mesh.count,1);
+        };
+        show(coat,actor.body,{});
+        show(actor.face,actor.head,actor.performance.turn);
+    };
+    // In the car they sit behind the lamps.
+    if(s.pose.sam==Sam::street || s.sam.performance.leadActor)stand(s.sam,s.sam.coat[s.outfit]);
+    stand(s.lead,s.lead.coat[0]);
+}
 void draw(const float* eyeTime,const float* right,const float* front,const float* up,float mirrorZ){
     if(!s.standalone)s.crowd.draw(eyeTime,right,front,up,mirrorZ);
     drawActor(s.sam,eyeTime,right,front,up,mirrorZ);
@@ -1686,6 +1727,7 @@ void release(){
     s.marquee.clear();
     if(s.strandPipe.id)sg_destroy_pipeline(s.strandPipe);
     if(s.strandShader.id)sg_destroy_shader(s.strandShader);
+    if(s.beamPipe.id){sg_destroy_pipeline(s.beamPipe);sg_destroy_shader(s.beamShader);}
     if(s.lensPipe.id)sg_destroy_pipeline(s.lensPipe);
     if(s.pipe.id)sg_destroy_pipeline(s.pipe);
     if(s.shader.id)sg_destroy_shader(s.shader);

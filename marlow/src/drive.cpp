@@ -1,6 +1,7 @@
 #include "drive.hpp"
 #include "settings.hpp"
 #include "assets.hpp"
+#include "ours.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -76,12 +77,51 @@ bool CityGround::load() {
     std::memcpy(&w,grid.data(),4); std::memcpy(&h,grid.data()+4,4);
     std::memcpy(&hw,elev.data(),4); std::memcpy(&hh,elev.data()+4,4);
     left=b[0]; bottom=b[1]; kerb=b[4];
-    cellScale=w/(b[2]-b[0]); hillScale=hw/(b[2]-b[0]);
+    cellScale=w/(b[2]-b[0]); cellSize=(b[2]-b[0])/w; hillScale=hw/(b[2]-b[0]);
     cells=std::move(grid);
     hill.resize(hw*hh);
     for (int i=0; i<hw*hh; ++i)
         hill[i]=halfFloat(elev[8+i*2]+256u*elev[9+i*2]);
     return true;
+}
+
+// Whose nearest wall was the post itself? For those, every other place around
+// that knows a wall says how far it is at most.
+void CityGround::forget(space::V2 at,float r) {
+    if (!w) return;
+    constexpr float reach=5;
+    const float cs=cellSize;
+    const int n=int((reach+r)/cs)+2, qx=int((at.x-left)/cs-.5f), qy=int((at.y-bottom)/cs-.5f);
+    const int i0=max(0,qx-2*n), j0=max(0,qy-2*n), i1=min(w-1,qx+2*n), j1=min(h-1,qy+2*n);
+    if (i1<=i0 || j1<=j0) return;
+    struct Known { V2 p; float d; };
+    std::vector<int> gone;
+    std::vector<Known> known, rim;
+    auto place=[&](int i,int j) { return V2{left+(i+.5f)*cs,bottom+(j+.5f)*cs}; };
+    for (int j=j0;j<=j1;j++) for (int i=i0;i<=i1;i++) {
+        const int k=8+(j*w+i)*3;
+        const float d=cells[k]*.02f;
+        const V2 p=place(i,j);
+        if (!(d<reach-.03f)) continue;
+        if (abs(max(0.f,space::gap(p,at)-r)-d)<.16f) gone.push_back(k);
+        else { known.push_back({p,d}); if (d<.6f) rim.push_back({p,d}); }
+    }
+    const auto& use=rim.empty() ? known:rim; // those near a wall are enough: the others say nothing that these do not say better
+    for (int k : gone) {
+        const int c=(k-8)/3;
+        const V2 p=place(c%w,c/w);
+        float best=reach;
+        for (const auto& q : use) {
+            const float room=best-q.d;
+            if (room>0 && space::len2(p-q.p)<room*room) best=q.d+space::gap(p,q.p);
+        }
+        lost.push_back({k,cells[k]});
+        cells[k]=(unsigned char)min(250.f,best/.02f);
+    }
+}
+void CityGround::recall() {
+    for (size_t i=lost.size();i-->0;) cells[lost[i].first]=lost[i].second;
+    lost.clear();
 }
 
 float CityGround::read(float x, float y, int channel) const {
@@ -176,8 +216,36 @@ bool Drive::load() {
     s->body.onImpact=[felt](float k,V3) { felt(k); };
     s->body.onLanding=[this](float k) { s->rig.kick(k); car.landing=max(car.landing,k); bump=max(bump,min(.8f,k*.3f)); };
     s->body.onKerb=[this](float k,int) { car.kerb=max(car.kerb,k); bump=max(bump,min(.6f,k*.25f)); };
+    metal=std::make_shared<crash::Ours>(ground);
+    metal->posts.forget=[this](V2 at,float r) { ground.forget(at,r); };
+    s->body.metal=&metal->metal;
+    s->body.smash=&metal->smash;
+    metal->wreck.spare=own;
     reset();
     return true;
+}
+
+void Drive::mend() {
+    if (!metal || (metal->wreck.untouched() && !metal->metal.awake)) return;
+    metal->wreck.mend();
+    s->body.mend();
+}
+void Drive::renew() {
+    if (!metal) return;
+    mend();
+    metal->clear();
+    ground.recall();
+}
+void Drive::launch(float x,float y,float yaw,float speed) {
+    s->body.put({x,y,ground.height(x,y)},yaw,&ground);
+    s->body.launch(V3(forward(yaw)*speed,0));
+    publish();
+}
+int Drive::damage() const { return metal ? metal->metal.version:0; }
+bool Drive::ready() const { return driving && s->blend>=.85f && !cold && s->key>1; }
+bool Drive::wants() const {
+    const auto& h=s->body.controls;
+    return max(h.throttle,h.brake)>.25f && h.handbrake<.5f;
 }
 
 void Drive::reset() {
@@ -191,6 +259,8 @@ void Drive::reset() {
 void Drive::ownEyes(bool only) {
     if (only==own) return;
     own=only;
+    if (metal) metal->wreck.spare=only;
+    if (only) mend(); // the story begins with a whole car, and what it takes on the way never stops it
     onFoot=only ? 0:1;
     orbit=false;
     arm=armLength;
@@ -563,6 +633,13 @@ void Drive::update(float elapsed,const Controls& input) {
         a.body.controls=h;
     } else if (driving) a.body.controls={0,0,0,1};
     a.body.step(elapsed,ground,movers);
+    if (metal) {
+        crash::Ours::Now n;
+        const auto& b=a.body;
+        n.body=b.frame(); n.at=b.position(); n.ahead=b.forward(); n.velocity=b.velocity;
+        n.half=b.spec.body/2; n.speed=b.speed; n.turning=b.yawRate();
+        metal->step(elapsed,n);
+    }
     publish();
     if (!driving) walk(elapsed,input);
     aim(elapsed);

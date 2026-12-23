@@ -12,7 +12,7 @@ import subprocess
 import numpy as np
 
 MARLOW = Path(__file__).resolve().parents[1]
-DEFAULT = MARLOW.parents[1] / 'Still Logged In/game3d/packs/city'
+DEFAULT = MARLOW / 'build/input/game3d/packs/city'
 BUILD = MARLOW / 'build'
 CONTENT = BUILD / 'content'
 STEP = BUILD / 'city'

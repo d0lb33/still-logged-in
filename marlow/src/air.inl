@@ -23,9 +23,10 @@ struct Air {
         int a=std::min(int(x),nx-2),b=std::min(int(y),ny-2);
         x-=a;y-=b;
         std::array<Vec,6> out;
+        const Vec* now=dark::air()?reinterpret_cast<const Vec*>(dark::air()):field.data(); // without the lamps that are out
         for(int k=0;k<6;k++){
             auto at=[&](int dx,int dy){
-                const Vec* q=&field[size_t((b+dy)*nx+a+dx)*12+k];
+                const Vec* q=&now[size_t((b+dy)*nx+a+dx)*12+k];
                 return q[0]*(1-up)+q[6]*up;
             };
             out[k]=(at(0,0)*(1-x)+at(1,0)*x)*(1-y)+(at(0,1)*(1-x)+at(1,1)*x)*y;

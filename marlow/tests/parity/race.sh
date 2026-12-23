@@ -1,7 +1,7 @@
 #!/bin/bash
 # race.sh a,b,c [rounds]: GPU time of both engines in turn, the middle of all rounds' medians.
 # Run swift.sh and cpp.sh first. Set SWIFT_PACKS to game3d/packs. NOSWIFT=1: C++ only.
-cd "$(dirname "$0")/../../build"; w=work/picture; P="${SWIFT_PACKS:-/Volumes/Developer/Investigate/Still Logged In/game3d/packs}"
+cd "$(dirname "$0")/../../build"; w=work/picture; P="${SWIFT_PACKS:-$PWD/input/game3d/packs}"
 mkdir -p $w/dbg/so $w/dbg/co
 for i in $(seq ${2:-3}); do
  [ -n "$NOSWIFT" ] || (cd $w; ./parity-swift "$P/marlow" "$P/city" mac.metallib ../../../tests/parity/views.txt dbg/so time=100 only=$1 2>/dev/null | sed 's/^/S /')

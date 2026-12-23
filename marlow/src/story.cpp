@@ -155,7 +155,8 @@ struct Story::Script {
     void unnote(const char* text) { if (v.caption == text) v.caption.clear(); }
     // Words over the black, before there is anywhere to put a caption.
     void shown(const char* text) { v.subtitle = {"", text}; }
-    void silence() { hush(); emit(Kind::voice); }
+    // Cut short in the breath before it, a line leaves the last one's room alone.
+    void silence() { const bool heard = sentVoice; hush(); if (heard) emit(Kind::voice); }
     // Room for a new aside. A call that was still ringing is over.
     Track& fresh() {
         aside.stop();
@@ -199,8 +200,7 @@ struct Story::Script {
         v.voiceTime = 0;
         v.jaw = v.round = 0;
         v.subtitle = {};
-        v.pan = 0;
-        v.loud = 1;
+        // Where the voice was stays as it is: the room it was in may still ring.
     }
     void talk() {
         if (!speech) return;
@@ -211,9 +211,9 @@ struct Story::Script {
         v.jaw = v.round = 0;
         if (speech->who == "Sam") {
             if (world.driving)
-                v.pan = std::clamp(.8f * std::sin(1.2f - world.look), -.75f, .75f);
+                v.pan = .55f * std::sin(1.2f - world.look);
             else if (v.sam == Sam::looking || v.sam == Sam::waiting) {
-                v.pan = .8f * std::sin(std::atan2(samX-world.x, samY-world.y) - world.yaw);
+                v.pan = .65f * std::sin(std::atan2(samX-world.x, samY-world.y) - world.yaw);
                 v.loud = float(std::clamp(5.5 / std::max(3.5, distance(samX, samY)), .25, 1.));
             }
             if (u >= 0) {
@@ -226,8 +226,8 @@ struct Story::Script {
         }
         if (u >= 0 && !sentVoice) {
             sentVoice = true;
-            // The audio thread applies the moving listener's attenuation in stage().
-            emit(Kind::voice, v.voice, 1.f, v.pan).end = speech->seconds;
+            // From here on the listener's movement comes through narration::stage().
+            emit(Kind::voice, v.voice, v.loud, v.pan).end = speech->seconds;
         }
         const Word* word = nullptr;
         for (const auto& w : speech->words)
