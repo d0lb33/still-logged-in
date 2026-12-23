@@ -157,9 +157,18 @@ The rest.
 
 Four cost nearly as much as twenty because those in front hide the others, and those further off are drawn with a tenth of the triangles. Each plain person takes 12 to 17 MB of memory and as much on disk, and each cloth 5 MB once. They are read when the city first asks for one; a small phone reads only four of them.
 
+**In a car.** `people/body.sh NAME only=sit` (or the word `sit` after the name the first time) puts somebody already made into a seat: once with both hands on the wheel, once as a passenger with the hands in the lap. It takes about a minute. Their coat falls on them there; umbrella and bag are left out. `packs/people/riders/NAME.json` and `.bin` come to 1.2 MB, or 2.9 MB with a hood up, because the hair is laid again under the hood. Head, hat and hair come from the walker's own file, so pack again (`only=sit`) after `body.sh` has packed a new head.
+
+The engine deals the people in that folder out to the traffic by the car's number. `cabins` in `Engine/Jules.swift` says for each kind of car where the seat, the wheel and the roof are; a new kind of car needs a line there, or it keeps the dark shape as its driver. The seat goes down until hat or hood fits under the roof, and whoever is still too tall for a car is not put in it. Look at them without their cars first, then through the glass:
+
+```
+people/app.sh OUT 760 700 stand=-95.6,387.1 turn=150 jam=1 brake=1 bare=1 who=NAME nobody=1 for=14 every=7 lookin=1 round=40 near=2.5 wide=36
+people/app.sh OUT 760 700 cars=1 make=sedan round=62 near=2.7 high=1.3 aim=1.06 wide=32
+```
+
 **Wetness** is not made here. The painted cloth holds where water runs, and the engine wets it with the rain: runs, beads, drops from the hem.
 
-**What it cannot do yet:** skirts, scarves, gloves, coats worn open; children; a woman's measured figure (all come from one body, and a coat hides it); sitting and stairs; an umbrella that is folded, or that keeps the rain off whoever is under it. Say so before you promise one.
+**What it cannot do yet:** skirts, scarves, gloves, coats worn open; children; a woman's measured figure (all come from one body, and a coat hides it); sitting anywhere but in a car, and stairs; an umbrella that is folded, or that keeps the rain off whoever is under it. Say so before you promise one.
 
 **A new coat.** Write its measures as a function in `people/cloth/_j_cut.py` beside `blouson()` and add it to `COATS`; its weight and stiffness in `people/cloth/_j_drape.py`; its colour and weave in `CLOTH` in `people/coat_paint.py`; its name in `WEAR` in `people/describe.py`. Whether it shines like wax or is dull like wool stands in `kinds` in `people/send.py`. The engine needs nothing.
 
@@ -190,6 +199,8 @@ Four cost nearly as much as twenty because those in front hide the others, and t
 | Pale faces white and flat, without a nose or a mouth | the light head took the street's light evenly from all round | skin gets less of that and more from the lamps, and the brightest skin is held in (`julesFragment`) |
 | Breath like a lamp in front of the face | four clouds, the same every time, glued to the walker | small, uneven, left behind in the air (`gather` in `Engine/Rain.swift`) |
 | The strap of a bag vanished into the coat | it was a straight ribbon over folds | it lies on whatever of the coat stands highest under it |
+| A driver's face came through the side of the hood | the head turned and the hood stayed | a hood that is up turns with the head (`up` in `people/sit.py`) |
+| Heads through the roof of a car | hats and hoods were not measured | `crown` in the rider's file, and the roof's height in `cabins` |
 | Everything drawn after a finished face vanished | the face leaves its own data in vertex buffer 2 | see [face.md](face.md) |
 | One stiff piece of hair cost more than the coat | each hair was lit at each dot | light is worked out along the hair; far away fewer, thicker hairs are drawn |
 

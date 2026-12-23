@@ -642,6 +642,7 @@ final class Roam {
             }
             let on: Float = a.lamps.contains(.head) ? 1 : 0, stop: Float = a.lamps.contains(.brake) ? 1 : 0
             let blink: Float = (a.lamps.contains(.left) ? 1 : 0) + (a.lamps.contains(.right) ? 2 : 0)
+            if city.jules?.seat(a.id, in: n, at: a.body, clock: clock) == true { pose["driver"] = float4x4() }      // somebody real sits there: the dark shape goes
             bodies.append(Body(thing: n, m: a.body, pose: pose, paint: a.paint, lamps: on, brake: stop, blink: blink, inner: a.kind == .bus ? 0.09 : 0.002, rain: simd_distance(V3(a.at.x, a.at.y, a.z), eye) < 9 ? 1 : 0))
             let h = V3(a.make.width, a.make.length, a.make.height) / 2
             under(a.matrix, h, head: on, stop: stop)
