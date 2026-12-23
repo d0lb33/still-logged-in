@@ -50,6 +50,7 @@ struct Effort: Equatable {
     var drops = 14000
     var fps = 60
     var wrecks = 4                 // how many cars besides the player's may be bent at one time, if the memory allows it: Means.wrecks
+    var grass: Float = 1           // of the distance to which it is drawn
 }
 
 final class Renderer {
@@ -247,6 +248,7 @@ final class Renderer {
     func draw(_ shot: Shot, effort: Effort, to target: MTLTexture, commands c: MTLCommandBuffer, last: ((MTLCommandBuffer) -> Void)? = nil) {
         resize(target.width, target.height, effort)
         city?.wrecks = min(effort.wrecks, Means.wrecks)
+        grass = effort.grass
         turn = (turn + 1) % 3
         (drawn, calls) = (0, 0)
         tally = []
@@ -472,6 +474,7 @@ final class Renderer {
     private func tally(_ name: String) {
         if name == "mirror" || name == "street", let street, city != nil { drawn += street.drawn - outer.0; calls += street.calls - outer.1; outer = (street.drawn, street.calls) }
         let was = tally.reduce((0, 0)) { ($0.0 + $1.1, $0.1 + $1.2) }; tally.append((name, drawn - was.0, calls - was.1)) }
+    private var grass: Float = 1
     /// eye: skip fine work that is too far from it to be seen. thin: how much sooner than usual.
     func geometry(_ r: Room, _ e: MTLRenderCommandEncoder, _ m: float4x4, paint: Bool = false, skipHeld: Bool = false, eye: V3? = nil, thin: Float = 1, level: Int = 0, base: float4x4? = nil, pose: [float4x4]? = nil, dressed: ((Room.Paint) -> Void)? = nil, _ want: (Room.Paint) -> Bool) {
         e.setVertexBuffer(r.mesh, offset: 0, index: 0)
@@ -490,7 +493,7 @@ final class Renderer {
         for p in lite?.pieces ?? r.pieces where want(r.paints[p.paint]) && !r.hidden.contains(p.node) && r.only?.contains(p.node) != false {
             if let s = r.shown, s[p.id >> 5] & (1 << UInt32(p.id & 31)) == 0 { continue }
             if p.reach > 0, let eye {
-                let far = simd_max(simd_max(p.lo - eye, eye - p.hi), V3(repeating: 0)), k = p.reach * thin
+                let far = simd_max(simd_max(p.lo - eye, eye - p.hi), V3(repeating: 0)), k = p.reach * thin * (r.paints[p.paint].thins ? grass : 1)
                 if simd_length_squared(far) > k * k { continue }
             }
             var n = r.nodes[p.node]
