@@ -1,0 +1,560 @@
+{
+ "panes": {
+  "Windscreen": {
+   "key": "front",
+   "center": [
+    -0.0,
+    -0.475,
+    1.1431
+   ],
+   "inward": [
+    0.0,
+    0.6972,
+    -0.7169
+   ],
+   "lo": [
+    -0.7223,
+    -0.714,
+    0.9276
+   ],
+   "hi": [
+    0.7223,
+    -0.2398,
+    1.3456
+   ]
+  },
+  "Back window": {
+   "key": "back",
+   "center": [
+    0.0,
+    1.3647,
+    1.1502
+   ],
+   "inward": [
+    0.0,
+    -0.7695,
+    -0.6386
+   ],
+   "lo": [
+    -0.6969,
+    1.1862,
+    0.9541
+   ],
+   "hi": [
+    0.6969,
+    1.5434,
+    1.3451
+   ]
+  },
+  "Front door glass": {
+   "key": "left",
+   "center": [
+    0.7209,
+    -0.0453,
+    1.1153
+   ],
+   "inward": [
+    -0.934,
+    0.0145,
+    -0.357
+   ],
+   "lo": [
+    0.639,
+    -0.4885,
+    0.9315
+   ],
+   "hi": [
+    0.7854,
+    0.2388,
+    1.3149
+   ]
+  },
+  "Rear door glass": {
+   "key": "left",
+   "center": [
+    0.7186,
+    0.632,
+    1.1324
+   ],
+   "inward": [
+    -0.9378,
+    -0.0068,
+    -0.347
+   ],
+   "lo": [
+    0.6472,
+    0.3046,
+    0.9431
+   ],
+   "hi": [
+    0.7854,
+    1.029,
+    1.3152
+   ]
+  },
+  "Front door glass.001": {
+   "key": "right",
+   "center": [
+    -0.7209,
+    -0.0453,
+    1.1153
+   ],
+   "inward": [
+    0.934,
+    0.0145,
+    -0.357
+   ],
+   "lo": [
+    -0.7854,
+    -0.4885,
+    0.9315
+   ],
+   "hi": [
+    -0.639,
+    0.2388,
+    1.3149
+   ]
+  },
+  "Rear door glass.001": {
+   "key": "right",
+   "center": [
+    -0.7186,
+    0.632,
+    1.1324
+   ],
+   "inward": [
+    0.9378,
+    -0.0068,
+    -0.347
+   ],
+   "lo": [
+    -0.7854,
+    0.3046,
+    0.9431
+   ],
+   "hi": [
+    -0.6472,
+    1.029,
+    1.3152
+   ]
+  }
+ },
+ "glasses": {
+  "left": {
+   "center": [
+    0.90174,
+    -0.47093,
+    0.98589
+   ],
+   "right": [
+    0.07435,
+    0.02247,
+    0.0
+   ],
+   "up": [
+    0.00131,
+    -0.00432,
+    0.04339
+   ],
+   "out": [
+    -0.28782,
+    0.95209,
+    0.1034
+   ],
+   "picture": [
+    0.0,
+    0.5,
+    0.5,
+    0.5
+   ]
+  },
+  "right": {
+   "center": [
+    -0.90178,
+    -0.47117,
+    0.98589
+   ],
+   "right": [
+    0.06834,
+    -0.0369,
+    0.0
+   ],
+   "up": [
+    -0.00127,
+    -0.00235,
+    0.04355
+   ],
+   "out": [
+    0.47424,
+    0.87826,
+    0.06129
+   ],
+   "picture": [
+    0.5,
+    0.5,
+    0.5,
+    0.5
+   ]
+  },
+  "in": {
+   "center": [
+    0.00164,
+    -0.16111,
+    1.29175
+   ],
+   "right": [
+    0.10731,
+    -0.04525,
+    0.0
+   ],
+   "up": [
+    0.00193,
+    0.00459,
+    0.02854
+   ],
+   "out": [
+    0.38281,
+    0.90771,
+    -0.1718
+   ],
+   "picture": [
+    0.0,
+    0.0,
+    1.0,
+    0.5
+   ]
+  }
+ },
+ "moves": {
+  "visor.fl": {
+   "pivot": [
+    0.328,
+    -0.2235,
+    1.3425
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "0 = up against the roof, -88 = hanging down in front of the windscreen",
+   "turn": -88
+  },
+  "visor.fr": {
+   "pivot": [
+    -0.328,
+    -0.2235,
+    1.3425
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "0 = up against the roof, -88 = hanging down in front of the windscreen",
+   "turn": -88
+  },
+  "lamp.switch": {
+   "pivot": [
+    0.052,
+    0.22,
+    1.391
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "the rocker: 0 = off, 14 = on",
+   "turn": 14
+  },
+  "freshener": {
+   "pivot": [
+    0.0,
+    -0.2,
+    1.3195
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "swings both ways: about (0,1,0) when the car turns, about (1,0,0) when it brakes",
+   "turn": 25
+  },
+  "winder.fl": {
+   "pivot": [
+    0.7977,
+    -0.288,
+    0.565
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "a little over three turns from shut to right down",
+   "turn": 1150,
+   "on": "door.fl"
+  },
+  "lever.fl": {
+   "pivot": [
+    0.7815,
+    -0.438,
+    0.76
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "rest": 0.0,
+   "note": "pulled toward you it opens the door",
+   "turn": 28,
+   "on": "door.fl"
+  },
+  "winder.fr": {
+   "pivot": [
+    -0.7977,
+    -0.288,
+    0.565
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "a little over three turns from shut to right down",
+   "turn": -1150,
+   "on": "door.fr"
+  },
+  "lever.fr": {
+   "pivot": [
+    -0.7815,
+    -0.438,
+    0.76
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "rest": 0.0,
+   "note": "pulled toward you it opens the door",
+   "turn": -28,
+   "on": "door.fr"
+  },
+  "belt.fr": {
+   "pivot": [
+    -0.6525,
+    0.269,
+    1.215
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "rest": 0.0,
+   "note": "the passenger's belt, hanging unworn: hide it when somebody sits there"
+  },
+  "tuner": {
+   "pivot": [
+    -0.02,
+    -0.4368,
+    0.8335
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "slides from -1 (88) to +1 (108) times this",
+   "slide": [
+    -0.045,
+    0.0,
+    0.0
+   ]
+  },
+  "knob.l": {
+   "pivot": [
+    0.057,
+    -0.4333,
+    0.8249
+   ],
+   "axis": [
+    0.0,
+    0.9903,
+    0.1392
+   ],
+   "rest": 0.0,
+   "note": "volume",
+   "turn": -280
+  },
+  "knob.r": {
+   "pivot": [
+    -0.097,
+    -0.4333,
+    0.8249
+   ],
+   "axis": [
+    0.0,
+    0.9903,
+    0.1392
+   ],
+   "rest": 0.0,
+   "note": "tuning",
+   "turn": -280
+  },
+  "glovebox": {
+   "pivot": [
+    -0.445,
+    -0.4451,
+    0.7761
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "0 = shut, 74 = the lid lying open",
+   "turn": 74
+  },
+  "stalk.l": {
+   "pivot": [
+    0.4,
+    -0.3411,
+    0.8515
+   ],
+   "axis": [
+    0.0,
+    0.9135,
+    0.4067
+   ],
+   "rest": 0.0,
+   "note": "indicator: +11 left, -11 right",
+   "turn": 11
+  },
+  "stalk.r": {
+   "pivot": [
+    0.32,
+    -0.3411,
+    0.8515
+   ],
+   "axis": [
+    0.0,
+    0.9135,
+    0.4067
+   ],
+   "rest": 0.0,
+   "note": "wipers: +11 on",
+   "turn": 11
+  },
+  "gear": {
+   "pivot": [
+    0.002,
+    -0.21,
+    0.516
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "about (1,0,0): +9 pushed forward (1 3 5), -9 pulled back (2 4 R). About (0,1,0): +-7 across the gate. Turn both, fore-and-aft first",
+   "turn": 9
+  },
+  "handbrake": {
+   "pivot": [
+    0.045,
+    0.262,
+    0.47
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "0 = pulled up, as it stands now; 17 = let down",
+   "turn": 17
+  },
+  "cup": {
+   "pivot": [
+    -0.045,
+    -0.06,
+    0.463
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "rest": 0.0,
+   "note": "can be lifted out"
+  },
+  "map": {
+   "pivot": [
+    -0.335,
+    0.125,
+    0.476
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "rest": 0.0,
+   "note": "hide it when somebody sits there"
+  },
+  "window.fl": {
+   "pivot": [
+    0.801,
+    -0.1,
+    0.94
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "0 = shut, 1 = right down. Not a straight slide: the glass leans and the door is thin, so its foot follows an upright guide. Cabin.window(open, right) in Cabin.swift gives the pose",
+   "slide": [
+    0.1597,
+    0.0,
+    -0.405
+   ],
+   "on": "door.fl"
+  },
+  "window.fr": {
+   "pivot": [
+    -0.801,
+    -0.1,
+    0.94
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "rest": 0.0,
+   "note": "0 = shut, 1 = right down. Not a straight slide: the glass leans and the door is thin, so its foot follows an upright guide. Cabin.window(open, right) in Cabin.swift gives the pose",
+   "slide": [
+    -0.1597,
+    0.0,
+    -0.405
+   ],
+   "on": "door.fr"
+  }
+ }
+}
