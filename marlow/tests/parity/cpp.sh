@@ -2,7 +2,7 @@
 # The C++ half of the comparison. Same arguments as swift.sh. Only what changed is compiled again.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-root="$PWD"; work="$root/build/work/picture"; mkdir -p "$work/shaders" "$work/obj" "$work/cpp"
+root="$PWD"; work="${WORK:-$root/build/work/picture}"; mkdir -p "$work/shaders" "$work/obj" "$work/cpp"
 # OVERLAY: a folder with changed copies of files that belong to somebody else, to try a patch on.
 if [ -n "${OVERLAY:-}" ]; then for f in shaders/*.glsl; do [ -f "$OVERLAY/$(basename "$f")" ] || ln -s "$root/$f" "$OVERLAY/"; done; fi
 for pass in street vehicles pond glass characters rooms; do
@@ -30,7 +30,7 @@ build() { # source: again when it, a header or a shader is newer than its object
 }
 rm -f "$work/failed"
 n=0
-for f in tests/parity.mm src/{walk,assets,renderer,felled,dark,rooms,characters,roads,narration,ambience,din,vehicles,bent,drive,crash,blocks,atmosphere,pond,glass,rays}.cpp; do
+for f in tests/parity.mm src/{walk,assets,renderer,felled,dark,rooms,characters,roads,narration,ambience,din,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays}.cpp; do
     build "$f" & n=$((n+1)); [ $((n%4)) -ne 0 ] || wait
 done
 wait
@@ -39,4 +39,4 @@ clang++ "$work"/obj/*.o -framework AppKit -framework Metal -framework QuartzCore
 cd build
 [ "${1:-}" != damage ] || exec "$work/parity" "$@"
 [ "${1:-}" != build ] || exit 0
-exec "$work/parity" "$root/tests/parity/views.txt" "${STATE:-$work/swift/state.txt}" "${OUT:-$work/cpp}" "$@"
+exec "$work/parity" "$root/tests/parity/${VIEWS:-views.txt}" "${STATE:-$work/swift/state.txt}" "${OUT:-$work/cpp}" "$@"

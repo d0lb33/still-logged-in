@@ -89,13 +89,15 @@ void Roads::follow() {
     }
     metres=std::max(0.f,guide.route.length()-guide.done);
 }
-void Roads::destination(MapPoint point,MapPoint at) {
+void Roads::destination(MapPoint point,MapPoint at,const std::vector<MapPoint>& via,float yaw) {
     // Somewhere with a name is said by its name.
     places::Goal goal{plain(point),{},-1};
     for(size_t i=0;i<plan->places.size();i++)if(space::gap(plan->places[i].at,goal.at)<12)
         goal={plan->places[i].at,plan->places[i].name,int(i)};
     target=point;route.clear();
-    guide.head(goal,plain(at),0,-100);
+    std::vector<V2> by;
+    for(auto p:via)by.push_back(plain(p));
+    guide.head(goal,plain(at),yaw,-100,by);
     if(guide.route.empty()){cancel();return;}
     follow();
 }
@@ -120,8 +122,7 @@ void Roads::discover(V2 at,float dt) {
 
 // MARK: arriving, leaving, saving
 
-// The car at the kerb beside a place, pointing the way the traffic goes.
-void Roads::park(Drive& d,MapPoint near,bool seated) {
+void Roads::park(Drive& d,MapPoint near,bool seated,const float* facing) {
     const V2 p=plain(near);
     float best=network::forever,wide=5;
     V2 at,u{0,1};
@@ -134,14 +135,18 @@ void Roads::park(Drive& d,MapPoint near,bool seated) {
         if(far<best){best=far;at=q;u=way;wide=e.width;}
     }
     V2 r{u.y,-u.x};
-    if(space::dot(p-at,r)<0){u=-u;r=-r;}
-    // A parked car may already stand there.
-    for(float k:{0.f,6.f,-6.f,12.f,-12.f,18.f,-18.f}) {
-        const V2 q=at+r*(wide/2-1.35f)+u*k;
-        if(d.ground.clear(q).distance<=1 && k!=-18)continue;
-        d.spawn(q.x,q.y,std::atan2(u.x,u.y),seated);
-        break;
+    if(facing?space::dot(u,V2{std::sin(*facing),std::cos(*facing)})<0:space::dot(p-at,r)<0){u=-u;r=-r;}
+    // A parked car may already stand there. Nor may a post, a wall or the bend of the kerb be anywhere along its length, not only at its middle.
+    auto spot=[&](float k){return at+r*(wide/2-1.35f)+u*k;};
+    float most=-1,far=0;
+    for(float k:{0.f,3.f,-3.f,6.f,-6.f,9.f,-9.f,12.f,-12.f,15.f,-15.f,18.f,-18.f,24.f,-24.f,30.f,-30.f}) {
+        float room=1e9f;
+        for(float l:{-2.1f,-1.4f,-.7f,0.f,.7f,1.4f,2.1f})room=std::min(room,d.ground.clear(spot(k)+u*l).distance);
+        if(room>most){most=room;far=k;}
+        if(room>1)break;
     }
+    const V2 q=spot(far);
+    d.spawn(q.x,q.y,std::atan2(u.x,u.y),seated);
     fresh=true;
 }
 void Roads::begin(Drive& d) {
@@ -175,8 +180,27 @@ std::string Roads::remember(const Drive& d) const {
     return places::words(s);
 }
 // Straight there, in the car.
-void Roads::travel(Drive& d,MapPoint to) {
-    park(d,to,true);
+void Roads::travel(Drive& d,MapPoint to,const float* facing) {
+    park(d,to,true,facing);
+}
+void Roads::right(Drive& d) {
+    const MapPoint p{d.car.x,d.car.y};
+    park(d,p,d.driving);
+    if(d.boardable())return;
+    d.mend();
+    for(auto q:{MapPoint{12,0},MapPoint{-12,0},MapPoint{0,12},MapPoint{0,-12},MapPoint{25,0},MapPoint{-25,0}})
+        if(!d.boardable())park(d,{p.x+q.x,p.y+q.y},d.driving);
+}
+bool Roads::queuing(const Drive& d) const {
+    const V2 p{d.car.x,d.car.y},f{std::sin(d.car.yaw),std::cos(d.car.yaw)};
+    auto before=[&](V2 q,float along,float wide) {
+        const V2 o=q-p;
+        const float a=space::dot(o,f);
+        return a>1 && a<along && std::abs(o.x*f.y-o.y*f.x)<wide;
+    };
+    for(auto& n:plan->nodes)if(n.signals && before(n.at,30,12))return true;
+    if(city)for(auto& a:city->autos)if(before(a->at,12,2.6f))return true;
+    return false;
 }
 
 // In the story nothing may end the drive. Wanting to go for nine seconds and
@@ -184,14 +208,15 @@ void Roads::travel(Drive& d,MapPoint to) {
 // the picture goes dark and the car stands at the kerb, the road clear.
 void Roads::stranded(Drive& d,float dt) {
     const V2 p{d.car.x,d.car.y};
-    if(!d.own || !d.ready()){stuck={p,0};penned=stuck;return;}
+    if(!d.own || !d.ready())return;      // out to have a look and in again: the time so far still counts
     const bool wants=d.wants();
-    if(space::gap(p,stuck.at)>3.5f)stuck={p,0};else if(wants)stuck.t+=dt;
+    if(space::gap(p,stuck.at)>3.5f)stuck={p,0};else if(wants && std::abs(d.car.speed)<1.5f)stuck.t+=dt;
     if(space::gap(p,penned.at)>12)penned={p,0};else if(wants)penned.t+=dt;
     if(!(stuck.t>9 || penned.t>20))return;
     stuck={p,0};penned=stuck;
     rescues++;dark=1;
-    travel(d,{p.x,p.y});
+    const float yaw=d.car.yaw;
+    travel(d,{p.x,p.y},&yaw);
 }
 int Roads::put(const std::string& model,MapPoint at,float yaw,float speed) {
     for(int k=0;k<traffic::kinds;k++)if(city && model==traffic::kindNames[k])

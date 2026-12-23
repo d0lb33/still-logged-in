@@ -6,6 +6,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("game3d", nargs="?", type=Path, help="game3d source directory")
+parser.add_argument("--to", type=Path, default=root / "build/generated", help="where the headers go")
 args = parser.parse_args()
 sources = [args.game3d] if args.game3d else [
     root / "build/input/game3d", root.parent / "game3d"
@@ -31,7 +32,9 @@ for key, data in sorted(voices.items()):
     out.append('    {%s, {%s, %s, %s, {' % (string(key), string(data["who"]), data["seconds"], data["spoken"]))
     for word in data["words"]:
         out.append("        {%s, %s, %s}," % (word["at"], word["to"], string(word["text"])))
-    out.append("    }, {%s}}}," % samples(data["mouth"]))
+    # As it was acted: seconds from the end of an earlier line to the beginning of this one, "*" after any other.
+    gaps = ", ".join("{%s, %s}" % (string(k), v) for k, v in (data.get("gap") or {}).items())
+    out.append("    }, {%s}, {%s}, %s}}," % (samples(data["mouth"]), gaps, string(data.get("where") or "")))
 out.extend(["};", "", "const Recording maya = {", "    %s, %s, %s, {" % (tape["start"], tape["length"], tape["ring"])])
 for mark in tape["subtitles"]:
     out.append("        {%s, %s, %s, %s}," % (mark["at"], mark["to"], string(mark["who"]), string(mark["text"])))
@@ -40,7 +43,7 @@ for i in range(0, len(tape["wave"]), 20):
     out.append("        " + samples(tape["wave"][i:i+20]) + ",")
 out.extend(["    }", "};", ""])
 
-target = root / "build/generated/story_data.hpp"
+target = args.to / "story_data.hpp"
 target.parent.mkdir(exist_ok=True, parents=True)
 from things import generate
 generate(source,target.parent/"things.hpp")

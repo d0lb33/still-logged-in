@@ -4,7 +4,10 @@ Usage: tools/cook_crowd.py /path/to/game3d/packs/people/walkers
 Every one of them is written twice: actor_pNN_far.bin, what is seen from some metres
 away, and actor_pNN_near.bin, all there is. Close by, on devices that read ASTC,
 they wear the original pictures (actor_wear_*.astc); everywhere else the shared
-array actor_crowd_maps.bin. src/crowd.inl reads all of it."""
+array actor_crowd_maps.bin. Jules and Sam (actor_jules_body.bin, actor_sam_body.bin)
+come whole, with what else they can do: a run, hands in the pockets, and where their
+joints are, for hands and boots that are put somewhere. Their cloth is moved by the
+processor. Where ASTC is not read they wear actor_worn_*.bin. src/crowd.inl reads all of it."""
 import json
 from pathlib import Path
 import struct
@@ -17,6 +20,7 @@ from cook_characters import maps, CACHE, OUT
 STIFF = [('p','<i2',3),('n','<i2',2),('b','u1',4),('w','u1',4),('_','<u2')]
 KINDS = {'hand':2,'skin':2,'neck':2,'eye':4,'tint':3}
 BUST = ('skin','neck','eye')
+FRIENDS = ('jules','sam')
 HAIR = {'hair':0,'brow':1,'lash':2,'beard':3}
 
 
@@ -57,6 +61,25 @@ def native(source):
     (CACHE/'wear.tmp').replace(dst)
 
 
+def plain(source):
+    # The same picture for everybody else's devices. Heads are seen from behind or
+    # some metres off like this: close by the finished one takes their place.
+    size={'skin':512,'neck':512,'eye':256}.get(source.stem.split('_')[-1].split('-')[0],256 if source.stem.startswith('eye') else 1024)
+    dst=OUT/f'actor_worn_{source.stem}.bin'
+    if dst.is_file() and dst.stat().st_mtime>source.with_suffix('.ktx').stat().st_mtime: return
+    maps(f'worn_{source.stem}',[source.with_suffix('.ktx')],size,single=True,srgb=source.stem.endswith('-c'))
+
+
+def planes(frames):
+    """Every number of the cloth, picture after picture, as the difference from the
+    picture before, low bytes and high bytes apart: the same, but it packs well."""
+    x=np.ascontiguousarray(frames[:,:,:5].transpose(2,0,1))      # channel, picture, point
+    d=np.diff(x,axis=1,prepend=np.zeros_like(x[:,:1])).astype('<i2')
+    d[:,0]=np.diff(x[:,0],axis=1,prepend=np.zeros_like(x[:,0,:1]))
+    b=d.view('u1').reshape(*d.shape,2)
+    return b[...,0].tobytes()+b[...,1].tobytes()
+
+
 def fibres(raw,n,k,skull):
     """Both edges of n ribbons: where they are as they walk and as they stand,
     which way they run there, and how open the sky is to them."""
@@ -76,16 +99,21 @@ def fibres(raw,n,k,skull):
     return out.tobytes()
 
 
-def person(folder,spec,layers,coats,near):
+def person(folder,spec,layers,coats,near,friend=False):
     data=(folder/(spec['name']+'.bin')).read_bytes()
     riders=folder.parent/'riders'
     seats=json.loads((riders/(spec['name']+'.json')).read_text())['ways']
     carbytes=(riders/(spec['name']+'.bin')).read_bytes()
-    count=spec['walk']+spec['stand']
+    more={m['name']:m for m in spec.get('more') or []} if friend else {}
+    count=spec['walk']+spec['stand']+sum(m['count'] for m in more.values())
     finest=0 if near else 1
     assert spec['scale']==16000 and len(spec['rest'])==9
     names=[*spec['pictures'],'tint']
-    out=bytearray(struct.pack('<4s2I3f',b'PPL3',spec['walk'],spec['stand'],spec['loop'],spec['standSeconds'],spec['size']))
+    out=bytearray(struct.pack('<4s2I3f',b'PPL4',spec['walk'],spec['stand'],spec['loop'],spec['standSeconds'],spec['size']))
+    out+=struct.pack('<If',friend,spec.get('pace') or 1.3)
+    for name in ('run','pocket'):
+        m=more.get(name,dict(first=0,count=0,seconds=1,loop=1))
+        out+=struct.pack('<2I2f',m['first'],m['count'],m['seconds'],m['loop'])
     for value,n in ((spec['skull'],3),(spec['eyes'],3),(spec['floor'],9),(spec['rest'],27),(coats,12)):
         a=np.asarray(value,'<f4').ravel()
         assert a.size==n
@@ -109,12 +137,13 @@ def person(folder,spec,layers,coats,near):
         else: parts=[p for p in spec['parts'] if key in p]
         # Head and hat first: in a car nothing else of this list is drawn.
         parts=sorted(parts,key=lambda p:(not bust(p),names.index(p['material'])))
-        groups,verts,frames,levels,base=[],[],[],[[] for _ in range(4)],0
+        groups,verts,frames,levels,arms,base=[],[],[],[[] for _ in range(4)],[],0
         for part in parts:
             n,mat=part['points'],part['material']
             lists=[np.frombuffer(source,'<u4',size,offset) for offset,size in part['index']]
             lists=[lists[min(max(i,finest),len(lists)-1)] for i in range(4)]
-            used=np.unique(np.concatenate(lists)).astype(int)
+            wet=np.frombuffer(data,'<u4',spec['drips'][1],spec['drips'][0]) if friend and part is coat else np.zeros(0,'<u4')
+            used=np.unique(np.concatenate([*lists,wet])).astype(int)
             if not len(used): continue
             place=np.zeros(n,'<u4');place[used]=np.arange(len(used))
             group=(names.index(mat),bust(part))
@@ -125,7 +154,7 @@ def person(folder,spec,layers,coats,near):
             a=np.zeros((len(used),16),'<f4')
             a[:,0:2]=look['uv']/65535.
             # Below zero: no picture, and how rough it is.
-            a[:,2]=layers.index(spec['pictures'][mat][0]) if mat!='tint' else -1-look['c'][:,3]/255.
+            a[:,2]=(0 if friend else layers.index(spec['pictures'][mat][0])) if mat!='tint' else -1-look['c'][:,3]/255.
             # The kind of stuff, and how many metres its picture is across.
             a[:,3]=spec['kinds'].get(mat,KINDS.get(mat,0))+spec['metres'].get(mat,1)/4
             a[:,4:7]=part.get('dye') or [1]*3
@@ -133,6 +162,8 @@ def person(folder,spec,layers,coats,near):
             if mat=='hand': a[:,4:7]*=.72  # cold and wet
             if part['name']=='jacket': a[:,4:7]=-1
             a[:,7]=look['g'][:,0]/255.
+            arms.append(look['g'][:,1:4])
+            if len(wet): hem=place[wet]+base
             if mode=='cloth':
                 a[:,12:14]=look['g'][:,1:3]/255.  # how much it goes with the left and the right boot
                 packed=np.zeros((count,len(used),6),'<i2')
@@ -142,16 +173,34 @@ def person(folder,spec,layers,coats,near):
                 a[:,8:12]=np.where(v['w']>0,v['b']+joint,0)
                 a[:,12:]=v['w']/255.
                 assert a[:,8:12].max()<9
-                packed=np.zeros((1,len(used),6),'<i2')
-                packed[0,:,:3]=v['p'];packed[0,:,3:5]=v['n']
+                # Jules's and Sam's hands come twice: hanging, and closed round something.
+                packed=np.zeros((2 if friend and mode=='stiff' else 1,len(used),6),'<i2')
+                for i,at in enumerate((part[key],part.get('grip',part[key]))[:len(packed)]):
+                    v=np.frombuffer(source,STIFF,n,at)[used]
+                    packed[i,:,:3]=v['p'];packed[i,:,3:5]=v['n']
             verts.append(a);frames.append(packed)
             for level,ids in zip(levels,lists): level[-1].append(place[ids]+base)
             base+=len(used)
         out+=struct.pack('<2I',base,len(groups))
         for i,(mat,head) in enumerate(groups):
             out+=struct.pack('<6I',mat,head,*(sum(map(len,level[i])) for level in levels))
-        out+=np.concatenate(verts).tobytes()+np.concatenate(frames,axis=1).tobytes()
-        out+=b''.join(np.concatenate(sum(level,[])).astype('<u4').tobytes() for level in levels)
+        verts,frames=np.concatenate(verts),np.concatenate(frames,axis=1)
+        lists=[np.concatenate(sum(level,[])).astype('<u4') for level in levels]
+        if friend and mode=='cloth':
+            # What is seen from far off comes first, so that from there only that much is moved.
+            rank=np.zeros(base,int)
+            for i,ids in enumerate(lists): rank[ids]=np.maximum(rank[ids],i)
+            rank[hem]=3
+            order=np.argsort(-rank,kind='stable');place=np.empty(base,'<u4');place[order]=np.arange(base)
+            verts,frames,lists,hem=verts[order],frames[:,order],[place[ids] for ids in lists],place[hem]
+            verts[:,12:14]=0  # the boots have been seen to
+            limbs=np.frombuffer(data,'<f4',count*48,spec['limbs']).reshape(count,12,4)[:,:,:3]
+            palms=np.asarray(spec['palms'],'<f4')
+            assert palms.shape==(2,9)
+            out+=struct.pack('<4I',*((rank>=i).sum() for i in range(4)))+limbs.tobytes()+palms.tobytes()
+            out+=np.concatenate(arms)[order].tobytes()+struct.pack('<I',len(hem))+hem.astype('<u4').tobytes()
+        out+=verts.tobytes()+(planes(frames) if friend and mode=='cloth' else frames.tobytes())
+        out+=b''.join(ids.tobytes() for ids in lists)
     # Hairs: those that show most come first, so any number of them is a prefix.
     locks=[(HAIR[h['kind']],h,data,spec['strands']+h['first']*16) for h in spec['hair']]
     for i,mode in enumerate(('wheel','lap')):
@@ -167,14 +216,29 @@ def person(folder,spec,layers,coats,near):
         out+=struct.pack('<4I7f',kind,h['points'],n,h.get('all',h['strands']),*h['r'],*h.get('colour',[.03,.0125,.0062]),grey,h.get('even') or 0)
         out+=fibres(source[offset:offset+n*h['points']*16],n,h['points'],spec['skull'])
     # Where water leaves the hem, in every picture.
+    if friend: return save(out,f"actor_{spec['name']}_body.bin")
     offset,n=spec['drips']
     ids=np.frombuffer(data,'<u4',n,offset)
     p=np.frombuffer(data,'<i2',count*coat['points']*5,coat['cloth']).reshape(count,-1,5)[:,ids,:3]
     out+=struct.pack('<I',n)+p.astype('<i2').tobytes()
-    tmp=CACHE/(spec['name']+'.tmp')
+    return save(out,f"actor_{spec['name']}_{'near' if near else 'far'}.bin")
+
+
+def save(out,name):
+    tmp=CACHE/(name+'.tmp')
     tmp.write_bytes(out)
-    tmp.replace(OUT/f"actor_{spec['name']}_{'near' if near else 'far'}.bin")
+    tmp.replace(OUT/name)
     return len(out)
+
+
+def friends(folder):
+    for name in FRIENDS:
+        who=json.loads((folder/f'{name}.json').read_text())
+        for pair in who['pictures'].values():
+            for picture in pair:
+                native(folder/picture);plain(folder/picture)
+        dye=next(p for p in who['parts'] if p['name']=='jacket').get('dye') or [1]*3
+        print(name,f"{person(folder,who,[],[dye]*4,True,True)/1e6:.1f} MB")
 
 
 def cook(folder):
@@ -184,6 +248,7 @@ def cook(folder):
     maps('crowd',[folder/n for n in layers],512)
     for name in layers: native((folder/name).with_suffix('.ktx'))
     coats=[next(p for p in who['parts'] if p['name']=='jacket') for who in cast]
+    friends(folder)
     with (CACHE/'crowd.tmp').open('w') as meta:
         print(len(cast),len(layers),file=meta)
         for i,who in enumerate(cast):

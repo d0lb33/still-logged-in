@@ -50,9 +50,9 @@ std::vector<float> measured(const std::vector<V2>& p) {
     return out;
 }
 }
-Way::Spot Way::place(V2 p,float after) const {
+Way::Spot Way::place(V2 p,float after,float within) const {
     Spot best{0,forever};
-    for(size_t i=1;i<points.size();i++)if(along[i]>=after-30) {
+    for(size_t i=1;i<points.size();i++)if(along[i]>=after-30 && along[i-1]<=after+within) {
         const auto q=nearest(p,points[i-1],points[i]);
         const float d=gap(p,q.at);
         if(d<best.off)best={along[i-1]+(along[i]-along[i-1])*q.t,d};
@@ -207,9 +207,36 @@ Way Streets::route(V2 p,const float* heading,V2 q) const {
     return result;
 }
 
-void Guide::head(const Goal& to,V2 from,float heading,double now) {
-    goal=to;active=streets!=nullptr;
-    route=active?streets->route(from,driving?&heading:nullptr,to.at):Way{};
+Way Streets::route(V2 p,const float* heading,const std::vector<V2>& via,V2 q) const {
+    Way all;
+    V2 at=p;
+    float way=heading?*heading:0;
+    bool known=heading;
+    for(size_t i=0;i<=via.size();i++) {
+        const Way r=route(at,known?&way:nullptr,i<via.size()?via[i]:q);
+        if(r.empty())return {};
+        if(all.points.empty())all=r;
+        else {
+            const float before=all.length();
+            all.points.insert(all.points.end(),r.points.begin()+1,r.points.end());
+            for(auto c:r.turns){c.at+=before;all.turns.push_back(c);}
+            all.seconds+=r.seconds;
+            all.along=measured(all.points);
+        }
+        at=r.points.back();
+        const V2 d=at-r.points[r.points.size()-2];
+        if(space::len(d)>.05f){way=std::atan2(d.x,d.y);known=true;}
+    }
+    return all;
+}
+
+void Guide::head(const Goal& to,V2 from,float heading,double now,std::vector<V2> via) {
+    goal=to;active=streets!=nullptr;by=std::move(via);strayed=0;
+    plan(from,heading,now);
+}
+void Guide::plan(V2 from,float heading,double now) {
+    const float* way=driving?&heading:nullptr;
+    route=!active?Way{}:by.empty()?streets->route(from,way,goal.at):streets->route(from,way,by,goal.at);
     done=0;lost=0;told=now;next=0;about=false;
 }
 bool Guide::update(V2 p,float heading,double now) {
@@ -219,9 +246,14 @@ bool Guide::update(V2 p,float heading,double now) {
     road=streets->road(p,road);
     if(!active || route.empty())return false;
     if(gap(p,goal.at)<17){stop();return true;}
-    const auto here=route.place(p,done);
+    while(!by.empty() && gap(p,by.front())<22)by.erase(by.begin());
+    const auto here=route.place(p,done,by.empty() && strayed==0?1e30f:90);
     lost=here.off>26?lost+1:0;
-    if(lost>3){head(goal,p,heading,now-100);return false;}
+    if(lost>3) {
+        if(++strayed>1)by.clear();
+        plan(p,heading,now-100);
+        return false;
+    }
     if(here.off<26)done=here.along;
     const float left=route.length()-done;
     size_t i=1;

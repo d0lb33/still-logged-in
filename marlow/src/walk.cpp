@@ -4,7 +4,7 @@
 #include <cmath>
 
 namespace {
-constexpr float eye = 1.62f;
+constexpr float eye = 1.60f;
 constexpr float radius = 0.21f;
 constexpr float walkSpeed = 1.75f;
 constexpr float cell = 0.05f;

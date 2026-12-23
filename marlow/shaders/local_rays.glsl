@@ -69,8 +69,7 @@ vec3 captureAt(float id) {
 }
 vec3 localPanorama(float id,vec3 ray,float lod) {
     vec2 q=vec2(.5+atan(ray.x,ray.y+1e-7)/6.283185,.5-asin(clamp(ray.z,-1.0,1.0))/3.141593);
-    vec3 pixel=textureLod(sampler2DArray(localPanoramas,localSampler),vec3(q,id),lod).rgb;
-    return (exp2(16.0*pixel)-1.0)/256.0;
+    return textureLod(sampler2DArray(localPanoramas,localSampler),vec3(q,id),lod).rgb;
 }
 
 vec3 localReflection(vec3 p,vec3 dir,float rough,vec3 fallback) {
@@ -90,7 +89,7 @@ vec3 localReflection(vec3 p,vec3 dir,float rough,vec3 fallback) {
     // Reject a capture beyond the wall. On a miss the uncorrected direction
     // remains useful for sky and distant lights, fading into the caller's sky.
     vec2 facing=smoothstep(vec2(-.12),vec2(.45),vec2(dot(dir,da),dot(dir,db)));
-    float lod=clamp(sqrt(max(0.0,rough))*4.0,.22,4.0);
+    float lod=sqrt(clamp(rough,0.0,1.0))*5.0;
     vec3 ca=localPanorama(pair.x,da,lod);
     vec3 cb=localPanorama(pair.y,db,lod);
     vec2 weights=vec2(1.0-blend,blend)*facing;
@@ -100,8 +99,8 @@ vec3 localReflection(vec3 p,vec3 dir,float rough,vec3 fallback) {
 }
 
 // The capture that was taken for this very wall. The ray goes to the sides of
-// its box, so the picture sits still as you walk. The blur is as wide as the
-// lobe of that roughness, or bumpy stone sparkles.
+// its box, so the picture sits still as you walk. Each level is softened for
+// its own roughness: tools/cook_vehicle_textures.swift.
 vec3 boxReflection(vec3 p,vec3 d,float id,float rough) {
     int k=int(id+.5);
     vec3 lo=pairAt(ivec2(176+k,520)).xyz;
@@ -109,7 +108,7 @@ vec3 boxReflection(vec3 p,vec3 d,float id,float rough) {
     vec3 way=d+mix(vec3(-1e-5),vec3(1e-5),step(vec3(0),d));
     vec3 far=max((hi+.05-p)/way,(lo-.05-p)/way);
     float t=max(.05,min(far.x,min(far.y,far.z)));
-    return localPanorama(id,normalize(p+d*t-captureAt(id)),clamp(6.7+2.0*log2(max(rough,.05)),.22,4.0));
+    return localPanorama(id,normalize(p+d*t-captureAt(id)),sqrt(clamp(rough,0.0,1.0))*5.0);
 }
 
 // The same captures without the walk along the ray, for rough surfaces and
@@ -119,7 +118,7 @@ vec3 nearReflection(vec3 p,vec3 dir,float rough,vec3 fallback) {
     vec4 pair=pairAt(slot);
     vec3 a=captureAt(pair.x);
     float confidence=1.0-smoothstep(21.0,48.0,distance(a,p)+pair.z);
-    float lod=clamp(sqrt(max(0.0,rough))*4.0,.22,4.0);
+    float lod=sqrt(clamp(rough,0.0,1.0))*5.0;
     // How far to the next wall, from the wall's own distance a step ahead.
     vec4 f=facadeField(p.xy+dir.xy*1.4);
     float wall=wallDistance(f,p.z+dir.z*1.4);

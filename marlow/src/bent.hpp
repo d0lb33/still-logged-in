@@ -9,7 +9,7 @@
 // metal moves two small passes write where each point went and which way the
 // skin faces now.
 namespace bent {
-constexpr int bolted=10;                    // stiff things that are screwed to the body: joints 22 and up
+constexpr int bolted=10;                    // stiff things that are screwed to the body: joints 23 and up
 constexpr int blocks=4;                     // of the engine, stiff too: joints 1 to 4 of the bay
 struct Look {
     const crash::Hurt* hurt=nullptr;        // of this frame

@@ -12,6 +12,9 @@
 #undef SOKOL_GFX_IMPL
 #include "episode.cpp"
 #include "hud.hpp"
+#include "sokol_audio.h"
+#include <map>
+#include <random>
 #include <stdexcept>
 
 namespace {
@@ -30,7 +33,6 @@ constexpr int width = 1170, height = 540;
 Drive game;
 Roads roads;
 int frames = 0;
-bool muted = false;
 bool early = false;
 bool reload = false;
 
@@ -52,33 +54,139 @@ void tap(float x, float y) {
     check(episode::contact(1,2,x,y,game,roads), "touch up");
 }
 
+// MARLOW_TOUR_DRAWN=1: the controls as Android and the web have them, drawn in the picture.
+// MARLOW_TOUR_HANDS=1: no further than the stair door, before any call, for the picture of the hand on it.
 // MARLOW_TOUR_CRASHES=1: every twenty seconds somebody is in the way, whatever is being said or asked just then.
 // Nothing of the scene may be lost by it. The same crashes as StoryTour.swift -crashes.
 struct Wild {
     bool on=false;
     float next=6,since=0;
-    int count=0,bent=0,cut=0,stuck=0,remarks=0,asked=0,open=0;
+    int count=0,bent=0,stuck=0,remarks=0,asked=0,open=0;
 } wild;
+namespace talk {
+using story::Recording;using story::Mark;
+struct Word { double at,to; std::string text; };
+struct Gap { std::string after; double seconds; };
+struct Spoken { std::string who; double seconds,spoken; std::vector<Word> words; std::vector<float> mouth; std::vector<Gap> gaps; std::string where; };
+#include "story_data.hpp"
+}
+const talk::Spoken* line(const std::string& id){auto l=talk::voices.find(id);return l==talk::voices.end()?nullptr:&l->second;}
+saudio_desc speaker{};      // the output device is only an array
+
+// Every line's beginning and end, as DriveTour.swift watches them. It fails on: two voices at once, a line broken
+// off and not taken up again, something said by the way inside a talk, a line where it cannot be said, words or
+// lips that are not those of the voice, answers that go or stay when they should not, a head without a body.
+struct Watch {
+    std::string open,piece,hint,mark;
+    bool talking=false,had=false,chose=false;
+    int began=0,cuts=0,dropped=0,taken=0,remarks=0,cries=0,wrongWords=0,twice=0,nobody=0,stray=0;
+    double worst=0,quiet=0;
+    std::map<std::string,int> ended;
+    Companion::State state=Companion::State::away;
+    std::vector<Companion::State> went;
+    int bad=0;
+    void fail(const std::string& what){
+        ++bad;
+        std::printf("%6.1f  FAIL %s (voice %s, talk %s)\n",frames*dt,what.c_str(),script.voice.c_str(),talking?"open":"closed");
+    }
+    static bool cabin(const std::string& id){
+        const auto* l=line(id);
+        return l && !l->where.compare(0,3,"car");
+    }
+    static bool here(){return game.seated() && game.samSits();}
+    static float hillGap(){return std::hypot(game.car.x+86,game.car.y-371);}
+    void hear(const story::Heard& h){
+        using H=story::Heard;using story::Part;
+        const float v=std::abs(game.car.speed);
+        static constexpr const char* what[]={"began","ended","cut","dropped"};
+        if(h.what<H::opened)std::printf("%6.1f  %s %s %.1f (%.0f m/s, %.0f m to go)%s\n",frames*dt,what[h.what],h.id.c_str(),h.at,v,hillGap(),
+            h.part==Part::remark?" by the way":h.part==Part::cry?" cried":"");
+        switch(h.what){
+        case H::opened:talking=true;break;
+        case H::closed:
+            talking=false;
+            if(!piece.empty()){fail(piece+" was broken off and never taken up again");piece.clear();}
+            break;
+        case H::began:
+            ++began;
+            if(!open.empty())fail(h.id+" over "+open);
+            open=h.id;worst=std::max(worst,frames*double(dt)-quiet);
+            remarks+=h.part==Part::remark;cries+=h.part==Part::cry;
+            if(h.part==Part::remark && talking)fail(h.id+" by the way, inside a talk");
+            if(h.part==Part::none && talking)fail(h.id+" inside a talk it has no part in");
+            if(h.part==Part::talk){
+                if(!piece.empty()){
+                    if(piece!=h.id)fail(piece+" was broken off, and then came "+h.id);
+                    else ++taken;
+                    piece.clear();
+                }else if(h.at>0)fail(h.id+" begins in its middle");
+            }
+            if(cabin(h.id) && h.id!="j.find7" && h.id!="j.three" && !here())fail(h.id+" with nobody to hear it in the car");
+            if(h.id=="s.stop" && v>.6f)fail("s.stop while driving");
+            if(h.id=="s.gentle" && v<2)fail("s.gentle while standing");
+            if((h.id=="s.lookout" || h.id=="s.anyway") && hillGap()<90)fail(h.id+" at the lookout");
+            if((h.id=="s.parked" || h.id=="s.walk" || h.id=="j.walk" || h.id=="s.walk2") && hillGap()>60)fail(h.id+" away from the hill");
+            if((h.id=="j.early" || h.id=="s.early2") && hillGap()>60 && v>14)fail(h.id+" at speed");
+            break;
+        case H::ended:
+            if(open!=h.id)fail(h.id+" ends, but "+open+" was speaking");
+            open.clear();++ended[h.id];quiet=frames*dt;
+            if(auto* l=line(h.id);l && h.at<l->spoken-.36)fail(h.id+" was called done early");
+            break;
+        case H::cut:open.clear();quiet=frames*dt;++cuts;if(h.part==Part::talk)piece=h.id;break;
+        case H::dropped:open.clear();quiet=frames*dt;++dropped;if(h.part==Part::talk)fail(h.id+" was given up");break;
+        }
+    }
+    void after(){
+        if(hint!=script.hint){hint=script.hint;if(!hint.empty())std::printf("%6.1f    > %s\n",frames*dt,hint.c_str());}
+        if(!episode::storyMode() || episode::paused())return;
+        const auto now=game.sam().state();
+        if(now!=state){state=now;went.push_back(now);std::printf("%6.1f    ~ Sam: %s\n",frames*dt,Companion::name(now));}
+        const bool aboard=script.sam==Sam::passenger,walks=body::sam.there,sits=game.samSits();
+        if(walks && sits && ++twice==2)fail("he is there twice");
+        nobody=aboard && !walks && !sits?nobody+1:0;
+        if(nobody==4)fail("he should be there and is not");
+        if(aboard && cabin(script.voice) && talking && !here()){if(++stray==27)fail(script.voice+" goes on with nobody in the car");}
+        else stray=0;
+        if(script.choices && !game.driving)fail("answers with nobody at the wheel");
+        if(had && !script.choices && !chose && here() && !script.showing)fail("the answers went away by themselves");
+        had=script.choices;if(!script.choices)chose=false;
+        if(!script.voice.empty() && !script.subtitle.text.empty() && script.voice!="vm"){
+            bool right=false;
+            if(auto* l=line(script.voice);l && script.subtitle.who==l->who)
+                for(auto& w:l->words)right|=script.subtitle.text==w.text;
+            wrongWords=right?0:wrongWords+1;
+            if(wrongWords==3)fail("the words on the screen are not the voice's: "+script.subtitle.text);
+        }
+        if(aboard && script.voice.compare(0,2,"s.")==0 && (script.lips.id!=script.voice || script.lips.cut>=0))fail("his lips say "+script.lips.id);
+    }
+    void done(const char* where){
+        std::printf("%s: %d lines, %d broken off, %d taken up again, %d dropped, %d by the way, %d cries, longest silence %.1f s\n",
+                    where,began,cuts,taken,dropped,remarks,cries,worst);
+        check(!bad,"the talk");
+    }
+} watch;
+void listen(){script.heard=[](const story::Heard& h){watch.hear(h);};}
 
 void tick(Controls controls = {}) {
     if (!episode::paused()) {
         ++frames;
         if (wild.on) {
-            static bool was=false;
             wild.since+=dt;
-            const bool is=script.voice=="s.hit";
-            wild.remarks+=is && !was;was=is;
         }
+        if(game.driving)game.pad.sample(dt,game.veil,false);     // as main.cpp has it, with no finger on it
         roads.update(game, dt, frames * dt);
         episode::tick(game, roads, dt, controls);
         roads.after(game);
         roads.dark=0;                                    // the app fades its picture back in from it
         vehicles::cockpit(controls.handbrake, 0);
+        ambience::pedals(controls.throttle,controls.brake);
+        ambience::doors(rooms::frontOpening());
+        ambience::update(dt,game,false,&roads,-1,rooms::inside());
+        watch.after();
     }
-    if (!muted) {
-        float out[1600]{};
-        narration::mix(out, 800, 48000);
-    }
+    float out[1600]{};
+    speaker.stream_cb(out,800,2);
     check(!episode::ui.failed, "checkpoint write");
 }
 
@@ -111,7 +219,7 @@ void picture(const char* name) {
         view.color_attachment.image=image;
         sg_pass pass{};
         pass.attachments.colors[0]=sg_make_view(view);
-        hud::size(width,height);
+        hud::size(width,height,sapp_dpi_scale());
         street::draw(game,roads,width,height,frames*dt,pass,true,overlay,episode::paused());
         sg_commit();
         auto info=sg_mtl_query_image_info(image);
@@ -160,7 +268,7 @@ void settle(float seconds) {
         for (int k=0;k<3;k++) tick();
         sg_pass pass{};
         pass.attachments.colors[0]=target;
-        hud::size(width,height);
+        hud::size(width,height,sapp_dpi_scale());
         street::draw(game,roads,width,height,frames*dt,pass,true,[]{
             auto state=MarlowGetState();
             hud::draw(game,roads,state,frames*dt);
@@ -175,6 +283,15 @@ void press(Input in, const char* label) {
     float at[2];
     if (!storyui::find(in,at)) capture("missing");
     check(storyui::find(in,at), label);
+    tap(at[0],at[1]);
+}
+
+// The same for a thing on the glass, by its name there.
+void press(const char* id) {
+    settle(.2f);
+    float at[2];
+    if (!storyui::find(id,at)) capture("missing");
+    check(storyui::find(id,at), id);
     tap(at[0],at[1]);
 }
 
@@ -205,13 +322,34 @@ void use(rooms::Event expected) {
     check(rooms::focus()==expected, "unexpected room focus");
     auto hud = episode::dialogue();
     check(hud.prompt && *hud.prompt,"missing native interaction");
+    const bool door=expected==rooms::Event::doorStuck || expected==rooms::Event::frontLift || expected==rooms::Event::stairOpen || expected==rooms::Event::boothOpen;
+    if(door)settle(1.f/20);          // whether the hand is free is found out while drawing
+    const bool free=body::handFree;
+    if (door) std::printf("%6.1f    asked at %.3f %.3f %.3f yaw %.3f pitch %.3f\n",frames*dt,game.camera.x,game.camera.y,rooms::height(),game.camera.yaw,game.camera.pitch);
     episode::choose(MarlowInteract,game,roads);
+    // Jules's hand is on the door first, if it has nothing else to do.
+    static std::set<int> seen;
+    bool hand=false;
+    for (int i=0;i<84;i++) {
+        tick();
+        const auto& d=body::door;
+        if (d.clip==body::DoorWork::none) continue;
+        const float held=d.clip==body::DoorWork::push?40:74;
+        if (!hand && d.frame>=held && seen.insert(int(expected)).second) {
+            settle(1.f/60);
+            picture(("hand-"+std::to_string(int(expected))).c_str());
+            std::printf("%6.1f    held from %.3f %.3f yaw %.3f pitch %.3f, line %d torch %d\n",frames*dt,game.camera.x,game.camera.y,game.camera.yaw,game.camera.pitch,int(script.line),script.torch);
+        }
+        hand|=d.frame>=held;
+    }
+    if (door) std::printf("%6.1f    door %d, %s\n",frames*dt,int(expected),hand?"by hand":free?"NO HAND":"the hands are full");
+    check(!door || hand==free,"a hand on the door");
 }
 
 void continueFromDisk(Beat expected) {
     if (episode::modal()) key(SAPP_KEYCODE_ESCAPE);
     episode::choose(MarlowPause,game,roads);
-    check(episode::paused() && muted, "pause and silence");
+    check(episode::paused(), "pause");
     if (expected==Beat::lookout) capture("20-pause");
     const auto saved=episode::read();
     check(saved==script.serialize(), "checkpoint bytes");
@@ -223,6 +361,8 @@ void continueFromDisk(Beat expected) {
     characters::setPortrait(storyui::portrait());
     check(episode::ui.saved, "Continue available after reload");
     run(Cmd::play);
+    watch.open.clear();watch.piece.clear();watch.talking=watch.had=false;    // put away in the middle of it
+    listen();
     check(script.s.beat==expected && episode::storyMode() && script.serialize()==saved, "Continue");
     std::printf("Resumed beat %d from disk.\n",int(expected));
     tick();
@@ -291,6 +431,7 @@ void opening() {
         check(!episode::ui.settings && episode::ui.mode==storyui::Mode::title,"dismiss settings to title");
     }
     run(Cmd::restart);
+    listen();
     check(episode::storyMode() && game.driving && game.cold, "car start");
     check(gap({game.car.x,game.car.y},{3,-6.25f})<.03f,"parking at Marlow");
     until("Jules phone", [] { return script.screen==Screen::jules && !script.hint.empty(); });
@@ -320,7 +461,10 @@ void opening() {
     }
     press(Cmd::callMaya,"Call Maya on the glass");
     check(script.line==story::Line::calling,"calling");
-    settle(1.2f);
+    settle(1.f);
+    capture("01c-calling");
+    press("lower");
+    settle(1.4f);
     capture("01c-dash");
     check(characters::held().parked && !episode::modal(),"set down on the dash, still calling");
     until("window", [] { return script.window; });
@@ -332,7 +476,7 @@ void opening() {
     capture("01e-window");
     until("declined", [] { return script.s.declined; });
     capture("02-declined");
-    until("free to go", [] { return episode::canLeave() && script.screen==Screen::none && script.voice.empty(); });
+    until("free to go", [] { return script.hint.compare(0,7,"Get out")==0 && script.voice.empty(); });
     check(episode::canLeave() && game.canLeave(), "get out enabled");
     run(Cmd::use);
     wait(1);
@@ -373,7 +517,9 @@ void threshold() {
     check(rooms::focus()==rooms::Event::frontLift,"sticky first pull");
     wait(1);
     check(rooms::grab(w,aspect,x,y),"second grip");
-    episode::pull(w,aspect,0,-.10f);
+    episode::pull(w,aspect,0,-.10f);            // it is free now, and goes as far as the finger takes it
+    for(int i=0;i<200 && rooms::frontOpening()<.97f;i++){tick({});episode::pull(w,aspect,0,-.02f);}
+    check(rooms::frontOpening()>.9f,"pushed open with a finger");
     rooms::letGo();
     wait(.8f);
     capture("entry-lift");
@@ -407,6 +553,14 @@ void climb(bool revisiting=false) {
     else {
         capture("05-lobby");
         until("crossed", [] { return script.s.crossed; });
+        if(std::getenv("MARLOW_TOUR_HANDS")){       // only the hand on the stair door, with no phone in it
+            walk(0,3.45f); walk(6.6f,3.45f); walk(6.6f,4.8f); look(0);
+            use(R::stairOpen);
+            walk(6.6f,4.8f); walk(4.2f,5.4f); walk(4.2f,6.5f); look(1.5708f,-.5f); wait(.5f); settle(.5f);
+            std::printf("laptop at %d minutes from %.3f %.3f yaw %.3f pitch %.3f\n",storyui::minute(script,false),game.camera.x,game.camera.y,game.camera.yaw,game.camera.pitch);
+            picture("laptop");
+            std::_Exit(0);
+        }
         key(SAPP_KEYCODE_C);
         wait(2);
         check(script.ripples>0 && script.line==story::Line::calling,"follow ring");
@@ -457,25 +611,42 @@ void climb(bool revisiting=false) {
 }
 
 void hear(const char* label, double start) {
-    // The whole recording, on the glass of the phone on its side in both hands.
+    // The whole recording, on the glass of the phone: on its side in both hands, or
+    // upright in the one hand that is free at the wheel.
+    const bool side=!game.driving;
     settle(1.6f);
-    check(characters::held().up && episode::ui.side,"phone on its side");
+    check(characters::held().up && episode::ui.side==side,"the phone held the way it is read");
     float at[2];
-    check(storyui::landing(86-58/2.f+13,186.7f+238*float(start/story::recording().length-.5),at),"on the glass");
+    const auto& spots=storyui::shell(true).spots;
+    auto whole=std::find_if(spots.begin(),spots.end(),[](auto& q){return q.id=="whole";});
+    check(whole!=spots.end(),"the whole recording");
+    const float along=float(start/story::recording().length);
+    check(storyui::landing(whole->rect.x+whole->rect.w*(side?.5f:along),whole->rect.y+whole->rect.h*(side?along:.5f),at),"on the glass");
     tap(at[0],at[1]);
     if (std::abs(script.t-start)>=20) std::printf("Landed at %.1f for %.1f\n",script.t,start);
     check(std::abs(script.t-start)<20, "waveform seek");
     run(Input(Action::seek,start));run(Action::drop);
     check(std::abs(script.t-start)<.05, "waveform seek");
-    if (!script.playing) key(SAPP_KEYCODE_SPACE);
+    if (!script.playing) {
+        if (side) key(SAPP_KEYCODE_SPACE);
+        else press("play");     // the space bar is the handbrake there
+    }
     until(label,[&] { return script.s.heard.count(label); },30);
 }
 
 void phone() {
     settle(2.5f);
     capture("10-lock");
-    press(Cmd::pad,"tap to unlock");
-    check(storyui::keypad(),"tap to unlock");
+    // Swiped up, as a thumb does it.
+    float from[2],to[2];
+    for(int i=0;i<=8;i++){
+        check(storyui::landing(86,340-i*30.f,i?to:from),"lock screen");
+        episode::contact(5,i?1:0,i?to[0]:from[0],i?to[1]:from[1],game,roads);
+        settle(.05f);
+    }
+    episode::contact(5,2,to[0],to[1],game,roads);
+    settle(.6f);
+    check(storyui::keypad(),"swipe to unlock");
     settle(.3f);capture("11-pad");
     for (int digit : {0,9,2,8}) press(Input(Action::digit,digit),"keypad");
     until("unlocked", [] { return script.s.unlocked && !script.hint.empty(); });
@@ -523,8 +694,10 @@ void descend(bool atDesk) {
 }
 
 void meetSam() {
-    key(SAPP_KEYCODE_T);
-    descend(!reload);
+    if (!std::getenv("MARLOW_TOUR_AWAY")) {
+        key(SAPP_KEYCODE_T);
+        descend(!reload);
+    }
     if (reload) {
         continueFromDisk(Beat::street);
         check(!rooms::active() && script.sam==Sam::waiting && !game.driving, "restored street");
@@ -535,17 +708,59 @@ void meetSam() {
     }
     look(std::atan2(story::samX,story::samY+3.6f));
     capture("14-across");
-    walk(story::samX,-22);
+    walk(-9,-12);walk(story::samX+.2f,-22.6f);
     look(pi);
     check(!game.driving && script.sam==Sam::looking,"Sam on foot");
     capture("15-Sam");
     game.cycleFoot();wait(.25f);
     check(!game.orbit,"only ever through Jules's own eyes");
-    until("passenger", [] { return script.sam==Sam::passenger && !script.black; });
-    check(game.driving && !game.cold && roads.navigating,"drive unlocked");
+    until("side by side", [] { return script.sam==Sam::passenger; });
+    check(!game.driving && !script.black && game.samAt(),"he comes along on foot");
+    look(std::atan2(game.samAt()->x-game.camera.x,game.samAt()->y-game.camera.y));
+    capture("15b-together");
+    // Back to the car, with him beside. Round whatever stands in the way.
+    auto door=[]{const auto p=game.frame();const auto q=p.at+p.x*1.5f+p.y*.1f;return MapPoint{q.x,q.y};};
+    float apart=0;
+    for(int i=0;i<40 && !(game.canEnter() && gap({game.camera.x,game.camera.y},door())<1.5f);i++){
+        for(int f=0;f<60;f++){
+            const auto q=door();const auto& w=game.camera;
+            const float turn=std::remainder(std::atan2(q.x-w.x,q.y-w.y)-w.yaw,2*pi);
+            game.look(400*std::clamp(turn,-.09f,.09f),0);
+            Controls c{};if(std::abs(turn)<.5f)c.forward=.7f;
+            tick(c);
+            if(auto at=game.samAt();at && game.sam().state()==Companion::State::toCar && f==30)apart=std::max(apart,gap({at->x,at->y},{w.x,w.y}));
+        }
+        if(i==2)capture("15c-walking");
+    }
+    std::printf("Never more than %.1f m apart on the way back.\n",apart);
+    check(game.canEnter(),"back at the car");
+    until("he is at his door", [] { return game.sam().state()==Companion::State::atDoor; },40);
+    capture("15d-door");
+    run(Cmd::use);
+    check(game.driving,"get in");
+    wait(1.2f);capture("15e-getting-in");
+    until("both in the car", [] { return script.s.beat==Beat::drive; },30);
+    check(!script.black && game.seated() && game.samSits() && !game.cold,"drive unlocked");
+    until("the way there", [] { return roads.navigating; },10);
     game.look(510,-18);
-    until("Sam speaking", [] { return script.subtitle.who=="Sam"; },20);
+    until("Sam speaking", [] { return script.subtitle.who=="Sam"; },40);
     capture("16-passenger");
+}
+
+// Out of the booth without opening her phone, pulling the doors to on the way: Sam waits across the road all the same.
+void away() {
+    settle(1.5f);
+    run(Cmd::lower);
+    settle(1.5f);
+    check(script.s.beat==Beat::booth && !episode::modal(),"put down again");
+    descend(true);
+    check(script.s.beat==Beat::street && script.s.down && !script.s.unlocked,"on to the street");
+    check(rooms::frontOpening()>.99f,"the doors as they were left");
+    until("where to go", [] { return script.hint.compare(0,8,"Somebody")==0; });
+    look(0);capture("14c-doors-open");
+    continueFromDisk(Beat::street);
+    check(!rooms::active() && script.sam==Sam::waiting && !script.s.unlocked,"restored street, phone still locked");
+    meetSam();
 }
 
 std::string lamps() {
@@ -559,7 +774,7 @@ void crash_() {
     static constexpr float turned[]={1.5f,.2f,3.f},fast[]={16,20,24};
     const int n=++wild.count;
     wild.next=wild.since+20;
-    const std::string said=script.subtitle.text,voice=script.voice;
+    const std::string voice=script.voice;
     const bool asked=script.choices;
     const int was=game.damage();
     const auto& c=game.car;
@@ -574,8 +789,6 @@ void crash_() {
     wild.bent+=bent;wild.asked+=asked;
     std::printf("%6.1f   * crash %d, bent %s, said: %s, asked %s\n",wild.since,n,bent?"yes":"no",voice.empty()?"nothing":voice.c_str(),asked?"yes":"no");
     if (n<5) capture(("crash-"+std::to_string(n)).c_str());
-    if (asked && !script.choices && script.subtitle.text.empty()) { ++wild.cut; std::puts("  ! the answers were gone"); }
-    if (!voice.empty() && script.broken==voice) { ++wild.cut; std::printf("  ! %s was broken off\n",voice.c_str()); }
     if (n%3==0) {                                       // and then straight on, whatever is in the way
         const float x=c.x,y=c.y;
         const int helped=roads.rescues;
@@ -586,23 +799,31 @@ void crash_() {
         if (f>=24*60) { ++wild.stuck; std::puts("  ! it cannot go on"); }
     }
 }
+// One of the answers, or one of the recordings to play him.
+void answer(MarlowStoryAction w,Exhibit e=Exhibit::speakers){
+    if(w!=MarlowPlayEvidence){watch.chose=true;episode::choose(w,game,roads);return;}
+    episode::choose(w,game,roads);
+    check(script.showing,"show evidence");
+    wait(2);
+    const auto all=script.exhibits();
+    auto i=std::find(all.begin(),all.end(),e);
+    if(i==all.end())i=all.begin();
+    watch.chose=true;
+    key(SAPP_KEYCODE_1+int(i-all.begin()));
+    check(!script.showing,"played to him");
+}
 // The whole talk between the Marlow and the lookout with a crash every twenty seconds, then on to the top.
 void driveWild() {
     static constexpr MarlowStoryAction plan[]={MarlowLetGo,MarlowLetGo,MarlowPlayEvidence,MarlowPress};
     int k=0, waited=-1;
-    for (;script.s.beat==Beat::drive && wild.since<700;) {
+    for (;script.s.beat==Beat::drive && wild.since<900;) {
         if (wild.since>wild.next && game.driving && !script.black && roads.dark<.05f) crash_();
         if (script.choices && !script.showing) {
             // Every other question is still open when the next one comes: it is asked for early.
             if (k%2 && waited!=k) { waited=k;wild.next=std::min(wild.next,wild.since+1.5f);wild.open=wild.count; }
             if (waited==k && wild.count==wild.open) { tick();continue; }
             const auto w=plan[k++%4];
-            if (w==MarlowPlayEvidence) {
-                episode::choose(w,game,roads);
-                check(script.showing,"show evidence");
-                wait(2);
-                key(script.s.caught?SAPP_KEYCODE_1:SAPP_KEYCODE_3);
-            } else episode::choose(w,game,roads);
+            answer(w,script.s.caught?Exhibit::fall:Exhibit::speakers);
         }
         if ((script.s.done.size()>=3 || script.atHill()) && gap({game.car.x,game.car.y},hill)>45) {
             roads.travel(game,hill);wait(2);
@@ -612,128 +833,192 @@ void driveWild() {
         }
         tick();
     }
-    std::printf("crashes %d, bent %d, answers lost %d, stuck %d, helped %d, remarks %d, lamps %s\n",wild.count,wild.bent,wild.cut,wild.stuck,roads.rescues,wild.remarks,lamps().c_str());
+    std::printf("crashes %d, bent %d, stuck %d, helped %d, remarks %d, lamps %s\n",wild.count,wild.bent,wild.stuck,roads.rescues,wild.remarks,lamps().c_str());
     check(script.s.beat==Beat::lookout && script.s.done.size()==4,"the whole drive, in spite of it");
-    check(wild.count>5 && wild.bent>wild.count/2 && !wild.cut && !wild.stuck,"crashes lose nothing");
+    check(wild.count>5 && wild.bent>wild.count/2 && !wild.stuck,"crashes lose nothing");
     check(wild.asked>0,"a crash while a question is open");
-    check(wild.remarks,"he says something about it");
+    check(watch.ended.count("s.hit") || watch.cries,"he says something about it");
+    check(watch.taken>0,"what a crash broke off was taken up again");
 }
 
-// The shortest route heads west. Turn on Harbour, then follow the production
-// navigation polyline. Inputs drive the vehicle, never move it by coordinates.
+// The pause: nothing out there may go on, and afterwards everything goes on from where it was.
+void halt(){
+    const auto c=game.car;
+    const auto line=script.voice;const double at=script.now;const auto foot=game.camera;
+    const auto how=game.sam().state();
+    episode::stepAside(game,roads);
+    check(episode::paused(),"stepped aside");
+    Controls gas;gas.throttle=gas.forward=1;
+    for(int i=0;i<90;i++)tick(gas);
+    check(script.voice==line && script.now==at,"the story waits behind the pause");
+    check(gap({c.x,c.y},{game.car.x,game.car.y})<.01f && game.car.speed==c.speed,"the car waits behind the pause");
+    check(game.camera.x==foot.x && game.camera.y==foot.y && game.sam().state()==how,"everybody waits behind the pause");
+    run(Cmd::resume);tick();
+    check(script.voice==line && std::abs(game.car.speed-c.speed)<1.5f,"everything goes on");
+    std::printf("%6.1f    * pause at %.1f m/s, during %s\n",frames*dt,c.speed,line.empty()?"a silence":line.c_str());
+}
+struct Driver {
+    float stalled=0,backing=0,wide=0,fast=12;
+    int blocked=0;
+    Controls steer(bool stop=false){
+        const auto& c=game.car;
+        const space::V2 p{c.x,c.y};
+        float goal=fast,turn=0;
+        if(!roads.navigating && watch.hillGap()>30)roads.destination({story::hillX,story::hillY},{c.x,c.y},{},c.yaw);
+        roads.guide.update(p,c.yaw,frames*dt);
+        const auto& q=roads.guide.route;
+        const float left=roads.guide.left();
+        if(!q.empty() && left>=0){
+            auto at=[&](float s){
+                size_t i=1;while(i+1<q.points.size() && q.along[i]<s)++i;
+                const auto a=q.points[i-1],b=q.points[i];
+                return a+(b-a)*std::clamp((s-q.along[i-1])/std::max(.01f,q.along[i]-q.along[i-1]),0.f,1.f);
+            };
+            const float ahead=roads.guide.done+7+std::abs(c.speed)*.55f;
+            const auto a=at(ahead),b=at(ahead+3);
+            const space::V2 way=space::gap(a,b)>.01f?space::unit(b-a):space::V2{std::sin(c.yaw),std::cos(c.yaw)};
+            const auto to=a+space::V2{way.y,-way.x}*(wide>0?-1.f:2.3f)-p;
+            turn=space::turnOf(std::atan2(to.x,to.y)-c.yaw);
+            const auto far=at(ahead+22)-a;
+            const float bend=space::turnOf(std::atan2(far.x,far.y)-std::atan2(way.x,way.y));
+            goal=std::min({goal,7.5f+std::max(0.f,(.9f-std::abs(bend))*9),std::max(3.f,left*.5f)});
+            if(std::abs(turn)>.7f)goal=std::min(goal,4.5f);
+        }
+        const float hill=watch.hillGap();
+        if(stop || hill<22 || (hill<34 && goal<5) || script.hint=="Pull over.")goal=0;
+        if(game.held){goal=0;stalled=0;}
+        roads.clear({p.x+std::sin(c.yaw)*(10+c.speed),p.y+std::cos(c.yaw)*(10+c.speed)},11);
+        // As anybody would: back off, then round it.
+        stalled=goal>1 && std::abs(c.speed)<.5f?stalled+dt:0;
+        if(stalled>2.5f){stalled=0;backing=2.2f;wide=9;check(++blocked<9,"the car cannot get away");}
+        backing-=dt;wide-=dt;
+        Controls out;
+        if(backing>0){out.steer=-std::clamp(turn*1.5f,-1.f,1.f);out.brake=.7f;return out;}
+        out.steer=std::clamp(turn*1.7f,-1.f,1.f);
+        out.throttle=goal>c.speed?std::clamp((goal-c.speed)*.3f,.25f,.6f):0;
+        out.brake=goal<.1f?(c.speed>.3f?.8f:0):c.speed>goal+2?.5f:0;
+        return out;
+    }
+};
+// Out of the car in the middle of a word, a few steps, and back again.
+void stepOut(Driver& who){
+    for(int f=0;f<30*60 && !episode::canLeave();f++)tick(who.steer(true));
+    for(int f=0;f<30*60 && !game.canLeave();f++)tick(who.steer(true));
+    const auto line=script.voice;
+    run(Cmd::use);
+    check(!game.driving,"out of the car on the way");
+    std::printf("%6.1f    * out of the car, during %s\n",frames*dt,line.empty()?"a silence":line.c_str());
+    wait(1.6f);capture("17c-out");
+    Controls on;on.forward=.7f;
+    for(int f=0;f<90;f++)tick(on);
+    wait(3);
+    check(!script.choices && script.voice.empty(),"nobody talks to an empty seat");
+    const auto p=game.frame();const auto q=p.at-p.x*1.42f+p.y*.2f;
+    game.stand(q.x,q.y,game.car.yaw);wait(.2f);
+    check(game.canEnter(),"back at the door");
+    run(Cmd::use);
+    until("in again", [] { return game.seated(); },15);
+    std::printf("%6.1f    * back in\n",frames*dt);
+}
+// Taken along locked: the phone still wants its four numbers, wherever it is looked at first.
+void unlock() {
+    float from[2],to[2];
+    for(int i=0;i<=8;i++){
+        check(storyui::landing(86,340-i*30.f,i?to:from),"lock screen");
+        episode::contact(5,i?1:0,i?to[0]:from[0],i?to[1]:from[1],game,roads);
+        settle(.05f);
+    }
+    episode::contact(5,2,to[0],to[1],game,roads);
+    settle(.9f);
+    for(int digit:{0,9,2,8})press(Input(Action::digit,digit),"keypad");
+    until("unlocked at last",[]{return script.s.unlocked;});
+    settle(1.5f);
+}
+// To the hill along the way the guide shows, answering him: the confrontation, or (early) letting him be.
 void driveHill() {
-    const auto& c=game.car;
-    check(roads.route.size()>1 && gap(roads.route.back(),hill)<9, "hill route");
-    std::vector<MapPoint> path{{-1,-21},{2,-17},{1,-12},{-4,-11}};
-    if (std::getenv("MARLOW_TOUR_FERRY")) {
-        // Drive an alternate road without overriding Sam's destination.
-        Roads planner = roads;
-        MapPoint from{c.x,c.y};
-        for (MapPoint stop : {MapPoint{-176,-14.2f}, MapPoint{-176,236}, hill}) {
-            planner.destination(stop,from);
-            check(planner.navigating && !planner.route.empty(),"Ferry route");
-            path.insert(path.end(),planner.route.begin(),planner.route.end());
-            from=stop;
-        }
-    } else path.insert(path.end(),roads.route.begin(),roads.route.end());
-    // Road nodes mark the centre line. Keep right in the two-way city
-    // streets, before the narrower switchbacks on Signal Hill.
-    auto center = path;
-    for (size_t n=5; n+1<path.size(); ++n) {
-        if (center[n].y>238) continue;
-        auto a=center[n-1], b=center[n+1];
-        float offset=1.5f/std::max(.1f,gap(a,b));
-        path[n].x+=(b.y-a.y)*offset;
-        path[n].y-=(b.x-a.x)*offset;
-    }
-    size_t i=0;
+    check(roads.navigating && !roads.route.empty() && gap(roads.route.back(),hill)<30, "hill route");
+    if (std::getenv("MARLOW_TOUR_FERRY"))   // another way than the one he would like to go
+        roads.destination({story::hillX,story::hillY},{game.car.x,game.car.y},{{-176,-14.2f},{-176,236}},game.car.yaw);
+    Driver who;
     float length=0;
-    bool captured=false;
-    float blocked=0;
-    for (int f=0;f<180*60;++f) {
-        MapPoint at{c.x,c.y};
-        while (i+1<path.size() && gap(at,path[i])<5.5f) ++i;
-        auto q=path[i];
-        float turn=std::remainder(std::atan2(q.x-c.x,q.y-c.y)-c.yaw,2*pi);
-        float speed=std::min(6.f,.65f*gap(at,path.back()));
-        if (i<5 || std::abs(turn)>.4f) speed=std::min(speed,4.f);
-        Controls input;
-        input.steer=std::clamp(2*turn-.18f*c.yawRate,-1.f,1.f);
-        input.throttle=std::clamp((speed-c.speed)*.6f,0.f,1.f);
-        input.brake=std::clamp((c.speed-speed)*.4f,0.f,1.f);
-        tick(input);
-        length+=gap(at,{c.x,c.y});
-        blocked=std::abs(c.speed)<.2f && speed>2.f ? blocked+dt : 0;
-        if (blocked>15.f) {
-            std::printf("Stuck (%.2f,%.2f) aiming (%.2f,%.2f), impact %.2f, scrape %.2f\n",c.x,c.y,q.x,q.y,c.impact,c.scrape);
-            for (const auto& vehicle: roads.visible)
-                if (gap(at,{vehicle.x,vehicle.y})<10)
-                    std::printf("Traffic at (%.2f,%.2f) %.2f m/s\n",vehicle.x,vehicle.y,vehicle.speed);
-            blocked=-16;
+    bool waited=false,stepped=false,shown=false,left=false;
+    int answers=0;float asked=0;
+    MapPoint last{game.car.x,game.car.y};
+    const int from=frames;
+    while(script.s.beat==Beat::drive && frames-from<1200*60){
+        tick(game.driving?who.steer():Controls{});
+        length+=std::min(2.f,gap(last,{game.car.x,game.car.y}));last={game.car.x,game.car.y};
+        if(!waited && game.car.speed>6 && !script.voice.empty()){waited=true;halt();}
+        if(!stepped && waited && script.voice=="s.a.go1" && script.now-script.lips.zero>3){stepped=true;stepOut(who);}
+        asked=script.choices && !script.showing?asked+dt:0;
+        if(asked>1.5f){
+            asked=0;++answers;
+            const auto q=script.statement;
+            if(!shown){shown=true;capture("17-choices");check(episode::dialogue().replies, "missing native replies");}
+            if(q==Statement::message)answer(MarlowLetGo);
+            else if(q==Statement::right)answer(MarlowPress);
+            else if(q==Statement::desk)answer(early?MarlowLetGo:MarlowPress);
+            else if(early)answer(script.s.said.count("s.c.press")?MarlowLetGo:MarlowPress);
+            else{
+                answer(MarlowPlayEvidence,Exhibit::speakers);
+                until("caught", [] { return script.s.caught; });
+                check(script.grief>.2f,"it stays with him");
+                game.look(510,-18);
+                until("confession", [] { return script.subtitle.who=="Sam"; });
+                capture("19-confession");
+            }
         }
-        if (!captured && script.choices) {
-            captured=true;
-            capture("17-choices");
-            check(episode::dialogue().replies, "missing native replies");
-            episode::choose(MarlowLetGo,game,roads);
+        if(!left && script.s.gone){
+            left=true;
+            capture("19c-leaves");
+            const bool open=game.farDoor>.5f;
+            check(open==early || !early,"door left open");
         }
-        if (i+1==path.size() && gap({c.x,c.y},path.back())<2 && std::abs(c.speed)<.4f) break;
+        if(script.page==story::Page::messages && script.screen==Screen::maya && !script.s.heard.count("seven")){
+            settle(2.f);
+            if(!script.s.unlocked)unlock();
+            capture("18b-messages");
+            float at[2];
+            if(storyui::find("app recorder",at)){press("app recorder");settle(.8f);}
+            if(storyui::find("back",at)){press("back");settle(.8f);}
+            press("seven");
+            wait(5);
+            check(script.subtitle.text=="All right, Kit.", "take seven subtitle");
+            capture("19b-take-seven");
+            until("seven", [] { return script.s.heard.count("seven"); });
+        }
     }
-    Controls stop;
-    stop.handbrake=1;
-    for(int f=0; f<60; ++f) tick(stop);
-    std::printf("Drove %.1f m to (%.2f,%.2f), %.2f m/s\n",length,c.x,c.y,c.speed);
-    check(captured && i+1==path.size() && script.atHill(),"hill navigation");
+    std::printf("Drove %.1f m in %.0f s to (%.2f,%.2f), %d answers\n",length,(frames-from)*dt,game.car.x,game.car.y,answers);
+    check(script.s.beat==Beat::lookout && waited && stepped && left && answers>=4,"the whole drive");
+    check(watch.cuts>0 && watch.taken>0,"a line was taken up again");
 }
 
 void finish() {
-    until("right", [] { return script.choices && script.statement==Statement::right; });
-    episode::choose(MarlowPress,game,roads);
-    until("happy", [] { return script.choices && script.statement==Statement::happy; });
-    if (early) {
-        key(SAPP_KEYCODE_2);
-        until("press again", [] { return script.choices && script.statement==Statement::happy; });
-        key(SAPP_KEYCODE_1);
-    } else {
-        episode::choose(MarlowPlayEvidence,game,roads);
-        check(script.showing,"show evidence");
-        settle(2.f);
-        capture("18-exhibits");
-        key(SAPP_KEYCODE_3);
-        until("caught", [] { return script.s.caught; });
-        game.look(510,-18);
-        until("confession", [] { return script.subtitle.who=="Sam"; });
-        capture("19-confession");
-    }
-    until("desk", [] { return script.choices && script.statement==Statement::desk; },120);
-    key(SAPP_KEYCODE_2);
-    if (early) {
-        until("Thursday messages", [] {
-            return script.screen==Screen::maya && script.page==story::Page::messages;
-        });
-        check(script.s.gone && !script.s.caught && game.window>.6f, "door left open");
-        settle(2.f);
-        capture("18b-messages");
-        press(Action::playSeven,"take seven");
-        wait(5);
-        check(script.subtitle.text=="All right, Kit.", "take seven subtitle");
-        capture("19b-take-seven");
-        until("seven", [] { return script.s.heard.count("seven"); });
-    }
+    using S=Companion::State;
+    check(std::count(watch.went.begin(),watch.went.end(),S::gettingOut)==1 &&
+          std::count(watch.went.begin(),watch.went.end(),S::gettingIn)==1,"in once and out once, on his own feet");
+    check(!std::getenv("MARLOW_TOUR_EARLY") || !script.s.caught,"never found out");
     until("lookout", [] { return script.s.beat==Beat::lookout && script.screen==Screen::maya &&
                                    script.page==story::Page::tape; });
-    check(script.s.gone && script.sam==Sam::none && script.s.done.size()==4, "passenger left");
+    check(script.s.gone && script.s.done.size()==4, "passenger left");
+    watch.done("On the way");
     continueFromDisk(Beat::lookout);
     until("lookout restored", [] { return script.screen==Screen::maya; });
+    check(script.sam==Sam::none && !game.samAt(),"he is gone");
     settle(2.f);
     capture("20b-final-reel");
+    if(!script.s.unlocked)unlock();
     hear("chair",5817);
     until("last ring", [] { return script.black; });
     until("title", [] { return script.title; });
     wait(2);
     capture("21-title");
+    until("the last card", [] { return script.closing; });
+    wait(1);settle(1.6f);picture("21b-closing");
+    press(Action::goOn,"Drive around the city");
     until("free city", [] { return !script.black; });
-    check(script.s.beat==Beat::after && episode::canLeave() && !script.title,"chapter complete");
+    check(script.s.beat==Beat::after && episode::canLeave() && !script.title && !script.closing,"chapter complete");
+    check(game.damage()==0 && game.farDoor<.01f && game.driving,"a whole car at the lookout");
     capture("22-open");
     story::Story finalState;
     check(finalState.restore(episode::read()) && finalState.s.beat==Beat::after,"persistent end");
@@ -745,21 +1030,17 @@ void finish() {
 // stand-ins. Movement and room/vehicle interactions use the production paths.
 bool sapp_mouse_locked() { return false; }
 float sapp_dpi_scale() { return height/393.f; }
-namespace ambience {
-void suspend(bool value) { muted=value; }
-void hold(bool value) { muted=value; }
-std::string takeCaption() { return {}; }
-}
+void saudio_setup(const saudio_desc* d) { speaker=*d; }
+bool saudio_isvalid() { return speaker.stream_cb!=nullptr; }
+int saudio_sample_rate() { return 48000; }
+void saudio_shutdown() { speaker={}; }
 void MarlowClearInput() { game.clearInput(); }
 void MarlowDestination(float x, float y) { roads.destination({x,y},{game.car.x,game.car.y}); }
 void MarlowTravel(int) {}
 void MarlowInput(MarlowAction action,float value) {
-    if (episode::modal() || action!=MarlowEnterExit || value<=0 || episode::use()) return;
+    if (episode::modal() || action!=MarlowEnterExit || value<=0 || episode::use(game.camera)) return;
     if (game.driving?!episode::canLeave():!episode::canEnter()) return;
-    if (game.toggleCar() && episode::storyMode() && !game.driving) {
-        game.camera.yaw=std::atan2(-game.camera.x,-game.camera.y);
-        game.camera.pitch=.14f;
-    }
+    game.toggleCar();
 }
 
 MarlowState MarlowGetState() {
@@ -777,6 +1058,7 @@ MarlowState MarlowGetState() {
     s.yaw=s.driving?game.car.yaw:game.camera.yaw;
     s.waypointMetres=roads.metres;
     std::snprintf(s.street,sizeof s.street,"%s",roads.street.c_str());
+    s.veil=game.veil;s.hushed=game.hushed;
     episode::state(s);
     return s;
 }
@@ -804,22 +1086,23 @@ int main() {
         roads.update(game,0,0);
         performance::governor.review(0,0,false);
         street::load(SG_PIXELFORMAT_RGBA8,true);
-        hud::load(SG_PIXELFORMAT_RGBA8,true,true);
+        hud::load(SG_PIXELFORMAT_RGBA8,true,!std::getenv("MARLOW_TOUR_DRAWN"));
         episode::load(SG_PIXELFORMAT_RGBA8,true,false);
         characters::setPortrait(storyui::portrait());
+        ambience::start();
+        check(speaker.stream_cb,"sound");
         tick();
         opening();
         if(std::getenv("MARLOW_THRESHOLD"))threshold();
         else {
             climb();
-            phone();
-            meetSam();
+            if (std::getenv("MARLOW_TOUR_AWAY")) away();
+            else { phone(); meetSam(); }
             if (crashes) { wild.on=true;driveWild(); }
-            else {
-                driveHill();
-                finish();
-            }
+            else driveHill();
+            finish();
         }
+        ambience::stop();
         episode::release();
         hud::release();
         street::release();

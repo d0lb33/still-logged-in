@@ -9,7 +9,7 @@ source_root="${STORY_ROOT:-build/input/game3d}"
 root="$(cd "$source_root" && pwd)"
 mkdir -p "$resources/content" "$resources/voice" "$out/generated"
 if [[ tools/cook_characters.py -nt build/content/actor_sam.bin || ! -s build/content/actor_sam.bin || ! -s build/content/actor_sam_maps.bin ||
-      ! -s build/content/actor_jules_face.bin || ! -s build/content/actor_walker_maps.bin || ! -s build/content/actor_sam_groom.bin || ! -s build/content/actor_sam_skin-c.bin ]]; then
+      ! -s build/content/actor_jules_face.bin || ! -s build/content/actor_sam_groom.bin || ! -s build/content/actor_sam_skin-c.bin ]]; then
     python="${COOK_PYTHON:-/opt/miniconda3/bin/python3}"
     [[ -x "$python" ]] || python=python3
     "$python" tools/cook_characters.py "$root/packs/city"
@@ -28,7 +28,7 @@ if [[ ! -s "$plate" || "$probe" -nt "$plate" || "$decoder" -nt "$plate" ]]; then
     "$decoder" "$out/studio-probe.tsv"
 fi
 shopt -s nullglob
-cp -p build/content/actor_jules_*.bin build/content/actor_jules*.astc build/content/actor_walker_maps.bin build/content/actor_sam*.bin build/content/actor_sam*.astc "$root/packs/city/film.lut" "$resources/content/"
+cp -p build/content/actor_jules_*.bin build/content/actor_jules*.astc build/content/actor_sam*.bin build/content/actor_sam*.astc "$root/packs/city/film.lut" "$resources/content/"
 cp -p "$root/packs/people/sam/face.json" "$root"/Slice/{voices,lips}.json "$resources/"
 cp -p "$root"/audio/voice/{s,j,x}.*.m4a "$resources/voice/"
 python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1],sys.argv[2]))' "$root" "$out" > "$resources/project"

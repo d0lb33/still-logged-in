@@ -10,9 +10,9 @@ for n in crash kinds; do
   swiftc -O -wmo -swift-version 5 -suppress-warnings -parse-as-library $G/city/{Ground,Car,Crush,Smash}.swift $G/Bench/$n.swift -o $work/$n-swift
 done
 for n in crash kinds same; do
-  clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/city/$n.cpp src/{walk,drive,crash,assets}.cpp -framework CoreFoundation -o $work/$n-cpp
+  clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/city/$n.cpp src/{walk,drive,boarding,seating,companion,crash,assets}.cpp -framework CoreFoundation -o $work/$n-cpp
 done
-clang++ -std=c++17 -O2 -Wall -Wextra -Ithird_party/sokol -Isrc tests/city/pileups.cpp src/{roads,walk,drive,crash,assets}.cpp -framework CoreFoundation -o $work/pileups
+clang++ -std=c++17 -O2 -Wall -Wextra -Ithird_party/sokol -Isrc tests/city/pileups.cpp src/{roads,walk,drive,boarding,seating,companion,crash,assets}.cpp -framework CoreFoundation -o $work/pileups
 $work/crash-swift > $work/crash-swift.txt
 $work/crash-cpp > $work/crash-cpp.txt
 python3 tests/city/compare_crash.py $work/crash-swift.txt $work/crash-cpp.txt
@@ -26,7 +26,7 @@ work/crash/same-cpp
 # What the ground says once a post has gone, on the ground this port drives on.
 cd ..
 swiftc -O -wmo -swift-version 5 -suppress-warnings $G/city/{Ground,CityGround}.swift tests/city/forget/main.swift -o $work/forget-swift
-clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/city/forget.cpp src/{walk,drive,crash,assets}.cpp -framework CoreFoundation -o $work/forget-cpp
+clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/city/forget.cpp src/{walk,drive,boarding,seating,companion,crash,assets}.cpp -framework CoreFoundation -o $work/forget-cpp
 mkdir -p $work/pack
 full=$(cd "$pack" && pwd)
 for f in city.json hill.bin uproot.json; do ln -sf "$full/$f" $work/pack/$f; done

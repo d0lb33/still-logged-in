@@ -25,6 +25,9 @@ typedef struct MarlowState {
     // What the car radio plays and says, or empty. Good until the next frame.
     const char *record, *radioWords;
     int found, places; // of the city, for the pause page
+    // There is something to watch: 1 the driving controls step aside until a
+    // finger wants them, 2 even then. hushed: no words beside the map either.
+    int veil, hushed;
 } MarlowState;
 
 // The native overlay copies these UTF-8 strings on the UI thread before
@@ -45,6 +48,23 @@ typedef struct MarlowDot {
     const char* label;
 } MarlowDot;
 int MarlowDots(MarlowDot* out, int capacity);
+// The small keys the game draws itself (the window, the phone), for a reader of
+// the screen: where they are, what they are called, and in nearby what to press.
+int MarlowKeys(MarlowDot* out, int capacity);
+void MarlowPressKey(int key);
+// What the game draws over the picture around a phone in the hand, for VoiceOver:
+// words and buttons under the names of the native game. It is empty until the
+// host has said that somebody listens. key and label together name a button;
+// labels are good until the next frame.
+typedef struct MarlowSpoken {
+    float x, y, width, height;
+    int key, button, enabled;
+    const char* label;
+} MarlowSpoken;
+void MarlowVoiceOver(int running);
+int MarlowSpokenList(MarlowSpoken* out, int capacity);
+void MarlowPressSpoken(int key, const char* label);
+void MarlowListenSpoken(int key); // the reader has come to this one
 int MarlowTap(float nx, float ny);
 int MarlowHolding(void);
 void MarlowSpin(float dx, float dy);
@@ -62,6 +82,8 @@ int MarlowStoryHit(float nx, float ny);
 // Always send zero on release/cancel for held pedals, horn and axes.
 void MarlowInput(MarlowAction action, float value);
 void MarlowLook(float deltaX,float deltaY);
+// A finger lies on the part one looks round with, moving or not.
+void MarlowLookHeld(int held);
 void MarlowDestination(float east,float north);
 // Straight to a place that was found before, by its number on the map.
 void MarlowTravel(int place);
@@ -79,6 +101,9 @@ void MarlowClearInput(void);
 #if TARGET_OS_IOS
 void MarlowSampleControls(float dt);
 void MarlowCancelControls(void);
+// What the window's edges take at this moment: top, right, bottom, left, in
+// points. 0 while there is no window.
+int MarlowSafeArea(float edges[4]);
 #endif
 void MarlowInstallControls(void);
 void MarlowRefreshControls(MarlowState state);

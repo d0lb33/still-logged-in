@@ -183,8 +183,21 @@ V2 City::blow(Solid& a,Solid& b,const Touch& t) {
     return n*j+u*k;
 }
 void City::knock(Auto& a,V2 v,float spin) {
+    a.struck=std::max(a.struck,len(v-a.going()));
+    if(a.struck>1.5f)alarm(a);
     a.state=State::sliding;a.velocity=v;a.spin=clamp(spin,-5,5);a.settled=false;
     a.shift={};a.claims.clear();a.tries=0;a.dwell=0;
+}
+
+// It banged: whoever comes along behind or towards it brakes, looks, and then goes on or round.
+void City::alarm(const Auto& a) {
+    for(auto& p:autos) {
+        Auto& o=*p;
+        if(&o==&a || o.state!=State::driving || !(o.shock<=0 && o.speed>1))continue;
+        const V2 d=a.at-o.at;
+        const float far=len(d);
+        if(far<38 && dot(d,o.ahead())>far*.55f)o.shock=o.dice.roll(1.3f,2.4f);
+    }
 }
 
 // MARK: folding
@@ -199,7 +212,7 @@ void City::carry(Auto& a,const Frame& m,V3 v,float spin) {
     a.across=m.x;a.along=m.y;a.up=m.z;a.body=m;a.settled=false;
 }
 void City::release(Auto& a,V2 cut,bool wrecked,float hard) {
-    a.cut=cut;a.wrecked=a.wrecked || wrecked;a.blow=std::max(a.blow,hard);a.state=State::sliding;
+    a.cut=cut;a.wrecked=a.wrecked || wrecked;a.blow=std::max(a.blow,hard);a.struck=std::max(a.struck,hard);a.state=State::sliding;
     if(a.body.z.z<.75f) {
         a.lies=a.wrecked=true;a.state=State::dead;a.speed=0;a.velocity={};a.rest=INFINITY;
         return;
@@ -214,9 +227,9 @@ void City::clear(V2 p,float d) {
 }
 int City::put(Kind kind,V2 p,float heading,float speed) {
     const auto& choice=paints(kind);
-    auto made=std::make_unique<Auto>(number,kind,light(choice[size_t(number)%choice.size()].rgb),uint64_t(number+77));
+    const int last=number++;    // enter() counts first too, or this one has the name of whoever came last, and a crash finds the wrong car
+    auto made=std::make_unique<Auto>(number,kind,light(choice[size_t(last)%choice.size()].rgb),uint64_t(last+77));
     Auto& a=*made;
-    number++;
     a.at=p;a.heading=heading;a.front=p+a.ahead()*a.make.front;a.z=ground->height(p);
     a.state=speed==0?State::dead:State::sliding;a.rest=1e9f;a.velocity=a.ahead()*speed;a.speed=speed;
     level(a,0,true);
@@ -256,10 +269,10 @@ void City::aim(V3 e,V3 l) {
     else wide=-1; // looking straight down shows all round
 }
 // Whether a thing here could be seen now. Corners hide, darkness does not.
-bool City::seen(V2 p) const {
+bool City::seen(V2 p,float near) const {
     const V2 d=p-eye.plan();
     const float l=len(d);
-    if(l<30)return true;
+    if(l<near)return true;
     if(l>330 || dot(d,look)<l*wide)return false;
     return eye.z>12 || !walls.cuts(eye.plan(),p);
 }
@@ -395,8 +408,10 @@ bool City::free(const Auto& a,int k,float need) const {
         return nullptr;
     };
     // Whoever already has the crossing.
-    for(auto& o:autos)if(o.get()!=&a)for(auto& h:o->holds)if(roads.ways[h.way].node==w.node)
+    for(auto& o:autos)if(o.get()!=&a)for(auto& h:o->holds)if(roads.ways[h.way].node==w.node) {
+        if(a.asked>40 && o->held>40 && (o->state!=State::driving || o->blocker!=nobody))continue; // broken down or shut in there: round it, then
         if(const Cross* c=crossing(h.way))if(!passed(*o,h,c->b1))return false;
+    }
     // Whoever should go first.
     if(rule!=Rule::open)for(auto& p:autos) {
         const Auto& o=*p;
@@ -516,7 +531,9 @@ void City::drive(Auto& a,float dt) {
         d+=t.length;
     }
     a.asked=wants?a.asked+dt:v>1?0:a.asked;
-    if(wants && signals.light(roads.ways[a.path[0]].node,w.road,time)==2)a.shut+=dt;
+    // Asking where a light says go, or where there is no light at all: what keeps it back is standing there.
+    const bool lit=roads.nodes[(a.path.size()>1?roads.ways[a.path[1]]:w).node].rule==Rule::signal;
+    if(wants && (!lit || signals.light(roads.ways[a.path[0]].node,w.road,time)==2))a.shut+=dt;
     else if(v>1)a.shut=0;
     if((a.asked>50 || a.shut>9) && wants && a.kind!=bus && beat%80==a.id%80 &&
        std::none_of(a.holds.begin(),a.holds.end(),[](auto& h){return h.start==forever;})) { // tired of waiting: another way
@@ -565,6 +582,7 @@ void City::drive(Auto& a,float dt) {
             }
         }
     }
+    if(a.shock>0){a.shock-=dt;pull=std::min(pull,v>2.5f?-4.5f:.3f);}
     const float was=a.pull;
     pull=pull<was?std::max(pull,was-(pull<-4?60:14)*dt):std::min(pull,was+7*dt);
     a.pull=pull;
@@ -610,8 +628,16 @@ void City::drive(Auto& a,float dt) {
             if(std::abs(dot(t.normal,u2))<.5f)a.dodge=side(u2,t.normal)>0?.8f:-.8f; // beside it: steer away
             fast=0;a.pull=std::min(0.f,a.pull);
             if(a.blocker==nobody){a.blocker=b.tag;a.gap=0;}
+            a.pinned+=dt;
             break;
         }
+    }
+    // Caught against somebody's side, where no gap says so: back out of it, and try again.
+    if(fast>.6f)a.pinned=0;
+    else if(a.pinned>5) {
+        a.pinned=0;a.shift={};a.claims.clear();
+        a.state=State::shuffling;a.gear=-1;a.went=0;a.rest=3.6f;a.tries=3;a.block=0;a.speed=0;
+        return;
     }
     if(fast>0) {
         a.front=next;a.heading=turnOf(turned);a.at=mid2;
@@ -766,7 +792,7 @@ void City::slide(Auto& a,float dt) {
             const V2 r=v*(k<2?h.y:k<4?-h.y:0)+n*(k&1?-h.x:h.x);
             const Clear g=ground->clear(a.at+r);
             if(!(g.distance<.25f && len2(g.away)>.2f))continue;
-            a.at+=g.away*(.25f-g.distance);
+            a.at+=g.away*std::min(.25f-g.distance,(len(a.velocity)+2)*dt);
             const float into=-dot(a.velocity+leftOf(r)*a.spin,g.away);
             if(into>0) {
                 const float x=side(r,g.away),j=into*1.15f/(1+x*x/I);
@@ -776,7 +802,15 @@ void City::slide(Auto& a,float dt) {
     }
     a.front=a.at+a.ahead()*a.make.front;
     a.speed=f;a.pull=0;a.settled=false;
-    if(len2(a.velocity)<.01f && std::abs(a.spin)<.04f){a.state=State::hurt;a.speed=0;a.velocity={};a.spin=0;a.rest=a.dice.roll(5,10);}
+    if(len2(a.velocity)<.01f && std::abs(a.spin)<.04f){
+        a.state=State::hurt;a.speed=0;a.velocity={};a.spin=0;a.rest=a.dice.roll(5,10);
+        if(a.struck>1){a.angry=a.struck>4?3:2;a.honk=a.dice.roll(.5f,1.3f);}
+        a.struck=0;
+    }
+}
+// How far two may be put apart at once: as deep as they can have come since the last picture, and a little. What is deeper was left by a crash, the metal of one in the other: that eases.
+static float apart(float deep,const Solid& a,const Solid& b,float dt) {
+    return std::min(deep,(len((a.velocity-b.velocity).plan())+std::abs(a.spin-b.spin)*2+1)*dt/2);
 }
 // Cars pushed into cars. Only blows can start this: driving never ends in a touch.
 void City::crash(float dt) {
@@ -801,7 +835,7 @@ void City::crash(float dt) {
             if(!touch(x,y,t))continue;
             if(metal && metal(a.id) && metal(b.id) && -dot((x.velocity-y.velocity).plan(),t.normal)>1.7f)continue; // Smash.from: that is for the metal
             const float share=y.mass/(x.mass+y.mass);
-            const V2 out=t.normal*(t.depth*1.02f);
+            const V2 out=t.normal*apart(t.depth*1.02f,x,y,dt);
             x.at+=V3(out*share,0);y.at-=V3(out*(1-share),0);
             const float hard=len(blow(x,y,t));
             auto give=[&](Auto& c,const Solid& s) {
@@ -815,7 +849,7 @@ void City::crash(float dt) {
             Touch t;
             if(a.state!=State::sliding || !(len2(a.at-car.at.plan())<150) || !touch(solid(a),car,t))continue;
             // The player's car answers for itself; here we only get out of it.
-            a.at+=t.normal*(t.depth*.5f);a.front=a.at+a.ahead()*a.make.front;
+            a.at+=t.normal*apart(t.depth*.5f,solid(a),car,dt);a.front=a.at+a.ahead()*a.make.front;
             const float into=-dot(a.velocity-car.velocity.plan(),t.normal);
             if(into>0)a.velocity+=t.normal*(into*.6f);
         }
@@ -886,8 +920,19 @@ void City::shuffle(Auto& a,float dt) {
     bool ok=a.went<6;
     for(int k=0;k<2 && ok;k++)
         if(ground->clear(probe+u*(a.gear*(m.length/2-.4f))+leftOf(u)*((k?-1:1)*(m.width/2-.3f))).distance<.35f)ok=false;
-    for(auto& b:boxes)if(ok && b.tag!=a.id && b.tag!=playerSoon && len2(b.at-probe)<160 && meet(probe,u,a.half()+V2{.1f,.1f},b.at,b.u,b.h))ok=false;
-    for(auto& w:walkers)if(ok && meet(probe,u,a.half()+V2{.4f,.4f},w.at.plan(),{1,0},{.3f,.3f}))ok=false;
+    for(auto& b:boxes)if(ok && b.tag!=a.id && b.tag!=playerSoon && len2(b.at-probe)<160) {
+        // Room all round, or, for one that already touches, at least no deeper in.
+        const V2 h=a.half()+V2{.1f,.1f};
+        Touch t,now;
+        if(touch(probe,u,h,b.at,b.u,b.h,t) && t.depth>(touch(a.at,a.ahead(),h,b.at,b.u,b.h,now)?now.depth:0)+.002f)ok=false;
+    }
+    for(auto& w:walkers)for(float t:{0.f,.45f,.9f})if(ok && meet(probe,u,a.half()+V2{.4f,.4f},w.at.plan()+dirOf(w.heading)*(w.speed*t),{1,0},{.3f,.3f}))ok=false;
+    // The end that swings out: nobody may stand there either.
+    for(auto& w:walkers)if(ok) {
+        const V2 h=a.half()+V2{.2f,.2f};
+        Touch t,now;
+        if(touch(mid,u,h,w.at.plan(),{1,0},{.3f,.3f},t) && t.depth>(touch(a.at,a.ahead(),h,w.at.plan(),{1,0},{.3f,.3f},now)?now.depth:0))ok=false;
+    }
     if(!ok){a.speed=0;a.gear=-a.gear;a.went=0;return;}
     a.speed=v;a.went+=std::abs(v)*dt;a.front=front;a.heading=turnOf(turned);a.at=mid;a.settled=false;
 }
@@ -898,6 +943,11 @@ void City::show(Auto& a,float dt) {
     if(std::abs(a.wheel)>628)a.wheel-=200*pi*(a.wheel>0?1:-1);
     a.held=std::abs(a.speed)<.1f?a.held+dt:0;
     if(a.toot>0)a.toot-=dt;
+    // Hit, and now it stands: first the fright, then the horn, twice or three times.
+    if(a.angry>0 && (a.state==State::hurt || a.state==State::dead || a.state==State::shuffling) && !a.lies) {
+        a.honk-=dt;
+        if(a.honk<0){a.toot=a.dice.roll(.5f,1.1f);a.honk=a.dice.roll(3.1f,4.6f);a.angry--;}
+    } else if(a.state==State::driving)a.angry=0;
     a.horn=a.toot>0;
     a.blink+=dt*1.45f;if(a.blink>1)a.blink-=1;
     int l=head;
@@ -1020,7 +1070,8 @@ void City::leave() {
         const Auto& a=*p;
         const float d=gap(a.at,here);
         const V2 e=a.ahead()*(a.make.length/2);
-        if(d<60 || seen(a.at) || seen(a.at+e) || seen(a.at-e))return false;
+        const float near=a.held>patience*1.5f?25:60,least=std::min(near,30.f); // one that stands for good may go from closer by, but never while anybody looks
+        if(d<near || seen(a.at,least) || seen(a.at+e,least) || seen(a.at-e,least))return false;
         return d>190 || a.held>patience || (a.state==State::dead && patience<forever);
     }),autos.end());
     walkers.erase(std::remove_if(walkers.begin(),walkers.end(),[&](auto& w) {
@@ -1054,6 +1105,7 @@ void City::stroll(float least) {
     w.heading=q.z+(w.way>0?0:pi);
     w.off=w.side;
     w.at=V3(p+leftOf(dirOf(q.z))*w.off,0);
+    if(std::any_of(boxes.begin(),boxes.end(),[&](auto& b){return b.tag!=playerSoon && meet(b.at,b.u,b.h+V2{.3f,.3f},w.at.plan(),{1,0},{.3f,.3f});}))return; // not into a car that a crash left on the pavement
     w.at.z=ground->height(w.at.plan());
     if(stop>=0) {
         w.state=Walker::State::bus;w.rest=dice.roll(50,160);w.side=-paths.links[link].wall*dice.roll(.1f,.6f);

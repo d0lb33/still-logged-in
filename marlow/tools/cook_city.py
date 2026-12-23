@@ -26,6 +26,8 @@ KINDS = ['solid', 'cut', 'road', 'glow', 'rooms', 'glass', 'far']
 def material_limit(path):
     # Tiles share all these textures. Reserve extra detail for readable signs.
     name = Path(path).stem
+    if name == 'street_leaves-c':        # teeth and twigs a few pixels wide: smaller they melt into blobs
+        return 2048
     if name.startswith('city_rooms-'):
         return 1536
     if name.startswith(('city_', 'street_sheet', 'shops_', 'traffic_sheet')):

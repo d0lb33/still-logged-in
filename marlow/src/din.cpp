@@ -22,10 +22,11 @@ struct Ear {
 std::map<int,Ear> ears;
 std::set<int> jets;
 std::vector<News> newsNow;
+float hitNow=0;
 V3 eye;float lid=1;bool inside=true;
 uint32_t rng=88172645u;
 float dice(float a,float b){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return a+(b-a)*(float(rng>>8)/16777216);}
-void tell(const News& n){if(newsNow.size()<256)newsNow.push_back(n);}
+void tell(const News& n){if(n.kind==News::hit)hitNow=max(hitNow,n.hard);if(newsNow.size()<256)newsNow.push_back(n);}
 stagesound::At place(V3 p){return {p.x,p.y,p.z};}
 std::string named(const char* what,int id){return std::string(what)+" "+std::to_string(id);}
 
@@ -148,6 +149,7 @@ void update(float dt,V3 from,bool within,float through){
     }
     for(auto i=jets.begin();i!=jets.end();)if(*i>=int(water.size())){stagesound::stop(named("jet",*i),1.5f);i=jets.erase(i);}else ++i;
 }
+void rest(){for(auto& e:ears)for(auto* n:{"rub","hiss","stuck"})stagesound::stop(named(n,e.first),.2f);}
 void close(){
     while(!ears.empty())quiet(ears.begin()->first);
     for(int i:jets)stagesound::stop(named("jet",i));
@@ -174,4 +176,5 @@ void reports(){
     s.broke.clear();s.knocks.clear();s.news.clear();
 }
 std::vector<News> takeNews(){return std::exchange(newsNow,{});}
+float takeHit(){return std::exchange(hitNow,0.f);}
 }

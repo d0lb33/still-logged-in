@@ -136,7 +136,7 @@ layout(binding=3) uniform bent_transform {
     vec4 bentFront;
     vec4 bentUp;
     vec4 bentPlane;      // the mirror's height; how wide the texture of places is
-    vec4 bentJoints[96]; // as joints of car_transform, and what is bolted to the body besides
+    vec4 bentJoints[99]; // as joints of car_transform, and what is bolted to the body besides
 };
 layout(binding=22) uniform texture2D places;
 @sampler_type placed nonfiltering
@@ -145,6 +145,12 @@ layout(binding=6) uniform sampler placed;
 vec3 goneTo(int soft){
     int w=int(bentPlane.y);
     return soft==0?vec3(0.):texelFetch(sampler2D(places,placed),ivec2(gl_VertexIndex%w,gl_VertexIndex/w),0).xyz;
+}
+// Whoever sits at the wheel keeps room for their head: what was close to the eye
+// when the car was new hardly moves, for this eye only. e: the eye, in the car's own space.
+vec3 roomy(vec3 at,vec3 gone,vec3 e){
+    float sits=(1.-smoothstep(.62,.85,abs(e.x)))*smoothstep(-.9,-.6,e.y)*(1.-smoothstep(1.,1.3,e.y))*smoothstep(.85,1.,e.z)*(1.-smoothstep(1.33,1.46,e.z));
+    return gone*mix(1.,smoothstep(.55,1.45,distance(at,e)),sits);
 }
 @end
 // As car_body_vs, but each point also goes where the crash took it, and
@@ -174,7 +180,14 @@ out vec3 made;
 void main(){
     int i=int(127.0*axisJoint.w+0.5)*3,soft=int(grain.w*255.+.5);
     vec4 a=bentJoints[i],b=bentJoints[i+1],c=bentJoints[i+2];
-    vec4 p=vec4(position+goneTo(soft),1);
+    vec3 seat=bentEye.xyz-vec3(a.w,b.w,c.w),e=seat.x*a.xyz+seat.y*b.xyz+seat.z*c.xyz;
+    vec4 p=vec4(position+roomy(position,goneTo(soft),e),1);
+    // From the seat a folded bonnet may be seen, but never hides the road: what
+    // stands up higher than that is pressed down, for this eye only. Not the cabin.
+    if(tags.w==0. && p.y<-.62 && abs(e.x)<.7 && e.y>-.80 && e.y<1.2 && e.z>.95 && e.z<1.36){
+        float most=e.z-.045-.135*(e.y-p.y)-.035*smoothstep(0.,.5,e.y-p.y);
+        if(p.z>most)p.z=most+(p.z-most)*.10;
+    }
     world=vec3(dot(p,a),dot(p,b),dot(p,c));
     home=position;
     normal=vec3(dot(axisJoint.xyz,a.xyz),dot(axisJoint.xyz,b.xyz),dot(axisJoint.xyz,c.xyz));

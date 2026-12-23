@@ -113,6 +113,7 @@ public:
         auto it=have.find(name);
         if(it!=have.end())return it->second;
 #ifdef __EMSCRIPTEN__
+        if(!prepareBlock(("long_"+name).c_str()))return nullptr;
         return have[name]=fetch(name);
 #else
         std::lock_guard<std::mutex> hold(lock);
@@ -989,6 +990,12 @@ void music(const std::string& name,float fade){
 void silence(bool yes){storyOver=yes;}
 void setOn(bool on){switchedOn.store(on,std::memory_order_relaxed);}
 void rest(bool away){if(desk && desk->aim.rest!=away){desk->aim.rest=away;desk->aim.seq++;across.send(desk->aim);}}
+void quietCars(){
+    if(!desk)return;
+    desk->aim.car.level=0;
+    for(auto& p:desk->aim.pass)p.moving=p.standing=0;
+    desk->aim.seq++;across.send(desk->aim);
+}
 void hush(float amount){hushed.store(amount,std::memory_order_relaxed);}
 std::string takeCaption(){if(!desk)return {};std::string s;s.swap(desk->words);return s;}
 const std::vector<Emitter>& emitters(){return places;}

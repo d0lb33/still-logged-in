@@ -1,5 +1,6 @@
 #include "hud.hpp"
 #include "assets.hpp"
+#include "pixels.hpp"
 #include "hud.glsl.h"
 #include <algorithm>
 #include <cmath>
@@ -40,6 +41,8 @@ constexpr float radius=56;               // MiniMap.side/2
 std::string message;
 float until=-1;
 bool small=false,nativeControls=false;
+// Where the words beside the map must end: the pause button stands there.
+float wordsEnd(){return width-(small?std::max(glassPoints.edge.right,16.f)+62:24);}
 struct Hit {float x,y,r,half;MarlowAction action;};
 std::vector<Hit> controls;
 
@@ -287,9 +290,10 @@ void load(sg_pixel_format format,bool mobile,bool native){
         uint32_t header[3]{};
         if(bytes.size()<12)throw std::runtime_error("No city chart");
         std::memcpy(header,bytes.data(),12);
+        const bool small=pixels::squeezed(header[2]);
         if(header[0]>4096 || header[1]>4096 || header[2]!=4)throw std::runtime_error("Bad city chart");
         im.width=header[0];im.height=header[1];im.num_mipmaps=4;
-        im.pixel_format=SG_PIXELFORMAT_RGBA8;
+        im.pixel_format=pixels::format(small);
         im.data={bytes.data()+12,bytes.size()-12};
         maps[i]=sg_make_image(im);
         v.texture.image=maps[i];charts[i]=sg_make_view(v);
@@ -310,12 +314,19 @@ void load(sg_pixel_format format,bool mobile,bool native){
     pipe=sg_make_pipeline(p);
     if(sg_query_pipeline_state(pipe)!=SG_RESOURCESTATE_VALID)throw std::runtime_error("HUD pipeline failed");
 }
-void size(int w,int h){
-    float k=std::min(w,h)/(small?416.f:700.f);
+void size(int w,int h,float dots,const Edges* safe){
+    // A point is a point on a phone; a window is read from further away.
+    const float k=!small?std::min(w,h)/700.f:dots>0?dots:std::min(w,h)/390.f;
     width=w/k;height=h/k;
-    const bool tall=width<height;
-    miniX=radius+(small?(tall?16:56):22);
-    miniY=radius+(small?(tall?67:16):20);
+    miniX=radius+22;miniY=radius+20;
+    glassPoints={};
+    if(!small)return;
+    const Edges e=safe?*safe:likelyEdges(width,height);
+    glassPoints={width,height,e};
+    // CityHud.layoutSubviews
+    const bool wide=width>height;
+    miniX=radius+std::max(e.left,16.f)+(wide?2:0);
+    miniY=radius+(wide?std::max(e.top,14.f):std::max(e.top+4,16.f));
 }
 void toast(const std::string& t,float time){
     message=t;until=time+2.6f;
@@ -326,7 +337,7 @@ static void fadeFrom(size_t first,float opacity){
         color=(color&0xffffffu)|(Color((color>>24)*opacity)<<24);
     }
 }
-static float offered=0,dimmed=0;
+static float offered=0,dimmed=0,said=1;
 static void glyph(float x,float y,MarlowAction action,Color color){
     auto stroke=[&](float u,float v,float a,float b){
         line({x+u,y+v},{x+a,y+b},2,color);
@@ -387,17 +398,22 @@ static void pedal(float x,float bottom,float w,float h,float amount,Color tint){
 void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
     mesh.clear();
     controls.clear();
-    if((state.indoors && !state.mapOpen) || state.modal || state.parkedIntro)return;
+    if((state.indoors && !state.mapOpen) || state.modal)return;
     if(state.mapOpen)bigMap(d,roads,state);
     else {
         table.open=false;
         roundMap(d,roads);
-        if(!state.nativeHUD)besideMap(d,roads,state);
+        if(!state.nativeHUD){
+            ease(said,state.hushed?0.f:1.f,9,3);
+            const size_t start=mesh.size();
+            besideMap(d,roads,state);
+            fadeFrom(start,said);
+        }
         if(!state.story)foundTitle(roads);
     }
     if(!state.mapOpen && !state.nativeHUD){
         // On a phone the button is down by the wheel; the words stand in the empty corner over it.
-        radioWords(d,state,width-(small?72:24),small?miniY-radius:24,false);
+        radioWords(d,state,small?wordsEnd()+6:width-24,small?miniY-radius:24,false);
         if(time<until)hint(width/2,height*(small?.31f:.21f),message,small?12:14,amber);
         if(!small && !state.story){
             if((!d.driving && state.canEnter) || (d.driving && state.canLeave))
@@ -406,14 +422,16 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
                 hint(width/2,height-34,d.driving?"W S   Pedals       A D   Steer       Space   Handbrake       V   Camera       Q   Radio":
                      "W A S D   Walk       Click to look       Shift   Run       M   Map",12);
         }else if(small && !nativeControls){
+            const PadLayout p=padLayout();
             auto button=[&](float bx,float by,MarlowAction a){
                 size_t start=mesh.size();
-                disk(bx,by,27,0x64000000);
+                const float shown=!d.driving?1:a==MarlowEnterExit?std::min(1.f,d.pad.opacity[2]*2):d.pad.opacity[a==MarlowHandbrake?1:2];
+                if(shown<.02f)return;
+                disk(bx,by,p.round,0x64000000);
                 glyph(bx,by,a,rgba(MARLOW_TYPE));
-                if(d.driving && a!=MarlowEnterExit)fadeFrom(start,d.pad.opacity[a==MarlowHandbrake?1:2]);
-                controls.push_back({bx,by,27,0,a});
+                fadeFrom(start,shown);
+                controls.push_back({bx,by,p.round+2,0,a});
             };
-            PadLayout p{width,height};
             ease(offered,state.canEnter?1.f:0.f,14,14);
             if(offered>0){
                 // CityHud's "Get in", above where the right thumb already is.
@@ -423,22 +441,21 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
                 words(x-12,y+6,"Get in",17,faded(cream,offered),strong);
                 if(state.canEnter)controls.push_back({x,y,28,w/2-26,MarlowEnterExit});
             }
-            if(!d.driving && (!state.story || prefs::on(PrefSprint)))button(p.right-27,p.bottom-27,MarlowRun);
+            if(!d.driving && (!state.story || prefs::on(PrefSprint)))button(p.right-25,p.bottom-25,MarlowRun);
             if(!d.driving && !state.story){
-                button(p.right-93,p.bottom-27,MarlowCamera);
+                button(p.right-91,p.bottom-25,MarlowCamera);
             }
-            if(d.driving && !state.parkedIntro){
+            if(d.driving){          // the parked car as well: its engine is off, all else is there
                 const auto& pad=d.pad;
-                float stop=p.edge+p.brakeWidth*.5f,gas=p.right-p.gasWidth*.5f;
                 size_t start=mesh.size();
-                pedal(stop,p.bottom,p.brakeWidth,p.brakeHeight,pad.brake,0xa04d5acc);
-                pedal(gas,p.bottom,p.gasWidth,p.gasHeight,pad.gas,0xa057adfc);
+                pedal(p.stop,p.bottom,p.brakeWidth,p.brakeHeight,pad.brake,0xa04d5acc);
+                pedal(p.gas,p.bottom,p.gasWidth,p.gasHeight,pad.gas,0xa057adfc);
                 fadeFrom(start,pad.opacity[1]);start=mesh.size();
                 float cx=pad.steering?pad.center:p.left+96,cy=pad.steering?pad.y:p.bottom-34;
                 if(prefs::on(PrefSteering)){
                     for(float side:{-1.f,1.f}){
                         float x=p.buttonX(side),y=p.buttonY();
-                        disk(x,y,34,pad.steering && side*pad.aim>0?0xaa3777ae:0x70000000);
+                        disk(x,y,33,pad.steering && side*pad.aim>0?0xaa3777ae:0x70000000);
                         for(float dy:{-9.f,9.f})line({x-side*4,y+dy},{x+side*5,y},2.4f,cream);
                     }
                 }else{
@@ -449,14 +466,11 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
                 disk(cx+(pad.steering?pad.aim:pad.steer)*p.reach,cy,17,pad.steering?amber:0x99e1ecfa);
                 }
                 fadeFrom(start,pad.opacity[0]);
-                button(p.left+27,p.bottom-97,MarlowHorn);
-                button(stop,p.bottom-p.brakeHeight-39,MarlowHandbrake);
-                if(state.canLeave)button(p.wide && p.edge>p.left+255?p.edge-39:stop,
-                    p.wide && p.edge>p.left+255?p.bottom-25:p.bottom-p.brakeHeight-101,MarlowEnterExit);
-                if(!state.story){
-                    button(gas,p.bottom-p.gasHeight-39,MarlowCamera);
-                    button(p.left+92,p.bottom-97,MarlowRadio);
-                }
+                button(p.left+27,p.hornY(),MarlowHorn);
+                button(p.stop,p.handY,MarlowHandbrake);
+                if(state.canLeave)button(p.doorX,p.doorY,MarlowEnterExit);
+                button(p.gas,p.viewY,MarlowCamera);
+                if(!state.story)button(p.left+92,p.hornY(),MarlowRadio);
             }
         }
     }

@@ -27,6 +27,7 @@ struct WalkStick {
     private let sprint = RoundButton("figure.run", "Sprint")
     private let walkCamera = RoundButton("video", "Change walking camera")
     private let radio = RoundButton("radio", "Radio")
+    let drawn = DrawnKeys(frame: .zero)       // beside this view: it is there as well while the phone hides the rest
     private let settings = RoundButton("pause", "Pause", small: true)
     private var previousSize = CGSize.zero
     private enum Job { case walk, look, door, spin }
@@ -57,7 +58,6 @@ struct WalkStick {
         }
         for view in [drive, street, enter, sprint, radio, walkCamera, settings, station, record] { addSubview(view) }
         addSubview(dialogue)
-        dialogue.onLeave = { [weak self] in self?.changeSeat(entering: false) }
         settings.go = { MarlowChoose(MarlowPause) }
         reloadPreferences()
         drive.onCamera = { MarlowInput(MarlowCamera, 1) }
@@ -180,6 +180,13 @@ struct WalkStick {
         sprint.center = CGPoint(x: right - 25, y: bottom - 25)
     }
 
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        drawn.removeFromSuperview()
+        guard let superview else { return }
+        drawn.frame = superview.bounds
+        superview.addSubview(drawn)
+    }
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
 
     // Let Sokol handle its illustrated minimap and full-screen map exclusively.
@@ -193,7 +200,8 @@ struct WalkStick {
 
     @objc(refresh:) func refresh(_ next: MarlowState) {
         feel()
-        let changed = state.driving != next.driving || state.mapOpen != next.mapOpen || state.paused != next.paused || state.modal != next.modal || state.parkedIntro != next.parkedIntro || state.indoors != next.indoors || state.story != next.story
+        drawn.refresh()
+        let changed = state.driving != next.driving || state.mapOpen != next.mapOpen || state.paused != next.paused || state.modal != next.modal || state.indoors != next.indoors || state.story != next.story
         let stationChanged = next.station != state.station || changed
         if changed { releaseInputs() }
         state = next
@@ -202,10 +210,10 @@ struct WalkStick {
         guard !isHidden else { return }
         dialogue.isHidden = next.nativeHUD == 0
         if !dialogue.isHidden { dialogue.update(next, MarlowGetDialogue()) }
-        street.isHidden = next.indoors != 0 || next.parkedIntro != 0
+        street.isHidden = next.indoors != 0
         if !street.isHidden { street.update(next) }
-        let driving = next.driving != 0 && next.parkedIntro == 0
-        drive.fixedView = next.story != 0
+        let driving = next.driving != 0          // the parked car as well: its engine is off, all else is there
+        drive.veil = Int(next.veil)
         walkCamera.isHidden = next.driving != 0 || next.indoors != 0 || next.story != 0
         if next.indoors != 0 && sprintHeld { setSprint(false) }
         sprint.isHidden = next.driving != 0 || next.indoors != 0 || (next.story != 0 && !ControlPreferences.sprint)
@@ -249,7 +257,7 @@ struct WalkStick {
         showRecord()
         street.tick(dt)
         dialogue.tick(dt)
-        guard !needsBegin, state.mapOpen == 0, state.driving != 0, state.parkedIntro == 0 else { return }
+        guard !needsBegin, state.mapOpen == 0, state.driving != 0 else { return }
         let wheel = drive.tick(dt, speed: state.speedKmh / 3.6)
         MarlowInput(MarlowSteer, wheel.steer)
         MarlowInput(MarlowThrottle, wheel.throttle)
@@ -257,6 +265,7 @@ struct WalkStick {
         MarlowInput(MarlowHandbrake, wheel.handbrake)
         // The bridge takes mouse units, 0.0025 radians per unit.
         MarlowLook(wheel.look.x / 0.0025, -wheel.look.y / 0.0025)
+        MarlowLookHeld(wheel.holding ? 1 : 0)
     }
 
     @objc private func resign() { releaseInputs(); MarlowClearInput() }
@@ -295,12 +304,12 @@ struct WalkStick {
         SIMD2(Float(p.x/max(1,bounds.width)), Float(p.y/max(1,bounds.height)))
     }
     func startFinger(_ id: ObjectIdentifier, at p: CGPoint, time: TimeInterval) {
-        guard state.driving == 0 || state.parkedIntro != 0, state.mapOpen == 0, state.modal == 0 else { return }
+        guard state.driving == 0, state.mapOpen == 0, state.modal == 0 else { return }
         var job = Job.look
         let q = relative(p)
         if MarlowHolding() != 0 { job = .spin }
         else if !ControlPreferences.tapsOnly && !fingers.values.contains(where: { $0.job == .door }) && MarlowGrab(q.x,q.y) != 0 { job = .door }
-        else if state.parkedIntro == 0 && p.x < bounds.width * 0.45 && walker == nil {
+        else if p.x < bounds.width * 0.45 && walker == nil {
             job = .walk
             walker = id
             stick = WalkStick(start: p)

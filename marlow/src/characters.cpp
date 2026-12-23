@@ -1,11 +1,13 @@
 #include "characters.hpp"
 #include "rooms.hpp"
 #include "assets.hpp"
+#include "pixels.hpp"
 #include "dark.hpp"
 #include "samtex.hpp"
 #include "roads.hpp"
 #include "rays.hpp"
 #include "vehicles.hpp"
+#include "body.hpp"
 #include "characters.glsl.h"
 
 #include <algorithm>
@@ -20,6 +22,10 @@
 #include <unordered_map>
 #include <vector>
 
+#if defined(PEOPLE_TEST) // tests/bodies.mm compares these with the native game's
+void faceSeen(const float* sky,const float* at,const float* color,int lamps,float calm);
+void peopleSeen(int who,const float* joints,const float* at,float yaw,const float* limbs,int stride,const float* lean,const float* shut,const short* cloth,int points);
+#endif
 namespace characters {
 namespace {
 using U32=std::uint32_t;
@@ -109,16 +115,27 @@ struct Maps {
         sg_image_desc d{};
         d.type=SG_IMAGETYPE_ARRAY;
         d.width=int(file.get<U32>());d.height=int(file.get<U32>());
-        d.num_mipmaps=int(file.get<U32>());d.num_slices=int(file.get<U32>());
+        U32 levels=file.get<U32>();
+        const bool small=pixels::squeezed(levels);
+        d.num_mipmaps=int(levels);d.num_slices=int(file.get<U32>());
         check(d.width==size && d.height==size && d.num_mipmaps==(size==512?10:11) && d.num_slices==int(layers),name);
         size_t length=0;
-        for(int i=0;i<d.num_mipmaps;++i)length+=4*layers*(d.width>>i)*(d.height>>i);
+        for(int i=0;i<d.num_mipmaps;++i)length+=layers*pixels::bytes(U32(d.width>>i),U32(d.height>>i),small);
         d.data={file.take(length),length};file.end();
-        d.pixel_format=SG_PIXELFORMAT_RGBA8;d.label=name;
+        d.pixel_format=pixels::format(small);d.label=name;
         image=sg_make_image(d);
         sg_view_desc v{};v.texture.image=image;
         view=sg_make_view(v);
         check(sg_query_view_state(view)==SG_RESOURCESTATE_VALID,name);
+    }
+    void none(){
+        const U32 black=0xff000000u;
+        sg_image_desc d{};
+        d.type=SG_IMAGETYPE_ARRAY;d.width=d.height=d.num_slices=1;d.pixel_format=SG_PIXELFORMAT_RGBA8;
+        d.data={&black,sizeof black};d.label="nothing";
+        image=sg_make_image(d);
+        sg_view_desc v{};v.texture.image=image;
+        view=sg_make_view(v);
     }
     void clear(){
         if(view.id)sg_destroy_view(view);
@@ -132,12 +149,15 @@ struct Vertex {
 struct Mesh {
     sg_buffer vertices{},indices{};
     int count=0;
-    void load(Reader& file,std::vector<Vertex>* dynamic=nullptr){
+    // triangles: kept, for whoever wants to draw some of them only.
+    void load(Reader& file,std::vector<Vertex>* dynamic=nullptr,std::vector<U32>* triangles=nullptr){
         U32 nv=file.get<U32>(),ni=file.get<U32>();
         check(nv && nv<500000 && ni && ni<1500000 && ni%3==0);
         if(dynamic)file.read(*dynamic,nv);
         const void* src=dynamic?nullptr:file.take(sizeof(Vertex)*nv);
-        setup(src,nv,file.take(sizeof(U32)*ni),ni);
+        const auto* ids=file.take(sizeof(U32)*ni);
+        if(triangles){triangles->resize(ni);std::memcpy(triangles->data(),ids,sizeof(U32)*ni);}
+        setup(src,nv,ids,ni);
     }
     void setup(const void* src,size_t nv,const void* idx,size_t ni){
         sg_buffer_desc b{};
@@ -170,6 +190,7 @@ struct Mesh {
 struct Delta { U32 index; std::int16_t p[3],n[3]; };
 using Sample=std::array<float,65>; // 60 shapes, head Euler angles, meet, breath
 static_assert(sizeof(Delta)==16 && sizeof(Vertex)==48 && sizeof(Sample)==260);
+#include "grief.inl"
 struct Performance {
     std::vector<Vertex> rest,posed;
     std::array<std::vector<Delta>,60> shapes;
@@ -265,6 +286,7 @@ struct Performance {
         }
         return out;
     }
+    Frame neck; // how it is bent as he stands; the talking and the looking come on top
     void animate(const Pose& pose,Vec observer,float time,float dt,const Mesh& mesh,bool near,const Studio* studio=nullptr){
         Sample w=at(takes.at("idle"),time*fps,true);
         auto it=takes.find(pose.line);
@@ -272,9 +294,10 @@ struct Performance {
             float k=(pose.lineSeconds+lead)*fps;
             Sample line=at(it->second,k);
             float end=pose.lineCut>=0?pose.lineCut+.3f:(float(it->second.size())-1)/fps-lead;
-            float alpha=smooth(std::min((pose.lineSeconds+.35f)/.3f,(end-pose.lineSeconds)/.4f));
+            float alpha=smooth(std::min((pose.lineSeconds-pose.lineFrom+.35f)/.3f,(end-pose.lineSeconds)/.4f));
             for(size_t i=0;i<w.size();i++)w[i]+=(line[i]-w[i])*alpha;
         }
+        if(!studio && !leadActor)grieve(w,pose);
         if(studio){
             if(studio->scripted)std::copy_n(studio->weights,w.size(),w.begin());
             else if(!studio->idle)w={};
@@ -296,11 +319,13 @@ struct Performance {
         float e=1-std::exp(-dt/.09f);
         if(studio)follow+=(contact-follow)*(1-std::exp(-dt/.16f));
         else{meet+=(contact-meet)*e;follow+=(meet-follow)*e;}
-        float aim=std::clamp(std::atan2(observer.x,-observer.y),-39*deg,39*deg);
+        // The head comes round by 13 degrees at most, all of it from 24 degrees aside.
+        float aim=39*deg*std::clamp(observer.x/std::max(.01f,std::hypot(observer.x,observer.y))/.4f,-1.f,1.f);
         if(studio)aim=39*deg*std::clamp(std::atan2(observer.x,-observer.y)/(45*deg),-1.f,1.f);
         turn=rz(w[60]*deg+aim*follow/3)*rx(-w[61]*deg)*ry(w[62]*deg);
         Vec pivot{0,.078f,-.105f};
         turn.p=pivot-turn.apply(pivot)+Vec{0,0,.0012f*w[64]};
+        turn=neck*turn;          // before the eyes are aimed, which then make up for it
 
         bool alive=!studio || studio->idle;
         Vec correction=alive?fixation(time):Vec{};
@@ -394,12 +419,45 @@ struct Groom {
     std::vector<Vec> dropTangent;
     std::vector<Vertex> beads;
     bool wet=false;
-    sg_buffer vertices{},indices{};
+    sg_buffer vertices{};
     Maps frames;
     std::vector<U32> root;
     std::vector<Vec> tangent;
     std::vector<unsigned char> table;
-    std::array<U32,128> counts{};
+    // A tuft as the native game has it. A part of its strands, from the first on, is still the whole tuft.
+    struct Tuft {U32 kind,first,count,knots;Vec at;float r;Vec axis;float spread,wide,missing,widen,none;};
+    static_assert(sizeof(Tuft)==64);
+    std::vector<Tuft> tufts;
+    // The triangles of a tuft, for all of its knots and for every second one: the same for every tuft of a kind.
+    struct Strip {U32 knots,step;sg_buffer indices;};
+    std::vector<Strip> strips;
+    // What of the hair is drawn, and how wide: for an eye, or for a lamp that throws its shadow.
+    struct Comb {Frame head;Vec eye;float pixel=0,share=1;bool shadow=false;float least=0;}; // least: never less than this part, 1 is every knot
+    template<class Seen,class Width> void comb(const Comb& c,sg_sampler sampler,Seen&& seen,Width&& width) const {
+        for(const auto& g:tufts){
+            if(c.shadow && (g.kind==2 || g.kind>3))continue;
+            const Vec to=c.eye-c.head.point(g.at);
+            const float far=std::sqrt(to.squared());
+            if(g.kind<3){ // all of it on the far side of the head
+                const float a=std::clamp(c.head.apply(g.axis).dot(to)/far,-1.f,1.f);
+                if(std::cos(std::max(0.f,std::acos(a)-std::acos(std::clamp(g.spread,-1.f,1.f))))<-.45f)continue;
+            }
+            if(!c.shadow && !seen(to*-1.f,g.r))continue;
+            const float dot=std::max(1e-6f,c.pixel*far);
+            const U32 step=c.least<1 && g.kind<2 && (c.shadow || dot>.0007f)?2:1;
+            float share=c.shadow?(g.kind==0?c.share:g.kind==1?std::min(1.f,c.share*2):1):
+                g.kind<3?std::min(1.f,std::max(.12f,2*g.wide/dot*2.2f))*c.share:1;
+            share=std::clamp(std::max(share,c.least),.02f,1.f);
+            const U32 count=std::max(1u,U32(float(g.count)*share));
+            width(std::pow(g.missing/share,c.shadow?g.widen:.6f)*(step==2?1.3f:1)*(g.kind==3?1.35f:g.kind==1?1.15f:1));
+            sg_bindings b{};
+            b.vertex_buffers[0]=vertices;b.vertex_buffer_offsets[0]=int(g.first*48);
+            for(auto& s:strips)if(s.knots==g.knots && s.step==step)b.index_buffer=s.indices;
+            b.views[VIEW_rootFrames]=frames.view;b.samplers[SMP_rootSampler]=sampler;
+            sg_apply_bindings(b);
+            sg_draw(0,int(count*((g.knots-2)/step+1)*6),1);
+        }
+    }
     void load(Reader& file){
         U32 nv=file.get<U32>(),ni=file.get<U32>();
         check(nv && nv<500000 && ni && ni<1500000 && ni%3==0);
@@ -437,49 +495,45 @@ struct Groom {
     }
     void strands(Performance& face){
         size_t faceCount=face.rest.size();
-        bool compact=face.leadActor;
-        Reader file{readAsset(compact?"actor_jules_groom.bin":"actor_sam_groom.bin")};
-        check(!std::memcmp(file.take(4),compact?"GRM2":"GRM1",4));
-        U32 n=file.get<U32>(),nv=file.get<U32>(),ni=file.get<U32>();
-        check(n && n<=faceCount && nv && nv<7000000 && nv%2==0 && ni && ni<21000000 && ni%6==0 && ni/6<nv/2);
-        file.read(root,n);file.read(tangent,n);
+        Reader file{readAsset(face.leadActor?"actor_jules_groom.bin":"actor_sam_groom.bin")};
+        check(!std::memcmp(file.take(4),"GRM3",4),"Old hair: run tools/cook_characters.py");
+        U32 n=file.get<U32>(),ng=file.get<U32>(),nk=file.get<U32>();
+        check(n && n<=faceCount && ng && ng<1000 && nk && nk<3500000);
+        file.read(root,n);file.read(tangent,n);file.read(tufts,ng);
         for(auto i:root)check(i<faceCount);
         sg_buffer_desc d{};
-        if(compact){
-            // Keep one knot on disk. Paired sides share the tangent and root.
-            {
-                std::vector<unsigned char> ribbon(nv*24);
-                const auto* knots=file.take(nv*12);
-                std::int16_t side=32767;
-                for(U32 i=0;i<nv/2;i++){
-                    auto* p=ribbon.data()+48*i;
-                    std::memcpy(p,knots+24*i,24);
-                    std::memcpy(p+24,p,24);
-                    std::memcpy(p+30,&side,2);
-                }
-                d.data={ribbon.data(),ribbon.size()};
-                vertices=sg_make_buffer(d);
+        {
+            // One knot on disk. The two sides of a ribbon share its tangent and root.
+            std::vector<unsigned char> ribbon(size_t(nk)*48);
+            const auto* knots=file.take(size_t(nk)*24);
+            std::int16_t side=32767;
+            for(U32 i=0;i<nk;i++){
+                auto* p=ribbon.data()+48*size_t(i);
+                std::memcpy(p,knots+24*size_t(i),24);
+                std::memcpy(p+24,p,24);
+                std::memcpy(p+30,&side,2);
             }
-            std::vector<U32> index;index.reserve(ni);
-            for(U32 i=0;i<nv/2-ni/6;i++){
-                U32 first=file.get<U32>(),length=file.get<U32>();
-                check(length>=2 && length<=64 && first<nv/2 && first+length<=nv/2 && index.size()+6*(length-1)<=ni);
-                for(U32 j=1;j<length;j++){
-                    U32 a=2*(first+j-1);
-                    for(U32 k:{0u,1u,2u,2u,1u,3u})index.push_back(a+k);
-                }
-            }
-            check(index.size()==ni);
-            d={};d.usage.index_buffer=true;d.data={index.data(),index.size()*4};
-            indices=sg_make_buffer(d);
-        }else{
-            d.data={file.take(nv*24),nv*24};
+            d.data={ribbon.data(),ribbon.size()};
             vertices=sg_make_buffer(d);
-            d={};d.usage.index_buffer=true;
-            d.data={file.take(ni*4),ni*4};
-            indices=sg_make_buffer(d);
         }
-        counts=file.get<std::array<U32,128>>();
+        for(const auto& g:tufts){
+            check(g.kind<6 && g.count && g.count<100000 && g.knots>=3 && g.knots<=64 &&
+                  g.first<nk && size_t(g.count)*g.knots<=nk-g.first);
+            if(std::any_of(strips.begin(),strips.end(),[&](const Strip& s){return s.knots==g.knots;}))continue;
+            U32 most=0;
+            for(const auto& o:tufts)if(o.knots==g.knots)most=std::max(most,o.count);
+            for(U32 step:{1u,2u}){
+                std::vector<U32> index;index.reserve(size_t(most)*((g.knots-2)/step+1)*6);
+                for(U32 i=0;i<most;i++)for(U32 j=0;j<g.knots-1;j+=step){
+                    const U32 a=2*(i*g.knots+j),c=2*(i*g.knots+std::min(j+step,g.knots-1));
+                    index.insert(index.end(),{a,a+1,c,c,a+1,c+1});
+                }
+                check(index.size()==size_t(most)*((g.knots-2)/step+1)*6);
+                d={};d.usage.index_buffer=true;d.data={index.data(),index.size()*4};
+                strips.push_back({g.knots,step,sg_make_buffer(d)});
+                check(sg_query_buffer_state(strips.back().indices)==SG_RESOURCESTATE_VALID,"Groom allocation failed");
+            }
+        }
         face.lids=file.get<std::array<U32,192>>();
         for(auto i:face.lids)check(i<faceCount);
         U32 many=file.get<U32>();check(many && many<5000);
@@ -511,7 +565,6 @@ struct Groom {
         }
         beads.resize(many*50);
         water.setup(nullptr,beads.size(),tri.data(),tri.size());
-        check(counts.back()==ni && std::is_sorted(counts.begin(),counts.end()));
         sg_image_desc img{};
         img.width=1024;img.height=int((3*n+1023)/1024);
         table.resize(size_t(img.width)*img.height*4);
@@ -520,8 +573,7 @@ struct Groom {
         sg_view_desc v{};v.texture.image=frames.image;
         frames.view=sg_make_view(v);
         check(sg_query_view_state(frames.view)==SG_RESOURCESTATE_VALID &&
-              sg_query_buffer_state(vertices)==SG_RESOURCESTATE_VALID &&
-              sg_query_buffer_state(indices)==SG_RESOURCESTATE_VALID,"Groom allocation failed");
+              sg_query_buffer_state(vertices)==SG_RESOURCESTATE_VALID,"Groom allocation failed");
     }
     void droplets(const Performance& face,bool visible,float damp){
         wet=visible && damp>.02f;
@@ -596,7 +648,8 @@ struct Groom {
         fixed.clear();lens.clear();water.clear();tracks.clear();frames.clear();
         if(waterline.id)sg_destroy_buffer(waterline);
         if(vertices.id)sg_destroy_buffer(vertices);
-        if(indices.id)sg_destroy_buffer(indices);
+        for(auto& strip:strips)sg_destroy_buffer(strip.indices);
+        strips.clear();
     }
 };
 void strandLayout(sg_pipeline_desc& p){
@@ -645,7 +698,8 @@ struct Shadow {
         check(sg_query_pipeline_state(pipeline)==SG_RESOURCESTATE_VALID &&
               sg_query_pipeline_state(hair)==SG_RESOURCESTATE_VALID,"Face shadow pipeline failed");
     }
-    void cast(Vec light,const Frame& turn,const Mesh& face,const Groom& groom,sg_sampler sampler,bool standalone,bool glasses){
+    // coat: draws what they wear, in the same picture.
+    template<class Coat> void cast(Vec light,const Frame& turn,const Mesh& face,const Groom& groom,sg_sampler sampler,bool standalone,bool glasses,Coat&& coat){
         const Vec origin{0,.08f,-.05f};
         Vec f=(origin-light).unit();
         Vec x=f.cross(std::abs(f.z)>.99f?Vec{0,1,0}:Vec{0,0,1}).unit();
@@ -671,13 +725,11 @@ struct Shadow {
             sg_draw(0,mesh.count,1);
         }
         sg_apply_pipeline(hair);
-        sg_bindings b{};
-        b.vertex_buffers[0]=groom.vertices;b.index_buffer=groom.indices;
-        b.views[VIEW_rootFrames]=groom.frames.view;
-        b.samplers[SMP_rootSampler]=sampler;
-        sg_apply_bindings(b);
-        sg_apply_uniforms(UB_cast_rows,sg_range{&rows,sizeof rows});
-        sg_draw(0,int(groom.counts[size<1024?12:31]),1);
+        // A tenth of the hair on a light phone, a quarter elsewhere, and so much wider.
+        groom.comb({turn,light,0,size<1024?.1f:.25f,true},sampler,[](Vec,float){return true;},[&](float wide){
+            rows.tress[0]=wide;sg_apply_uniforms(UB_cast_rows,sg_range{&rows,sizeof rows});
+        });
+        coat(rows);
         sg_end_pass();
     }
     void clear(){
@@ -821,19 +873,23 @@ struct Sit {
 
 // Full cloth and rigid parts use the same time weights as the head bones.
 struct Actor {
-    bool visible=false;
+    bool visible=false,ready=false;
     Frame body,head;
     Mesh face,coat[3];
+    Mesh open;                  // the face with only as much neck as an open collar shows
     Maps wardrobe,skin[7];
     Groom details;
     Shadow shadow[2];
     Diffusion diffusion;
     actor_light_t lighting{};
+    actor_light_t cloth{};      // for what Sam wears while he waits: the street as it is
     actor_pose_t skinPose{};
     Performance performance;
     void load(bool lead){
-        if(wardrobe.view.id)return;
-        wardrobe.load(lead?"actor_walker_maps.bin":"actor_sam_maps.bin",lead?6:11);
+        if(ready)return;
+        // Jules's clothes are with the walking body; here is only something to bind.
+        if(lead)wardrobe.none();
+        else wardrobe.load("actor_sam_maps.bin",11);
         const char* stems[]={"skin-c","skin-s","neck-c","neck-s","eye","crease0","crease1"};
         for(int i=0;i<7;i++)skin[i].detail(stems[i],lead?"jules":"sam");
         Reader file{readAsset(lead?"actor_jules_face.bin":"actor_sam.bin")};
@@ -844,7 +900,9 @@ struct Actor {
             performance.radius=file.get<float>();
             std::memcpy(performance.neutral.data(),file.take(240),240);
         }
-        face.load(file,&performance.rest);
+        std::vector<U32> triangles;
+        face.load(file,&performance.rest,&triangles);
+        if(!lead)collar(triangles);
         performance.load(file);
         details.load(file);
         performance.lips(file);
@@ -853,12 +911,35 @@ struct Actor {
         file.end();
         std::vector<unsigned char>().swap(file.bytes);
         details.strands(performance);
+        ready=true;
+    }
+    // For clothes that lie closer to the nape than the skin under them goes: behind,
+    // the neck ends inside the collar; in front it goes down to the T-shirt's band.
+    void collar(const std::vector<U32>& triangles){
+        // How high that band lies, 11 mm apart from the middle outwards.
+        static constexpr float ring[]={-.2093f,-.2078f,-.2040f,-.1978f,-.1910f,-.1835f,-.1782f,-.1740f,-.1657f};
+        auto shows=[&](U32 i){
+            const Vertex& v=performance.rest[i];
+            if(v.material!=2)return true;
+            const float x=std::abs(v.p.x),q=std::min(x/.011f,7.999f);
+            const int k=int(q);
+            if(v.p.y<.133f && v.p.z<ring[k]+(ring[k+1]-ring[k])*(q-k)-.0070f-.11f*std::min(x,.07f))return false;
+            return v.p.y<.078f+.025f || v.p.z>-.105f-.034f;
+        };
+        std::vector<U32> kept;
+        for(size_t i=0;i<triangles.size();i+=3)
+            if(shows(triangles[i]) && shows(triangles[i+1]) && shows(triangles[i+2]))kept.insert(kept.end(),triangles.begin()+i,triangles.begin()+i+3);
+        sg_buffer_desc b{};
+        b.usage.index_buffer=true;b.data={kept.data(),kept.size()*sizeof(U32)};
+        open.vertices=face.vertices;open.indices=sg_make_buffer(b);open.count=int(kept.size());
+        check(sg_query_buffer_state(open.indices)==SG_RESOURCESTATE_VALID,"Collar");
     }
     void resetLighting(){
         for(auto& map:shadow){map.clear();map={};}
         diffusion.reset();
     }
     void clear(){
+        if(open.indices.id)sg_destroy_buffer(open.indices);
         face.clear();details.clear();resetLighting();diffusion.transfer.clear();
         for(auto& mesh:coat)mesh.clear();
         wardrobe.clear();
@@ -866,78 +947,24 @@ struct Actor {
     }
 };
 #include "air.inl"
+#include "garment.inl"
+// What shines on people. The game's own list differs from the city's at the
+// theatre: the two lanterns at the ends of its front light the street only.
+const std::vector<Lamp>& lampsFor(const Roads& roads){
+    static std::vector<Lamp> list;
+    static size_t known=0;
+    if(known!=roads.lamps.size()){
+        known=roads.lamps.size();list.clear();
+        for(auto& l:roads.lamps)if(std::abs(l.y+4.45f)>.01f || (std::abs(l.x+10.6f)>.01f && std::abs(l.x-17.6f)>.01f))list.push_back(l);
+        for(Lamp l:{Lamp{14.7f,20,3.61f,0},Lamp{8.8f,14.5f,3.61f,0}}){
+            bool there=false;
+            for(auto& q:list)there|=std::abs(q.x-l.x)<.01f && std::abs(q.y-l.y)<.01f;
+            if(!there)list.push_back(l);
+        }
+    }
+    return list;
+}
 #include "crowd.inl"
-struct Walker {
-    struct Knot {std::int16_t p[3],n[3];};
-    std::vector<Vertex> vertices;
-    std::vector<Knot> posed;
-    std::vector<std::array<Frame,2>> bones;
-    int steps=0,idle=0;
-    float length=0,seconds=0;
-    Crowd::Model gait; // only its bones and boots
-    std::vector<std::array<unsigned char,2>> boots;
-    void load(Mesh& mesh){
-        Reader file{readAsset("actor_walker.bin")};
-        check(!std::memcmp(file.take(4),"WLK2",4),"Run tools/cook_walker.py");
-        U32 n=file.get<U32>(),ni=file.get<U32>();
-        steps=file.get<int>();idle=file.get<int>();
-        length=file.get<float>();seconds=file.get<float>();
-        check(n && n<200000 && ni && ni<1200000 && steps>0 && steps<=120 && idle>0 && idle<=120 && length>0 && seconds>0);
-        file.read(vertices,n);
-        mesh.setup(nullptr,n,file.take(ni*4),ni);
-        file.read(bones,steps+idle);
-        file.read(posed,(steps+idle)*n);
-        gait.walk=steps;gait.idle=idle;gait.length=length;gait.seconds=seconds;
-        std::memcpy(gait.floor,file.take(sizeof gait.floor),sizeof gait.floor);
-        for(auto& p:gait.rest)p=file.get<Vec>();
-        file.read(gait.track,size_t(steps+idle)*9);
-        file.read(boots,n);
-        gait.drips=file.get<int>();
-        check(gait.drips>=0 && gait.drips<200);
-        file.read(gait.hem,size_t(gait.drips)*(steps+idle));
-        file.end();
-    }
-    // The same steps as everybody else in the street: boots that are down stay down.
-    void animate(const Crowd::Visible& v,Mesh& mesh,Frame& head,Frame& chest){
-        const auto& index=v.all;
-        const auto& weight=v.whole;
-        for(int k=0;k<2;++k){
-            Vec x{},y{},p{};
-            for(int j=0;j<8;++j){
-                const Frame& f=bones[index[j]][k];float w=weight[j];
-                x=x+f.x*w;y=y+f.y*w;p=p+f.p*w;
-            }
-            x=x.unit();Vec z=x.cross(y).unit();
-            (k?chest:head)=Frame{x,z.cross(x),z,p};
-        }
-        size_t n=vertices.size();
-        for(auto& v:vertices)v.p=v.n={};
-        for(int j=0;j<8;++j){
-            if(std::abs(weight[j])<.00001f)continue;
-            const Knot* knots=posed.data()+index[j]*n;
-            float a=weight[j]/16000.f,b=weight[j]/32767.f;
-            for(size_t i=0;i<n;++i){
-                const auto& q=knots[i];auto& v=vertices[i];
-                v.p=v.p+Vec{q.p[0]*a,q.p[1]*a,q.p[2]*a};
-                v.n=v.n+Vec{q.n[0]*b,q.n[1]*b,q.n[2]*b};
-            }
-        }
-        for(int k=0;k<2;k++){
-            const auto* o=v.legs[k*2];
-            const auto* a=v.legs[k*2+1];
-            if(vec(o).squared()<1e-8f && std::abs(o[3])<1e-4f)continue;
-            const float bendX=std::sin(o[3]*.5f),bendY=-std::cos(o[3]*.5f);
-            for(size_t i=0;i<n;i++)if(boots[i][k]){
-                const float w=boots[i][k]/255.f,t=o[3]*w*w,c=std::cos(t),s=std::sin(t),knee=a[2]*4*w*(1-w);
-                auto& p=vertices[i].p;auto& q=vertices[i].n;
-                const float x=p.x-a[0],y=p.y-a[1];
-                p=p+Vec{c*x-s*y-x+bendX*knee+o[0]*w,s*x+c*y-y+bendY*knee+o[1]*w,o[2]*w};
-                q={c*q.x-s*q.y,s*q.x+c*q.y,q.z};
-            }
-        }
-        mesh.stream(vertices);
-    }
-};
 #include "hands.inl"
 #include "phone.inl"
 struct State {
@@ -952,7 +979,11 @@ struct State {
     actor_light_t armLight{};
     float armWet=0;
     Actor sam,lead;
-    Walker walker;
+    bool inside=false;              // the eye is in the car
+    bool afoot=false;               // Sam is on his own feet, and his body is there
+    int faced=-1;                   // whose finished head Jules's is: in crowd.visible
+    float glow=0,calm=1;            // inside the car; what is left of the lamps for Sam's face in the street
+    bool seated(const Actor& a) const {return !a.performance.leadActor && !afoot && pose.sam==Sam::passenger;}
     ReflectionBinder reflections=nullptr;
     Maps skin[3],marquee;
     struct SkySample { Vec direction,radiance; };
@@ -973,6 +1004,7 @@ struct State {
     int samples=1;
     void loadArms(){
         if(!skin[0].view.id){
+            if(!prepareBlock("hands"))return;
             const char* stems[]={"hand-c","hand-s","hand-m"};
             for(int i=0;i<3;i++)skin[i].detail(stems[i],"jules");
         }
@@ -1020,7 +1052,7 @@ void paint(Actor& actor,const Mesh& mesh,const Maps& map,const Frame& pose,const
 }
 } // namespace
 
-void set(const Pose& pose){s.pose=pose;}
+void set(const Pose& pose){s.pose=pose;vehicles::company=pose.sam==Sam::passenger;}
 const Held& held(){return s.phones.out;}
 // The clear part of the picture: the glass before the eyes. While it comes up
 // or goes, the clear part is larger than the picture and shrinks onto it.
@@ -1124,10 +1156,16 @@ void load(sg_pixel_format hdr,int samples,bool mobile,ReflectionBinder reflectio
 }
 
 static void prepareFace(Actor& actor,float time,bool close,const Roads* roads);
-static bool headVisible(Vec sight,const float* right,const float* front,const float* up){
+// Somebody who sets off leans, and that slants them: the same as a turn.
+static Frame upright(const Frame& f){
+    Frame o;
+    o.z=f.z.unit();o.x=f.y.cross(o.z).unit();o.y=o.z.cross(o.x);o.p=f.p;
+    return o;
+}
+static bool headVisible(Vec sight,const float* right,const float* front,const float* up,float r=.29f){
     const float far=vec(front).squared();  // 1, or less for a mirror's eye
     auto inFrame=[&](Vec axis,float scale){
-        return std::abs(sight.dot(axis))*scale<=sight.dot(vec(front))+.29f*std::sqrt(far+scale*scale);
+        return std::abs(sight.dot(axis))*scale<=sight.dot(vec(front))+r*std::sqrt(far+scale*scale);
     };
     return inFrame(vec(right),right[3]) && inFrame(vec(up),front[3]);
 }
@@ -1146,21 +1184,17 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
     s.crowd.mobile=s.mobile;s.crowd.ultra=s.ultra;s.crowd.reflections=s.reflections;s.crowd.blank=s.blank;
     if(view.front)s.crowd.pixel=2/(s.sceneHeight*view.front[3]);
     auto& lead=s.lead;
-    lead.visible=&camera!=&d.camera && std::hypot(camera.x-d.camera.x,camera.y-d.camera.y)>.44f;
-    if(s.mobile && !lead.visible && lead.wardrobe.view.id){
+    if(s.mobile && !lead.visible && lead.ready){
         s.offscreen+=dt;
         // Keep rapid camera changes warm, but give back the long hair,
         // animation streams and skin targets once the player drives away.
         if(s.offscreen>(d.driving?2.f:24.f) && (d.driving || !d.onFoot)){
-            lead.clear();lead={};s.walker={};
+            lead.clear();lead={};
         }
     }
-    s.crowd.starred=nullptr;
-    if(lead.visible){
-        lead.load(true);
-        if(!lead.coat[0].count)s.walker.load(lead.coat[0]);
-        s.crowd.starred=&s.walker.gait;
-    }
+    // How bright it is inside the car.
+    s.glow=(d.inCabin()?.022f:s.door>.05f?.05f*s.door:d.outside() && s.pose.sam==Sam::passenger?.13f:.004f)+.16f*sat(std::max(s.dome,s.pose.lamp));
+    s.crowd.glow=s.glow;s.inside=d.inCabin();
     // The player's own headlamps.
     s.crowd.beam[3]=0;
     if(view.beams){
@@ -1170,16 +1204,35 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
     s.crowd.prepare(d,roads,eye,view,time);
     s.car=rz(pi-c.yaw)*rx(-c.pitch)*ry(-c.roll);
     s.car.p={c.x,c.y,c.z};
-    if(s.previous!=s.pose.sam){
+    // His face goes on the shoulders that the crowd draws, once both are read.
+    if(s.crowd.friends[Crowd::sam].walk && (actor.ready || prepareBlock("sam")))actor.load(false);
+    body::samReady=actor.ready && s.crowd.friends[Crowd::sam].walk>0;
+    const bool afoot=body::samReady && body::sam.there;
+    if(s.previous!=s.pose.sam || s.afoot!=afoot){
         s.sit={};s.look=false;actor.performance.adaptTime=-1;
         actor.performance.meet=actor.performance.follow=actor.performance.listen=0;
-        s.previous=s.pose.sam;
+        s.previous=s.pose.sam;s.afoot=afoot;
     }
-    actor.visible=s.pose.sam!=Sam::absent;
-    if(actor.visible){
+    actor.visible=s.pose.sam!=Sam::absent && !afoot;
+    if(afoot)for(auto& v:s.crowd.visible)if(v.guest==Crowd::sam && v.seat<0 && v.dist<9 && !v.headless){
+        const Frame chest=upright(v.chest),skull=upright(v.skull);
+        const Vec to=(eye-skull.p).unit();
+        if(-skull.y.dot(to)<=-.72f)break;       // the back of his head: the light one looks the same
+        v.bare=actor.visible=true;
+        actor.body=v.stand;actor.head=chest;
+        const Vec observer=chest.local(eye);
+        actor.performance.neck=relative(chest,skull);
+        actor.performance.animate(s.pose,observer,time,dt,actor.face,true);
+        actor.details.animate(actor.performance);
+        prepareFace(actor,time,observer.squared()<(s.ultra?15.f:6.25f),&roads);
+        break;
+    }
+    if(!actor.ready && !afoot && !(actor.visible && prepareBlock("sam")))actor.visible=false; // a browser is still fetching them
+    if(actor.visible && !afoot){
         actor.load(false);
-        bool seated=!actor.performance.leadActor && s.pose.sam==Sam::passenger;
-        Frame neck;
+        const bool seated=s.seated(actor);
+        Frame& neck=actor.performance.neck;
+        neck={};
         if(seated){
             actor.body=s.car;
             actor.head={};actor.head.p={-.36f,.19f,1.18f};
@@ -1212,34 +1265,43 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
                 needed|=headVisible(actor.head.p-vec(glass.at),glass.right,glass.front,glass.up);
             }
             actor.performance.animate(s.pose,observer,time,dt,actor.face,needed && observer.squared()<(s.mobile?100:196));
-            actor.performance.turn=neck*actor.performance.turn;
             if(needed)actor.details.animate(actor.performance);
             prepareFace(actor,time,needed && observer.squared()<(s.ultra?15.f:6.25f),&roads);
         }
     }
-    if(lead.visible){
-        s.offscreen=0;
-        Frame neck,chest;
-        s.walker.animate(s.crowd.star,lead.coat[0],neck,chest);
-        lead.body=rz(pi-d.facing);
-        lead.body.p={d.camera.x,d.camera.y,d.ground.height(d.camera.x,d.camera.y)};
-        lead.head=lead.body*chest;
+    // Jules's finished head, when it is near and its face can be seen.
+    const bool was=s.faced>=0;
+    s.faced=-1;lead.visible=false;
+    for(size_t i=0;i<s.crowd.visible.size();i++){
+        auto& v=s.crowd.visible[i];
+        if(v.guest!=Crowd::jules || v.seat>=0 || v.headless || v.dist>=3.4f+(was?.15f:0))continue;
+        const Frame chest=upright(v.chest),skull=upright(v.skull);
+        if(-skull.y.dot((eye-chest.p).unit())<=(was?-.76f:-.71f))continue;
+        if(!lead.ready && !prepareBlock("jules"))continue;
+        lead.load(true);
+        lead.visible=v.bare=true;s.faced=int(i);s.offscreen=0;
+        lead.body=v.stand;lead.head=chest;
         auto& perf=lead.performance;
-        Vec observer=lead.head.local(eye);
-        perf.animate(s.pose,observer,time,dt,lead.face,true);
+        const Vec observer=chest.local(eye);
         // The neck follows the chest, the skull follows the walking track.
-        perf.turn=relative(chest,neck)*perf.turn;
+        perf.neck=relative(chest,skull);
+        perf.animate(s.pose,observer,time,dt,lead.face,true);
         lead.details.animate(perf);
         prepareFace(lead,time,observer.squared()<(s.ultra?15.f:4.f),&roads);
     }
     // Jules's own hands and the phones. Seen over the shoulder there are none.
     Pose pose=s.pose;
-    if(lead.visible)pose.phone=Phone::away;
-    pose.cabin=d.driving && d.view==1;
-    const bool wanted=pose.phone!=Phone::away || pose.cabin;
+    if(body::jules.there && (!body::jules.headless || pose.phone!=Phone::cradle))pose.phone=Phone::away;
+    pose.cabin=d.inCabin() && !d.byHand();
+    if(view.indoors)s.loadArms();       // a hand for the doors
+    const bool door=body::door.clip!=body::DoorWork::none;
+    const bool wanted=pose.phone!=Phone::away || pose.cabin || door || (pose.desk && view.indoors);
     s.offstage=wanted?0:s.offstage+dt;
     if(wanted || s.phones.shown || s.arms.busy())s.moveArms(pose,d,roads,camera,view,dt);
-    else{s.arms.stop();s.phones.shown=s.phones.clamp=false;s.phones.out={};s.phones.place=Phone::away;}
+    else{s.arms.stop();s.phones.shown=s.phones.clamp=s.phones.lies=false;s.phones.out={};s.phones.place=Phone::away;}
+    const auto& hold=s.phones;
+    body::handFree=s.arms.ready() && !pose.cabin && (hold.place==Phone::away || hold.place==Phone::cradle) &&
+        (!s.arms.busy() || s.arms.atDoor());
 }
 
 sg_view loadStudioSky(){
@@ -1252,8 +1314,17 @@ sg_view loadStudioSky(){
     auto src=file.take(bytes);file.end();
     sg_image_desc d{};
     d.width=width;d.height=height;d.type=SG_IMAGETYPE_ARRAY;d.num_slices=1;
-    d.num_mipmaps=levels;d.pixel_format=SG_PIXELFORMAT_RGBA8;
-    d.data={src,bytes};s.marquee.image=sg_make_image(d);
+    // The file has logarithms, the street's panoramas and the shader light itself (RG11B10F).
+    std::vector<U32> light(bytes/4);
+    const auto pack=[](unsigned char c,int fine){
+        const float v=(std::exp2(c*(16.f/255))-1)/256;
+        if(v<std::ldexp(1.f,-14))return U32(v*std::ldexp(1.f,14+fine)+.5f);
+        int e;const float m=std::frexp(v,&e);
+        return std::min((U32(e+14)<<fine)+U32((m*2-1)*(1<<fine)+.5f),(31u<<fine)-1);
+    };
+    for(size_t i=0;i<light.size();++i)light[i]=pack(src[i*4],6)|pack(src[i*4+1],6)<<11|pack(src[i*4+2],5)<<22;
+    d.num_mipmaps=levels;d.pixel_format=SG_PIXELFORMAT_RG11B10F;
+    d.data={light.data(),bytes};s.marquee.image=sg_make_image(d);
     sg_view_desc v{};v.texture.image=s.marquee.image;s.marquee.view=sg_make_view(v);
     check(sg_query_view_state(s.marquee.view)==SG_RESOURCESTATE_VALID,"Studio panorama");
     // Integrate solid angle over every source texel once. During animation
@@ -1281,9 +1352,10 @@ sg_view loadStudioSky(){
 void studio(const Studio& controls,const float* eyeTime,float dt){
     auto& actor=controls.jules?s.lead:s.sam;
     actor.load(controls.jules);
-    s.lead.visible=s.sam.visible=false;
+    s.lead.visible=s.sam.visible=s.afoot=false;
     s.standalone=true;s.controls=controls;
     actor.body={};actor.head={};s.pose={};actor.visible=true;
+    actor.performance.neck={};
     actor.performance.animate(s.pose,vec(eyeTime),eyeTime[3],std::max(0.f,dt),actor.face,true,&s.controls);
     actor.details.animate(actor.performance);
     prepareFace(actor,eyeTime[3],!controls.old,nullptr);
@@ -1425,28 +1497,43 @@ void studioLights(Rig& rig,const Studio& q,float time){
 
 // Every street lamp near by, and the lamps of the cars. Inside a car only what
 // comes in at a window.
-// strength: how much of a lamp gets through a clear pane.
-void posts(Rig& rig,const Roads& roads,bool seated,float strength=2.4f*.85f);
+// strength: how much of a lamp gets through a clear pane, or is wanted in the street.
+// calm: no more than a certain sum reaches a face in the street; how much is left.
+void posts(Rig& rig,const Roads& roads,bool seated,float strength=2.4f*.85f,bool cars=true,float* calm=nullptr);
 void streetLights(Actor& actor,Rig& rig,const Roads& roads){
-    bool seated=!actor.performance.leadActor && s.pose.sam==Sam::passenger;
+    const bool seated=s.seated(actor);
     float lamp=sat(std::max(s.dome,s.pose.lamp));
     if(seated){
         // The roof and the doors keep some two thirds of the street's light off.
-        rig.ambient(Vec{.004f,.004f,.004f}+Vec{1,.75f,.45f}*(.5f*(.03f+.16f*lamp)));
+        const float roof=sat((s.glow-.03f)/.16f);
+        const Vec dash=Vec{.55f,.85f,.75f}*.112f,at=s.car.point({-.08f,-.51f,.82f});
+        if(s.inside)rig.ambient(Vec{.004f,.004f,.004f}+Vec{1,.75f,.45f}*(.5f*(.03f+.16f*lamp)));
+        else rig.ambient(Vec{.004f,.004f,.004f}+Vec{1,.75f,.45f}*(.5f*s.glow)+Vec{1,.80f,.55f}*(.12f*roof));
         rig.street(rig.mid,s.car.p.z,2.4f*.35f);
-        rig.add(s.car.point({-.08f,-.51f,.82f}),Vec{.55f,.85f,.75f}*.112f,.14f,true);
-        if(lamp>0)rig.add(s.car.point({-.06f,.09f,1.45f}),Vec{1,.70f,.40f}*(.14f*lamp),.06f,true);
-    }else{
+        // The dials and the bulb. The native game has a third lamp behind his head for when he is looked at
+        // from outside, but four are all a face can have, and two are always in the street: strand_fs draws that edge.
+        rig.add(at,dash,.14f,true);
+        const float bulb=s.inside?.14f*lamp:.10f*roof;
+        if(bulb>0)rig.add(s.car.point({-.06f,.09f,1.45f}),Vec{1,.70f,.40f}*bulb,.06f,true);
+        posts(rig,roads,true);
+    }else if(actor.performance.leadActor){
+        // The even light has the street lamps in it already, so there is less of both.
         rig.ambient({.002f,.002f,.002f});
-        rig.street(rig.mid,actor.body.p.z,1);
-        if(!actor.performance.leadActor)rig.add(actor.body.point(s.look?Vec{-.04f,-.25f,1.28f}:Vec{-.06f,-.15f,1.58f}),
+        rig.street(rig.mid,actor.body.p.z,.8f);
+        posts(rig,roads,false,.55f,false);
+    }else{
+        s.calm=1;
+        posts(rig,roads,false,1,true,&s.calm);
+        rig.ambient({.002f,.002f,.002f});
+        rig.street(rig.mid,actor.body.p.z,.55f+.45f*s.calm);
+        if(!s.afoot)rig.add(actor.body.point(s.look?Vec{-.04f,-.25f,1.28f}:Vec{-.06f,-.15f,1.58f}),
                 Vec{.51f,.70f,1}*(s.look?.048f:.002f),.085f,true);
     }
-    posts(rig,roads,seated);
 }
-void posts(Rig& rig,const Roads& roads,bool seated,float strength){
+void posts(Rig& rig,const Roads& roads,bool seated,float strength,bool cars,float* calm){
+    std::vector<Rig::Source> lamps;
     auto window=[&](Vec pos){
-        if(!seated)return 1.f;
+        if(!seated)return strength;
         // Match the three raked planes and apertures in vehicles.glsl.
         // Integrate across a head-width at the window to soften pillar crossings.
         Vec a=s.car.local(rig.mid),b=(s.car.local(pos)-a).unit();
@@ -1476,15 +1563,15 @@ void posts(Rig& rig,const Roads& roads,bool seated,float strength){
         float blur=.095f+.035f*t;
         return strength*smooth(.5f+.5f*edge/blur);
     };
-    for(auto l:roads.lamps){
+    for(auto l:lampsFor(roads)){
         Vec pos{l.x,l.y,l.z};
         float d2=(pos-rig.mid).squared();
         if(d2>=45*45 || dark::off(l.x,l.y,l.z))continue;
         float fade=(1-smooth((std::sqrt(d2)-30)/15))*window(pos);
         bool tall=l.tall>.5f;
-        rig.add(pos,(tall?Vec{1,.5f,.17f}*47:Vec{1,.36f,.085f}*24)*fade,tall?.30f:.20f);
+        lamps.push_back({pos,(tall?Vec{1,.5f,.17f}*47:Vec{1,.36f,.085f}*24)*fade,tall?.30f:.20f,0});
     }
-    for(const auto& car:roads.visible)if(car.lights>0){
+    if(cars)for(const auto& car:roads.visible)if(car.lights>0){
         Frame m=rz(pi-car.yaw)*rx(-car.pitch)*ry(-car.roll);
         m.p={car.x,car.y,car.z};
         Vec bulb=m.point({0,-2.2f,.68f});
@@ -1493,13 +1580,24 @@ void posts(Rig& rig,const Roads& roads,bool seated,float strength){
         if(dist>=60 || beam<=.5f)continue;
         float focus=sat(2*beam-1);
         float watts=60*car.lights*(1-dist/60)*window(bulb)*std::pow(focus,6.f);
-        rig.add(bulb,Vec{1,.88f,.70f}*watts,.5f);
+        lamps.push_back({bulb,Vec{1,.88f,.70f}*watts,.5f,0});
     }
+    if(calm){
+        // Close to a lamp there is so much of its light that dark skin goes pale and
+        // black hair ginger. A cameraman would close the lens a little.
+        constexpr float most=.37f;
+        float sum=0;
+        for(auto& l:lamps)sum+=l.c.x/((l.p-rig.head.p).squared()+1);
+        *calm=sum>most?most*(1+.35f*std::log(sum/most))/sum:1;
+        for(auto& l:lamps)l.c=l.c**calm;
+    }
+    for(auto& l:lamps)rig.add(l.p,l.c,l.size);
 }
 } // namespace
 
 void State::moveArms(const Pose& pose,const Drive& d,const Roads& roads,const Walk& camera,const SceneView& view,float dt){
     loadArms();
+    if(!arms.ready())return;
     if(rooms.empty()){
         Reader f{readAsset("room_light.dat")};
         check(!std::memcmp(f.take(4),"RML1",4),"Run tools/cook_room_light.py");
@@ -1518,16 +1616,19 @@ void State::moveArms(const Pose& pose,const Drive& d,const Roads& roads,const Wa
         const float aspect=pose.box[0]/pose.box[1];
         across=std::tan(camera.fov*deg*.5f)*std::max(1.f,aspect);upward=across/aspect;
     }
-    const bool out=!view.indoors && !pose.cabin;
+    const bool out=!view.indoors && !pose.cabin && !pose.wheel;
+    // How much of the street's light reaches them. Less than all while they belong
+    // to somebody in a car, though the eye is outside it.
+    const float shaded=pose.cabin || view.indoors?1:pose.wheel?.22f:.4f;
     phones.tick(arms,pose,eye,car,across,upward,d.car.steer*15,out,dt);
-    if(!arms.count && !phones.shown && !phones.clamp)return;
+    if(!arms.count && !phones.shown && !phones.clamp && !phones.lies)return;
     // The light where the hands are.
     Frame here;
-    here.p=arms.count?arms.space.point(arms.middle()):phones.item.p;
+    here.p=arms.count?arms.space.point(arms.middle()):phones.shown?phones.item.p:phones.lies?phones.desk.p:phones.rest.p;
     Rig rig(here);
     rig.mid=here.p;
     armLight={};
-    armWet=pose.cabin?.2f:out?.4f:.2f;
+    armWet=.4f*(pose.cabin?.5f:shaded<1?.3f:1);
     const RoomLight* room=nullptr;
     if(view.indoors){
         float best=1e9f;
@@ -1539,6 +1640,7 @@ void State::moveArms(const Pose& pose,const Drive& d,const Roads& roads,const Wa
             if(off<best){best=off;room=&r;}
         }
     }
+    phones.room=room!=nullptr;
     if(room){
         rig.ambient({.004f,.004f,.004f});
         for(int i=0;i<9;i++)rig.world[i]=rig.world[i]+room->sky[i]*1.3f;
@@ -1554,10 +1656,10 @@ void State::moveArms(const Pose& pose,const Drive& d,const Roads& roads,const Wa
             rig.add(car.point({.36f,-.44f,.90f}),Vec{.80f,.78f,.62f}*.015f,.10f,true); // behind the dials
             if(inner>0)rig.add(car.point({0,.09f,1.45f}),Vec{1,.70f,.40f}*(.10f*inner),.06f,true);
         }else{
-            rig.ambient({.002f,.002f,.002f});
-            rig.street(here.p,eye.p.z-1.62f,1);
+            rig.ambient(Vec{.002f,.002f,.002f}*shaded);
+            rig.street(here.p,eye.p.z-1.60f,shaded);
         }
-        posts(rig,roads,pose.cabin,.8f);
+        posts(rig,roads,pose.cabin,pose.cabin?.8f:shaded);
     }
     actor_pose_t unused{};
     int count=rig.finish(unused,armLight);
@@ -1576,6 +1678,25 @@ static void prepareFace(Actor& actor,float time,bool close,const Roads* roads){
     if(roads)streetLights(actor,rig,*roads);
     else studioLights(rig,s.controls,time);
     int count=rig.finish(pose,light);
+    if(roads && !actor.performance.leadActor && !s.afoot && !s.seated(actor)){ // what he wears has the street's light as it is
+        Rig plain(rig.head);
+        plain.ambient({.002f,.002f,.002f});
+        plain.street(plain.mid,actor.body.p.z,1);
+        posts(plain,*roads,false,1);
+        actor_pose_t unused{};
+        actor.cloth={};plain.finish(unused,actor.cloth);
+    }
+    if(roads && s.seated(actor) && !s.inside){
+        // Looked at from outside, his clothes are as dark as the seat he is in.
+        Rig plain(rig.head);
+        plain.ambient(Vec{.002f,.002f,.002f}+Vec{1,.75f,.45f}*(.35f*s.glow));
+        plain.street(plain.mid,s.car.p.z,.30f);
+        actor_pose_t unused{};
+        actor.cloth={};plain.finish(unused,actor.cloth);
+    }
+#if defined(PEOPLE_TEST)
+    if(!actor.performance.leadActor)faceSeen(&light.environment[0][0],&light.emitter[0][0],&light.powerRGB[0][0],int(light.rig[0]),s.calm);
+#endif
     float level=light.environment[0][1]*.282095f;
     for(int i=0;i<int(light.rig[0]);++i){
         Vec d=vec(light.emitter[i])-actor.head.p;
@@ -1585,8 +1706,8 @@ static void prepareFace(Actor& actor,float time,bool close,const Roads* roads){
     pose.airSH[0][3]=float(actor.diffusion.points);
     if(roads && s.reflections){
         s.car.copy(light.carX,light.carY,light.carZ);
-        bool cabin=!actor.performance.leadActor && s.pose.sam==Sam::passenger;
-        put(light.city,{s.ultra && close?1.f:0.f,float(cabin),s.door},std::max(s.dome,s.pose.lamp));
+        const bool cabin=s.seated(actor);
+        put(light.city,{s.ultra && close?1.f:cabin?0.f:.25f,float(cabin),s.door},std::max(s.dome,s.pose.lamp));
     }
     light.studioAmbient[0]=s.standalone?std::exp2(s.controls.bright):1;
     light.studioAmbient[3]=s.standalone?float(s.controls.light+1):0;
@@ -1598,7 +1719,10 @@ static void prepareFace(Actor& actor,float time,bool close,const Roads* roads){
         map.enabled=close && i<count;
         if(!map.enabled)continue;
         if(!map.pipeline.id)map.init(s.mobile && !s.ultra);
-        map.cast(actor.head.local(vec(light.emitter[i])),actor.performance.turn,actor.face,actor.details,s.sampler,s.standalone,glasses);
+        const bool lead=actor.performance.leadActor && !s.standalone && s.faced>=0;
+        map.cast(actor.head.local(vec(light.emitter[i])),actor.performance.turn,s.afoot && !lead?actor.open:actor.face,actor.details,s.sampler,s.standalone,glasses,[&](const cast_rows_t& q){
+            if(lead)s.crowd.over(s.crowd.visible[size_t(s.faced)],actor.head,q.shadowRight,q.shadowUp,q.shadowDepth,q.flags[2],q.flags[3]);
+        });
         std::copy_n(map.rows.shadowRight,4,light.shadeX[i]);
         std::copy_n(map.rows.shadowUp,4,light.shadeY[i]);
         std::copy_n(map.rows.shadowDepth,4,light.shadeZ[i]);
@@ -1617,13 +1741,16 @@ static void prepareFace(Actor& actor,float time,bool close,const Roads* roads){
         lightingMaps(actor,b);
         actor.diffusion.render(actor.face,b,pose,light);
     }
-    light.finish[0]=s.standalone?s.controls.wet:(!actor.performance.leadActor && s.pose.sam==Sam::passenger?.19f:.34f);
+    light.finish[0]=s.standalone?s.controls.wet:actor.performance.leadActor?.12f+.24f*s.crowd.rain:s.seated(actor)?.19f:.42f;
+    if(roads && s.seated(actor))light.headLeft[3]=s.glow;
     actor.details.droplets(actor.performance,close,light.finish[0]);
 }
 
 static void drawActor(Actor& actor,const float* eyeTime,const float* right,const float* front,const float* up,float mirrorZ){
     bool mirrored=up[3]<0;
     if(!actor.visible)return;
+    // In the wet ground those who walk have the light head on.
+    if(mirrored && !s.standalone && (actor.performance.leadActor || s.afoot))return;
     sg_apply_pipeline(s.pipe);
     actor_pose_t frame=actor.skinPose;
     actor_light_t light=actor.lighting;
@@ -1635,16 +1762,20 @@ static void drawActor(Actor& actor,const float* eyeTime,const float* right,const
     std::copy_n(s.sit.now.data(),4,frame.posture);
     frame.mode[3]=mirrorZ;
     light.play[2]=up[3];light.play[3]=mirrorZ;
-    bool seated=!actor.performance.leadActor && s.pose.sam==Sam::passenger;
+    const bool seated=s.seated(actor);
     light.finish[1]=actor.performance.leadActor || (s.standalone && !s.controls.glasses)?0:1;
     light.finish[2]=s.standalone && s.controls.old?1:0;
-    if(actor.visible && !s.standalone){
+    if(!s.standalone && !s.afoot && !actor.performance.leadActor){
         frame.mode[1]=seated?1:0;
-        std::copy_n(s.crowd.beam,4,light.headFrom);std::copy_n(s.crowd.beamWay,4,light.headWay);
-        std::copy_n(s.crowd.beamLeft,2,light.headLeft);light.headLeft[2]=1;
-        if(actor.performance.leadActor)paint(actor,actor.coat[0],actor.wardrobe,actor.body,{},frame,light,4);
-        else paint(actor,actor.coat[s.outfit],actor.wardrobe,actor.body,{},frame,light,1);
-        light.headLeft[2]=0;
+        actor_light_t worn=light;
+        if(!seated || !s.inside){ // he has stood in the rain; his hand gets a little less than his face
+            std::copy_n(&actor.cloth.emitter[0][0],16,&worn.emitter[0][0]);std::copy_n(&actor.cloth.powerRGB[0][0],16,&worn.powerRGB[0][0]);
+            std::copy_n(&actor.cloth.environment[0][0],36,&worn.environment[0][0]);worn.rig[0]=actor.cloth.rig[0];
+            worn.headLeft[3]=seated?-1:s.calm*.8f;
+        }
+        std::copy_n(s.crowd.beam,4,worn.headFrom);std::copy_n(s.crowd.beamWay,4,worn.headWay);
+        std::copy_n(s.crowd.beamLeft,2,worn.headLeft);worn.headLeft[2]=1;
+        paint(actor,actor.coat[s.outfit],actor.wardrobe,actor.body,{},frame,worn,1);
     }
     // The passenger stays in the car even looking straight ahead. Avoid
     // submitting millions of groom vertices when only a sleeve is in frame.
@@ -1675,28 +1806,29 @@ static void drawActor(Actor& actor,const float* eyeTime,const float* right,const
             for(int i=0;i<2;++i)put(frame.lenses[i],glasses.point(actor.details.opticalCenter[i]),actor.details.opticalRadius[i]);
             put(frame.lensAxis,glasses.y*-1.f,-1.75f);
         }
-        paint(actor,actor.face,actor.wardrobe,actor.head,actor.performance.turn,frame,light,0);
+        const bool collar=s.afoot && !actor.performance.leadActor && !s.standalone;
+        paint(actor,collar?actor.open:actor.face,actor.wardrobe,actor.head,actor.performance.turn,frame,light,0);
         paint(actor,actor.details.fixed,actor.wardrobe,actor.head,actor.performance.turn,frame,light,0);
-        float distance=std::sqrt((actor.head.p-vec(eyeTime)).squared());
-        float budget=s.ultra?2.5f:(s.mobile?.30f:.54f);
-        float factor=s.standalone?(s.controls.old?.5f:1.f):std::clamp(budget/std::max(.25f,distance),.085f,1.f);
-        if(actor.performance.leadActor && !s.standalone){
-            float radius=s.sceneHeight*front[3]*.000045f/std::max(.25f,distance);
-            factor=std::clamp(radius*(s.ultra?5.f:2.6f),.12f,1.f);
-            if(mirrored)factor*=.45f;
-        }
-        frame.mode[1]=1/std::sqrt(factor);
-        frame.mode[2]=2/(front[3]*(s.standalone?s.controls.height:s.sceneHeight));
+        const bool few=s.mobile && !s.ultra && !s.standalone;
+        const float pixel=2/(front[3]*(s.standalone?s.controls.height:s.sceneHeight));
+        // No hair is drawn narrower than this. The native game lets wider ones fade by its four
+        // samples; with our two, and none to choose in a browser, narrower ones look the same.
+        frame.mode[2]=pixel*.82f;
         sg_apply_pipeline(s.strandPipe);
-        sg_bindings strands{};
-        strands.vertex_buffers[0]=actor.details.vertices;
-        strands.index_buffer=actor.details.indices;
-        strands.views[VIEW_rootFrames]=actor.details.frames.view;
-        strands.samplers[SMP_rootSampler]=s.sampler;
-        sg_apply_bindings(strands);
-        sg_apply_uniforms(UB_actor_pose,sg_range{&frame,sizeof frame});
         sg_apply_uniforms(UB_actor_light,sg_range{&light,sizeof light});
-        sg_draw(0,int(actor.details.counts[int(std::ceil(factor*128))-1]),1);
+        // The standalone view shows every strand, or half of them as on an old phone. Ultra on a computer has
+        // all of them within 2.5 m, more than the native game; a phone has the native game's share.
+        const float far=std::sqrt((actor.head.p-vec(eyeTime)).squared());
+        const float least=s.standalone?(s.controls.old?.5f:1.f):s.ultra && !s.mobile?std::min(1.f,2.5f/std::max(.25f,far)):0.f;
+        Vec from=vec(eyeTime);
+        if(mirrored)from.z=2*mirrorZ-from.z;
+        actor.details.comb({actor.head*actor.performance.turn,from,pixel,few?.45f:1.f,false,least},
+            s.sampler,[&](Vec sight,float r){
+                if(mirrored)sight.z=-sight.z;
+                return headVisible(sight,right,front,up,r);
+            },[&](float wide){
+                frame.mode[1]=wide;sg_apply_uniforms(UB_actor_pose,sg_range{&frame,sizeof frame});
+            });
         sg_apply_pipeline(s.lensPipe);
         if(actor.details.wet)paint(actor,actor.details.water,actor.wardrobe,actor.head,actor.performance.turn,frame,light,0);
         if(actor.details.marginCount){
@@ -1732,15 +1864,14 @@ void cast(const vehicles::Lamplight& light){
         show(coat,actor.body,{});
         show(actor.face,actor.head,actor.performance.turn);
     };
-    // In the car they sit behind the lamps.
-    if(s.pose.sam==Sam::street || s.sam.performance.leadActor)stand(s.sam,s.sam.coat[s.outfit]);
-    stand(s.lead,s.lead.coat[0]);
+    // In the car they sit behind the lamps; on his own feet he is one of the crowd.
+    if(s.pose.sam==Sam::street && !s.afoot)stand(s.sam,s.sam.coat[s.outfit]);
 }
 void draw(const float* eyeTime,const float* right,const float* front,const float* up,float mirrorZ,bool behind){
     // How wide a hair is depends on how many pixels there are, and a mirror has its own.
     const float pixel=s.crowd.pixel,height=s.sceneHeight;
     if(behind){s.sceneHeight=224;s.crowd.pixel=2/(s.sceneHeight*front[3]);}
-    if(!s.standalone)s.crowd.draw(eyeTime,right,front,up,mirrorZ);
+    if(!s.standalone)s.crowd.draw(eyeTime,right,front,up,mirrorZ,behind);
     drawActor(s.sam,eyeTime,right,front,up,mirrorZ);
     if(s.lead.visible)drawActor(s.lead,eyeTime,right,front,up,mirrorZ);
     if(!s.standalone && up[3]>0 && !behind){

@@ -79,5 +79,7 @@ for i, name, line, x, y, kind, facing, small in places:
     face = 3.14159265 if facing == ".pi" else float(facing or 0)
     put(i, kinds.index(kind), float(x), float(y), face, int(not small))
     lines += [name, line]
-out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+new = out.with_suffix(".new")
+new.write_text("\n".join(lines) + "\n", encoding="utf-8")
+new.replace(out)
 print(f"{out}: {len(names)} roads, {len(plan['loose'])} loose things, {len(places)} places, {out.stat().st_size // 1024} KB")

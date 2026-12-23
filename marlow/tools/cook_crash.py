@@ -19,6 +19,13 @@ city = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "build/input/game3d/pa
 out = root / "build/content"
 
 
+def save(name, lines):
+    """Whole or not at all: a game may be reading the old one."""
+    new = out / (name + ".new")
+    new.write_text("\n".join(lines) + "\n")
+    new.replace(out / name)
+
+
 def words(*a):
     return " ".join(repr(float(x)) if isinstance(x, float) else str(x) for x in a)
 
@@ -32,7 +39,7 @@ for name, f in sorted(frames.items()):
     for j, r in sorted(f["roof"].items(), key=lambda x: int(x[0])):
         lines.append(words(int(j), *map(float, r)))
     lines += [words(*map(float, h)) for h in f["hubs"]]
-(out / "frames.dat").write_text("\n".join(lines) + "\n")
+save("frames.dat", lines)
 
 # Below it breaks, above it falls, folded at bumper height: Posts.make. cut, open, kink
 MAKES = {"tall": (.021, .16, .10), "old": (.205, .315, 0), "signal": (.215, .335, .08), "mast": (.04, -1, .10),
@@ -124,6 +131,7 @@ bits = {}
 for q in json.loads((city / "things/debris/room.json").read_text())["parts"]:
     if q["node"].startswith("deb."):
         bits[q["node"]] = max(bits.get(q["node"], 0), abs(q["lo"][2]), abs(q["hi"][2]))
+bits |= {f"leaf{i}": .004 for i in range(4)}          # off the bushes, made in cook_felled.py
 lines += [words("bits", len(bits))] + [words(k, float(v)) for k, v in sorted(bits.items())]
-(out / "uproot.dat").write_text("\n".join(lines) + "\n")
+save("uproot.dat", lines)
 print(f"crashes: {len(frames)} kinds of car, {len(posts)} things on the pavements")

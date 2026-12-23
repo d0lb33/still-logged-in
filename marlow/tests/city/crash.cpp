@@ -33,6 +33,7 @@ struct Stage:Floor {
 };
 double now() {return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();}
 constexpr float mph=.44704f;
+int wrong=0;
 struct Other {V2 at;float yaw;};
 Smash::Post post(V2 at,float r,float high,float hold,float way) {Smash::Post p;p.at=at;p.r=r;p.high=high;p.hold=hold;p.way=way;return p;}
 
@@ -91,6 +92,10 @@ void run(const char* name,float v,const Stage& s,std::vector<Smash::Post> posts=
         name,v,front/15*100,far*100,core*100,most*100,stop*1000,peak,-bounce,100*.5f*car.spec.mass*v1*v1/before,m.folded/1000,before/1000,m.torn,cost/std::max(frames,1),worst,m.fine()?"":"  BROKEN");
     if(made>before*.03f)std::printf("  MADE %.0f kJ",made/1000);
     std::printf("%s\n",down?"  post down":"");
+    // A knock in town is a dent; from thirty on the nose folds. Both are wanted.
+    const float deep=front/15*100,screen=peak/(m.tough*m.tough)/26;
+    if(v<=20 && (deep>13 || screen>1)){wrong++;std::printf("   BAD  that is more than a dent: %.1f cm, windscreen %.2f\n",deep,screen);}
+    if(std::string(name)=="wall, straight" && ((v==30 && deep<45) || (v==45 && deep<60))){wrong++;std::printf("   BAD  that should fold more\n");}
     if(!o)return;
     auto flank=[&](int j,int k){const int i=(j*3+k)*5;return std::max(std::abs(o->rest[i].x-b.at[i].x),std::abs(o->rest[i+4].x-b.at[i+4].x))*100;};
     std::printf("%-26sdoors %.1f and %.1f cm, pillar %.1f, sill %.1f\n","",flank(6,1),flank(8,1),flank(7,1),flank(7,0));
@@ -180,4 +185,6 @@ int main() {
     for(float v:{20.f,30.f,45.f,60.f})run("into a side",v,free,{},0,&side);
     for(float v:{20.f,30.f,45.f,60.f})run("into a tail",v,free,{},0,&tail);
     for(float v:{20.f,30.f,45.f,60.f})run("nose to nose, half",v,free,{},0,&nose);
+    if(wrong)std::printf("%d bad\n",wrong);else std::puts("all good");
+    return wrong!=0;
 }

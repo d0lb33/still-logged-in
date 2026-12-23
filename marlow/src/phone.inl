@@ -1,118 +1,7 @@
 // The phones of the story as things in the world, after Swift's HeldScreen and
 // Handset: glass and metal in somebody's hand or in the clamp on the dash, with a
-// live page on it. Axes: x right, y up the phone, z out of the glass. Metres.
-struct Slab {
-    struct Vert { Vec p,n; float u,v,kind,sky; };
-    static_assert(sizeof(Vert)==40);
-    struct Pair { float x,y; };
-    std::vector<Vert> v;
-    std::vector<U32> i;
-    // A rounded plate's edge carried along a profile (how far in, how high).
-    // Corners sharper than 35 degrees stay sharp.
-    void loft(float hx,float hy,float R,const std::vector<Pair>& profile,float kind,Vec at={},bool cap=false,
-              float capKind=-1,bool picture=false,const std::vector<float>& sky={},const Frame& turn={}){
-        constexpr int n=9,m=4*n;
-        Pair middle[m],out[m];
-        for(int q=0;q<4;q++)for(int k=0;k<n;k++){
-            float a=q*pi/2+float(k)/(n-1)*pi/2;
-            middle[q*n+k]={q==0 || q==3?1.f:-1.f,q<2?1.f:-1.f};
-            out[q*n+k]={std::cos(a),std::sin(a)};
-        }
-        auto ring=[&](Pair p,int j){
-            float r=std::max(.0002f,R-p.x*.75f);
-            return Vec{middle[j].x*(hx-p.x-r)+out[j].x*r,middle[j].y*(hy-p.x-r)+out[j].y*r,p.y};
-        };
-        std::vector<Pair> way;
-        auto unit=[](Pair p){float k=1/std::max(1e-12f,std::hypot(p.x,p.y));return Pair{p.x*k,p.y*k};};
-        for(size_t k=1;k<profile.size();k++)
-            way.push_back(unit({profile[k].y-profile[k-1].y+1e-9f,profile[k].x-profile[k-1].x}));
-        auto join=[&](Pair a,Pair b){return a.x*b.x+a.y*b.y>.82f?unit({a.x+b.x,a.y+b.y}):a;};
-        auto dim=[&](size_t k){return k<sky.size()?sky[k]:1.f;};
-        for(size_t k=1;k<profile.size();k++){
-            Pair a=way[k-1],b=k>1?join(a,way[k-2]):a,e=k<way.size()?join(a,way[k]):a;
-            U32 base=U32(v.size());
-            for(int end=0;end<2;end++)for(int j=0;j<m;j++){
-                Vec p=ring(profile[k-1+end],j);
-                Pair w=end?e:b;
-                v.push_back({turn.apply(p)+at,turn.apply({out[j].x*w.x,out[j].y*w.x,w.y}),p.x*1000,p.y*1000,kind,dim(k-1+end)});
-            }
-            for(U32 j=0;j<U32(m);j++){
-                U32 q=(j+1)%m;
-                for(U32 t:{j,q,m+q,j,m+q,m+j})i.push_back(base+t);
-            }
-        }
-        if(!cap)return;
-        if(capKind<0)capKind=kind;
-        U32 base=U32(v.size());
-        Vec up=turn.apply({0,0,1});
-        for(int j=0;j<=m;j++){
-            Vec p=j<m?ring(profile.back(),j):Vec{0,0,profile.back().y};
-            v.push_back({turn.apply(p)+at,up,picture?p.x/(2*hx)+.5f:p.x*1000,picture?.5f-p.y/(2*hy):p.y*1000,capKind,1});
-        }
-        for(U32 j=0;j<U32(m);j++)for(U32 t:{j,(j+1)%m,U32(m)})i.push_back(base+t);
-    }
-    // A box with its edges broken.
-    void block(Vec h,Vec c,float kind,float round=.0012f,const Frame& turn={},float sky=1){
-        float b=std::min(.0006f,h.z*.5f);
-        loft(h.x,h.y,round,{{h.x*.6f,-h.z},{b,-h.z},{0,-h.z+b},{0,h.z-b},{b,h.z}},kind,c,true,-1,false,std::vector<float>(6,sky),turn);
-    }
-    // A round bar from a to b with rounded ends.
-    void bar(Vec a,Vec b,float r,float kind,float sky=1){
-        Vec z=(b-a).unit(),x=(std::abs(z.z)>.9f?Vec{1,0,0}:Vec{0,0,1}).cross(z).unit();
-        float l=std::sqrt((b-a).squared());
-        std::vector<Pair> pr;
-        for(int k=0;k<=5;k++){float t=k/5.f*pi/2;pr.push_back({r*(1-std::sin(t)),-r*std::cos(t)*.5f});}
-        for(int k=0;k<=5;k++){float t=k/5.f*pi/2;pr.push_back({r*(1-std::cos(t)),l+r*std::sin(t)*.5f});}
-        loft(r,r,r,pr,kind,a,false,-1,false,std::vector<float>(pr.size(),sky),{x,z.cross(x),z});
-    }
-    // kinds: 0 metal frame, 1 black glass, 2 the picture, 3 soft case, 4 hard plastic, 5 rubber, 6 a small lens, 7 steel
-    void phone(bool cased){
-        constexpr float hx=.03575f,hy=.0734f,hz=.00395f,R=.0098f;
-        const Frame flank{{0,0,-1},{0,1,0},{1,0,0}};
-        std::vector<Pair> side{{.03f,-hz}};
-        for(int k=0;k<=6;k++){float t=k/6.f*pi/2;side.push_back({.0023f*(1-std::sin(t)),-hz+.0023f*(1-std::cos(t))});}
-        for(int k=0;k<=6;k++){float t=k/6.f*pi/2;side.push_back({.0023f*(1-std::cos(t)),hz-.0023f+.0023f*std::sin(t)});}
-        loft(hx,hy,R,side,cased?3:0);
-        // the glass stands a hair proud, with a seam round it
-        loft(hx,hy,R,{{.0023f,hz},{.00236f,hz-.00016f},{.00252f,hz-.00016f},{.00256f,hz+.00002f},{.0030f,hz+.00012f},{.0036f,hz+.00016f}},
-             1,{},false,-1,false,{.8f,.2f,.2f,1,1,1});
-        loft(hx-.0036f,hy-.0036f,.0066f,{{0,hz+.00016f},{.0000001f,hz+.000161f}},1,{},true,2,true);
-        loft(.0016f,.0016f,.0016f,{{0,hz+.00018f},{.00001f,hz+.0002f}},6,{0,.0625f,0},true);
-        const float buttons[3][3]={{hx,.018f,.0095f},{-hx,.030f,.0052f},{-hx,.016f,.0052f}};
-        for(auto& b:buttons)block({.0013f,b[2],.0005f},{b[0]*1.004f,b[1],0},cased?3:0,.0013f,flank);
-        if(!cased)return;
-        // a soft case, thumbed for a couple of years: a lip that stands over the glass
-        std::vector<Pair> c{{.03f,-hz-.0016f}};
-        for(int k=0;k<=6;k++){float t=k/6.f*pi/2;c.push_back({.0030f*(1-std::sin(t)),-hz-.0016f+.0030f*(1-std::cos(t))});}
-        for(int k=0;k<=5;k++){float t=k/5.f*pi/2;c.push_back({.0011f*(1-std::cos(t)),hz+.0001f+.0011f*std::sin(t)});}
-        c.push_back({.0021f,hz+.0012f});c.push_back({.0027f,hz+.0009f});c.push_back({.0030f,hz+.0001f});
-        std::vector<float> sky(c.size(),1);sky.back()=.45f;
-        loft(hx+.0017f,hy+.0017f,R+.0016f,c,3,{},false,-1,false,sky);
-        const float pads[3][3]={{hx+.0017f,.018f,.0098f},{-hx-.0017f,.030f,.0056f},{-hx-.0017f,.016f,.0056f}};
-        for(auto& b:pads)block({.0017f,b[2],.0006f},{b[0],b[1],0},3,.0017f,flank);
-    }
-    // A cheap clamp somebody bought at a petrol station: a sticky foot on the
-    // dash, a ball joint, a back and two sprung jaws.
-    void holder(){
-        const Frame flank{{0,0,-1},{0,1,0},{1,0,0}};
-        loft(.026f,.040f,.007f,{{.02f,-.0150f},{.0012f,-.0150f},{0,-.0138f},{0,-.0092f},{.0012f,-.0080f}},4,{},true,-1,false,{.5f,.5f,.6f,.7f,.3f});
-        loft(.020f,.033f,.004f,{{0,-.0080f},{0,-.0066f},{.0006f,-.0061f}},5,{},true,-1,false,{.3f,.3f,.3f});
-        for(float s:{1.f,-1.f}){ // the jaws, and the rubber in them
-            block({.0060f,.0150f,.0016f},{s*.0330f,.004f,-.0125f},4,.0012f,{},.6f);
-            block({.0086f,.0150f,.0016f},{s*.0400f,.004f,-.0032f},4,.003f,flank);
-            block({.0066f,.0136f,.0007f},{s*.0380f,.004f,-.0024f},5,.002f,flank,.5f);
-            block({.0021f,.0146f,.0010f},{s*.0384f,.004f,.0062f},4,.001f);
-            block({.0050f,.0012f,.0080f},{s*.014f,-.0762f,-.0050f},4);
-            block({.0050f,.0036f,.0010f},{s*.014f,-.0738f,.0056f},4);
-            block({.0046f,.0165f,.0011f},{s*.014f,-.0560f,-.0126f},4,.0012f,{},.5f);
-        }
-        bar({0,-.012f,-.0170f},{0,-.012f,-.0230f},.0105f,7,.6f); // the ring of the ball joint
-        bar({0,-.012f,-.0230f},{0,-.058f,-.0420f},.0050f,4,.6f);
-        bar({0,-.058f,-.0420f},{0,-.082f,-.0440f},.0072f,4,.6f);
-        loft(.024f,.024f,.024f,{{0,0},{0,.003f},{.002f,.005f},{.012f,.0085f}},4,{0,-.092f,-.045f},true,-1,false,{.3f,.5f,.7f,.8f},
-             {{1,0,0},{0,.26f,-.966f},{0,.966f,.26f}});
-    }
-};
+// live page on it. tools/cook_phone.py packs them as phones/make.py modelled them.
+// Axes: x right, y up the phone, z out of the glass. Metres.
 // How Jules's glass broke: one blow near the upper right corner. Red: the
 // cracks. Green, blue: which way each splinter leans.
 std::vector<std::uint8_t> splinters(int& w,int& h,int& levels){
@@ -216,25 +105,41 @@ struct Phones {
     sg_view cracks{};
 
     Phone place=Phone::away;
-    bool maya=false,wide=false,parked=false,up=false,shown=false,close=false,clamp=false,aimed=false,correcting=false;
-    float at[4]{},carry=0,wet=0,shake=0,clock=0,focus=0,bright=0,mean[3]{.3f,.35f,.45f};
+    bool maya=false,room=false,wide=false,parked=false,up=false,shown=false,close=false,clamp=false,aimed=false,correcting=false;
+    bool wheel=false,rolling=false;
+    float at[4]{},carry=0,wet=0,shake=0,clock=0,focus=0,bright=0,mean[3]{.3f,.35f,.45f},spare[3]{};
     int rings=0;
-    Vec trims[8];
+    Vec trims[16];
     Frame item,rest,eye; // in the world
     float across=1,upward=1;
     bool cabin=false;
-    sg_view page{};
+    sg_view page{},deskPage{};
+    Frame desk;
+    bool lies=false;                    // her phone, where she left it
+    struct Fine { int post; float shape,step; };
+    std::vector<Fine> fine;             // how fine the page was found to be needed, place by place
+    int spot=-1;
+    float spotShape=0,plenty=0;
     Held out;
 
     void load(sg_pixel_format hdr,int samples){
         if(pipe.id)return;
-        for(int k=0;k<3;k++){
-            Slab m;
-            if(k==2)m.holder();else m.phone(k==1);
-            sg_buffer_desc b{};b.data={m.v.data(),m.v.size()*sizeof(Slab::Vert)};mesh[k].v=sg_make_buffer(b);
-            b={};b.usage.index_buffer=true;b.data={m.i.data(),m.i.size()*4};mesh[k].i=sg_make_buffer(b);
-            mesh[k].n=int(m.i.size());
+        Reader f{readAsset("phone.bin")};
+        check(!std::memcmp(f.take(4),"JPH1",4),"Run tools/cook_phone.py");
+        for(auto& m:mesh){
+            const U32 n=f.get<U32>(),count=f.get<U32>();
+            check(n && n<200000 && count && count<1000000 && count%3==0);
+            struct Vert { Vec p,n; float u,v,kind,sky; }; // u, v: the page, or how worn and how gripped
+            static_assert(sizeof(Vert)==40);
+            std::vector<Vert> v;f.read(v,n);
+            std::vector<U32> ids;f.read(ids,count);
+            for(auto i:ids)check(i<n);
+            sg_buffer_desc b{};b.data={v.data(),v.size()*sizeof(Vert)};m.v=sg_make_buffer(b);
+            b={};b.usage.index_buffer=true;b.data={ids.data(),ids.size()*4};m.i=sg_make_buffer(b);
+            m.n=int(count);
+            check(sg_query_buffer_state(m.v)==SG_RESOURCESTATE_VALID && sg_query_buffer_state(m.i)==SG_RESOURCESTATE_VALID,"Phone allocation failed");
         }
+        f.end();
         sg_image_desc d{};
         auto px=splinters(d.width,d.height,d.num_mipmaps);
         d.pixel_format=SG_PIXELFORMAT_RGBA8;d.data={px.data(),px.size()};d.label="cracked glass";
@@ -261,13 +166,44 @@ struct Phones {
         sg_destroy_pipeline(pipe);sg_destroy_shader(shader);sg_destroy_sampler(sampler);
         sg_destroy_view(cracks);sg_destroy_image(crack);
     }
-    handset::Seat seat(const Pose& p) const {return handset::seat(p.box,p.edge,place==Phone::corner,wide);}
-    int post(const Pose& p) const {return (place==Phone::corner?4:0)+(wide?2:0)+(p.cabin?1:0);}
+    handset::Seat seat(const Pose& p) const {
+        if(p.seat.longs>0)return p.seat;
+        return handset::seat(p.box,p.edge,place==Phone::corner,wide,wheel,rolling);
+    }
+    int post() const {return (place==Phone::corner?4:0)+(wide?2:0)+(wheel?1:0)+(wheel && rolling?8:0);}
+    // How fine the page has to be: a little finer than the dots of the picture it
+    // covers. Found once the phone is at rest, and kept for that place.
+    float dots(const Pose& p,bool far,bool rests,float dt){
+        const bool tall=p.box[0]<p.box[1];
+        const float most=tall?4.4f:wide?4.6f:3.8f,shape=p.box[0]/p.box[1];
+        const int now=(far?16:0)+post();
+        if(now!=spot || shape!=spotShape){spot=now;spotShape=shape;plenty=0;}
+        Fine* known=nullptr;
+        for(auto& f:fine)if(f.post==now && std::abs(f.shape-shape)<.01f)known=&f;
+        if(!rests || !out.seen){plenty=0;return std::min(most,known?known->step:far?1.9f:most);}
+        float longs=0;
+        for(int i=0;i<4;i++){
+            const float *a=out.quad[i],*b=out.quad[(i+1)%4];
+            longs=std::max(longs,std::hypot((a[0]-b[0])*p.box[0],(a[1]-b[1])*p.box[1])*p.dots);
+        }
+        const float need=longs/handset::pageH*1.12f;
+        float step=most;
+        for(float q:{1.f,1.4f,1.9f,2.5f,3.1f})if(q>=need){step=q;break;}
+        const float have=std::min(most,known?known->step:most);
+        if(step==have)plenty=0;
+        else if((plenty+=dt)>.4f){
+            plenty=0;
+            if(known)known->step=step;
+            else{if(fine.size()>40)fine.clear();fine.push_back({now,shape,step});}
+            return std::min(most,step);
+        }
+        return have;
+    }
     // How the hand has to be shown for that: turned to the right, turned up,
     // nearer (0...1 of the reading place), and nearer still by going to it (metres).
     void aim(const Pose& p,float across,float upward,float* g) const {
         auto s=seat(p);
-        Vec more=trims[post(p)];
+        Vec more=trims[post()];
         const float zoom=1+more.z;
         float x=(s.x/p.box[0]-.5f)*2*across,y=(.5f-s.y/p.box[1])*2*upward;
         auto nearer=[](float size,float whole,float away){return away*(whole/size-1);}; // how far to go for that size
@@ -296,14 +232,14 @@ struct Phones {
         float much=std::max({std::abs(off.x),std::abs(off.y),std::abs(off.z)*.5f});
         if(much>.022f)correcting=true;else if(much<.005f)correcting=false;
         if(!correcting)return;
-        auto& m=trims[post(p)];
-        float k=1-std::exp(-dt*4);
+        auto& m=trims[post()];
+        float k=1-std::exp(-dt*7);
         m.x=std::clamp(m.x+off.x*k,-.4f,.4f);m.y=std::clamp(m.y+off.y*k,-.4f,.4f);
         m.z=std::clamp((1+m.z)*(1+off.z*k),.7f,1.4f)-1;
     }
     // Once a frame, before it is drawn. eye: x right, y ahead, z up.
     void tick(Arms& arms,const Pose& p,const Frame& eye_,const Frame& car,float across_,float upward_,float radians,bool rain,float dt){
-        clock+=dt;eye=eye_;across=across_;upward=upward_;cabin=p.cabin;
+        clock+=dt;eye=eye_;across=across_;upward=upward_;cabin=p.cabin;wheel=p.wheel;rolling=p.rolling;
         const bool holds=p.phone==Phone::hand || p.phone==Phone::corner;
         const bool side=p.phone==Phone::hand && p.wide;
         using A=Arms;
@@ -319,9 +255,13 @@ struct Phones {
             place=p.phone;maya=p.maya;
         }
         wide=side;
+        // Hands that were read late, or were taken away for something else, take hold of it again.
+        if(holds && arms.ready() && (arms.playing<0 || arms.atWheel))arms.play(side?A::wideHold:A::phoneHold,-1,1,.001f);
         float goal[4];
         aim(p,across,upward,goal);
-        for(int i=0;i<4;i++)at[i]=!aimed || p.still?goal[i]:at[i]+(goal[i]-at[i])*(1-std::exp(-dt*7));
+        // At the wheel it stays where it is under a finger.
+        if(!aimed || p.still)std::copy_n(goal,4,at);
+        else if(!p.touching || !wheel)for(int i=0;i<4;i++)at[i]+=(goal[i]-at[i])*(1-std::exp(-dt*(wheel?5:7)));
         aimed=true;
         if(p.ringing && p.rings!=rings){rings=p.rings;shake=1.6f;}
         shake=std::max(0.f,shake-dt);
@@ -336,10 +276,17 @@ struct Phones {
         arms.closer=holds?at[2]:0;
         // Upright and idle, the thumb keeps out of the words' way.
         arms.touching=holds && (p.touching || !wide);
-        arms.touchAt=p.touching?Vec{p.touch[0],1-p.touch[1],1}:Vec{1,.74f,0};
+        arms.fore=holds && p.cabin;
+        arms.touchAt=p.touching?Vec{p.touch[0],1-p.touch[1],1}:Vec{1.12f,.62f,0};
         if(arms.ready()){
-            if(p.cabin && !arms.busy())arms.drive(car,radians,dt);
-            else if(arms.atWheel || !arms.busy())arms.stop();
+            const auto& door=body::door;
+            const bool mine=!holds && !p.cabin && door.clip!=body::DoorWork::none && (!arms.busy() || arms.atDoor());
+            if(mine){
+                arms.door={vec(&door.at.x.x),vec(&door.at.y.x),vec(&door.at.z.x),vec(&door.at.at.x)};
+                arms.scrub(door.clip==body::DoorWork::push?A::doorPush:A::handlePull,door.frame);
+            }
+            if(p.cabin && (!arms.busy() || arms.atDoor()))arms.drive(car,radians,dt);
+            else if(arms.atWheel || !arms.busy() || (arms.atDoor() && !mine))arms.stop();
             else arms.show(near,p.cabin?&car:nullptr,radians,dt);
         }
         const bool going=arms.playing==A::phoneDown || arms.playing==A::wideDown;
@@ -370,37 +317,54 @@ struct Phones {
         wet+=((rain && any?.5f:0)-wet)*(1-std::exp(-dt*(rain?.25f:1)));
         clamp=dashed && p.clamp;
         shown=any;close=holds || !parked;item=m;
-        out.seen=false;out.up=false;out.parked=false;
+        const bool before=out.seen;
+        out.seen=out.up=out.parked=out.hers=false;
+        out.hers=any && maya && !parked;
+        // Her phone where she left it: the same thing that is held later, with its own
+        // screen, a millimetre and a half over the plain one of the room.
+        float where[3];
+        lies=p.desk && p.page && !out.hers && rooms::phoneAt(where);
+        if(lies){
+            desk=rz(pi/2-.22f);desk.p={where[0],where[1],where[2]-.0026f};
+            deskPage=p.page(true,characters::deskPage,2.5f,spare);
+        }else deskPage={};
         if(!any){focus*=std::exp(-dt*6);out.focus=focus;page={};return;}
-        bright=place==Phone::cradle && !p.calling?.16f:maya?.5f:.46f;
+        bright=place==Phone::cradle && !p.calling?.16f:maya?.72f:.68f;
+        float off=0;
+        for(int i=0;i<4;i++)off+=(goal[i]-at[i])*(goal[i]-at[i]);
         if(p.page){
-            float k=upward>across?5.2f:wide?4.6f:3.4f;
-            page=p.page(maya,parked || place==Phone::corner,k,mean);
+            const bool low=parked || place==Phone::corner;
+            out.seen=before;
+            const float k=dots(p,low,parked || (place==Phone::corner && carry>=1) || (holds && carry>=1 && off<.0004f),dt);
+            page=p.page(maya,low?characters::farPage:characters::nearPage,k,mean);
         }
         bool inside=true;
         const float corner[4][2]={{-1,1},{1,1},{1,-1},{-1,-1}};
         for(int i=0;i<4;i++)inside&=project(m.point({corner[i][0]*halfX,corner[i][1]*halfY,deep}),eye,across,upward,out.quad[i]);
-        float off=0;
-        for(int i=0;i<4;i++)off+=(goal[i]-at[i])*(goal[i]-at[i]);
         if(holds && carry>=1 && shake==0 && off<.0004f && inside && (arms.playing==A::phoneHold || arms.playing==A::wideHold))
             learn(p,across,upward,dt);
-        focus+=((place==Phone::hand && inside?carry:0)-focus)*(1-std::exp(-dt*6));
+        focus+=((place==Phone::hand && !wheel && inside?carry:0)-focus)*(1-std::exp(-dt*6));
         out.focus=focus;out.seen=inside;out.up=holds && carry>=1 && inside;out.parked=parked;
     }
     void draw(const actor_light_t& light,const float* eyeTime,const float* right,const float* front,const float* up_){
-        if(!shown && !clamp)return;
+        if(!shown && !clamp && !lies)return;
         sg_apply_pipeline(pipe);
         phone_look_t look{};
         for(int i=0;i<9;i++)look.heldFilm[i/3][i%3]=rooms::film()[i];
         std::copy_n(eyeTime,4,look.eyeAt);
-        // One lobe of the light from all round, and how much of it comes from above.
-        const Vec e=vec(light.environment[0])*.282095f,top=vec(light.environment[2])*(.85f*.488603f);
-        put(look.even,e,std::clamp(top.y/std::max(1e-5f,e.y),-.5f,.9f));
-        for(int i=0;i<4 && i<int(light.rig[0]);i++){
+        rooms::torch(&eye.p.x,look.torchAt,look.torchWay,nullptr);
+        // The light from all round, and which side of us it comes from: glass shows the
+        // colour of the windows behind the reader.
+        // In a dark room that is a few bright windows, far more than these soft
+        // lobes hold: as much is added as makes the pages of the native game.
+        put(look.even[0],vec(light.environment[0])*(.55f*.282095f),room?14.f:8.f);
+        constexpr float lobe=.85f*.488603f;
+        put(look.even[1],vec(light.environment[3])*lobe,0);put(look.even[2],vec(light.environment[1])*lobe,0);put(look.even[3],vec(light.environment[2])*lobe,0);
+        for(int i=0;i<4 && !room && i<int(light.rig[0]);i++){ // a room lights it from all round, with no lamp of its own
             std::copy_n(light.emitter[i],4,look.lampAt[i]);
             std::copy_n(light.powerRGB[i],3,look.lampIs[i]);
         }
-        auto one=[&](int k,const Frame& m,bool near){
+        auto one=[&](int k,const Frame& m,bool near,sg_view page,float bright,float wet){
             phone_pose_t pose{};
             put(pose.phoneX,m.x,0);put(pose.phoneY,m.y,0);put(pose.phoneZ,m.z,0);put(pose.phoneAt,m.p,1);
             put(pose.phoneEye,vec(eyeTime),near);
@@ -417,8 +381,9 @@ struct Phones {
             sg_apply_uniforms(UB_phone_look,sg_range{&look,sizeof look});
             sg_draw(0,mesh[k].n,1);
         };
-        if(clamp)one(2,rest,false);
-        if(shown)one(maya?1:0,item,close);
+        if(clamp)one(2,rest,false,{},0,0);
+        if(lies)one(1,desk,false,deskPage,.72f,0);
+        if(shown)one(maya?1:0,item,close,page,bright,wet);
     }
 };
 
@@ -470,7 +435,7 @@ struct ArmPaint {
     static void place(arm_pose_t& u,const Arms& a,int i,bool top){
         const auto& o=a.out[i];
         a.space.copy(u.spaceX,u.spaceY,u.spaceZ);
-        u.armLens[0]=o.lens;u.armLens[1]=o.close;
+        u.armLens[0]=o.lens;u.armLens[1]=o.close || (a.fore && !i);
         auto rows=[](float (*q)[4],const Frame& m){
             const Vec r[]={{m.x.x,m.y.x,m.z.x},{m.x.y,m.y.y,m.z.y},{m.x.z,m.y.z,m.z.z}};
             const float t[]={m.p.x,m.p.y,m.p.z};
@@ -536,16 +501,18 @@ struct ArmPaint {
             const Frame& h=phones.item;
             Vec out=h.z.unit();
             put(look.glowAt,h.p+out*.00403f,.0698f);put(look.glowUp,h.y.unit(),.03215f);put(look.glowOut,out,0);
-            float k=(phones.out.up && !phones.rest.p.squared()?3.4f:1.f)*phones.bright;
+            const float k=(phones.wheel?1.f:2.f)*phones.bright*.7f;
             put(look.glowColor,Vec{phones.mean[0],phones.mean[1],phones.mean[2]}*k,0);
         }
         look.damp[0]=look.damp[1]=wet;
+        rooms::torch(&phones.eye.p.x,look.torchAt,look.torchWay,look.torchBack);
         sg_bindings b{};
         b.views[VIEW_faceShade]=shadow.enabled?shadow.view:blank;b.views[VIEW_otherShade]=blank;
         b.samplers[SMP_actorLinear]=sampler;
         for(int i=0;i<a.count;i++){
             arm_pose_t u{};
             place(u,a,i,false);
+            look.damp[2]=u.armLens[1];look.damp[3]=rooms::inside();
             std::copy_n(eyeTime,4,u.armEye);std::copy_n(right,4,u.armRight);std::copy_n(front,4,u.armFront);std::copy_n(up,4,u.armUp);
             sg_apply_pipeline(skin);
             auto q=b;

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace crash {class Crush;class Smash;}
@@ -76,6 +77,7 @@ public:
     int gear=1,rescues=0;
     bool braking=false,reversing=false,asleep=false;
     float slide=0,scrape=0,rough=0;
+    float brushed=0;                              // how much of the car is among leaves, 0 to 1
 
     Car();
     bool occupied() const {return inside;}
@@ -138,6 +140,9 @@ private:
     float inverseMass(V3 r,V3 n) const {return 1/spec.mass+dot(cross(turn(cross(r,n)),r),n);}
     void shove(V3 j,V3 arm) {velocity+=j/spec.mass;turning+=turn(cross(arm,j));}
     void walls(const Floor& ground);
+    float tried=0;
+    struct {V2 by;float turn=0,left=0;} loose;    // left: metres still to go, 0 when it is not being worked out
+    bool working(const Floor& ground,const V2* away,size_t many);
     void floor(const Floor& ground);
 };
 
@@ -156,12 +161,18 @@ public:
         jolt=std::min(1.f,std::max(jolt*std::exp(-joltAge*7),strength/6));joltAge=0;
     }
     void reset() {fresh=true;}
-    void hold() {looked=0;} // a view set by hand stays
+    // A finger lies on the free part of the screen, moving or not: the view stays where it was turned.
+    bool held=false;
+    // Somewhere worth looking at, as radians right and up. The eye goes there by itself, and a finger always wins.
+    std::optional<V2> toward;
     void step(float dt,const Car& car,const Floor& ground);
 private:
     static constexpr float reach=6.2f,height=1.85f,aim=1;
     float looked=9,arm=0,armSpeed=0,back=0,backing=0,along=6.2f,shortened=1,lift=0,lead=0,wide=0;
-    bool turned=false,fresh=true;
+    bool turned=false,stay=false,fresh=true;
+    int seen=0;                                   // the view of the last picture: another one starts afresh
+    float swerve=0,swerveSpeed=0,aside=0,shortSpeed=0,looking=0; // round the car, away from a wall behind it: now, and where to
+    V2 push;
     V2 sink,tilt;
     V3 head,headSpeed;
     V3 thrown,thrownSpeed,before;

@@ -27,8 +27,8 @@ template<class At> Near edge(const std::vector<int32_t>& ring,V2 p,At&& at) {
 float square(float x) {return x*x;}
 // The speed two things may still have toward each other: as much as there is room for; if they are already in each other, a little apart.
 float room(float gap,float h) {return gap<0?std::min(-gap*.12f/h,1.2f):-gap/h;}
-// Would a corner of c be at the outline of d within the next tick, and coming in?
-bool reaches(const Crush& c,const Crush& d,V3 u,float dt,float from) {
+// How fast a corner of c comes in, if it would be at the outline of d within the next tick; else less than none.
+float reaches(const Crush& c,const Crush& d,V3 u,float dt,float from) {
     const Quat there=d.pose.back();
     const V3 m=d.bones.shape.middle,way=there.act(u);
     const float reach=len(u)*dt*1.5f+.02f;
@@ -36,9 +36,19 @@ bool reaches(const Crush& c,const Crush& d,V3 u,float dt,float from) {
         const V3 w=c.place+c.pose.act(c.rest[i].xyz()-c.bones.shape.middle),l=there.act(w-d.place)+m;
         if(!(std::abs(l.x)<1.6f && std::abs(l.y)<std::max(3.6f,d.bones.length+1)))continue;
         const Near e=edge(d.bones.rings[1],l.plan(),[&](int q){return d.rest[q].xyz().plan();});
-        if(e.gap<reach && dot(way.plan(),e.n)<-from)return true;
+        if(e.gap<reach && dot(way.plan(),e.n)<-from)return -dot(way.plan(),e.n);
     }
-    return false;
+    return -1;
+}
+// How far it is from p, against n, to the other side of a thin wall; less than none if it is not thin.
+float behind(const Floor& ground,V2 p,V2 n) {
+    float t=0,least=INFINITY;                       // a fence is thinner than the cells of the plan: there it only gets near to nothing
+    while(t<.8f) {
+        const float d=ground.wall(p-n*t).distance;
+        if(d>std::max(least,0.f)+.05f && least<.2f)return t-.05f;
+        least=std::min(least,d);t+=.04f;
+    }
+    return -1;
 }
 }
 
@@ -58,6 +68,18 @@ void Smash::tick(float dt,const Floor& ground) {
         auto& p=pairs[many];
         look(*c,*d,dt,p.list);
         if(!p.list.empty()){p.c=c;p.d=d;many++;}
+    }
+    // It brushed something first, and now comes the real thing: then it folds like the real thing.
+    for(size_t k=0;k<n;k++)if(live[k]->tough>1) {
+        Crush& c=*live[k];
+        float v=0;
+        for(auto& w:walls[k])if(std::abs(w.n.z)<.5f)v=std::max(v,-dot(c.velocity,w.n));
+        for(auto& e:edges[k])if(!posts[e.post].broken)v=std::max(v,dot(c.velocity,e.n));
+        for(size_t m=0;m<many;m++)if(pairs[m].c==&c || pairs[m].d==&c) {
+            const V3 u=pairs[m].c->velocity-pairs[m].d->velocity;
+            for(auto& x:pairs[m].list)v=std::max(v,std::abs(dot(u,x.n))*.8f);
+        }
+        c.loosen(v);
     }
     const float h=dt/looks;
     for(int l=0;l<looks;l++) {
@@ -89,7 +111,7 @@ void Smash::meet(float dt) {
                 const V3 l=back.act(V3(q.at+q.gone,c.place.z)-c.place)+m;
                 for(auto& ring:c.bones.rings) {
                     const Near e=edge(ring,l.plan(),[&](int i){return c.rest[i].xyz().plan();});
-                    if(e.gap-q.r<reach && dot(u.plan(),e.n)>from){c.wake();break;}
+                    if(e.gap-q.r<reach && dot(u.plan(),e.n)>from){c.wake(dot(u.plan(),e.n));break;}
                 }
                 if(c.awake)break;
             }
@@ -100,7 +122,9 @@ void Smash::meet(float dt) {
             const V3 u=c.velocity-d.velocity;
             const float least=c.awake || d.awake?.6f:from; // what is soft already pushes softly at anything
             if(!(len2(c.place-d.place)<std::max(36.f,square(c.bones.length+d.bones.length+.5f)) && len2(u)>least*least))continue;
-            if(reaches(c,d,u,dt,least) || reaches(d,c,-u,dt,least)){c.wake();d.wake();}
+            float v=reaches(c,d,u,dt,least);
+            if(v<0)v=reaches(d,c,-u,dt,least);
+            if(v>=0){c.wake(v*.8f);d.wake(v*.8f);}  // each takes its share
         }
     }
 }
@@ -120,11 +144,20 @@ void Smash::look(const Crush& c,const Floor& ground,float dt,std::vector<Wall>& 
         const V3 s=c.point(i);
         const V2 g=s.plan();
         if(wide) {
-            const Clear w=ground.clear(g);
+            const Clear w=ground.wall(g);
             if(w.distance<reach && len2(w.away)>.25f &&
                std::none_of(close.begin(),close.end(),[&](auto* q){return std::abs(gap(g,q->at)-q->r-w.distance)<.17f;})) { // a post is not a wall: it answers for itself
-                const V3 n=unit(V3(w.away,0));
-                out.push_back({i,n,w.distance-dot(c.spot(i),n)});
+                V3 n=unit(V3(w.away,0));
+                float far=w.distance;
+                // Something thin that has got between this point and the middle of the car: the nearest way out would draw the car on through it. The way out is the way it came.
+                const V3 r=c.rest[i].xyz();
+                const V2 home=(c.place+c.pose.act(V3(r.x*.2f,clamp(r.y,-1.2f,1.2f),r.z)-c.bones.shape.middle)).plan()-g;
+                const float l=len(home);
+                if(l>.1f && dot(home,n.plan())<-.15f*l) {
+                    const float deep=behind(ground,g,n.plan());
+                    if(deep>=0){n=-n;far=-deep;}
+                }
+                out.push_back({i,n,far-dot(c.spot(i),n)});
             }
         }
         if(s.z<floor+.5f) {                         // the road, for a car on its side or a bumper on the ground

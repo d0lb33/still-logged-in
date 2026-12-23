@@ -10,7 +10,7 @@ enum CityInk {
 }
 
 /// What the hands are doing. steer: -1 left, 1 right. Pedals and handbrake 0 to 1. look: radians since the last frame, right and up.
-struct Wheel: Equatable { var steer: Float = 0, throttle: Float = 0, brake: Float = 0, handbrake: Float = 0, look = SIMD2<Float>() }
+struct Wheel: Equatable { var steer: Float = 0, throttle: Float = 0, brake: Float = 0, handbrake: Float = 0, look = SIMD2<Float>(), holding = false }      // holding: a finger lies on the part one looks round with
 
 // MARK: - Choices
 
@@ -112,12 +112,15 @@ final class DriveControls: UIView {
     var lookSpeed: Float = 1, invert = false
 
     private enum Job { case steer, pedals, look }
-    private struct Finger { var job: Job, start: CGPoint, last: CGPoint }
+    private struct Finger { var job: Job, start: CGPoint, last: CGPoint, push: Float = 0 }
     private var fingers: [ObjectIdentifier: Finger] = [:]
     private let track = CAShapeLayer(), centre = CAShapeLayer(), knob = CAShapeLayer(), gas = Pedal(CityInk.amber), stop = Pedal(CityInk.rust), panel = CALayer()
     private let horn = RoundButton("horn", "Horn"), hand = RoundButton("parkingsign.brakesignal", "Handbrake"), camera = RoundButton("video", "Change the view"), door = RoundButton("figure.walk", "Get out")
     private let left = RoundButton("chevron.left", "Steer left", side: 66), right = RoundButton("chevron.right", "Steer right", side: 66)
-    private var wheel = Wheel(), aim: Float = 0, foot = (gas: Float(0), stop: Float(0)), turning: Float = 0, hauling = false, looked = SIMD2<Float>()
+    private var wheel = Wheel(), aim: Float = 0, foot = (gas: Float(0), stop: Float(0)), turns = SIMD2<Float>(), hauling = false, looked = SIMD2<Float>()
+    private var turning: Float { turns.x + turns.y }                                // each button lets go of its own side only
+    /// There is something to watch: the controls step aside until a finger wants them. 2: even then, for the car may not move.
+    var veil = 0
     private var held = Set<UIKeyboardHIDUsage>(), keyed = false
     private var quiet: [Float] = [0, 0, 0], shown: [Float] = [-1, -1, -1], exit: Float = 0            // seconds without a touch, and what is drawn: steering, pedals, buttons
     private let motion = CMMotionManager()
@@ -141,16 +144,21 @@ final class DriveControls: UIView {
         hand.held = { [weak self] on in self?.touch(1); self?.hauling = on }
         camera.go = { [weak self] in self?.touch(2); self?.onCamera?() }
         door.go = { [weak self] in self?.onGetOut?() }
-        left.held = { [weak self] on in self?.touch(0); self?.turning = on ? -1 : 0 }
-        right.held = { [weak self] on in self?.touch(0); self?.turning = on ? 1 : 0 }
+        left.held = { [weak self] on in self?.touch(0); self?.turns.x = on ? -1 : 0 }
+        right.held = { [weak self] on in self?.touch(0); self?.turns.y = on ? 1 : 0 }
         isAccessibilityElement = false
         accessibilityElements = [door, camera, horn, hand, left, right]
     }
     required init?(coder: NSCoder) { fatalError() }
     private static let reach: CGFloat = 74
 
+    /// What the thumbs need, in this view's points: nothing else may lie there.
+    var taken: [CGRect] {
+        [gas.frame, stop.frame, hand.frame, door.frame, camera.frame, horn.frame] + (choices.steering == .buttons ? [left.frame, right.frame] : choices.steering == .tilt ? [] : [CGRect(x: home.x - Self.reach - 22, y: home.y - 22, width: 2 * Self.reach + 44, height: 44)])
+    }
+    /// How plainly the pedals are seen, for the test.
+    var shownPedal: CGFloat { CGFloat(gas.opacity) }
     // Also guard against blocked doors and delayed releases after changing modes.
-    var fixedView = false { didSet { if oldValue != fixedView { camera.isHidden = fixedView } } }
     var canLeave = false { didSet {
         door.isUserInteractionEnabled = canLeave
         door.isAccessibilityElement = canLeave
@@ -160,7 +168,7 @@ final class DriveControls: UIView {
     private var active = false
     func begin() {
         active = true
-        quiet = [0, 0, 0]; wheel = Wheel(); aim = 0; foot = (0, 0); level = nil; keyed = false; turning = 0; hauling = false
+        quiet = [0, 0, 0]; wheel = Wheel(); aim = 0; foot = (0, 0); level = nil; keyed = false; turns = .zero; hauling = false
         choices = .now
         if choices.steering == .tilt && !supportsTilt { choices.steering = .slide }
         arrange()
@@ -172,7 +180,7 @@ final class DriveControls: UIView {
         fingers.removeAll()
         held.removeAll()
         for case let button as RoundButton in subviews { button.cancelTracking(with: nil); button.releaseInput() }
-        hauling = false; turning = 0; aim = 0; foot = (0, 0); looked = .zero
+        hauling = false; turns = .zero; aim = 0; foot = (0, 0); looked = .zero
         wheel = Wheel(); gas.amount = 0; stop.amount = 0
         slide(home)
         onHorn?(false)
@@ -246,7 +254,7 @@ final class DriveControls: UIView {
         // Lands at a bit over half. Up for more, down for less.
         var v = 0.58 + (f.start.y - p.y) / 62
         if v > 1 { f.start.y -= (v - 1) * 62; v = 1 } else if v < 0.08 { f.start.y += (0.08 - v) * 62; v = 0.08 }
-        f.last = p; fingers[id] = f
+        f.last = p; f.push = Float(v); fingers[id] = f
         foot = onGas ? (Float(v), 0) : (0, Float(v))
     }
     func moveFinger(_ k: ObjectIdentifier, to p: CGPoint) {
@@ -269,7 +277,10 @@ final class DriveControls: UIView {
     }
     func endFinger(_ id: ObjectIdentifier) {
         guard let f = fingers.removeValue(forKey: id) else { return }
-        if f.job == .pedals, !fingers.values.contains(where: { $0.job == .pedals }) { foot = (0, 0) }
+        // Another finger may still be on the other pedal: then that one counts, as hard as it presses.
+        if f.job == .pedals {
+            if let o = fingers.values.first(where: { $0.job == .pedals }) { foot = o.last.x > (gas.frame.minX + stop.frame.maxX) / 2 ? (o.push, 0) : (0, o.push) } else { foot = (0, 0) }
+        }
         if f.job == .steer {
             aim = 0
             CATransaction.begin()
@@ -313,7 +324,7 @@ final class DriveControls: UIView {
         keyed = true
         guard new else { return true }
         switch k {
-        case .keyboardC where down && !fixedView: onCamera?()
+        case .keyboardC where down: onCamera?()
         case .keyboardE where down: onGetOut?()
         case .keyboardM where down: onMap?()
         case .keyboardH: onHorn?(down)
@@ -340,18 +351,19 @@ final class DriveControls: UIView {
         wheel.brake = toward(wheel.brake, max(foot.stop, on(.keyboardS, .keyboardDownArrow)), 8)
         wheel.handbrake = hauling || held.contains(.keyboardSpacebar) ? 1 : 0
         gas.amount = wheel.throttle; stop.amount = wheel.brake
-        var w = wheel; w.look = looked; looked = .zero
+        var w = wheel; w.look = looked; looked = .zero; w.holding = fingers.values.contains { $0.job == .look }
         fade(dt, abs(speed))
         return w
     }
     /// What has not been touched for a while steps back. On a keyboard it all goes.
     private func fade(_ dt: Float, _ speed: Float) {
+        let veiled = veil == 2 || veil == 1 && fingers.isEmpty && !UIAccessibility.isVoiceOverRunning
         let strong = UIAccessibility.isDarkerSystemColorsEnabled || UIAccessibility.isVoiceOverRunning
         for i in 0..<3 {
             if i < 2, fingers.values.contains(where: { $0.job == (i == 0 ? .steer : .pedals) }) { quiet[i] = 0 }
             quiet[i] += dt
             let rest: Float = strong ? 0.85 : [0.34, 0.46, 0.5][i]
-            var want: Float = keyed ? 0 : quiet[i] < 0.6 ? 1 : quiet[i] < 5 ? 0.8 : rest
+            var want: Float = keyed || veiled ? 0 : quiet[i] < 0.6 ? 1 : quiet[i] < 5 ? 0.8 : rest
             if i == 0, choices.steering == .tilt { want = 0 }
             if shown[i] < 0 { shown[i] = want } else { shown[i] += (want - shown[i]) * (1 - exp(-dt * (want > shown[i] ? 14 : 2.2))) }
         }
@@ -363,7 +375,7 @@ final class DriveControls: UIView {
         set(horn, shown[2])
         set(camera, shown[2])
         // The way out only when you could take it.
-        let out: Float = !canLeave || keyed || speed > 2.2 ? 0 : max(0.85, shown[2])
+        let out: Float = !canLeave || keyed || veiled || speed > 2.2 ? 0 : max(0.85, shown[2])
         exit += (out - exit) * (1 - exp(-dt * 9)); set(door, exit < 0.02 ? 0 : exit)
         door.isUserInteractionEnabled = canLeave && (out > 0 || UIAccessibility.isVoiceOverRunning)
         CATransaction.commit()

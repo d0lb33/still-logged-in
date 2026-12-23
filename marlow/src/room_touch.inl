@@ -101,8 +101,6 @@ Pick pick(const Walk& w,float aspect,float x,float y){
     }
     return best;
 }
-float& opening(const Door& d){return d.front()?player.frontAngle:d.is("stair")?player.stairAngle:player.boothAngle;}
-bool& opened(const Door& d){return d.front()?player.lifted:d.is("stair")?player.stair:player.booth;}
 }
 int dots(const Walk& w,float aspect,MarlowDot* out,int capacity){
     if(!active() || holding() || player.hold>0 || !out || capacity<=0)return 0;
@@ -123,9 +121,9 @@ int dots(const Walk& w,float aspect,MarlowDot* out,int capacity){
                 p.reach,h.item?h.item->label:"Phone");
         }
         for(auto& d:r.doors){
-            if(!(d.front() || d.is("stair") || d.is("booth")) || opened(d) || d.is("front1.r"))continue;
+            if(!(d.front() || d.is("stair") || d.is("booth")) || !hinge(d).shut() || d.is("front1.r"))continue;
             add(handle(c,d,angle(d)),std::hypot(d.x+.88f*d.dx-w.x,d.y+.88f*d.dy-w.y,d.z+1.1f-w.z),2.15f,
-                d.front()?(player.tried?"Lift and push":"Front doors"):d.is("stair")?"Stairs":"Projection booth");
+                d.front()?(player.tried && !player.freed?"Lift and push":"Front doors"):d.is("stair")?"Stairs":"Projection booth");
         }
     }
     if(nearest>=0)out[nearest].nearby=1;
@@ -136,8 +134,8 @@ Event tap(const Walk& w,float aspect,float x,float y){
     if(player.hold>0){player.hold=0;return Event::none;}
     auto h=pick(w,aspect,x,y);
     if(h.event==Event::none)return Event::none;
-    player.item=h.item;player.target=h.target;player.offer=h.event;
-    return use();
+    player.item=h.item;player.target=h.target;player.offer=h.event;player.leaf=h.door;
+    return use(w);
 }
 bool grab(const Walk& w,float aspect,float x,float y){
     if(holding() || player.drag || player.hold>0)return false;
@@ -146,18 +144,20 @@ bool grab(const Walk& w,float aspect,float x,float y){
     if(!d || !(d->front() || d->is("stair") || d->is("booth")))return false;
     auto q=handle(camera(w,0,aspect),*d,angle(*d));
     if(!q.valid || std::abs(q.x-x)>.16f || std::abs(q.y-y)>.16f)return false;
-    player.drag=d;player.lift=0;return true;
+    player.drag=d;player.lift=0;
+    hand.take(w,*d,Event::none,true,false);
+    return true;
 }
 Event pull(const Walk& w,float aspect,float dx,float dy){
     auto& p=player;
     if(!p.drag)return Event::none;
     const auto& d=*p.drag;
-    if(d.front() && !p.lifted){
+    if(d.front() && !p.freed){
         p.lift-=dy;
         if(!p.tried && (std::abs(p.lift)>.015f || std::abs(dx)>.01f)){
-            p.drag=nullptr;p.offer=Event::doorStuck;return use();
+            p.drag=nullptr;p.offer=Event::doorStuck;return use(w);
         }
-        if(p.lift>.07f){p.offer=Event::frontLift;return use();}
+        if(p.lift>.07f){p.offer=Event::frontLift;return use(w);}
         return Event::none;
     }
     auto c=camera(w,0,aspect);
@@ -165,16 +165,18 @@ Event pull(const Walk& w,float aspect,float dx,float dy){
     if(!a.valid || !b.valid)return Event::none;
     float u=(b.x-a.x)/.04f,v=(b.y-a.y)/.04f;
     if(std::hypot(u,v)<.12f){u=0;v=-.35f;}
-    auto& amount=opening(d);
+    auto& h=hinge(d);
     float step=std::clamp((dx*u+dy*v)/(u*u+v*v),-.2f,.2f);
-    bool started=amount<.02f && step>0;
-    amount=std::clamp(amount+step,0.f,1.f);
-    if(started && !d.front()){p.offer=d.is("stair")?Event::stairOpen:Event::boothOpen;return use();}
+    bool started=h.at<.02f && step>0;
+    h.goal=-1;p.dragged+=step;
+    h.at=std::clamp(h.at+step,0.f,1.f);
+    if(started){p.offer=d.front()?Event::frontLift:d.is("stair")?Event::stairOpen:Event::boothOpen;return use(w);}
     return Event::none;
 }
 void letGo(){
+    hand.held=false;
     if(auto d=player.drag){
-        if(!d->front())opened(*d)=opening(*d)>.08f;
+        if(auto& h=hinge(*d);h.at<.08f)h.goal=0;
         player.drag=nullptr;
     }
 }

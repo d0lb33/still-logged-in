@@ -109,6 +109,42 @@ struct ControlsCheck {
         controls.refresh(MarlowGetState())
         drive.moveFinger(right, to: floorGas)
         expect(0, 0, 0)
+
+        // Two thumbs on the pedals: the last one counts, and the other again when it lifts.
+        drive.startFinger(left, at: brake)
+        drive.startFinger(right, at: gas)
+        expect(0, 0.58, 0)
+        drive.endFinger(right)
+        expect(0, 0, 0.58)
+        drive.endFinger(left)
+        expect(0, 0, 0)
+
+        // A finger that lies still on the view still holds it.
+        drive.startFinger(left, at: CGPoint(x: w / 2, y: h * 0.3))
+        controls.sample(1 / 60)
+        require(StubLooking() == 1, "a resting finger does not hold the view")
+        drive.endFinger(left)
+        controls.sample(1 / 60)
+        require(StubLooking() == 0, "the view is still held")
+
+        // Something to watch: the pad steps aside, and comes back for a finger, unless the car may not move.
+        var state = MarlowGetState()
+        func pedal() -> CGFloat {
+            StubSetState(state); controls.refresh(state)
+            for _ in 0..<120 { controls.sample(1 / 60) }
+            return drive.taken.isEmpty ? -1 : drive.shownPedal
+        }
+        let usual = pedal()
+        state.veil = 1
+        require(usual > 0.1 && pedal() < 0.02, "the pad stays over what there is to watch")
+        drive.startFinger(left, at: steering)
+        require(pedal() > 0.1, "the pad does not come back for a finger")
+        state.veil = 2
+        require(pedal() < 0.02, "the pad shows though the car may not move")
+        drive.endFinger(left)
+        state.veil = 0
+        require(pedal() > 0.1, "the pad stays away")
+        for r in drive.taken { require(controls.bounds.contains(r), "taken lies outside at \(r)") }
     }
 
     private static func check(_ size: CGSize) {
@@ -305,6 +341,40 @@ struct ControlsCheck {
         let dots = layer.subviews.compactMap { $0 as? ObjectDots }.first!
         require(!dots.isHidden && dots.subviews.first?.accessibilityLabel == "Read fire notice", "object dots missing")
         require(controls.hitTest(center, with: nil) === controls, "dot blocked gesture")
+        do {        // what is drawn in the picture has its names, also while everything else steps aside
+            let root = UIView(frame: controls.bounds), over = FreeRoamControls(frame: controls.bounds)
+            root.addSubview(over)
+            over.drawn.always = true
+            var held = MarlowGetState()
+            held.modal = 1
+            StubKeys(1)
+            over.refresh(held)
+            let keys = over.drawn.subviews.filter { !$0.isHidden }
+            require(over.isHidden && !over.drawn.isHidden && over.drawn.superview === root, "the drawn keys went with the rest")
+            require(keys.map(\.accessibilityLabel) == ["Wind the window down", "Put the phone away"], "names of the drawn keys")
+            require(keys[1].accessibilityActivate() && StubPressed() == 1, "a drawn key does nothing")
+            require(root.hitTest(CGPoint(x: size.width * 0.9, y: size.height * 0.9), with: nil) !== keys[1], "a drawn key took a touch")
+            StubKeys(0)
+            over.refresh(held)
+            require(over.drawn.subviews.allSatisfy(\.isHidden), "a drawn key stayed")
+            func said() -> [UIView] { over.drawn.subviews.filter { !$0.isHidden } }
+            func one(_ name: String) -> UIView? { said().first { $0.accessibilityLabel == name } }
+            StubPage(1)
+            over.refresh(held)
+            require(said().map(\.accessibilityLabel) == ["2 of 4 numbers", "Put it away", "Delete"], "words and buttons beside the phone")
+            let away = one("Put it away")
+            require(one("2 of 4 numbers")?.accessibilityTraits == .staticText && away?.accessibilityTraits == .button && one("Delete")?.accessibilityTraits == [.button, .notEnabled], "traits beside the phone")
+            require(away?.accessibilityActivate() == true && StubSpoke() == 1, "a button beside the phone does nothing")
+            one("2 of 4 numbers")?.accessibilityElementDidBecomeFocused()
+            require(StubListened() == 0, "the page does not hear which line is read")
+            StubPage(2)
+            over.refresh(held)
+            require(one("Put it away") === away && one("Home") != nil, "the reader lost its place on another page")
+            require(away?.accessibilityActivate() == true && StubSpoke() == 2, "a button that moved does nothing")
+            StubPage(0)
+            over.refresh(held)
+            require(said().isEmpty, "words of a phone that went away")
+        }
         let fingers = (NSObject(), NSObject())
         defer { withExtendedLifetime(fingers) {} }
         let id = ObjectIdentifier(fingers.0), id2 = ObjectIdentifier(fingers.1)

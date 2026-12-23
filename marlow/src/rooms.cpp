@@ -1,9 +1,11 @@
+#include "body.hpp"
 #include "rooms.hpp"
 #include "MarlowBridge.h"
 #include "settings.hpp"
 #include "things.hpp"
 #include <string>
 #include "assets.hpp"
+#include "pixels.hpp"
 #include "drive.hpp"
 #include "rooms.glsl.h"
 
@@ -12,6 +14,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <array>
+#include <utility>
 #include <vector>
 
 namespace rooms {
@@ -19,7 +23,7 @@ namespace {
 using U = std::uint32_t;
 using Bytes = std::vector<unsigned char>;
 constexpr float radius = .21f;
-constexpr float eyeHeight = 1.62f;
+constexpr float eyeHeight = 1.60f;
 constexpr float rad = .01745329252f;
 
 // Binary schemas shared with tools/cook_rooms.py. Mesh vertices retain the
@@ -86,20 +90,45 @@ constexpr float films[3][9]={
     {.9772f,-.1015f,-.0181f, .0056f,1.0713f,-.0060f, .0086f,.0300f,1.3711f},
     {1.8646f,-.1219f,-.0182f, .0058f,1.9733f,-.0060f, .0098f,.0332f,2.3047f}};
 struct Film {
-    float now[9]={1,0,0, 0,1,0, 0,0,1},was[9]{};
+    float now[9]={1,0,0, 0,1,0, 0,0,1},film[9]={1,0,0, 0,1,0, 0,0,1},was[9]{},lit=0; // lit: the mains are on
     int place=0;
-    float t=1;
+    float t=1,open=1;
     void tend(int where,float dt){
-        if(where!=place){std::copy_n(now,9,was);place=where;t=0;}
+        // Eyes take a second or two to get used to the lobby.
+        open+=((where==1?1.6f+.1f*(1-lit):1.f)-open)*std::min(1.f,dt*.9f);
+        if(where!=place){std::copy_n(film,9,was);place=where;t=0;}
         t=std::min(1.f,t+dt/1.1f);
-        for(int i=0;i<9;i++)now[i]=was[i]+(films[place][i]-was[i])*t;
+        for(int i=0;i<9;i++)now[i]=(film[i]=was[i]+(films[place][i]-was[i])*t)*open;
     }
 } film_;
 
-struct Play {
-    bool playing=false, entered=false, lifted=false, tried=false;
-    bool stair=false, booth=false, dark=false, picked=false;
-    float frontAngle=0, stairAngle=0, boothAngle=0, swing=0;
+// A leaf on its hinge: 0 shut, 1 open, and where it is on its way to. After Leaf in Game/World.swift.
+struct Hinge {
+    float at=0,speed=0,goal=-1;
+    bool move(float dt){
+        const float was=at;
+        if(goal>=0){
+            speed+=((goal-at)*9-speed*5.2f)*dt;
+            at+=speed*dt;
+            if(std::abs(goal-at)<.002f && std::abs(speed)<.02f){at=goal;speed=0;goal=-1;}
+        }else if(std::abs(speed)>.001f){
+            speed*=std::exp(-dt*2.4f);
+            at+=speed*dt;
+        }
+        if(at<0)at=speed=0;
+        if(at>1){at=1;speed=0;}
+        return at!=was;
+    }
+    bool shut() const {return at<.5f && goal<=0;}
+};
+// They stay as they were left, whoever has the player meanwhile.
+struct Doors {
+    Hinge front,stair,booth;
+    bool tried=false,freed=false,dark=false,stands=false;
+};
+struct Play:Doors {
+    bool playing=false, entered=false, picked=false;
+    float swing=0;
     float x=0,y=0,z=.16f;
     float glow=0, lamp=0, power=1, house=0, mains=-1, ear=0, lampYaw=0, lampPitch=0, clock=0, pace=0;
     bool phone=false;
@@ -110,10 +139,16 @@ struct Play {
     float amount=0, center[3]{},to[3]{},turn[4]{0,0,0,1},size=0;
     bool lowering=false;
     const Door* drag=nullptr;
-    float lift=0,pinch=1;
+    float lift=0,dragged=0,pinch=1;
     float bump=0,stride=0,bob=0; // what the hand feels: doors, things, steps
+    float level=0;              // the eyes above the sea, without the step in them
+    bool foot=false;
     float lens=1,hold=0,align=0,zoom=1,flash=0,lastYaw=0,lastPitch=0;
+    struct Gaze { float yaw=0,pitch=0,left=0; bool on=false; } gaze; // the eyes go to a door that is taken hold of, and back
+    const Door* leaf=nullptr;   // the one under the finger
 } player;
+bool tall=false,steady=false;
+float wide(){return tall?58.f:60.f;}      // the lens in the rooms, a little wider than out in the street
 void feel(float k){player.bump=std::max(player.bump,k);}
 struct Lamp {
     sg_shader shader{};
@@ -185,6 +220,8 @@ bool upload(const sg_image_desc& d) {
     return sg_query_view_state(map.view)==SG_RESOURCESTATE_VALID;
 }
 
+#include "laptop.inl"
+
 // ASTC on Apple family 6 and later can sample the original HDR bakes.
 // Light layers have their own dimensions and partial mip chains.
 bool nativeMap(const char* name) {
@@ -197,11 +234,13 @@ bool nativeMap(const char* name) {
         case 0x93b4: d.pixel_format=SG_PIXELFORMAT_ASTC_6x6_RGBA; break;
         case 0x93d4: d.pixel_format=SG_PIXELFORMAT_ASTC_6x6_SRGBA; break;
         case 0x193b4: d.pixel_format=SG_PIXELFORMAT_ASTC_6x6_HDR; break;
+        case 0x8c43: d.pixel_format=SG_PIXELFORMAT_SRGB8A8; break; // small cloths
         default: return false;
     }
     size_t bytes=0;
     for (U i=0;i<n;++i)
-        bytes+=16*((std::max(1u,w>>i)+5)/6)*((std::max(1u,h>>i)+5)/6);
+        bytes+=kind==0x8c43 ? 4*std::max(1u,w>>i)*std::max(1u,h>>i) :
+            16*((std::max(1u,w>>i)+5)/6)*((std::max(1u,h>>i)+5)/6);
     if (bytes!=r.left()) return false;
     d.label=name;
     d.width=int(w); d.height=int(h); d.num_mipmaps=int(n);
@@ -211,15 +250,16 @@ bool nativeMap(const char* name) {
 
 bool portableMap(Reader& reader) {
     U w,h,n;
-    if (!reader.read(w) || !reader.read(h) || !reader.read(n) || !w || !h ||
-        w>4096 || h>4096 || !n || n>13 || !(std::max(w,h)>>(n-1))) return false;
+    if (!reader.read(w) || !reader.read(h) || !reader.read(n)) return false;
+    const bool small=pixels::squeezed(n);
+    if (!w || !h || w>4096 || h>4096 || !n || n>13 || !(std::max(w,h)>>(n-1))) return false;
     size_t bytes=0;
-    for (U i=0;i<n;++i) bytes+=std::max(1u,w>>i)*std::max(1u,h>>i)*4;
+    for (U i=0;i<n;++i) bytes+=pixels::bytes(std::max(1u,w>>i),std::max(1u,h>>i),small);
     const auto* p=reader.take(bytes);
     if (!p) return false;
     sg_image_desc d{};
     d.width=int(w); d.height=int(h); d.num_mipmaps=int(n);
-    d.pixel_format=SG_PIXELFORMAT_RGBA8;
+    d.pixel_format=pixels::format(small);
     d.data={p,bytes};
     return upload(d);
 }
@@ -297,6 +337,19 @@ bool readScene(Scene& room,const char* filename) {
            sg_query_buffer_state(room.indices)==SG_RESOURCESTATE_VALID;
 }
 
+// The pavement before the doors, as the street has it (tools/cook_doorstep.py).
+bool doorstep(Scene& room){
+    const auto data=readAsset("doorstep.bin");
+    Sheet s{};
+    if(data.size()<sizeof s)return false;
+    std::memcpy(&s,data.data(),sizeof s);
+    if(!s.w || !s.h || !(s.cell>0) || size_t(s.w)*s.h!=data.size()-sizeof s)return false;
+    s.offset=U(room.nav.size());
+    room.nav.insert(room.nav.end(),data.begin()+sizeof s,data.end());
+    room.sheets.push_back(s);
+    return true;
+}
+
 bool makePipelines(sg_pixel_format hdr,int samples) {
     sg_sampler_desc s{};
     s.min_filter=s.mag_filter=s.mipmap_filter=SG_FILTER_LINEAR;
@@ -335,12 +388,13 @@ bool makePipelines(sg_pixel_format hdr,int samples) {
            sg_query_pipeline_state(theatre.glass)==SG_RESOURCESTATE_VALID;
 }
 
+float shaken(const Door& d);
 float angle(const Door& d) {
-    float t=0;
-    if (d.front()) t=player.frontAngle;
-    else if (d.is("stair")) t=player.stairAngle;
-    else if (d.is("booth")) t=player.boothAngle;
-    else if (d.is("stalls_east.r")) t=player.swing;
+    float t=shaken(d);
+    if (d.front()) t+=player.front.at;
+    else if (d.is("stair")) t+=player.stair.at;
+    else if (d.is("booth")) t+=player.booth.at;
+    else if (d.is("stalls_east.r")) t+=player.swing;
     return t*d.degrees*rad;
 }
 
@@ -477,6 +531,26 @@ void cast(const Scene& r,room_camera_t cam) {
     }
 }
 
+// Where the beam lands, roughly, so the room catches some of it back.
+void thrownBack(const room_camera_t& lamp,float power,float* back){
+    if(power<=.001f)return;
+    if(player.lamp>.01f){
+        float d=.6f;
+        for(;d<7;d+=.25f){
+            float at[3];
+            for(int i=0;i<3;i++)at[i]=lamp.roomEye[i]+lamp.roomForward[i]*d;
+            if(at[2]<player.z+.03f || at[2]>player.z+3.6f)break;
+            auto floor=floorAt(at[0],at[1],player.z);
+            if(floor.clearance<0 || (floor.clearance<.06f && at[2]<player.z+1.8f))break;
+        }
+        for(int i=0;i<3;i++)back[i]=lamp.roomEye[i]+lamp.roomForward[i]*std::max(.5f,d-.4f);
+        back[3]=power*.13f/(d*d+1.6f)*1.8f;
+    }else{
+        std::copy_n(lamp.roomEye,3,back);
+        back[2]+=.19f;back[3]=power/5;
+    }
+}
+
 void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
               const room_camera_t& lamp,bool mirrorPass,sg_view reflection) {
     sg_bindings b{};
@@ -509,24 +583,7 @@ void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
     light.state[1]=player.glow;
     // Tried while the power is off, the switches light the way up for a moment.
     light.state[2]=upper?std::max(0.f,player.mains):player.house;
-    if(power>.001f){
-        // Where the beam lands, roughly, so the room catches some of it back.
-        if(player.lamp>.01f){
-            float d=.6f;
-            for(;d<7;d+=.25f){
-                float at[3];
-                for(int i=0;i<3;i++)at[i]=lamp.roomEye[i]+lamp.roomForward[i]*d;
-                if(at[2]<player.z+.03f || at[2]>player.z+3.6f)break;
-                auto floor=floorAt(at[0],at[1],player.z);
-                if(floor.clearance<0 || (floor.clearance<.06f && at[2]<player.z+1.8f))break;
-            }
-            for(int i=0;i<3;i++)light.bounce[i]=lamp.roomEye[i]+lamp.roomForward[i]*std::max(.5f,d-.4f);
-            light.bounce[3]=power*.13f/(d*d+1.6f)*1.8f;
-        }else{
-            std::copy_n(lamp.roomEye,3,light.bounce);
-            light.bounce[2]+=.19f;light.bounce[3]=power/5;
-        }
-    }
+    thrownBack(lamp,power,light.bounce);
     if(!upper)street(light);
     for (int i=0;i<4;++i) {
         std::copy_n(r.probes[i].at,3,light.origin[i]);
@@ -551,7 +608,7 @@ void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
         if (mirrorPass && p.hi[2]<theatre.plane+.007f) continue;
         if (prior!=p.node) { nodePose(r,p.node,cam); prior=p.node; }
         if (material!=p.material) {
-            b.views[VIEW_roomColor]=image(m.diffuse);
+            b.views[VIEW_roomColor]=!upper && p.material==laptop_.material && laptop_.map.view.id?laptop_.map.view:image(m.diffuse);
             b.views[VIEW_roomShape]=image(m.shape);
             sg_apply_bindings(b);
             room_material_t u{};
@@ -569,8 +626,6 @@ void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
 
 Floor floorAt(float x,float y,float z) {
     Floor best;
-    // The short strip beneath the marquee overlaps the lobby's field.
-    if (y<.46f && z<.6f) best={.16f,.64f};
     for (const auto& r:theatre.halls) for (const auto& s:r.sheets) {
         float gx=(x-s.x)/s.cell, gy=(y-s.y)/s.cell;
         if (gx<0 || gy<0 || gx>=s.w || gy>=s.h) continue;
@@ -648,14 +703,14 @@ void findOffer(const Walk& w) {
         if (weight>best) { best=weight; p.offer=e; }
     };
     if (p.z<.7f) {
-        if (!p.lifted) target(p.tried?Event::frontLift:Event::doorStuck,0,.75f,2.75f,.8f);
-        if (!p.stair && w.y<6.3f) target(Event::stairOpen,6.6f,6.07f,2.3f,1.2f);
+        if (p.front.shut()) target(p.tried?Event::frontLift:Event::doorStuck,0,.75f,2.75f,.8f);
+        if (p.stair.shut() && w.y<6.3f) target(Event::stairOpen,6.6f,6.07f,2.3f,1.2f);
         if (w.y>8.3f) {
             target(Event::seats,2.6f,11.1f,2.2f,.5f);
             target(Event::seats,-2.6f,11.1f,2.2f,.5f);
         }
     }
-    if (p.z>7.f && !p.booth) target(Event::boothOpen,2.05f,6.7f,2.f,.9f);
+    if (p.z>7.f && p.booth.at<.9f && p.booth.goal<=0) target(Event::boothOpen,2.05f,6.7f,2.f,.9f);
     auto item=[&](const Scene& room,const Point& point)->const props::Thing*{
         std::string key=(&room==&theatre.halls[0]?"lobby/":"upstairs/")+std::string(point.name);
         for(auto& t:props::all)if(key==t.key)return &t;
@@ -686,12 +741,41 @@ void findOffer(const Walk& w) {
     }
 }
 
+#include "door_hand.inl"
+float shaken(const Door& d){return hand.leaf==&d?hand.shake:0;}
+
+// Once a step: every leaf goes on its way. Whoever stands in it is moved aside, and
+// where there is no room for that the leaf waits. World.swing.
+unsigned shuts=0;   // which of them have just fallen to
+void hinges(float dt,bool someone){
+    auto& p=player;
+    int k=0;
+    for(Hinge* h:{&p.front,&p.stair,&p.booth}){
+        const unsigned bit=1u<<k;
+        const bool held=p.drag && &hinge(*p.drag)==h;
+        ++k;
+        if(held)continue;
+        const float was=h->at;
+        if(!h->move(dt))continue;
+        if(someone){
+            float x=p.x,y=p.y;
+            doorPush(x,y,p.z);
+            if(std::hypot(x-p.x,y-p.y)>.001f && !settle(0,0)){h->at=was;h->speed=0;continue;}
+        }
+        if(h->at==0){h->goal=-1;shuts|=bit;}
+    }
+}
+Event fell(){
+    for(int k=0;k<3;k++)if(shuts&1u<<k){shuts&=~(1u<<k);return k==0?Event::frontShut:k==1?Event::stairShut:Event::boothShut;}
+    return Event::none;
+}
+
 } // namespace
 
 bool load(sg_pixel_format hdr,int samples,bool mobile) {
     if (theatre.ready) return true;
     if (!readMaps() || !readScene(theatre.halls[0],"room_lobby.bin") ||
-        !readScene(theatre.halls[1],"room_upstairs.bin") || !makePipelines(hdr,samples) ||
+        !readScene(theatre.halls[1],"room_upstairs.bin") || !doorstep(theatre.halls[0]) || !makePipelines(hdr,samples) ||
         !theatre.lamp.create(mobile)) {
         std::fprintf(stderr,"Marlow interior load failed. Check room assets and GPU configuration.\n");
         release();
@@ -702,6 +786,7 @@ bool load(sg_pixel_format hdr,int samples,bool mobile) {
 }
 
 void release() {
+    laptop_.close();
     theatre.lamp.clear();
     if (theatre.opaque.id) sg_destroy_pipeline(theatre.opaque);
     if (theatre.glass.id) sg_destroy_pipeline(theatre.glass);
@@ -739,7 +824,7 @@ void prepare(const Walk& w,float time,float aspect) {
     sg_begin_pass(pass);
     sg_apply_pipeline(lamp.pipe);
     if (w.z<4.6f) cast(theatre.halls[0],cam);
-    if (w.z>2.5f || player.stair || (w.x>3.5f && w.y>3)) cast(theatre.halls[1],cam);
+    if (w.z>2.5f || player.stair.at>0 || (w.x>3.5f && w.y>3)) cast(theatre.halls[1],cam);
     sg_end_pass();
 }
 
@@ -766,7 +851,7 @@ void draw(const Walk& w,float time,float aspect,sg_view reflection,const Sight* 
     }
     const auto lamp=lampCamera(c);
     bool lobby=w.z<4.6f || !active();
-    bool stair=active() && (w.z>2.5f || player.stair || (w.x>3.5f && w.y>3));
+    bool stair=active() && (w.z>2.5f || player.stair.at>0 || (w.x>3.5f && w.y>3));
     for (bool glass:{false,true}) {
         if (lobby) drawHall(theatre.halls[0],false,glass,c,lamp,false,reflection);
         if (stair) drawHall(theatre.halls[1],true,glass,c,lamp,false,{});
@@ -775,22 +860,20 @@ void draw(const Walk& w,float time,float aspect,sg_view reflection,const Sight* 
 
 void begin(Walk& w,Spawn where) {
     if (!theatre.ready) return;
-    const float hinge=player.frontAngle;
-    player={};
-    theatre.lamp.valid=false;
+    const Doors was=player;
+    end();
     auto& p=player;
     p.playing=true;
     p.lampYaw=w.yaw;p.lampPitch=w.pitch;
     bool high=where==Spawn::landing || where==Spawn::booth;
     p.z=high?7.6f:.16f;
-    p.entered=p.lifted=p.tried=where!=Spawn::approach;
-    p.stair=high || where==Spawn::stairs;
-    p.dark=high;
-    p.booth=where==Spawn::booth;
-    p.frontAngle=p.lifted?1.f:hinge;
-    if(where==Spawn::approach && hinge>.12f)p.tried=p.lifted=true;
-    p.stairAngle=p.stair?1.f:0.f;
-    p.boothAngle=p.booth?1.f:high?.55f:0.f;
+    p.entered=where!=Spawn::approach;
+    if(p.entered){
+        p.freed=p.tried=true;p.dark=high;p.stands=where==Spawn::booth;
+        p.front.at=1;
+        p.stair.at=high || where==Spawn::stairs?1.f:0.f;
+        p.booth.at=p.stands?1.f:high?.55f:0.f;
+    }else static_cast<Doors&>(p)=was;
     if (where!=Spawn::approach) {
         w.clearInput();
         w.roll=0; w.pitch=-.03f;
@@ -803,24 +886,34 @@ void begin(Walk& w,Spawn where) {
         }
     }
     p.x=w.x; p.y=w.y;
-    if(where!=Spawn::approach)w.z=p.z+eyeHeight;
+    p.level=w.z;
+    if(where!=Spawn::approach){w.z=p.level=p.z+eyeHeight;w.fov=wide();}
     film_.tend(!inside()?0:upstairs()?2:1,9);
     findOffer(w);
 }
-void end() { player={}; theatre.lamp.valid=false; }
+void end() {
+    hand={};around_={};given=Event::none;body::door.clip=body::DoorWork::none;
+    player={}; theatre.lamp.valid=false;
+}
 void leave() {
-    float angle=player.frontAngle;
+    const Doors was=player;
     end();
-    player.frontAngle=angle;
+    static_cast<Doors&>(player)=was;
 }
-void settleDoors(float dt) {
-    if(!active()){
-        player.frontAngle=std::max(0.f,player.frontAngle-dt*1.25f);
-        film_.tend(0,dt);
-    }
+Event settleDoors(float dt) {
+    if(active())return Event::none;
+    film_.tend(0,dt);
+    hinges(std::clamp(dt,0.f,.1f),false);
+    return fell();
 }
-float frontOpening() { return player.frontAngle; }
+void shut() { player.front={}; }
+void boothStands(bool on) {
+    if(on && !player.stands)player.booth={1};
+    player.stands=on;
+}
+float frontOpening() { return player.front.at; }
 float zoom() { return player.lens; }
+void picture(float aspect,bool still) { tall=aspect<1; steady=still; }
 bool active() { return player.playing; }
 bool inside() { return active() && player.entered; }
 bool upstairs() { return inside() && (player.z>.6f || (player.y>6.07f && player.x>5.46f)); }
@@ -830,7 +923,10 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
     if (!active()) return Event::none;
     auto& p=player;
     dt=std::clamp(dt,0.f,.1f);
+    if(dark && !p.dark)p.booth={.55f};      // it stands ajar, and what light there is comes out of it
     p.dark=dark; p.picked=picked;
+    if(p.drag){auto& d=hinge(*p.drag);d.speed+=(p.dragged/std::max(dt,.004f)-d.speed)*.35f;}
+    p.dragged=0;
     p.glow=dark && !picked?std::clamp(glow,0.f,1.f):0;
     p.swing=swing; p.power=power;
     p.lamp+=((torch?1.f:0.f)-p.lamp)*(1-std::exp(-22*dt));
@@ -855,15 +951,33 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
     w.fast=length>=.05f && run>.5f;
     float c=std::cos(w.yaw),s=std::sin(w.yaw);
     float vx=(right*c+forward*s)*speed,vy=(forward*c-right*s)*speed;
+    hand.step(dt);
+    // On the way round a door that stands open, as long as they still want to go through.
+    auto& r=around_;
+    const V3 way=length>.05f?space::unit(V3{vx,vy,0}):V3{};
+    const float asked=std::hypot(vx,vy)*dt;
+    r.tired-=dt;
+    if(length<=.05f)r.on=false,r.held=0;
+    const bool rounding=r.on && space::dot(way,r.way.through)>.2f;
+    if(!rounding)r.on=false;
+    const float fromX=p.x,fromY=p.y;
+    float meantX=0,meantY=0;
     int steps=std::max(1,int(std::ceil(dt*120)));
     float h=dt/steps, ease=1-std::exp(-19*h);
     for (int i=0;i<steps;++i) {
-        float open=1-std::exp(-7*h);
-        if(!p.drag || !p.drag->front())p.frontAngle+=((p.lifted?1.f:0.f)-p.frontAngle)*open;
-        if(!p.drag || !p.drag->is("stair"))p.stairAngle+=((p.stair?1.f:0.f)-p.stairAngle)*open;
-        if(!p.drag || !p.drag->is("booth"))p.boothAngle+=((p.booth?1.f:dark?.55f:0.f)-p.boothAngle)*open;
-        w.paceX+=(vx-w.paceX)*ease; w.paceY+=(vy-w.paceY)*ease;
+        hinges(h,true);
+        float toX=vx,toY=vy;
+        if(rounding){
+            auto& way=r.way.points;
+            while(!way.empty() && std::hypot(way[0].x-p.x,way[0].y-p.y)<.09f)way.erase(way.begin());
+            if(!way.empty()){
+                const float x=way[0].x-p.x,y=way[0].y-p.y,n=std::hypot(x,y),v=std::min(std::hypot(vx,vy),n/h);
+                w.paceX=toX=x/n*v;w.paceY=toY=y/n*v;
+            }else r.on=false;
+        }
+        w.paceX+=(toX-w.paceX)*ease; w.paceY+=(toY-w.paceY)*ease;
         float dx=w.paceX*h,dy=w.paceY*h;
+        meantX+=dx;meantY+=dy;
         const float wasX=p.x,wasY=p.y;
         if (!settle(dx,dy) && dx && dy && !settle(dx,0)) settle(0,dy);
         const float gone=std::hypot(p.x-wasX,p.y-wasY);
@@ -871,13 +985,43 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
         p.stride+=gone;
         if(p.stride>.66f){
             p.stride-=.66f;
+            p.foot=!p.foot;
             if(p.bob>.4f)feel(.12f);
         }
-        w.z+=(p.z+eyeHeight-w.z)*ease;
+        p.level+=(p.z+eyeHeight-p.level)*ease;
+        w.fov+=(wide()-w.fov)*(1-std::exp(-5*h));
     }
-    w.x=p.x; w.y=p.y; w.roll*=std::exp(-12*dt);
+    if(length>.05f){
+        const float x=p.x-fromX,y=p.y-fromY;
+        if(rounding){
+            r.held=std::hypot(x,y)<asked*.3f?r.held+dt:0;
+            if(r.held>.25f){r.on=false;r.held=0;r.tired=.2f;}
+        }else{
+            r.held=std::hypot(x-meantX,y-meantY)>std::hypot(meantX,meantY)*.4f?r.held+dt:0; // stopped, or put off to one side
+            if(r.held>.08f && r.tired<=0){
+                r.on=around({p.x,p.y,p.z},way,r.held>.25f,r.way);
+                r.tired=.1f;
+                if(r.on)r.held=0;
+            }
+        }
+    }
+    if(p.gaze.on){
+        const float moved=std::hypot(std::remainder(w.yaw-p.lastYaw,6.2831853f),w.pitch-p.lastPitch);
+        if(moved>.004f)p.gaze.on=false;
+        else{
+            const float k=std::min(1.f,dt*3.2f/std::max(.3f,p.gaze.left))*1.4f;
+            w.yaw+=std::remainder(p.gaze.yaw-w.yaw,6.2831853f)*k;w.pitch+=(p.gaze.pitch-w.pitch)*k;
+            p.gaze.left-=dt;
+            p.gaze.on=p.gaze.left>=-.6f;
+        }
+    }
     p.flash=std::max(0.f,p.flash-dt);
     p.clock+=dt;
+    // The step and the breath, as Game.shot has them, and as it is outside.
+    const float t=(p.stride/.66f+(p.foot?1:0))*space::pi,sway=steady?0:p.bob,side=std::sin(t)*.018f*sway;
+    w.x=p.x+std::cos(w.yaw)*side;w.y=p.y-std::sin(w.yaw)*side;
+    w.z=p.level-std::abs(std::cos(t))*.03f*sway+(steady?0:std::sin(p.clock*1.25f)*.0035f);
+    w.roll+=(std::sin(t)*.0035f*sway-w.roll)*(1-std::exp(-12*dt));
     p.pace=std::min(1.f,std::hypot(w.paceX,w.paceY)/1.75f);
     float follow=std::min(1.f,dt*9);
     p.lampYaw+=std::remainder(w.yaw-p.lampYaw,6.2831853f)*follow;
@@ -903,20 +1047,43 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
     p.lastYaw=w.yaw;p.lastPitch=w.pitch;
     p.lens+=((p.hold>0?p.zoom:p.pinch)-p.lens)*(1-std::exp(-7*dt));
     if(p.hold<=0 && !p.liftedNode)findOffer(w);else p.offer=Event::none;
-    if (!p.entered && p.lifted && p.y>.92f) {
+    if (!p.entered && p.y>.92f) {
         p.entered=true;
         return Event::frontOpen;
     }
     if (p.y<-1.4f || (std::abs(p.x)>3.7f && p.y<.45f)) return Event::exit;
-    return Event::none;
+    return given!=Event::none?std::exchange(given,Event::none):fell();
 }
 
 #include "room_touch.inl"
 
-void house(bool on){player.house=on?1.f:0.f;}
+void laptop(int minute){if(theatre.ready && inside() && !upstairs())laptop_.shows(minute);}
+void house(bool on){player.house=film_.lit=on?1.f:0.f;}
 void calling(bool on){player.phone=on;}
 const float* response(){return film_.now;}
 const float* film(){return films[0];}
+void torch(const float* eye,float* at,float* way,float* back){
+    std::fill_n(at,4,0.f);std::fill_n(way,4,0.f);
+    if(back)std::fill_n(back,4,0.f);
+    if(!inside())return;
+    room_camera_t c{};
+    std::copy_n(eye,3,c.roomEye);
+    float power=0;
+    c=lampCamera(c,&power);
+    std::copy_n(c.roomEye,3,at);std::copy_n(c.roomForward,3,way);
+    at[3]=power;
+    if(back)thrownBack(c,power,back);
+}
+bool phoneAt(float* top){
+    if(!theatre.ready || !upstairs() || player.picked)return false;
+    float lo[3]={1e9f,1e9f,1e9f},hi[3]={-1e9f,-1e9f,-1e9f};
+    for(const auto& p:theatre.halls[1].parts)if(p.node==255)for(int i=0;i<3;i++){
+        lo[i]=std::min(lo[i],p.lo[i]);hi[i]=std::max(hi[i],p.hi[i]);
+    }
+    if(hi[0]<lo[0])return false;
+    top[0]=(lo[0]+hi[0])/2;top[1]=(lo[1]+hi[1])/2;top[2]=hi[2];
+    return true;
+}
 Event focus() { return player.offer; }
 bool reading(){
     return player.dark && !player.picked && player.hold>0 && player.item && !std::strcmp(player.item->key,"upstairs/jamb");
@@ -925,7 +1092,7 @@ bool reading(){
 const char* prompt() {
     switch (focus()) {
         case Event::doorStuck: return "Open front doors";
-        case Event::frontLift: return "Lift and push";
+        case Event::frontLift: return player.freed?"Open front doors":"Lift and push";
         case Event::stairOpen: return "Open stair door";
         case Event::boothOpen: return "Enter projection booth";
         case Event::seats: return "Check stalls";
@@ -938,12 +1105,45 @@ const char* prompt() {
 }
 
 const char* examined(){return player.used?player.used->key:"";}
-Event use() {
+namespace {
+// The door is tried: it gives, or it sticks.
+Event work(Event e,const Door& d) {
+    auto& p=player;
+    if(e==Event::refused)return e;
+    const bool front=e==Event::doorStuck || e==Event::frontLift;
+    if(front && !p.tried){
+        p.tried=true;p.offer=Event::frontLift;feel(.7f);
+        return Event::doorStuck;
+    }
+    if(front)e=Event::frontLift;
+    auto& h=hinge(d);
+    if(!p.drag || !front || !p.freed)feel(p.drag?.9f:.4f);      // by hand it comes free with a jerk
+    if(front)p.freed=true;
+    if(p.drag)return e;                                 // and goes where the finger goes
+    const bool open=e!=Event::doorClose;
+    h.goal=open?1.f:0.f;
+    if(open && h.speed<.4f)h.speed=.5f;
+    return e;
+}
+}
+Event use(const Walk& w) {
     auto& p=player;
     if(p.liftedNode){p.lowering=true;return Event::none;}
     Event e=p.offer;
-    if(e==Event::doorStuck)feel(.7f);
-    else if(e!=Event::none)feel(p.drag?.9f:e==Event::phone?.25f:.4f); // by hand it comes free with a jerk
+    const Door* leaf=std::exchange(p.leaf,nullptr);
+    const bool tapped=leaf;
+    if(e==Event::doorStuck || e==Event::frontLift || e==Event::stairOpen || e==Event::boothOpen){
+        if(!leaf)for(auto& r:theatre.halls)for(auto& d:r.doors)
+            if(e==Event::stairOpen?d.is("stair"):e==Event::boothOpen?d.is("booth"):d.is(w.x<0?"front1.l":"front1.r"))leaf=&d;
+        p.offer=Event::none;p.used=nullptr;
+        if(!leaf)return Event::none;
+        if(tapped && !p.drag && hinge(*leaf).at>=.5f)e=Event::doorClose;    // one that stands open is pulled to
+        if(!p.drag && hand.take(w,*leaf,e,false,false))return Event::none;
+        return work(e,*leaf);
+    }
+    // The story has an answer for the doors that stay shut, and the hand tries them all the same.
+    if(leaf && amount(*leaf)==0)hand.take(w,*leaf,!std::strncmp(leaf->name,"front",5)?Event::refused:Event::none,false,true);
+    if(e!=Event::none)feel(e==Event::phone?.25f:.4f);
     p.used=nullptr;
     if(e==Event::examine || e==Event::fire || e==Event::paper || e==Event::jamb){
         if((p.used=p.item)){
@@ -966,13 +1166,6 @@ Event use() {
             if(!std::strcmp(p.item->key,"upstairs/switchboard") ||
                !std::strcmp(p.item->key,"lobby/booth.button"))p.flash=.75f;
         }
-    }
-    switch (e) {
-        case Event::doorStuck: p.tried=true; p.offer=Event::frontLift; return e;
-        case Event::frontLift: p.lifted=true; break;
-        case Event::stairOpen: p.stair=true; break;
-        case Event::boothOpen: p.booth=true; break;
-        default: break;
     }
     p.offer=Event::none;
     return e;

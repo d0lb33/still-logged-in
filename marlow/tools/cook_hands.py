@@ -19,7 +19,7 @@ CITY = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'build/input/game3d/pa
 HANDS = CITY / 'things/hands_jules'
 # The order of src/hands.inl's enum Clip.
 CLIPS = ['steer', 'phone_up', 'phone_down', 'phone_hold', 'wide_up', 'wide_down', 'wide_hold',
-         'phone_turn', 'phone_unturn', 'cradle_tap', 'window_down']
+         'phone_turn', 'phone_unturn', 'cradle_tap', 'window_down', 'door_push', 'handle_pull']
 
 
 def main():

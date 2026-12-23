@@ -120,7 +120,9 @@ def art():
         photos.paste(im,(1024,(i-1)*512) if i else (0,0))
     record=json.loads(data.read_bytes())
     wave=bytes(round(min(1,max(0,x))*255) for x in record['wave'])
-    dst.write_bytes(struct.pack('<512f',*widths)+atlas.tobytes()+photos.tobytes()+wave)
+    made=cache/'episode.ui'
+    made.write_bytes(struct.pack('<512f',*widths)+atlas.tobytes()+photos.tobytes()+wave)
+    made.replace(dst)   # never into a file that somebody else may hold a second name of
     photos.save(cache/'pictures.png')
     print('Handset atlas and',len(wave),'half-second waveform samples')
 

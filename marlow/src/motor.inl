@@ -50,7 +50,6 @@ Car::Car() {
 }
 
 void Car::put(V3 at,float heading,const Floor* ground) {
-    if(metal && metal->awake){metal->awake=false;folding=false;struck.told=true;fit();} // put somewhere in the middle of a crash
     Quat q=Quat::about(pi-heading,{0,0,1});
     V3 p=at;
     if(ground) {
@@ -63,6 +62,7 @@ void Car::put(V3 at,float heading,const Floor* ground) {
         q=between({0,0,1},n)*q;
         p.z=(fr+fl)/2*b/spec.wheelbase+(rr+rl)/2*a/spec.wheelbase;
     }
+    if(metal && metal->awake){metal->settle();folding=false;struck.told=true;fit();} // else the next step would take it back to where it was hit
     q=q.unit();
     pose=last=safe={p+q.act(spec.middle),q};
     velocity=turning={};
@@ -71,7 +71,7 @@ void Car::put(V3 at,float heading,const Floor* ground) {
         wheels[i]=Wheel{};wheels[i].surface=s;wheels[i].load=spec.mass*g/4;
         lastWheels[i]={};
     }
-    gear=1;backing=false;shiftLeft=0;engine=inside?spec.idle*pi/30:0;
+    gear=1;backing=braking=reversing=false;shiftLeft=0;engine=inside?spec.idle*pi/30:0; // or the eye would start by looking back
     thumb=bearing=aid=pedal=mood=stop=0;hand=inside?0:1;
     speed=ahead=aside=slide=room=0;
     tipped=0;scrape=0;rough=0;load=0;
@@ -274,6 +274,17 @@ void Car::tick(float dt,const Floor& ground) {
 
     // Air, and the steadying hand.
     push-=velocity*(pace*.5f*1.22f*s.drag);
+    // Bushes brush past: they take some of the speed and stop nobody.
+    brushed=0;
+    if(pace>.2f) {
+        const V2 p=pose.at.plan(),f=F.plan()*1.7f;
+        const float k=(ground.leaves(p+f)+ground.leaves(p)+ground.leaves(p-f))/3;
+        if(k>.01f) {
+            const V3 d=velocity/pace;
+            push-=V3(d.x,d.y,0)*(s.mass*k*std::min(1.f,pace*.5f)*(.9f+.13f*pace));
+        }
+        brushed=k;
+    }
     rough+=(clamp(shaking/4,0,1)-rough)*std::min(1.f,dt*6);
     steadyHand(dt,contacts,U,F,twist);
     const float hard=dot(push,U);
@@ -557,12 +568,16 @@ void Car::walls(const Floor& ground) {
         if(c.distance<r && len2(c.away)>.25f)hits.push_back({p,unit(c.away),r-c.distance});
     }
     room=std::max(0.f,free-.02f);
-    if(hits.empty())return;
+    if(hits.empty()){loose={};return;}
     if(metal && smash) {
         float hard=0;
         for(auto& h:hits)hard=std::max(hard,-dot(velocity+cross(turning,V3(spot(h.p),pose.at.z)-pose.at),V3(h.away,0)));
         if(hard>crash::Smash::from){fold(hard);return;}
     }
+    static thread_local std::vector<V2> ways;
+    ways.clear();
+    for(auto& h:hits)ways.push_back(h.away);
+    if(working(ground,ways.data(),ways.size()))return;
 
     // Out of the wall, deepest first.
     V2 moved;
@@ -573,9 +588,12 @@ void Car::walls(const Floor& ground) {
         if(way==V2{})break;
         moved+=way;
     }
-    const float l=len(moved);
-    if(l>.3f)moved*=.3f/l;
+    // A car with metal never meets a wall fast without folding, so whatever is deeper than a tick can bring it was left behind by a crash: it eases out, and up the slope if there is one.
+    const float l=len(moved),most=smash?.012f:.3f;
+    const V2 foot=pose.at.plan();
+    if(l>most)moved*=most/l;
     pose.at+=V3(moved,0);
+    if(l>most)pose.at.z+=clamp(ground.height(pose.at.plan())-ground.height(foot),0,most);
 
     // Then the blow. Metal folds: the harder the hit, the less comes back.
     struct Touch {V3 at,n;float mass,goal,sum=0,rub=0;};
@@ -608,6 +626,43 @@ void Car::walls(const Floor& ground) {
     if(blow>.35f && sinceHit>.09f) {sinceHit=0;if(onImpact)onImpact(blow,hardest.at);}
 }
 
+// A crash can leave something thin between two points of the bent outline (a railing, the corner of a house). They then push against each other for good, and no pedal gets the car away.
+// Whoever tries anyway works it loose: over to the nearest place where it is free, never to the other side of what it hit.
+bool Car::working(const Floor& ground,const V2* away,size_t many) {
+    if(!(metal && metal->version>0 && smash && inside && (controls.throttle>.2f || controls.brake>.2f))) {tried=0;loose={};return false;}
+    if(loose.left>0) {
+        const float k=std::min(loose.left,tickTime*.9f),share=k/std::max(len(loose.by),.05f);
+        const V2 foot=pose.at.plan();
+        pose.at+=V3(loose.by*share,0);
+        pose.at.z+=ground.height(pose.at.plan())-ground.height(foot);
+        pose.q=(Quat::about(loose.turn*share,{0,0,1})*pose.q).unit();
+        velocity*=.95f;turning*=.95f;
+        if(loose.left>k)loose.left-=k;else loose={};
+        return true;
+    }
+    bool pinched=false;
+    for(size_t i=0;i<many && !pinched;i++)for(size_t j=0;j<i && !pinched;j++)pinched=dot(unit(away[i]),unit(away[j]))<-.1f;
+    tried=pinched && len(velocity)<.25f?tried+tickTime:0;
+    if(!(tried>.6f))return false;
+    tried=0;
+    const float r=disc+.01f;
+    const V2 here=pose.at.plan();
+    auto open=[&](V2 p,float least){return ground.clear(p).distance>=least;};
+    for(int n=0;n<30;n++)for(float w:{0.f,.08f,-.08f,.2f,-.2f,.4f,-.4f})for(int i=0;i<16;i++) {
+        const float far=.05f+n*.1f,a=i*pi/8;
+        const V2 by=V2{std::cos(a),std::sin(a)}*far;
+        if(!open(here+by,.5f))continue;
+        bool good=true;
+        for(int m=1;good && m*.25f<=far;m++)good=open(here+by*(m*.25f/far),.3f);
+        const Quat q=Quat::about(w,{0,0,1})*pose.q;
+        for(size_t k=0;good && k<rings.size();k++)good=open(here+by+q.act(V3(rings[k],.48f)-spec.middle).plan(),r);
+        if(!good)continue;
+        loose={by,w,far};
+        return true;
+    }
+    return false;
+}
+
 // Hard enough to bend it: from where it was a tick ago the metal takes over.
 void Car::fold(float hard) {
     if(metal->awake)return;
@@ -616,7 +671,7 @@ void Car::fold(float hard) {
     sinceHit=0;
     if(onImpact)onImpact(hard,pose.at);
     pose=last;
-    metal->wake(pose.at,pose.q,velocity,turning);
+    metal->wake(pose.at,pose.q,velocity,turning,hard);
 }
 // The outline of the bent car, or of the new one.
 void Car::fit() {
@@ -727,9 +782,12 @@ void Rig::step(float dt,const Car& car,const Floor& ground) {
     if(!(dt>0))return;
     const float d=std::min(dt,.1f);
     time+=d;joltAge+=d;looked+=d;
-    // The view comes back by itself, sooner when moving.
-    const float wait=std::abs(car.speed)>2?1.3f:3.5f;
-    if(looked>wait)look*=std::exp(-d*3.2f*std::min(1.f,(looked-wait)*2));
+    // The view comes back by itself, a while after the finger has gone. From behind the car it is needed for driving, so sooner there.
+    if(held)looked=0;
+    const float wait=view==0 && std::abs(car.speed)>2?1.6f:4;
+    if(toward){if(looked>1.2f)look+=(*toward-look)*std::min(1.f,d*(steady?1.2f:2));}
+    else if(looked>wait)look*=std::exp(-d*3.2f*std::min(1.f,looked-wait));
+    if(view!=seen){seen=view;fresh=true;}
     if(view==0)chase(d,car,ground);
     else if(view==1)inside(d,car,{.36f,.18f,1.18f},1);
     else inside(d,car,{0,-.62f,1.16f},.35f);
@@ -741,41 +799,56 @@ V3 Rig::shake(const Car& car) const {
     const float v=std::abs(car.speed),road=car.rough*std::min(v/14,1.f)*.0030f+smooth(22,48,v)*.0012f;
     return V3(noise(41,0),noise(47,2),noise(37,4)*.7f)*(road+jolt*std::exp(-joltAge*7)*.030f);
 }
-// How far the eye can go out along `way` before it is in, or behind, something wide.
+// How far the eye can go out along `way` before it is in, or behind, something wide. A post does not count, and the
+// corner of a house counts little by little, the more of it is in the way: so this never leaps when the eye swings past.
 static float freeArm(V3 from,V3 way,float reach,const Floor& ground) {
-    constexpr float skin=.28f;
-    float t=1,blocked=-1;
+    constexpr float skin=.45f;
+    float t=1,blocked=-1,far=reach;
+    auto end=[&](float b,float c) {
+        // thick, or thin but going on to both sides, as a garden wall does and a post does not
+        const float m=b+c/2;
+        const V2 across=V2{way.y,-way.x}*.8f,q{from.x+way.x*m,from.y+way.y*m};
+        const float wide=std::max(ground.clear(q+across).distance,ground.clear(q-across).distance);
+        far=std::min(far,b+(reach-b)*(1-std::max(smooth(.9f,1.9f,c),1-smooth(.2f,.6f,wide))));
+    };
     while(t<reach+.01f) {
         const float c=ground.clear({from.x+way.x*t,from.y+way.y*t}).distance;
         if(c<skin) {
             if(blocked<0)blocked=t;
-            if(t-blocked>.80f || t+.12f>reach)return std::max(blocked-.10f,.9f);
-            t+=.12f;
-        } else {blocked=-1;t+=std::max(c-skin,.12f);}
+            if(t-blocked>1.9f)break;
+            t+=.10f;
+        } else {
+            if(blocked>=0)end(blocked,t-blocked);
+            blocked=-1;
+            t+=std::max(c-skin,.10f);
+        }
     }
-    return blocked<0?reach:std::max(blocked-.05f,.9f);
+    if(blocked>=0)far=std::min(far,blocked-.05f);
+    return std::max(far,.9f);
 }
 void Rig::chase(float dt,const Car& car,const Floor& ground) {
     const float v=std::abs(car.speed);
     const V3 f=car.forward(),at=car.position();
-    // Reversing on purpose: after a moment the arm swings round to look back, and comes round again when the car goes forward.
+    auto out=[](float a){return V3(-std::sin(a),-std::cos(a),0);};
+    // Reversing on purpose (not rolling out of a handbrake turn): after a moment the arm swings round to look back, and comes round again when the car goes forward.
     backing=!car.reversing || car.speed>.3f?0:car.speed<-1.2f?backing+dt:backing;
     const bool was=turned;
-    turned=backing>.8f;
-    // Behind the car, but leaning toward where it is really going when it slides.
-    float goal=std::atan2(f.x,f.y)+(turned?pi:0);
-    if(car.speed>4)goal+=clamp(car.slide,-.9f,.9f)*.45f*smooth(4,10,car.speed);
-    auto out=[](float a){return V3(-std::sin(a),-std::cos(a),0);};
+    if(backing==0)stay=false;
+    turned=backing>.8f && !stay;
     if(turned!=was && !fresh) {
-        // Swing round on the side with room. Between walls there is none: then cut.
+        // Swing round on the side with room. Between walls there is none: then it stays where it is.
         auto side=[&](float s){
             float least=1e9f;
             for(int i=1;i<8;i++)least=std::min(least,freeArm({at.x,at.y,0},out(arm+s*.4f*i),along,ground));
             return least;
         };
         const float l=side(-1),r=side(1);
-        if(std::max(l,r)<along-.3f)fresh=true;else round=std::abs(l-r)<.5f?0:l>r?-1:1;
+        if(std::max(l,r)<3.2f){if(turned){turned=false;stay=true;}}else round=std::abs(l-r)<.5f?0:l>r?-1:1;
     }
+    // Behind the car, but leaning toward where it is really going when it slides.
+    const float faces=std::atan2(f.x,f.y);
+    float goal=faces+(turned?pi:0);
+    if(car.speed>4)goal+=clamp(car.slide,-.9f,.9f)*.45f*smooth(4,10,car.speed);
     if(fresh) {arm=goal;armSpeed=lift=lead=0;shortened=1;along=reach;sink={at.z,0};}
     // A spring that is never late by more than a glance: stiffer with speed, softer when it has a long way to go.
     float gone=turnOf(goal-arm);
@@ -803,17 +876,74 @@ void Rig::chase(float dt,const Car& car,const Floor& ground) {
     // On a hill the arm lies along the hill.
     back+=(clamp(f.z*(turned?-1:1),-.35f,.35f)-back)*std::min(1.f,dt*3);
 
-    const float way=arm+look.x,up=clamp(-look.y,-.22f,.6f);
-    const V3 ray=out(way),hub{at.x,at.y,sink.x+aim};
+    // Where a wall leaves no room behind the car, the eye goes round to the nearest side that has some: never onto the roof.
+    const float fingers=clamp(turnOf(look.x-looking)/dt,-5,5);
+    looking=look.x;
+    const float here=arm+look.x;
+    const V3 hub{at.x,at.y,sink.x+aim};
+    // From the middle of the car to its skin, that way.
+    auto skin=[&](float a) {
+        const float s=std::abs(std::sin(a-faces)),c=std::abs(std::cos(a-faces));
+        return std::min(car.spec.body.x/2/std::max(s,.01f),car.spec.body.y/2/std::max(c,.01f));
+    };
+    auto open=[&](float a){return freeArm(hub,out(a),along,ground);};
+    // How bad it is to stand there: no room behind the car's skin.
+    auto bad=[&](float a){return std::max(0.f,1-(open(a)-skin(a)-.4f)/1.6f);};
+    if(fresh)swerve=swerveSpeed=aside=0;
+    const float need=bad(here);
+    if(aside!=0 || need>.35f) {
+        // Every 0.2 radians to both sides; what it already does counts for something, and so does what lies on the way there.
+        float best=need*4+(aside==0?0:.5f),pick=0;
+        for(float s:{1.f,-1.f})for(int i=1;i<=14;i++) {
+            const float a=s*float(i)*.2f;
+            const float cost=bad(here+a)*4+std::abs(a)*.5f+std::abs(a-swerve)*.35f-(std::abs(a-aside)<.1f && aside!=0?.8f:0);
+            if(cost<best){best=cost;pick=a;}
+        }
+        if(aside!=0 && need<.05f)pick=0;
+        aside=pick;
+    }
+    if(fresh)swerve=aside;
+    if(aside!=0 || swerve!=0) {
+        const float q=std::abs(aside)>std::abs(swerve)?6.f:2.6f;
+        for(int i=0;i<n;i++){swerveSpeed=clamp(swerveSpeed+((aside-swerve)*q*q-swerveSpeed*2*q)*h,-3.2f,3.2f);swerve+=swerveSpeed*h;}
+        if(aside==0 && std::abs(swerve)<.002f && std::abs(swerveSpeed)<.01f)swerve=swerveSpeed=0;
+    }
+    const float way=turnOf(here+swerve),up=clamp(-look.y,-.22f,.6f);
+    const V3 ray=out(way);
     const float high=(height-.22f*wide+(tall?.25f:0)-aim)/reach+up*.9f-back*.9f;
     // Walls: draw the eye in when something solid stands between, or where it would be. A post passing by does not count.
-    float free=freeArm(hub,ray,along,ground);
-    if(std::abs(armSpeed)>.5f)free=std::min(free,freeArm(hub,out(way+armSpeed*.12f),along,ground));
-    const float want=free/std::max(along,.1f);
-    shortened+=(want-shortened)*std::min(1.f,dt*(want<shortened?45:1.6f));
-    if(fresh)shortened=want;
-    const float d=along*std::min(shortened,1.f),close=1-smooth(1.6f,3.4f,d);
-    V3 p=hub+ray*d+V3(0,0,high*d+close*.75f);
+    // It is drawn in before the corner comes: by feeling where car and eye will be in a moment, and to both sides,
+    // where a wall counts more the nearer it is in angle.
+    const float straight=open(way),turning=armSpeed+swerveSpeed+(fresh?0:fingers);
+    float free=straight;
+    for(float t:{.08f,.16f,.24f})free=std::min(free,freeArm(hub+V3(car.velocity.x,car.velocity.y,0)*t,out(way+turning*t),along,ground));
+    for(int i=0;i<8;i++) {
+        const float a=float(i/2+1)*.09f,spare=a*13;
+        if(spare<along)free=std::min(free,open(way+(i%2?-a:a))+spare);
+    }
+    free=std::max(free,std::min(straight,skin(way)+.6f)); // what may come is no reason to come over the car
+    const float want=std::min(free,along)/std::max(along,.1f);
+    // In quickly and out slowly, and never from one picture to the next.
+    for(int i=0;i<n;i++){const float q=want<shortened?15.f:2.4f;shortSpeed+=((want-shortened)*q*q-shortSpeed*2*q)*h;shortened+=shortSpeed*h;}
+    if(fresh){shortened=want;shortSpeed=0;}
+    const float d=along*std::min(shortened,1.f);
+    // No room at all, whichever way: then it rises beside the car, little by little.
+    const float tight=1-smooth(.05f,.9f,d-skin(way));
+    V3 p=hub+ray*d+V3(0,0,high*d+tight*.6f);
+    // Beside a wall it slides along it, while it is still on its way in.
+    V2 off;
+    for(int i=0;i<3;i++){const auto c=ground.clear(p.plan()+off);if(c.distance<.45f && d>1.2f)off+=c.away*(.45f-c.distance);}
+    if(len(off)>.7f)off={};
+    const V2 shove=off-push;
+    const float far=len(shove);
+    push=fresh || far<.0001f?off:push+shove*std::min(1.f,std::min(dt*24,dt*4.5f/far));
+    p.x+=push.x;p.y+=push.y;
+    // Easing or not, a hand's breadth of air always stays.
+    const auto air=ground.clear(p.plan());
+    if(air.distance<.2f) {
+        const V2 o=air.away*std::min(.12f-air.distance>0?9.f:(.2f-air.distance)*dt*30,.2f-air.distance);
+        p.x+=o.x;p.y+=o.y;push+=o;
+    }
     // Never under the road, nor through the brow of a hill.
     const float floor=ground.height(p.plan())+.45f;
     lift+=(std::max(0.f,floor-p.z)-lift)*std::min(1.f,dt*(floor-p.z>lift?18:3));

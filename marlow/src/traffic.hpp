@@ -96,6 +96,8 @@ struct Auto {
     float halted=-1,asked=0;
     int blocker=-1000000;
     float block=0,gap=100,honk=4,toot=0,shut=0,dodge=0,blow=0;
+    float struck=0,shock=0,pinned=0;     // the hardest blow lately, m/s; seconds of braking because of what happened in front; caught against somebody
+    int angry=0;                         // how often it still leans on the horn
     V2 velocity;
     float spin=0,rest=0;
     int tries=0;
@@ -170,8 +172,9 @@ private:
     const Auto* find(int id) const;
     static V2 blow(Solid& a,Solid& b,const Touch& t);
     void knock(Auto&,V2 v,float spin);
+    void alarm(const Auto&);
     void aim(V3 e,V3 l);
-    bool seen(V2 p) const;
+    bool seen(V2 p,float near=30) const;
     void tick(float dt);
     void gather();
     struct Track {V2 p;float h;};

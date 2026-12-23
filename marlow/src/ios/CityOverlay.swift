@@ -96,6 +96,88 @@ final class ObjectDots: UIView {
     }
 }
 
+// The window and the phone's own key are drawn in Metal. VoiceOver finds them here,
+// under the names they have in SliceViews; a finger goes through to the picture.
+final class DrawnKeys: UIView {
+    private final class Key: UIView {
+        var job: Int32 = 0
+        override func accessibilityActivate() -> Bool { MarlowPressKey(job); return true }
+    }
+    // The phone in the hand: the words on it and beside it, and its buttons in
+    // plain letters, as Ordinary has them in HandsetPages.swift.
+    private final class Line: UIView {
+        var job: Int32 = -1
+        var acts = false
+        override func accessibilityActivate() -> Bool {
+            guard acts, let name = accessibilityLabel else { return false }
+            name.withCString { MarlowPressSpoken(job, $0) }
+            return true
+        }
+        override func accessibilityElementDidBecomeFocused() { super.accessibilityElementDidBecomeFocused(); if !acts { MarlowListenSpoken(job) } }
+    }
+    private var buffer = [MarlowDot](repeating: MarlowDot(), count: 4)
+    private var heard = [MarlowSpoken](repeating: MarlowSpoken(), count: 64)
+    private var keys: [Key] = []
+    private var lines: [Line] = []
+    private var offered: [String] = []
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        for _ in buffer {
+            let key = Key(frame: CGRect(x: 0, y: 0, width: 56, height: 56))
+            key.isAccessibilityElement = true
+            key.accessibilityTraits = .button
+            key.isHidden = true
+            addSubview(key)
+            keys.append(key)
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func refresh() {
+        let listening = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning || always
+        if listening != told { told = listening; MarlowVoiceOver(listening ? 1 : 0) }
+        guard listening else { if !lines.isEmpty { speak() }; return }
+        let n = buffer.withUnsafeMutableBufferPointer { Int(MarlowKeys($0.baseAddress, Int32($0.count))) }
+        for (i, key) in keys.enumerated() {
+            key.isHidden = i >= n
+            guard i < n else { continue }
+            let name = buffer[i].label.map { String(cString: $0) } ?? ""
+            if key.accessibilityLabel != name { key.accessibilityLabel = name }
+            key.job = buffer[i].nearby
+            key.center = CGPoint(x: CGFloat(buffer[i].x) * bounds.width, y: CGFloat(buffer[i].y) * bounds.height)
+        }
+        speak()
+    }
+    // What stays keeps its view, so that the reader stays on it while others come and go.
+    private func speak() {
+        let n = heard.withUnsafeMutableBufferPointer { Int(MarlowSpokenList($0.baseAddress, Int32($0.count))) }
+        var free = lines, now: [Line] = [], names: [String] = []
+        for q in heard[..<n] {
+            let name = q.label.map { String(cString: $0) } ?? "", acts = q.button != 0
+            let at = free.firstIndex { $0.accessibilityLabel == name && $0.acts == acts }
+            let line = at.map { free.remove(at: $0) } ?? Line(frame: .zero)
+            if at == nil {
+                line.isAccessibilityElement = true
+                line.accessibilityLabel = name
+                line.acts = acts
+                addSubview(line)
+            }
+            let traits: UIAccessibilityTraits = !acts ? .staticText : q.enabled != 0 ? .button : [.button, .notEnabled]
+            if line.accessibilityTraits != traits { line.accessibilityTraits = traits }
+            line.job = q.key
+            line.frame = CGRect(x: CGFloat(q.x) * bounds.width, y: CGFloat(q.y) * bounds.height, width: CGFloat(q.width) * bounds.width, height: CGFloat(q.height) * bounds.height)
+            now.append(line)
+            if acts { names.append(name) }
+        }
+        for line in free { line.removeFromSuperview() }
+        lines = now
+        if names != offered { offered = names; UIAccessibility.post(notification: .layoutChanged, argument: nil) } // another page
+    }
+    private var told = false
+    var always = false      // for the test, where nobody is listening
+}
+
 // Match CityHud typography and timing. Only the map itself remains in Metal.
 final class StreetLabels: UIView {
     private let road = UILabel(), sign = UIImageView(), speed = UILabel(), unit = UILabel(), hint = UILabel(), plate = UIView()
@@ -129,16 +211,25 @@ final class StreetLabels: UIView {
         road.alpha = 0; hint.alpha = 0; sign.alpha = 0
     }
     required init?(coder: NSCoder) { fatalError() }
+    /// The large phone lies over these words: they make room, and come back.
+    private var hushed = false
     func tick(_ dt: Float) {
         sinceRoad += dt
-        let target: CGFloat = sinceRoad < 3.6 && !wasRoad.isEmpty ? 1 : 0
+        let target: CGFloat = sinceRoad < 3.6 && !wasRoad.isEmpty && !hushed ? 1 : 0
         let a = road.alpha + (target - road.alpha) * CGFloat(1 - exp(-dt * (target > road.alpha ? 9 : 3)))
         road.alpha = abs(target-a) < 0.004 ? target : a
+        let shown = hushed ? 0 : self.shown
         let b = hint.alpha + (shown - hint.alpha) * CGFloat(1 - exp(-dt * (shown > hint.alpha ? 9 : 3)))
         hint.alpha = abs(shown-b) < 0.004 ? shown : b
+        let back: CGFloat = hushed ? 0 : 1
+        for v in [speed, unit, plate] {
+            let c = v.alpha + (back - v.alpha) * CGFloat(1 - exp(-dt * (back > v.alpha ? 9 : 3)))
+            v.alpha = abs(back-c) < 0.004 ? back : c
+        }
         sign.alpha = hint.alpha
     }
     func update(_ state: MarlowState) {
+        hushed = state.hushed != 0
         var chars = state.street
         let name = withUnsafeBytes(of: &chars) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
         if name != wasRoad {
@@ -170,15 +261,14 @@ final class StreetLabels: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let wide = bounds.width > bounds.height
-        let unitScale = min(bounds.width,bounds.height)/416
-        let x = (wide ? 168 : 128) * unitScale + 14
-        let y = max(safeAreaInsets.top + 4, (wide ? 16 : 67)*unitScale)
-        let width = max(1, min(320, bounds.width - safeAreaInsets.right - 82 - x))
+        // Beside the map, which the engine draws at the same place (hud::size).
+        let s = safeAreaInsets, x = max(s.left, 16) + (wide ? 2 : 0) + 112 + 14, y = wide ? max(s.top, 14) + 2 : max(s.top + 4, 16) + 6
+        let width = max(1, min(320, bounds.width - max(s.right, 16) - 62 - x))
         road.frame = CGRect(x: x, y: y, width: width, height: road.font.lineHeight)
         sign.frame = CGRect(x: x, y: road.frame.maxY + 2, width: 17, height: hint.font.lineHeight + 4)
         hint.frame = CGRect(x: x + 23, y: road.frame.maxY + 2, width: max(1, width - 23), height: hint.font.lineHeight + 4)
         speed.sizeToFit(); unit.sizeToFit()
-        speed.frame.origin = CGPoint(x: x, y: max(y+(wide ? 109 : 107)*unitScale-speed.bounds.height, hint.frame.maxY + 2))
+        speed.frame.origin = CGPoint(x: x, y: max(y + (wide ? 110 : 104) - speed.bounds.height, hint.frame.maxY + 2))
         unit.frame.origin = CGPoint(x: speed.frame.maxX + 4, y: speed.frame.maxY-unit.bounds.height-3)
         plate.frame = speed.frame.union(unit.frame).insetBy(dx: -8, dy: -2)
     }

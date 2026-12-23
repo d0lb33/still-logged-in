@@ -10,7 +10,7 @@ namespace samtex {
 // Load the exact 4x4 ASTC blocks authored for Metal. The portable RGBA
 // reconstruction is only needed on devices that cannot sample that format.
 inline bool load(const char* stem,sg_image& image,sg_view& view,const char* actor="sam"){
-#if defined(__EMSCRIPTEN__) || defined(SOKOL_D3D11)
+#if defined(SOKOL_D3D11)
     (void)stem;(void)image;(void)view;
     return false;
 #else

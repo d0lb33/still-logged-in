@@ -1,10 +1,12 @@
 #pragma once
 #include "roads.hpp"
+#include "edges.hpp"
 #include "MarlowBridge.h"
 namespace hud {
 void load(sg_pixel_format outputFormat,bool mobile,bool native);
 void release();
-void size(int w,int h);
+// dots: pixels in a point, 0 when nobody knows. safe: what the host says its edges take.
+void size(int w,int h,float dots=0,const Edges* safe=nullptr);
 void resetMap();
 void scroll(float delta,float x,float y);
 void mapContact(uintptr_t id,int phase,float nx,float ny);

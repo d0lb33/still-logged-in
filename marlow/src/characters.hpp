@@ -11,15 +11,22 @@ namespace characters {
 enum class Sam { absent, street, passenger };
 // Where the phone is. Jules's hands show when they hold it, or on the wheel.
 enum class Phone { away, hand, corner, cradle };
-// Draws what is on one of the two screens before the picture begins. far: as
-// large type to be read from the seat. mean: the colour it throws on a hand.
-using Page=sg_view (*)(bool maya,bool far,float scale,float* mean);
+// Draws what is on one of the two screens before the picture begins: as it is
+// before the eyes, as large type to be read from the seat, or as it lies on a desk.
+// mean: the colour it throws on a hand.
+enum PageOf { nearPage, farPage, deskPage };
+using Page=sg_view (*)(bool maya,int how,float scale,float* mean);
 struct Pose {
     Sam sam=Sam::absent;
     Phone phone=Phone::away;
     std::string line;       // Line ID as recorded in Slice/lips.json
     float lineSeconds=0, lamp=0;
     float lineCut=-1;       // where the line was broken off, if it was
+    float lineFrom=0;       // where it was taken up again
+    // What he heard on the recording: how much of it is in his face, whether it
+    // still plays, how long ago it last did, whether he speaks, and the time.
+    float grief=0,since=0,clock=0;
+    bool hears=false,saying=false;
     bool listening=false;   // Jules is talking
     bool calling=false;     // the phone in the clamp is on a call
     bool maya=false,wide=false; // whose phone; turned on its side in both hands
@@ -28,12 +35,16 @@ struct Pose {
     float box[2]={852,393},edge[4]{}; // the picture in points; top, right, bottom, left
     bool touching=false;
     float touch[2]{};       // on the glass, 0...1 from the upper left
+    bool wheel=false,rolling=false; // Jules drives, and has to look at the road
+    bool desk=false;        // Maya's phone lies in the booth, where it was left
+    float dots=3;           // of the picture, to one of its points
+    handset::Seat seat{};   // where the phone belongs, as storyui::seat found it
     Page page=nullptr;
 };
 // Where the phone came to be seen, for fingers and for the words beside it.
 struct Held {
     float quad[4][2]{};     // the glass in the picture, 0...1 from the upper left, clockwise
-    bool seen=false,up=false,parked=false;
+    bool seen=false,up=false,parked=false,hers=false; // hers: Maya's, in the hand or on its way there or back
     float focus=0;          // how much everything behind it is out of focus
 };
 const Held& held();

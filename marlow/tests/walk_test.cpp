@@ -22,21 +22,21 @@ int main(int argc, char** argv) {
     check(!w.load(nullptr, data.size()), "missing nav guard");
     check(!w.load(data.data(), data.size() - 1), "truncated nav guard");
     check(w.load(data.data(), data.size()), "street load");
-    check(w.x == -6.4f && w.y == -18.6f && w.z == 1.62f && w.yaw > 0 && w.pitch > 0,
+    check(w.x == -6.4f && w.y == -18.6f && w.z == 1.60f && w.yaw > 0 && w.pitch > 0,
           "arrival view");
 
     auto run = [&](int frames, float right, float forward, bool sprint = false) {
         for (int i = 0; i < frames; ++i) w.tick(1.0f / 60, right, forward, sprint);
     };
     run(420, 0, 1, true);
-    check(w.y > 0.3f && w.y <= 0.345f && std::abs(w.z - 1.78f) < 0.001f,
+    check(w.y > 0.3f && w.y <= 0.345f && std::abs(w.z - 1.76f) < 0.001f,
           "marquee approach, kerb and closed lobby");
     w.clearInput();
     w.yaw = 0;
     run(30, -1, 1);
     check(w.x < 1 && w.y <= 0.345f, "sliding along front doors");
     run(600, 0, -1, true);
-    check(w.y < -23.45f && w.y >= -23.5f && std::abs(w.z - 1.62f) < 0.001f,
+    check(w.y < -23.45f && w.y >= -23.5f && std::abs(w.z - 1.60f) < 0.001f,
           "stepping down and reaching far road edge");
 
     w.reset();

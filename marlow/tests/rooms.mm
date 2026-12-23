@@ -13,12 +13,14 @@
 #include "sokol_gfx.h"
 #undef SOKOL_GFX_IMPL
 #include "rooms.hpp"
+#include "body.hpp"
 #include "MarlowBridge.h"
 #include <cstring>
 #include "assets.hpp"
 #include "drive.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -141,7 +143,7 @@ static void act(Event e) {
         std::fprintf(stderr,"Wanted %d at %.3f %.3f got '%s'\n",int(e),eye.x,eye.y,rooms::prompt());
         std::abort();
     }
-    assert(rooms::use()==e);
+    assert(rooms::use(eye)==e);
 }
 static void route() {
     eye.x=0; eye.y=-.88f; eye.yaw=0; eye.pitch=0;
@@ -245,6 +247,167 @@ static void investigate() {
     rooms::end();
 }
 
+// Jules's hand on the doors, as if the arms were in memory: what the hand does and
+// when, and that every door still does what it does without one.
+struct Hand { int clips=0; float last=-1,most=0; bool seen=false; };
+static Hand handled(float seconds,float forward=0) {
+    Hand h;
+    Controls c{}; c.forward=forward;
+    for (int i=0;i<int(seconds*60);i++) {
+        auto e=rooms::tick(eye,1.f/60,c,!dark,dark,picked,1,0,dark?.7f:.5f);
+        if (e==Event::frontOpen) crossed=true;
+        const auto& d=body::door;
+        if (d.clip==body::DoorWork::none) { if (h.seen) break; continue; }
+        h.seen=true; h.clips|=1<<int(d.clip);
+        assert(d.frame>=h.last); h.last=d.frame;             // the clip never runs backwards
+        const auto p=d.at.at;
+        if (d.frame<=80) h.most=std::max(h.most,std::hypot(p.x-eye.x,p.y-eye.y));  // after that it lets go
+        assert(std::isfinite(p.x+p.y+p.z) && h.most<1.05f);
+    }
+    return h;
+}
+static void doors() {
+    using W=body::DoorWork;
+    dark=picked=crossed=outside=false;
+    body::handFree=true;
+    eye.x=0; eye.y=-.88f; eye.yaw=0; eye.pitch=0;
+    rooms::begin(eye,Spawn::approach);
+    for (int i=0;i<90;i++) step(1);
+    // Stuck: the hand is asked first, and the door answers once it is there.
+    assert(rooms::focus()==Event::doorStuck && rooms::use(eye)==Event::none);
+    int answers=0;
+    Hand h;
+    for (int i=0;i<150;i++) {
+        const auto e=rooms::tick(eye,1.f/60,{},true,false,false,1,0,.5f);
+        if (e==Event::doorStuck) { answers++; assert(body::door.clip!=W::none); }
+        if (body::door.clip!=W::none) { h.seen=true; h.clips|=1<<int(body::door.clip); h.last=body::door.frame; }
+    }
+    assert(answers==1 && h.seen && body::door.clip==W::none && rooms::frontOpening()<.02f);
+    assert(h.clips==1<<int(W::push));
+    std::printf("stuck: pushed, last frame %.0f\n",h.last);
+    // Lifted: it goes.
+    assert(rooms::focus()==Event::frontLift && rooms::use(eye)==Event::none);
+    h=handled(2.5f);
+    assert(h.seen && h.last>=130); for (int i=0;i<60;i++) step(0);
+    assert(rooms::frontOpening()>.95f);
+    std::printf("lifted: last frame %.0f, reached %.2f m\n",h.last,h.most);
+    // Nobody is caught by the open doors, in or out, a little to the side of them or
+    // looking a little past them.
+    int walks=0,steps=0;
+    double spent=0,slowest=0;
+    for (int out=0;out<2;out++) for (int i=-6;i<=6;i++) for (int turn=-2;turn<=2;turn++) {
+        eye.x=0; eye.y=-.88f; eye.yaw=0; eye.pitch=0;
+        rooms::begin(eye,Spawn::entrance);
+        outside=false;
+        if (!out) { rooms::leave(); eye.x=i*.1f; eye.y=-1.05f; eye.yaw=turn*.12f; eye.pitch=0; rooms::begin(eye,Spawn::approach); }
+        else {
+            walk(0,1.7f); walk(i*.1f,1.7f);
+            eye.yaw=3.1415927f+turn*.12f;
+        }
+        int n=0;
+        const auto from=std::chrono::steady_clock::now();
+        const auto there=[&]{ return out?outside:eye.y>.75f; };
+        while (!there() && n++<480) {
+            const auto a=std::chrono::steady_clock::now();
+            step(1);
+            const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-a).count();
+            slowest=std::max(slowest,ms);
+        }
+        spent+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-from).count(); steps+=n;
+        if (!there()) { std::fprintf(stderr,"Caught going %s from %.1f turned %.2f at %.2f %.2f\n",out?"out":"in",i*.1f,turn*.12f,eye.x,eye.y); std::abort(); }
+        walks++;
+    }
+    std::printf("%d walks through the open doors, nobody caught; %.3f ms a picture, %.2f at worst\n",walks,spent/steps,slowest);
+    // The knob of the stair door, and one that is locked.
+    body::handFree=true;
+    eye.yaw=0; rooms::begin(eye,Spawn::entrance);
+    walk(0,3.45f); walk(6.6f,3.45f); walk(6.6f,4.8f); look(0);
+    assert(rooms::focus()==Event::stairOpen && rooms::use(eye)==Event::none);
+    answers=0; h={};
+    for (int i=0;i<150;i++) {
+        const auto e=rooms::tick(eye,1.f/60,{},true,false,false,1,0,.5f);
+        answers+=e==Event::stairOpen;
+        if (body::door.clip!=W::none) { h.seen=true; h.clips|=1<<int(body::door.clip); h.last=std::max(h.last,body::door.frame); }
+    }
+    assert(answers==1 && h.clips==1<<int(W::pull) && h.last>=148);
+    std::printf("stair door: pulled, last frame %.0f\n",h.last);
+    // Tapped again it is pulled to, and falls shut; and once more it opens.
+    for (int i=0;i<120;i++) step(0);
+    const auto touch=[](float x,float y,float z) {      // a finger on a place in the world
+        const float u=x-eye.x,v=y-eye.y,w=z-eye.z,across=u*std::cos(eye.yaw)-v*std::sin(eye.yaw),far=u*std::sin(eye.yaw)+v*std::cos(eye.yaw);
+        const float ahead=far*std::cos(eye.pitch)+w*std::sin(eye.pitch),up=w*std::cos(eye.pitch)-far*std::sin(eye.pitch);
+        const float k=std::tan(eye.fov*.00872665f);
+        return 1<<int(rooms::tap(eye,16.f/9,.5f+.5f*across/ahead/(k*16/9),.5f-.5f*up/ahead/k));
+    };
+    const auto told=[](float seconds) { int n=0; for (int i=0;i<int(seconds*60);i++) n|=1<<int(rooms::tick(eye,1.f/60,{},true,false,false,1,0,.5f)); return n; };
+    const auto bit=[](Event e){ return 1<<int(e); };
+    walk(6.1f,5.3f); look(1.3f,-.1f);
+    int said=touch(6.97f,5.6f,1.6f)|told(3);           // the open leaf, which stands into the lobby
+    assert((said&bit(Event::doorClose)) && (said&bit(Event::stairShut)) && !(said&bit(Event::stairOpen)));
+    look(.6f); photograph("shut-again");
+    said=touch(6.6f,6.07f,1.6f); said|=told(3);
+    assert((said&bit(Event::stairOpen)) && !(said&bit(Event::stairShut)));
+    walk(6.6f,5.3f); walk(6.6f,6.7f);
+    // The front doors: both leaves, and out in the street they stay as they were left.
+    rooms::begin(eye,Spawn::entrance);
+    walk(0,3.f); walk(0,1.9f); look(-2.05f,-.1f);
+    assert(rooms::frontOpening()==1);
+    said=touch(-1.05f,1.35f,1.6f); said|=told(3);
+    assert((said&bit(Event::frontShut)) && rooms::frontOpening()==0);
+    look(-2.8f,-.1f); said=touch(-.4f,.75f,1.6f); said|=told(3);
+    assert((said&bit(Event::frontLift)) && rooms::frontOpening()==1);
+    walk(0,1.f); outside=false; for (int i=0;i<240 && !outside;i++) { eye.yaw=3.1415927f; step(1); }
+    assert(outside);
+    rooms::leave(); for (int i=0;i<300;i++) assert(rooms::settleDoors(1.f/60)==Event::none);
+    assert(rooms::frontOpening()==1);
+    rooms::shut(); assert(rooms::frontOpening()==0);
+    rooms::end();
+    std::puts("tapped shut and open again");
+    // The hand has something else to do half way: the door opens all the same.
+    rooms::begin(eye,Spawn::entrance);
+    walk(0,3.45f); walk(6.6f,3.45f); walk(6.6f,4.8f); look(0);
+    assert(rooms::use(eye)==Event::none);
+    for (int i=0;i<4;i++) step(0);
+    body::handFree=false;
+    answers=0;
+    for (int i=0;i<90;i++) answers+=rooms::tick(eye,1.f/60,{},true,false,false,1,0,.5f)==Event::stairOpen;
+    assert(answers==1 && body::door.clip==W::none);
+    // And one pulled open with a finger: the hand stays until it is lifted.
+    body::handFree=true;
+    rooms::begin(eye,Spawn::entrance);
+    walk(0,3.45f); walk(6.6f,3.45f); walk(6.6f,5.3f); look(0,-.2f);
+    bool taken=false; float at=0;
+    for (float y=.2f;y<.95f && !taken;y+=.05f) for (float x=.1f;x<.95f && !taken;x+=.05f) if ((taken=rooms::grab(eye,16.f/9,x,y))) at=x;
+    assert(taken);
+    for (int i=0;i<60;i++) { rooms::pull(eye,16.f/9,(at<.5f?1:-1)*(i<4?.004f:0),0); step(0);}
+    assert(body::door.clip==W::pull && body::door.frame==80);
+    rooms::letGo();
+    h=handled(1.5f);
+    assert(body::door.clip==W::none);
+    std::puts("pulled with a finger, and let go");
+    // Put away in the middle of it: nothing is left hanging in the air.
+    rooms::begin(eye,Spawn::entrance);
+    walk(0,3.45f); walk(6.6f,3.45f); walk(6.6f,4.8f); look(0);
+    rooms::use(eye); for (int i=0;i<20;i++) step(0);
+    rooms::end();
+    assert(body::door.clip==W::none);
+    body::handFree=false;
+}
+
+// The laptop on the sound desk tells the story's hour: another minute, another picture.
+static void hour() {
+    dark=picked=false;
+    rooms::begin(eye,Spawn::entrance);
+    eye.x=4.5f; eye.y=6.6f; eye.yaw=1.5708f; eye.pitch=-.42f; eye.z=1.28f;
+    rooms::laptop(23*60+7); auto a=photograph("laptop-2307");
+    rooms::laptop(23*60+7); assert(photograph("laptop-again")==a);
+    const auto from=std::chrono::steady_clock::now();
+    rooms::laptop(23*60+52);
+    std::printf("a new minute takes %.2f ms\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-from).count());
+    assert(photograph("laptop-2352")!=a);
+    rooms::end();
+}
+
 int main() {
     @autoreleasepool {
         setvbuf(stdout,nullptr,_IONBF,0);
@@ -260,6 +423,8 @@ int main() {
         if (!rooms::load(SG_PIXELFORMAT_RGBA16F,1,true)) return 3;
         route();
         investigate();
+        doors();
+        hour();
         rooms::release();
         sg_shutdown();
         std::puts("Theatre route passed.");

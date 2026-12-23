@@ -16,11 +16,20 @@ python3 -m http.server 8058 --bind 127.0.0.1 --directory build/web
 
 Open [the local player](http://127.0.0.1:8058/). Use a browser with WebGL 2, floating-point color attachments, WebAssembly exception handling and gzip DecompressionStream. On desktop, click in the city for mouse look or use the arrow keys. The Controls dialog covers keyboard and touch input. Selecting **Play** starts the game and opens the story menu. Choose **Begin** for Voicemail or **Explore the city** for free roam.
 
-To host the game, deploy only the files inside `build/web/`. Keep both manifests under `assets/`. Serve `.wasm` as `application/wasm`. The player decodes the gzip payload of each `.pak` itself, so serve those bytes as ordinary binary files without a gzip Content-Encoding header. Pack filenames are content hashes and can be cached long term. Revalidate the player scripts, Wasm and manifests after updates. The client uses no virtual filesystem or shared memory.
+To host the game, deploy only the files inside `build/web/`. Keep the four manifests under `assets/`. Serve `.wasm` as `application/wasm`. The player decodes the gzip payload of each `.pak` itself, so serve those bytes as ordinary binary files without a gzip Content-Encoding header. Pack filenames are content hashes and can be cached long term. Revalidate the player scripts, Wasm and manifests after updates. The client uses no virtual filesystem or shared memory.
 
-A coarse pointer selects the mobile pack. It omits unused high-detail exterior levels and retains the complete character maps. The player fetches the base pack and four starting blocks before enabling the start button. As you drive, the renderer requests up to two additional blocks at once, keeps distant meshes visible and uploads new detail on the render thread. A failed transfer retries once. A failed block stays at distant detail and can retry after 15 seconds.
+`tools/pack_web.py` writes four manifests over shared packs. Computers read `manifest.json` (Highest) or `mobile.json` (Standard and Light), with plain pictures. Touchscreens with ASTC read `phone-full.json` or `phone.json`: `tools/squeeze_web.py` turns the pictures into 4x4 ASTC blocks, which take a quarter of the graphics memory. On computers whose browser samples HDR ASTC, the interiors use the original Metal light maps. iPhone Safari does not offer it.
 
-With Node 22+ and Chrome installed, test both pack profiles, interrupted transfers, block revisits and the generated WebGL shaders. Set `CHROME` to override the browser path.
+A phone closes a tab that needs too much memory, without an error. So the page never unpacks everything:
+
+- All packs of the launch are downloaded into the Cache API before **Play**. Without a cache, in a private window for example, they stay in memory compressed.
+- `opening()` in `src/main.cpp` starts the game in six steps. Each step unpacks only its own files, and a file is dropped once the game has read it.
+- `prepareBlock(name)` unpacks what is needed later: people close up, their clothes, broken cars, long sounds and streets. The game goes on without it until it is there. A failed transfer retries once, then again after 15 seconds.
+- Voices and the recording are read a megabyte at a time around whatever plays (`src/narration.cpp`).
+
+If a page dies while the game is opening, the next visit starts one detail step lower. On localhost and `*.ts.net` the page also requests `trace/...` paths, so the server log shows how far a device came. These requests return 404 by design.
+
+With Node 22+ and Chrome installed, test all four pack profiles, interrupted transfers, revisits and the generated WebGL shaders. Set `CHROME` to override the browser path.
 
 ```sh
 node tests/web-assets.mjs

@@ -42,11 +42,20 @@ public:
     float scraped=0;                                // m/s of metal dragged along something
     float peak=0;                                   // hardest slowing down of this crash, m/s2
     int torn=0;
+    // How stubborn the metal is this time. A knock at town speed leaves dents, not a folded nose; from about 26 mph on it is 1 and everything goes as it goes.
+    float tough=1;
+    static float toughness(float v) {
+        const float t=clamp((v-8.9f)/2.7f,0,1);
+        return t>=1?1:1+2.2f*(1-t*t*(3-2*t));
+    }
 
     explicit Crush(const Bones&);
     void mend();                                    // as it left the factory
-    void wake(V3 at,Quat q,V3 velocity,V3 turning); // at: the centre of mass, in the world
-    void wake() {if(!awake)wake(place,pose,velocity,turning);}
+    // at: the centre of mass, in the world. hard: how fast it runs into something, m/s.
+    void wake(V3 at,Quat q,V3 velocity,V3 turning,float hard=99);
+    void wake(float hard=99) {if(!awake)wake(place,pose,velocity,turning,hard);else loosen(hard);}
+    void loosen(float v) {tough=std::min(tough,toughness(v));}
+    void settle() {awake=false;velocity=turning={};} // enough: it keeps the shape it has now. For a car that is put somewhere else in the middle of it.
     void stand(V3 at,Quat q,V3 u,V3 w) {if(!awake){pose=q;place=at;velocity=u;turning=w;}}
     void push(V3 du,V3 dw);                         // what wheels, wind and weight did in this tick
     void read(float dt);

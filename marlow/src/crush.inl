@@ -306,8 +306,8 @@ void Crush::mend() {
 
 // MARK: from a stiff car to a soft one, and back
 
-void Crush::wake(V3 p,Quat q,V3 u,V3 w) {
-    awake=true;calm=age=up=peak=struck=0;struckAt={};
+void Crush::wake(V3 p,Quat q,V3 u,V3 w,float hard) {
+    tough=toughness(hard);awake=true;calm=age=up=peak=struck=0;struckAt={};
     home={std::round(p.x),std::round(p.y),std::round(p.z)};
     const V3 c=p-home,m=bones.shape.middle;
     for(int i=0;i<n;i++) {
@@ -456,7 +456,7 @@ void Crush::strain(float h) {
         d=d/l;
         const V3 u(V[b].x-V[a].x,V[b].y-V[a].y,V[b].z-V[a].z);
         float now=bar.now,e=k*(l-now);
-        const float length=bar.length,press=bar.press,pull=bar.pull;
+        const float length=bar.length,press=bar.press*tough,pull=bar.pull*tough;
         if(e<-press) {
             // Folded short. It gives most at first, and gets hard when there is little left to fold.
             const float s=std::max(0.f,1-now/length),firm=press*(s<.5f?1+.35f*s:1.175f+16*(s-.5f)*(s-.5f)/std::max(.06f,1-s));

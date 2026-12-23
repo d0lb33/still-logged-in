@@ -5,6 +5,7 @@ import tempfile
 
 KTX1 = bytes.fromhex('ab4b5458203131bb0d0a1a0a')
 LINEAR, SRGB, HDR = 0x93B4, 0x93D4, 0x10000
+FINE, PLAIN = 0x93D2, 0x8C43
 
 
 def _texture(source, light=False):
@@ -40,6 +41,16 @@ def _texture(source, light=False):
     return payload
 
 
+def _fine(source):
+    """A few small cloths come in 5x5 blocks, which the renderer has no format for: they go unpacked."""
+    return struct.unpack_from('<I', source.read_bytes()[:64], 28)[0] == FINE
+
+
+def _unpacked(file):
+    data = file.read_bytes()
+    return data[:12] + struct.pack('<I', PLAIN) + data[12:]
+
+
 def generate(jobs, pack, out):
     """Publish a validated set of native maps. Probes keep the portable data."""
     dest = Path(out) / 'metal'
@@ -47,14 +58,15 @@ def generate(jobs, pack, out):
     flags = []
     with tempfile.TemporaryDirectory(dir=dest, prefix='.rooms-') as folder:
         staged = Path(folder)
-        for source, (index, _, _, mode) in jobs.items():
+        for source, (index, file, _, mode) in jobs.items():
             if index != len(flags) + 1 or mode not in ('light', 'material', 'radiance'):
                 raise ValueError(f'Invalid room map {index} ({mode}) for {source}')
             if not source.is_file():
                 raise FileNotFoundError(source)
             flags.append(int(mode != 'radiance'))
             if flags[-1]:
-                (staged / f'room{index}.astc').write_bytes(_texture(source, mode == 'light'))
+                (staged / f'room{index}.astc').write_bytes(
+                    _unpacked(file) if _fine(source) else _texture(source, mode == 'light'))
         for name in ('lobby', 'upstairs'):
             source = Path(pack) / 'rooms' / name / 'vary.ktx'
             (staged / f'{name}.astc').write_bytes(_texture(source))

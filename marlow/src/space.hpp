@@ -116,5 +116,9 @@ struct Floor {
     virtual int surface(V2) const=0;
     virtual Clear clear(V2) const=0;
     virtual float reach() const {return 5;}      // clear() knows of nothing further off
+    // The same for metal that is being pressed into it: inside something the distance goes on below 0, and the way out is still the nearest one.
+    virtual Clear wall(V2 p) const {return clear(p);}
+    // How thick the bushes are here, 0 to 1: one goes through them, and they hold one back a little.
+    virtual float leaves(V2) const {return 0;}
 };
 }

@@ -5,6 +5,7 @@
 #include "dark.hpp"
 #include "rays.hpp"
 #include "assets.hpp"
+#include "pixels.hpp"
 #include "vehicles.glsl.h"
 
 #include <algorithm>
@@ -61,11 +62,11 @@ Frame axles(const Car& c) {return placed(c,c.pitch-c.dive,c.roll-c.tip);}
 struct Model {
     char name[16];
     std::uint32_t start, glass, end;
-    Pivot joints[20];
+    Pivot joints[21];
 };
 struct Point {float x,y,z,w;};
 struct Box {Vec low,high;};
-static_assert(sizeof(Model)==508 && sizeof(Point)==16);
+static_assert(sizeof(Model)==532 && sizeof(Point)==16);
 struct Instance {
     const Model* model;
     const Car* car;
@@ -104,17 +105,18 @@ struct Reader {
 struct Map {
     sg_image image{};
     sg_view view{};
-    void load(const char* path,bool array){load(path,Reader{readAsset(path)},array);}
-    void load(const char* path,Reader reader,bool array){
+    void load(const char* path,bool array,bool light=false){load(path,Reader{readAsset(path)},array,light);}
+    void load(const char* path,Reader reader,bool array,bool light=false){
         auto w=reader.number(),h=reader.number(),levels=reader.number(),layers=array?reader.number():1;
+        const bool small=pixels::squeezed(levels);
         check(w>0 && w<=2048 && h>0 && h<=2048 && levels>0 && levels<=12 && layers>0 && layers<=256,path);
         std::size_t n=0;
-        for(unsigned i=0;i<levels;i++) n+=std::size_t(4)*std::max(w>>i,1u)*std::max(h>>i,1u)*layers;
+        for(unsigned i=0;i<levels;i++) n+=pixels::bytes(std::max(w>>i,1u),std::max(h>>i,1u),small)*layers;
         check(n==reader.bytes.size()-reader.at,path);
         sg_image_desc img{};
         img.type=array?SG_IMAGETYPE_ARRAY:SG_IMAGETYPE_2D;
         img.width=int(w); img.height=int(h); img.num_mipmaps=int(levels); img.num_slices=int(layers);
-        img.pixel_format=SG_PIXELFORMAT_RGBA8; img.label=path;
+        img.pixel_format=light?SG_PIXELFORMAT_RG11B10F:pixels::format(small); img.label=path;
         img.data={reader.take(n),n};
         image=sg_make_image(img);
         sg_view_desc v{};
@@ -226,27 +228,27 @@ struct State {
     float lastTime=-1,stroke=0,strokeDuration=.58f,pause=0;
 } s;
 
-// CAR2 groups the glass and crank with the driver's door (joint 13).
+// CAR3 groups the glass and crank with the driver's door (joint 13).
 // Split them into two extra pose slots at upload, leaving the pack unchanged.
 void splitDoor(unsigned char* vertices,size_t count){
     for(size_t i=0;i<count;i++){
         auto v=vertices+48*i;
         auto& joint=v[15];
         if(joint!=13)continue;
-        if(v[36]==2){joint=20;continue;} // Car glass
+        if(v[36]==2){joint=21;continue;} // Car glass
         // The plastic arm and chrome handle share this bounding box with
         // the rough rubber mounting ring, which must stay on the door.
         if(v[32]>127)continue;
         Vec p;
         std::memcpy(&p,v,sizeof p);
         if(p.x>.750f && p.x<.796f && p.y>-.377f && p.y<-.263f && p.z>.540f && p.z<.630f)
-            joint=21;
+            joint=22;
     }
 }
 
 void geometry(){
     Reader file{readAsset("vehicles.bin")};
-    check(std::memcmp(file.take(4),"CAR2",4)==0,"Incorrect vehicle geometry version");
+    check(std::memcmp(file.take(4),"CAR3",4)==0,"Incorrect vehicle geometry version");
     auto nm=file.number(),nl=file.number(),np=file.number(),nv=file.number(),ni=file.number();
     check(nm>0 && nm<128 && nl>=4 && nl<8192 && np>=2 && np<=256 &&
           nv>0 && nv<2000000 && ni>0 && ni<6000000,"Vehicle count out of bounds");
@@ -338,6 +340,7 @@ void put(float (*to)[4],const Frame& f){
     put(to[2],{f.x.z,f.y.z,f.z.z},f.p.z);
 }
 Vec place(crash::V3 p){return {p.x,p.y,p.z};}
+constexpr int nearDoor=13,farDoor=20,pane=21,winder=22; // joints
 constexpr Vec crank{.7977f,-.288f,.565f}; // of the driver's window
 Frame driverWindow(float open){
     // The glass initially slides along its rake, then the bottom guide
@@ -354,13 +357,13 @@ void articulate(Instance& e){
     auto& c=*e.car;
     constexpr float deg=pi/180;
     auto& t=s.trim;
-    float angles[20]={0,0,0,0,0,-15*c.steer,
+    float angles[21]={0,0,0,0,0,(c.individual?-15:3)*c.steer, // hands stay on the wheel in traffic, so less than a real one turns
         -1.5f*pi*std::min(1.f,std::abs(c.speed)*2.237f/120),
         -1.5f*pi*std::min(1.f,c.rpm/7000),-c.wiper*pi*.5f,-c.wiper*pi*.5f,
         -t.sway[0],deg*t.along,deg*17*t.hand,-c.door*1.08f,
         0,-deg*280*t.volume,-deg*140*(t.tune+1),deg*11*t.wiping,
-        c.dome>.02f?deg*14:0,deg*28*std::min(1.f,c.door*3)};
-    int num=c.individual || c.model=="halden" ? 22:5;
+        c.dome>.02f?deg*14:0,deg*28*std::min(1.f,c.door*3),c.farDoor*1.08f};
+    int num=c.individual || c.model=="halden" ? 23:5;
     // What is bolted to a bent body goes where it goes.
     const auto* hurt=e.bent?e.bent->hurt:nullptr;
     const auto gone=[&](Vec p){return place(crash::moved(*hurt->bones,hurt->harm,{p.x,p.y,p.z}).xyz());};
@@ -369,14 +372,14 @@ void articulate(Instance& e){
     for(int i=0;i<num;++i){
         Frame f=e.frame;
         if(hurt && i>4){
-            // The door stays in its folded frame until somebody opens it, and its pane with it.
+            // A door stays in its folded frame until somebody opens it, and its pane with it.
             if(i==8 || i==9)f=shift(screen);
-            else if(i==21)f=shift(crank);
-            else if(i!=20 && (i!=13 || c.door>=.02f))f=shift(e.model->joints[i].p);
+            else if(i==winder)f=shift(crank);
+            else if(i!=pane && (i!=nearDoor || c.door>=.02f) && (i!=farDoor || c.farDoor>=.02f))f=shift(e.model->joints[i].p);
         }
-        if(i>=20){
-            Frame door=rotate(e.model->joints[13],angles[13]);
-            Frame part=i==20?driverWindow(c.window):
+        if(i>=pane){
+            Frame door=rotate(e.model->joints[nearDoor],angles[nearDoor]);
+            Frame part=i==pane?driverWindow(c.window):
                 rotate({crank,{-1,0,0}},deg*1150*c.window);
             f=f*door*part;
         } else if(i>0 && i<=4){
@@ -411,8 +414,10 @@ void articulate(Instance& e){
     for(int i=0;i<bent::bolted;i++){
         const auto& p=e.bent->pivots[i];
         Frame f=shift(place(p));
-        if(i==bent::bolted-1)f=f*rotate(e.model->joints[13],angles[13]); // the crank's foot turns with the door
-        put(u.bentJoints+(22+i)*3,f);
+        // The cranks and the far lever turn with their doors.
+        if(i==bent::bolted-1)f=f*rotate(e.model->joints[nearDoor],angles[nearDoor]);
+        if(i==2 || i==3)f=f*rotate(e.model->joints[farDoor],angles[farDoor]);
+        put(u.bentJoints+(23+i)*3,f);
     }
     if(!e.bent->bayPivots)return;
     auto& bay=s.bolts.emplace_back(s.bolts.back());
@@ -469,20 +474,20 @@ void lights(Instance& e,bool mine,const Car& driver,const std::vector<Car>& othe
     std::copy_n(e.pose.camUp,4,q.screenY);
     std::copy_n(e.pose.camFront,4,q.screenZ);
     s.air.sample(c,q);
-    Vec roof{c.x,c.y,c.z+1.35f};
-    auto probes=closest<2>(s.probes,roof);
-    float w=std::max(0.f,1.f-(std::sqrt(probes[1].d2)-std::sqrt(probes[0].d2))*.125f);
-    float blend=.5f*w*w*(3-2*w);
+    // The two places nearest to where it stands. Where the third takes over from the second, that counts for nothing: City.swift.
+    auto probes=closest<3>(s.probes,Vec{c.x,c.y,c.z});
+    const float third=std::sqrt(probes[2].d2),x=std::max(.001f,third-std::sqrt(probes[0].d2)),y=std::max(0.f,third-std::sqrt(probes[1].d2));
+    const float blend=y/(x+y);
     put(q.probes,{0,c.window,blend},0);
     for(int k=0;k<2;k++){
         auto probe=probes[k].point;
         auto& box=s.boxes[size_t(probe.w)];
         put(q.probeAt[k],{probe.x,probe.y,probe.z},probe.w);
-        put(q.probeLow[k],box.low,0);
-        put(q.probeHigh[k],box.high,0);
+        put(q.probeLow[k],box.low,c.model=="bus"?.09f:c.inner);
+        put(q.probeHigh[k],box.high,c.farDoor*1.08f);
     }
     int i=0;
-    for(auto v:closest<4>(s.lamps,roof,true)) std::memcpy(q.bulbs[i++],&v.point,16);
+    for(auto v:closest<4>(s.lamps,Vec{c.x,c.y,c.z},true)) std::memcpy(q.bulbs[i++],&v.point,16);
     if(e.distance<18*18){
         std::copy_n(s.shining.glint[0],40,q.glint[0]);
         std::copy_n(s.shining.glow[0],40,q.glow[0]);
@@ -591,6 +596,7 @@ Looking looking(const Car& c,int glass){
         {{-.90178f,-.47117f,.98589f},{.06834f,-.0369f,0},{-.00127f,-.00235f,.04355f},{.47424f,.87826f,.06129f}}};
     Frame f=worldFrame(c);
     if(glass==1)f=f*rotate({{.8385f,-.588f,0},{0,0,1}},-c.door*1.08f);
+    if(glass==2)f=f*rotate({{-.8385f,-.588f,0},{0,0,1}},c.farDoor*1.08f);
     const auto& g=places[glass];
     const Vec ways[4]={f.p+f.apply(g[0]),f.apply(g[1]),f.apply(g[2]),f.apply(g[3])};
     Looking out;
@@ -620,7 +626,7 @@ Car player(const Drive& d,float time){
     c.lights=!d.cold && (d.driving || std::hypot(d.camera.x-c.x,d.camera.y-c.y)<32)?1:0;
     c.brake=running && a.braking?1:0;
     c.window=std::clamp(d.window,0.f,1.f);
-    c.view=d.driving?d.view:0;
+    c.view=!d.driving || (d.view==1 && !d.inCabin())?0:d.view; // still out in the street at first
     c.individual=true;
     for(int i=0;i<4;i++) c.tires[i]={a.wheels[i].steer,a.wheels[i].turned,a.wheels[i].travel};
     // Advance once per visible frame, never once per mirror. Finish each
@@ -629,7 +635,10 @@ Car player(const Drive& d,float time){
     if(cut){s.trim={};s.stroke=0;s.pause=0;}
     const float dt=cut?0:std::clamp(time-s.lastTime,0.f,.1f);
     c.door=d.doorSwing(); // Glass, handle and winder share its hinge.
-    c.dome=std::clamp(std::max(d.lamp,c.door*3),0.f,1.f);
+    c.farDoor=d.farDoor;
+    c.dome=std::clamp(std::max(d.lamp,std::max(c.door,c.farDoor)*3),0.f,1.f);
+    // Dials, the lamp in the roof, and from outside a little more, so that one sees who sits there.
+    c.inner=(d.inCabin()?.022f:c.door>.05f?.05f*c.door:d.outside() && company?.13f:.004f)+d.lamp*.16f;
     s.lastTime=time;
     if(s.stroke>0) {
         s.stroke+=dt/s.strokeDuration;
@@ -809,7 +818,7 @@ void load(sg_pixel_format hdr,int samples){
     bent::load();
     s.maps[VIEW_cabins].load("v-cabin.array",true);
     s.maps[VIEW_trimNormals].load("v-normal.array",true);
-    s.maps[VIEW_panoramas].load("v-probes.array",true);
+    s.maps[VIEW_panoramas].load("v-street.array",true,true); // light itself, filtered as light
     s.maps[VIEW_coach].load("v-halden_sheet.tex",false);
     s.maps[VIEW_cockpit].load("v-halden_more.tex",false);
     s.maps[VIEW_traffic].load("v-traffic_sheet.tex",false);

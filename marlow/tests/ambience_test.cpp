@@ -63,7 +63,7 @@ int main(int argc,char** argv){
     const float before=play(1);horn=true;const float sounding=play(1);horn=false;
     CHECK(sounding>before+2,"the horn is %.1f dB over the idle",sounding-before);
     play(2);
-    narration::send({story::Kind::voice,"s.maya"});
+    narration::send({story::Kind::voice,"s.jules"});
     play(.6f);
     CHECK(narration::hush()==.57f && narration::speaking(),"Sam speaks and the world is asked to step back by %.2f",narration::hush());
     narration::send({story::Kind::voice,""});
@@ -105,7 +105,7 @@ int main(int argc,char** argv){
     CHECK(crash>whole+4 && hits && broken && hard>5,"a wall at 17 m/s: %.1f dB after %.1f, peak %.2f, %d hits, the hardest %.1f m/s, %d lamps and panes",crash,whole,loudest,hits,hard,broken);
     play(3);drive.renew();drive.spawn(0,-14,0,true);play(1);
     drive.launch(0,-14,0,17);
-    play(.3f);narration::send({story::Kind::voice,"s.maya"});play(.1f);
+    play(.3f);narration::send({story::Kind::voice,"s.jules"});play(.1f);
     from=all.size();play(.5f);
     const bool goes=narration::speaking() && narration::hush()==.57f;
     loudest=0;for(size_t i=from;i<all.size();i++)loudest=std::max(loudest,std::abs(all[i]));

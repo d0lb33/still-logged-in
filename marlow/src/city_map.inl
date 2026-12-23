@@ -136,7 +136,7 @@ void besideMap(const Drive& d,const Roads& roads,const MarlowState& state){
     if(!g.hint.empty()){beside.hint=g.hint;beside.side=g.side;beside.about=g.about;}
     ease(beside.hintShows,g.hint.empty() || !roads.navigating?0.f:1.f,9,3);
     if(beside.hintShows>0){
-        const float cy=y+(wide?48:52),room=width-(small?80:24)-x;
+        const float cy=y+(wide?48:52),room=wordsEnd()-x;
         const float size=std::min(15.f,15*(room-23)/std::max(1.f,measure(beside.hint,15,strong)));
         const int n=beside.side<0?turnLeft:beside.side==1?turnRight:beside.about?turnRound:beside.side==2?ahead:there;
         draw(glow,x+8,cy,30,ink(0,.7f*beside.hintShows));

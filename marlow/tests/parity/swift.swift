@@ -19,6 +19,8 @@ import simd
         roam.look()                                         // own eyes on foot; the car's view is set below
         if roam.shoulder { roam.look() }
         var state = ""
+        var up: Room?                                       // the floors above, once somebody asks for them
+        let indoors: Set<String> = ["front", "lobby", "stairs", "landing", "booth"]
         for line in try String(contentsOfFile: a[4], encoding: .utf8).split(separator: "\n") where !line.hasPrefix("#") {
             let f = line.split(separator: " ").map(String.init), n = f.map { Float($0) ?? 0 }
             guard f.count == 13, only.isEmpty || only.contains(f[0]) else { continue }
@@ -28,9 +30,11 @@ import simd
             roam.traffic.most = flags.contains("traffic") ? 14 : 0; roam.traffic.people = flags.contains("traffic") ? 16 : 0
             let warm: Float = 4, dt: Float = 1 / 60
             roam.clock = n[9] - warm
-            let p = SIMD2(n[2], n[3]), yaw = n[4] * rad, foot = f[1] == "foot"
+            let hall = indoors.contains(f[1]), high = ["landing", "booth", "stairs"].contains(f[1])
+            let p = hall ? SIMD2(0, -4) : SIMD2(n[2], n[3]), yaw = n[4] * rad, foot = f[1] == "foot" || hall
             if foot {
-                roam.car.put(SIMD3(-300, 40, roam.ground.height(SIMD2(-300, 40))), yaw: 0, on: roam.ground)
+                let own = flags.contains("car=mine"), to = own ? p + SIMD2(sin(yaw), cos(yaw)) * n[6] : SIMD2(-300, 40)     // Jules's, side on, or out of the way
+                roam.car.put(SIMD3(to.x, to.y, roam.ground.height(to)), yaw: own ? yaw - .pi / 2 : 0, on: roam.ground)
                 roam.stand(p, facing: yaw)
             } else {
                 roam.rig.view = f[1] == "cabin" ? .cabin : f[1] == "bonnet" ? .bonnet : .chase
@@ -45,9 +49,56 @@ import simd
             if simd_length(p) < 90 { for _ in 0..<2000 where roam.halls.open.isEmpty { roam.update(0.0001); usleep(4000); RunLoop.main.run(until: Date()) } }
             var times = [Double](), shot = Shot()
             func draw() -> Double {
+                if flags.contains("fardoor") { roam.farDoor = 1 }
                 shot = roam.shot(); shot.black = 0
-                if foot { shot.eye = SIMD3(p, roam.ground.height(p) + n[5]); shot.yaw = yaw + n[6] * rad; shot.pitch = n[7] * rad; shot.roll = 0; shot.fov = n[8]; city.ground = roam.ground.height(p); city.wind = SIMD4(0, 0, 0, 1) }
-                if foot { city.folk.removeAll { simd_distance(SIMD2($0.at.x, $0.at.y), p) < 1 } }       // the photographer is not in the picture
+                if let o = flags.split(separator: ",").first(where: { $0.hasPrefix("car=") && $0 != "car=mine" }) {     // one of the town's cars, side on
+                    let to = p + SIMD2(sin(yaw), cos(yaw)) * n[6]
+                    var m = float4x4(simd_quatf(angle: -yaw - .pi / 2, axis: V3(0, 0, 1)))
+                    m.columns.3 = V4(to.x, to.y, roam.ground.height(to), 1)
+                    city.bodies.append(Body(thing: String(o.dropFirst(4)), m: m, lamps: 1, inner: o == "car=bus" ? 0.09 : 0.002, rain: 1))
+                    // what Roam.under() puts on the road below every car
+                    let kind = Traffic.Kind(rawValue: String(o.dropFirst(4)))
+                    let half: SIMD2<Float> = kind.map { SIMD2(Traffic.makes[$0]!.width, Traffic.makes[$0]!.length) / 2 } ?? SIMD2(0.89, 2.36)
+                    do {
+                        func at(_ y: Float, _ z: Float, _ x: Float, _ l: Float) -> float4x4 { var k = m; k.columns.3 = m * V4(0, y, z, 1); return k * float4x4(diagonal: V4(x, l, 1, 1)) }
+                        city.marks.append(RoadMark(m: at(0, 0.012, half.x * 1.5, half.y * 1.2), color: V4(0.8, 0, 0, 0)))
+                        city.marks.append(RoadMark(m: at(-half.y - 8, 0.015, 4.2, -8), color: V4(V3(1.0, 0.86, 0.62) * 0.22, 1)))
+                        city.marks.append(RoadMark(m: at(half.y + 0.9, 0.014, 1.5, 1.5), color: V4(V3(1.0, 0.05, 0.02) * 0.012, 2)))
+                    }
+                }
+                if hall {                                       // as Game.shot and Game.see have it
+                    let lobby = roam.halls.open["marlow"]!
+                    if high, up == nil { up = try! renderer.open("upstairs") }
+                    let here = high ? up! : lobby, door = flags.split(separator: ",").first { $0.hasPrefix("door=") }.map { Float($0.dropFirst(5))! } ?? (f[1] == "front" ? 0 : 1)
+                    for (name, t) in [("front1.l", door), ("front1.r", door), ("stair", high ? 1 : 0)] {
+                        let d = lobby.file.meta.doors.first { $0.name == name }!
+                        var o = matrix_identity_float4x4, b = o
+                        o.columns.3 = V4(d.hinge, 1); b.columns.3 = V4(-d.hinge, 1)
+                        lobby.set(name, o * float4x4(simd_quatf(angle: t * d.open * rad, axis: V3(0, 0, 1))) * b)
+                    }
+                    if high, let d = up!.file.meta.doors.first(where: { $0.name == "booth" }) {
+                        var o = matrix_identity_float4x4, b = o
+                        o.columns.3 = V4(d.hinge, 1); b.columns.3 = V4(-d.hinge, 1)
+                        up!.set("booth", o * float4x4(simd_quatf(angle: (f[1] == "booth" ? 1 : f[1] == "landing" ? 0.55 : 0) * d.open * rad, axis: V3(0, 0, 1))) * b)
+                    }
+                    let set: [String: Float] = ["night": 1, "booth": 1, "lit": flags.contains("lit") ? 1 : 0, "beam": 0]
+                    for r in [lobby, up].compactMap({ $0 }) { r.levels = r.file.meta.layers.map { set[$0] ?? 1 } }
+                    renderer.rooms = f[1] == "stairs" ? [up!, lobby] : [here]
+                    shot.eye = SIMD3(n[2], n[3], n[5]); shot.yaw = yaw; shot.pitch = n[7] * rad; shot.roll = 0; shot.fov = n[8]; shot.time = roam.clock
+                    if f[1] == "front" { city.ground = 0.16 } else {
+                        shot.peek = Entrance.all[0].peek; shot.street = high ? nil : roam.marquee; shot.mirror = high ? nil : 0.16
+                        shot.film = here.film; shot.next = here.film; shot.mix = 0; shot.dust = true; shot.gain = (high ? 1 : flags.contains("lit") ? 1.6 : 1.7) * (Float(ProcessInfo.processInfo.environment["GAIN"] ?? "1")!)
+                    }
+                    shot.torch = nil; shot.bounce = .zero; shot.drive = nil; shot.beam = nil
+                    if flags.contains("torch") {
+                        let t = shot.pitch, d = V3(sin(yaw) * cos(t), cos(yaw) * cos(t), sin(t)), r = V3(cos(yaw), -sin(yaw), 0)
+                        let from = shot.eye + r * 0.17 - V3(0, 0, 0.24) + d * 0.08, to = simd_normalize(d * 3.2 - r * 0.14 + V3(0, 0, 0.18))
+                        shot.torch = (from, to, 10.5)
+                        let far = Float(flags.split(separator: ",").first { $0.hasPrefix("far=") }!.dropFirst(4))!          // where the beam lands, by the floor plan
+                        shot.bounce = V4(from + to * max(0.5, far - 0.4), 10.5 * 0.13 / (far * far + 1.6) * 1.8)
+                    }
+                } else if foot { shot.eye = SIMD3(p, roam.ground.height(p) + n[5]); shot.yaw = yaw + (flags.contains("car=") ? 0 : n[6]) * rad; shot.pitch = n[7] * rad; shot.roll = 0; shot.fov = n[8]; city.ground = roam.ground.height(p); city.wind = SIMD4(0, 0, 0, 1) }
+                if hall { city.folk.removeAll() } else if foot { city.folk.removeAll { simd_distance(SIMD2($0.at.x, $0.at.y), p) < 1 } }       // the photographer is not in the picture
                 renderer.slots.wait()
                 let c = renderer.queue.makeCommandBuffer()!
                 renderer.draw(shot, effort: effort, to: target, commands: c)

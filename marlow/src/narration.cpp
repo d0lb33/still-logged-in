@@ -24,6 +24,40 @@ std::vector<Sound> clips;
 uint32_t word(const unsigned char* p){
     uint32_t n; std::memcpy(&n,p,4);return n;
 }
+#if defined(__EMSCRIPTEN__)
+// Two hundred megabytes of voices are too much for a phone's browser. Here a
+// sound's data is a place in all of it (tools/pack_web.py), and the megabytes
+// around whatever plays are read when they are needed.
+constexpr size_t leafSize=1<<20,leafEnd=1024;     // the longest piece read at once may run over
+constexpr int leafCount=28;
+struct Leaf {int id=-1;unsigned used=0;std::vector<unsigned char> data;} leaves[leafCount];
+std::vector<signed char> leafOf;
+unsigned leafClock=0;
+const unsigned char* here(const unsigned char* p){
+    const size_t at=reinterpret_cast<size_t>(p),id=at/leafSize;
+    if(id>=leafOf.size() || leafOf[id]<0)return nullptr;
+    auto& l=leaves[int(leafOf[id])];
+    l.used=leafClock;
+    return l.data.data()+at%leafSize;
+}
+bool open(size_t id){
+    if(id>=leafOf.size())return true;
+    if(leafOf[id]>=0){leaves[int(leafOf[id])].used=leafClock;return true;}
+    char name[16];
+    std::snprintf(name,sizeof name,"v_%03u",unsigned(id));
+    if(!prepareBlock(name))return false;
+    auto data=readAsset(name);
+    if(data.size()!=leafSize+leafEnd)return false;
+    auto* l=&leaves[0];
+    for(auto& q:leaves)if(q.id<0 || (l->id>=0 && q.used<l->used))l=&q;
+    if(l->id>=0)leafOf[size_t(l->id)]=-1;
+    l->id=int(id);l->used=leafClock;l->data=std::move(data);
+    leafOf[id]=(signed char)(l-leaves);
+    return true;
+}
+#else
+const unsigned char* here(const unsigned char* p){return p;}
+#endif
 int sample(const unsigned char* p){
     int16_t n;std::memcpy(&n,p,2);return n;
 }
@@ -38,7 +72,10 @@ struct Decoder {
               963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,
               6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767};
             static constexpr int jumps[]={-1,-1,-1,-1,2,4,6,8};
-            block=p;
+            const auto* name=p;
+            p=here(p);
+            if(!p)return 0;
+            block=name;
             int level=sample(p), index=std::min(88,int(p[2]));
             frames[0]=int16_t(level);
             for(int i=0;i<2040;++i){
@@ -72,11 +109,26 @@ void initKernels(){
     }
 }
 float sourceFrame(const Sound& s,int i,int side,Blocks& blocks){
-    if(s.form==plain)return sample(s.data+(i*s.wide+side)*2)/32768.f;
+    if(s.form==plain){auto p=here(s.data+(i*s.wide+side)*2);return p?sample(p)/32768.f:0;}
     if(s.form==ima)return blocks[(i/2041)&1].get(s.data+size_t(i/2041*s.wide+side)*1024,i%2041);
-    auto p=s.data+size_t(i/126*s.wide+side)*128;
+    auto p=here(s.data+size_t(i/126*s.wide+side)*128);
+    if(!p)return 0;
     return float(static_cast<signed char>(p[2+i%126]))*float(p[0]|p[1]<<8)*(1/(254*32768.f));
 }
+#if defined(__EMSCRIPTEN__)
+// All that will be heard of it in the next moment is here. Asks for that and for what follows if not.
+bool within(const Sound& s,double at){
+    const auto place=[&](double i){
+        const size_t n=size_t(std::clamp(i,0.,double(s.count-1)));
+        return reinterpret_cast<size_t>(s.data)+(s.form==plain?n*s.wide*2:s.form==ima?n/2041*s.wide*1024:n/126*s.wide*128);
+    };
+    const size_t now=place(at-radius)/leafSize,soon=(place(at+.3*s.hz)+2047)/leafSize,later=place(at+6.*s.hz)/leafSize;
+    bool all=true;
+    for(size_t id=now;id<=soon;id++)all=open(id) && all;
+    for(size_t id=soon+1;id<=later;id++)open(id);
+    return all;
+}
+#endif
 float resample(const Sound& s,double at,int rate,int side,Blocks& blocks){
     int i=int(at);
     if(rate==s.hz && at==i)return sourceFrame(s,i,side,blocks);
@@ -119,7 +171,7 @@ Blocks blocks[total][2];
 int nextFx=0;
 struct Speaker { uint32_t serial=0;float pan=0,volume=1; } speakers[2];
 int speaker=0;
-struct Job { int slot=0;Clip clip,air;uint32_t serial=0; };
+struct Job { int slot=0;Clip clip,air;uint32_t serial=0;bool over=false; };
 // Single producer (game), single consumer (device). No locks, copies of asset data
 // or string lookups on the real-time audio callback.
 std::array<Job,256> queue;
@@ -144,10 +196,10 @@ void sides(float pan,float& l,float& r){
     const float a=(std::clamp(pan,-1.f,1.f)+1)*.78539816f;
     l=pan>=1?0:std::cos(a);r=pan<=-1?0:std::sin(a);
 }
-void enqueue(int slot,Clip clip={},Clip air={}){
+void enqueue(int slot,Clip clip={},Clip air={},bool over=false){
     unsigned i=head.load(std::memory_order_relaxed);
     if(i-tail.load(std::memory_order_acquire)>=queue.size())return;
-    queue[i%queue.size()]={slot,clip,air,said};
+    queue[i%queue.size()]={slot,clip,air,said,over};
     head.store(i+1,std::memory_order_release);
 }
 Clip make(const std::string& id,float gain,float side=0,double from=0,double to=0,bool must=true){
@@ -162,28 +214,53 @@ Clip make(const std::string& id,float gain,float side=0,double from=0,double to=
 }
 }
 void load(){
+#if defined(__EMSCRIPTEN__)
+    bank=readAsset("voices.idx");     // the head of the bank, the lengths of it and of the reel, and the heads of the sounds
+    if(bank.size()<20)throw std::runtime_error("Old voice bank. Refresh episode assets.");
+    const size_t bankSize=word(bank.data()+12),reelSize=word(bank.data()+16),reelAt=(bankSize+leafSize-1)/leafSize*leafSize;
+    leafOf.assign((reelAt+reelSize+leafSize-1)/leafSize,-1);
+#else
     bank=readAsset("episode.pcm");
     reel=readAsset("episode.ima");
+    const size_t reelSize=reel.size();
+#endif
     initKernels();
     if(bank.size()<12 || std::memcmp(bank.data(),"MRV3",4))throw std::runtime_error("Old voice bank. Refresh episode assets.");
     const int tapeHz=int(word(bank.data()+8));
-    if(tapeHz!=32000 || reel.size()%1024 ||
-       reel.size()/1024*2041<size_t(7091*tapeHz) || reel.size()/1024*2041>=size_t(7092*tapeHz))
+    if(tapeHz!=32000 || reelSize%1024 ||
+       reelSize/1024*2041<size_t(7091*tapeHz) || reelSize/1024*2041>=size_t(7092*tapeHz))
         throw std::runtime_error("Invalid or mismatched recording. Refresh episode assets.");
-    auto p=bank.data()+12, end=bank.data()+bank.size();
     constexpr int header=64;
+#if defined(__EMSCRIPTEN__)
+    auto p=bank.data()+20;
+    size_t at=12;
+    if(bank.size()!=20+size_t(word(bank.data()+4))*header)throw std::runtime_error("Invalid voice bank");
+#else
+    auto p=bank.data()+12, end=bank.data()+bank.size();
+#endif
     for(unsigned i=0;i<word(bank.data()+4);i++){
-        if(end-p<header || p[47])throw std::runtime_error("Invalid voice bank");
+#if !defined(__EMSCRIPTEN__)
+        if(end-p<header)throw std::runtime_error("Invalid voice bank");
+#endif
+        if(p[47])throw std::runtime_error("Invalid voice bank");
         const uint32_t count=word(p+48),hz=word(p+52),wide=word(p+56),form=word(p+60);
         if(!count || count>48000u*7200 || wide<1 || wide>2 || form>scaled)throw std::runtime_error("Invalid voice bank");
         if(hz!=48000 && hz!=44100 && hz!=24000 && hz!=22050)throw std::runtime_error("Invalid sample rate");
         const size_t size=size_t(wide)*(form==plain?count*size_t(2):form==ima?(count+size_t(2040))/2041*1024:(count+size_t(125))/126*128);
+#if defined(__EMSCRIPTEN__)
+        clips.push_back({reinterpret_cast<char*>(p),reinterpret_cast<const unsigned char*>(at+header),int(count),int(hz),int(wide),Form(form)});
+        p+=header;at+=header+size;
+    }
+    if(at!=bankSize)throw std::runtime_error("Trailing voice bank data");
+    clips.push_back({"recording",reinterpret_cast<const unsigned char*>(reelAt),int(reelSize/1024*2041),tapeHz,1,ima});
+#else
         if(size>size_t(end-p-header))throw std::runtime_error("Invalid voice bank");
         clips.push_back({reinterpret_cast<char*>(p),p+header,int(count),int(hz),int(wide),Form(form)});
         p+=header+size;
     }
     if(p!=end)throw std::runtime_error("Trailing voice bank data");
-    clips.push_back({"recording",reel.data(),int(reel.size()/1024*2041),tapeHz,1,ima});
+    clips.push_back({"recording",reel.data(),int(reelSize/1024*2041),tapeHz,1,ima});
+#endif
     reset();
 }
 void release(){
@@ -229,11 +306,11 @@ void send(const Event& e){
     case Kind::voice:{
         // Broken off, or somebody speaking. The room answers from all round, and stays where it is when the head turns.
         if(e.name.empty()){enqueue(quieten);return;}
-        Clip c=make(e.name,1,e.pan,e.start,e.end),air=make(e.name+"_air",1,0,0,0,false);
+        Clip c=make(e.name,1,e.pan,e.start,e.end),air=make(e.name+"_air",1,0,e.start,0,false);
         // Slice.say: less for Jules, who is in the same head as the listener.
         c.back=e.name.compare(0,2,"j.")==0?.47f:.57f;
         ++said;turn(e.pan,e.gain);
-        enqueue(voices,c,air);
+        enqueue(voices,c,air,e.over);
         return;
     }
     case Kind::line:case Kind::ring:case Kind::effect:case Kind::tape:{
@@ -259,7 +336,7 @@ void mix(float* out,int frames,int rate){
         if(j.slot==quieten){leave();continue;}
         if(j.slot==voices){
             const auto& last=channels[voices+speaker];
-            if(last.on() && last.end-last.at>.03*last.src->hz)leave();     // otherwise the last one is done, and its room may ring out
+            if(!j.over && last.on() && last.end-last.at>.03*last.src->hz)leave();     // otherwise the last one is done, and its room may ring out
             speaker=1-speaker;
             channels[voices+speaker]=j.clip;channels[airs+speaker]=j.air;
             speakers[speaker]={j.serial,j.clip.pan,1};
@@ -294,6 +371,15 @@ void mix(float* out,int frames,int rate){
     // What stands still while the game does: whoever speaks now, the line, the ring and the recording.
     bool runs[total];
     for(int n=0;n<total;n++)runs[n]=!held || !(n==voices+speaker || n==airs+speaker || n==line || n==ring || n==tape);
+#if defined(__EMSCRIPTEN__)
+    // Whatever is not here yet waits a moment for it.
+    ++leafClock;
+    for(int n=0;n<total;n++){
+        const auto& c=channels[n];
+        if(c.src && (c.goal>0 || c.gain>0) && !within(*c.src,c.at))runs[n]=false;
+        else if(c.src && c.loop && c.at+6*c.src->hz>c.end)within(*c.src,0);
+    }
+#endif
     double dt=1./rate;
     for(int i=0;i<frames;i++,out+=2){
         bool speaking=channels[voices].src || channels[voices+1].src || channels[line].src || channels[tape].src;

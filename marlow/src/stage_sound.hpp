@@ -26,6 +26,7 @@ void music(const std::string& name,float fade=3);               // empty stops
 void silence(bool);                                             // the end of the story: nothing of the world until the next music
 void setOn(bool);                                               // the master switch, a fifth of a second. Safe from any thread
 void rest(bool);                                                // the app is away: fall silent and stand still
+void quietCars();                                               // the game stands still: no engine hangs in the air. The next updates bring it all back
 void hush(float amount);                                        // the whole world back. Safe from any thread
 std::string takeCaption();                                      // empty when nothing new was heard
 void update(float dt);

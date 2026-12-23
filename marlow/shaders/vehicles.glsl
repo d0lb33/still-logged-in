@@ -12,7 +12,7 @@ layout(binding=0) uniform car_transform {
     vec4 camFront;
     vec4 camUp;
     vec4 plane;
-    vec4 joints[66]; // 20 packed joints, driver's glass and window crank
+    vec4 joints[69]; // 21 packed joints, driver's glass and window crank
 };
 layout(location=0) in vec3 position;
 layout(location=1) in vec4 axisJoint;
@@ -70,7 +70,7 @@ layout(binding=1) uniform car_light {
     vec4 glint[10];      // what burns brightest around: place and size
     vec4 glow[10];       // its colour, as the wet air shows it
     vec4 air[6];         // baked directional lighting at this car
-    vec4 probeAt[2], probeLow[2], probeHigh[2];
+    vec4 probeAt[2], probeLow[2], probeHigh[2];  // probeLow[0].w: light of its own inside; probeHigh[0].w: the passenger's door
 };
 layout(binding=0) uniform texture2DArray panoramas;
 layout(binding=0) uniform sampler wrapped;
@@ -88,8 +88,9 @@ vec3 boxSample(vec3 p,vec3 d,float lod,int k){
         if(t<1.25)ray=normalize(mix(d,ray,smoothstep(.05,1.25,t)));
     }
     vec2 q=vec2(.5+atan(ray.x,ray.y)/6.283185,.5-asin(clamp(ray.z,-1.,1.))/3.141593);
-    vec3 rgb=textureLod(sampler2DArray(panoramas,wrapped),vec3(q,probeAt[k].w),lod).rgb;
-    return (exp2(rgb*16.)-1.)/256.;
+    float edge=exp2(ceil(lod))/256.;     // the sampler repeats: not over the pole into the ground
+    q.y=clamp(q.y,edge,1.-edge);
+    return textureLod(sampler2DArray(panoramas,wrapped),vec3(q,probeAt[k].w),lod).rgb;
 }
 vec3 sceneAt(vec3 p,vec3 ray,float lod){
     vec3 c=boxSample(p,ray,lod,0);
@@ -183,10 +184,9 @@ vec3 ambientAt(vec3 n) {
     return k.x*(n.x>0.?air[0].rgb:air[1].rgb)+k.y*(n.y>0.?air[2].rgb:air[3].rgb)
           +k.z*(n.z>0.?air[4].rgb:air[5].rgb);
 }
-// The street in something that is not smooth. The native game keeps it softened
-// with GGX for each roughness; here a level is as coarse as that lobe is wide.
+// The street in something that is not smooth: a level is softened for each roughness.
 vec3 softly(vec3 p,vec3 ray,float rough){
-    return sceneAt(p,ray,clamp(7.35+2.*log2(max(rough,.05)),.25,4.));
+    return sceneAt(p,ray,sqrt(sat(rough))*5.);
 }
 vec3 bend(vec3 n,vec2 slope) {
     vec3 a=cross(dFdy(world),n),b=cross(n,dFdx(world));
@@ -209,7 +209,7 @@ float ggx(float nh,float nv,float nl,float rough){
 @end
 @block car_paint_fs_2
 vec4 throughPane(vec3 p,vec3 dir,float blur){
-    return throughPane(p,dir,blur,cabinState.z);
+    return throughPane(p,dir,blur,vec2(cabinState.z,probeHigh[0].w));
 }
 float seatShadow(vec3 p,vec3 d,vec3 c,vec3 h){
     vec3 q=p-c;
@@ -324,7 +324,7 @@ vec3 cabin(vec3 v,vec3 ng,vec3 n,vec3 base,float metal,float rough,float coat){
         vec3 g=reflect(-v,ng);
         float fr=(.045+.955*pow(1.-sat(dot(ng,v)),5.))*coat;
         float visible=throughPane(p,localAxis(g),.02).w;
-        c=mix(c,visible>.01?mix(dim,sceneAt(world,g,.25),visible*.85):dim,fr);
+        c=mix(c,visible>.01?mix(dim,softly(world,g,.05),visible*.85):dim,fr);
     }
     if(material.w==3.)c+=dome*cabinState.x*(.42+.40*pow(sat(1.-length((p.xy-vec2(-.012,.22))*vec2(16.,30.))),2.));
     if(material.y==1.)c+=base*paint.w*vec3(.50,.41,.29)*cabinState.y;
@@ -429,7 +429,7 @@ void main(){
     float nv=sat(abs(dot(n,v)))+.0001;
     vec3 f0=mix(vec3(.04),base,metal);
     float openLight=sat(ao*1.6);
-    vec3 color=base*(1.-metal)*ambientAt(n)*ao;
+    vec3 color=base*(1.-metal)*(ambientAt(n)+probeLow[0].w*vec3(1.,.75,.45))*ao; // lamps inside: a bus, a dashboard
     color+=softly(world,reflect(-v,n),rough)*envelope(f0,rough,nv)*openLight;
     vec3 nc=ng;
     if(coat>.01){
@@ -446,14 +446,7 @@ void main(){
             nc=normalize(ng+(glassX.xyz*local.x+glassY.xyz*local.y+glassZ.xyz*local.z)*wet);
         }
         float fr=(.045+.955*pow(1.-sat(abs(dot(nc,v))),5.))*coat;
-        // Only trace a car's clear coat in the near field and the main
-        // picture. Blend continuously into the cheaper projected probes.
-        vec3 ray=reflect(-v,nc);
-        vec3 enamel=sceneAt(world,ray,.15);
-        if(probes.x>.5 && dist<17. && fr>.01){
-            vec3 local=localReflection(world,ray,.018,enamel);
-            enamel=mix(enamel,local,1.-smoothstep(6.,17.,dist));
-        }
+        vec3 enamel=softly(world,reflect(-v,nc),.03);
         color=mix(color,enamel*openLight,fr);
     }
     for(int i=0;i<4;i++){
@@ -569,12 +562,12 @@ vec3 roadAt(vec2 coord) {
     return min(col,vec3(24.));
 }
 vec3 refractStreet(vec3 d) {
-    if(probes.w==0.)return sceneAt(world,d,1.5)*.8;
+    if(probes.w==0.)return sceneAt(world,d,1.12)*.8;
     vec2 coord=projectGlass(d);
     vec2 edge=smoothstep(vec2(0.),vec2(.08),min(coord,1.-coord));
     float k=edge.x*edge.y*step(.05,dot(d,screenZ.xyz));
     vec3 color=roadAt(coord);
-    if(k<1.)color=mix(sceneAt(world,d,1.6)*.8,color,k);
+    if(k<1.)color=mix(sceneAt(world,d,1.12)*.8,color,k);
     return color;
 }
 void main(){
@@ -590,8 +583,11 @@ void main(){
     bool mine=weather.y>.5, seated=mine && lamp.z==1.;
     bool glass=material.x==2.;
     float nv=sat(dot(n,v)),fr=.04+.96*pow(1.-nv,5.);
-    float alpha=glass?(seated?.032:.155)+fr*.6:.043;
-    vec3 color=sceneAt(world,reflect(-v,n),.45+dist*.045)*fr*(seated?.18:mine?1.2:1.4*sat(surface.w*1.8)); // a pane deep in its frame sees less of the street
+    float alpha=(seated && glass?.032:glass?(mine?.117:.279):.045)+fr*.6; // (1-green)*.9 of each glass: hers is the clearest
+    vec3 color=sceneAt(world,reflect(-v,n),.87)*fr*(seated?.18:1.4*sat(surface.w*1.8)); // a pane deep in its frame sees less of the street
+    // Our own car from outside, with somebody in it: the panes give back less, and one sees who sits there.
+    float seen=mine && !seated && glass && dist>1.8?smoothstep(.06,.12,probeLow[0].w):0.;
+    color*=1.-.6*seen;
     int k=glassPlane(home);
     vec2 mm=glassPosition(home,k);
     vec3 x=k==0?glassX.xyz:k==1?-glassX.xyz:glassY.xyz;
@@ -629,7 +625,7 @@ void main(){
             }
             w/=float(looks);
         }
-        cover=w.a;
+        cover=w.a*(1.-.45*seen);
         film=w.b*(1.-cover);
         slope=(2.*w.rg-w.aa)/max(.06,w.a);
     }
@@ -668,7 +664,7 @@ void main(){
             // From the street: its round face throws back the sky and the lamps.
             vec3 h=normalize(n+bend*1.1);
             float shine=.03+.97*pow(1.-sat(dot(h,v)),5.);
-            vec3 mirror=reflect(-v,h),back=sceneAt(world,mirror,1.3)*1.2;
+            vec3 mirror=reflect(-v,h),back=sceneAt(world,mirror,1.41)*1.5;
             float wide=max(.05,2.*max(length(dFdx(h)),length(dFdy(h))));
             for(int i=0;i<10;i++){
                 vec3 l=glint[i].xyz-world;
@@ -701,13 +697,6 @@ void main(){
             color=mix(color,smear/all*1.06,strength);
             alpha=mix(alpha,1.,strength);
         }
-    }
-    if(mine && !seated)for(int i=0;i<4;i++){
-        vec3 l=bulbs[i].xyz-world;
-        float r2=max(.01,dot(l,l));
-        vec3 e=lampColor(bulbs[i].w)/(r2+1.);
-        l*=inversesqrt(r2);
-        color+=e*pow(sat(dot(normalize(l+v),n)),240.)*1.2;
     }
 #ifdef BENT
     broken(home,v,color,alpha);
@@ -743,7 +732,7 @@ layout(binding=0) uniform car_transform {
     vec4 camFront;
     vec4 camUp;
     vec4 plane;
-    vec4 joints[66];
+    vec4 joints[69];
 };
 layout(location=0) in vec3 position;
 layout(location=1) in vec4 axisJoint;

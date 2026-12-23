@@ -10,6 +10,7 @@ struct Walk {
     float fov = 52, roll = 0; // Short-side FOV in degrees, roll in radians.
     float rightAxis() const { return stickRight; }
     float forwardAxis() const { return stickForward; }
+    bool lookHeld() const { return looking; } // a finger lies on the part one looks round with
     // Shared world-space momentum at the seam between pavement and foyer.
     float paceX = 0, paceY = 0;
     bool fast = false;

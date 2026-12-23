@@ -1,6 +1,7 @@
 // Offscreen acting test. Run tools/shaders.sh first, then from marlow/
 // clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG -Ithird_party/sokol
-// -Ibuild/generated -Isrc tests/characters.mm src/{characters,drive,walk,assets}.cpp
+// -Ibuild/generated -Isrc tests/characters.mm
+// src/{walk,assets,renderer,felled,dark,rooms,characters,roads,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays,hud}.cpp
 // -framework AppKit -framework Metal -framework QuartzCore -o build/acting && (cd build && ./acting)
 #define crash carbonCrash   // Script.h has one of its own
 #import <Metal/Metal.h>
@@ -11,6 +12,8 @@
 #include "sokol_log.h"
 #include "sokol_gfx.h"
 #undef SOKOL_GFX_IMPL
+#include "MarlowBridge.h"
+#include "renderer.hpp"
 #include "characters.hpp"
 #include "roads.hpp"
 #include "assets.hpp"
@@ -18,8 +21,10 @@
 #include <cassert>
 #include <algorithm>
 
-// No rooms here: the film of the street, as it is.
-namespace rooms { const float* film(){static const float same[9]={1,0,0, 0,1,0, 0,0,1};return same;} }
+namespace prefs { bool calm() { return false; } }
+void MarlowInput(MarlowAction,float) {}
+void MarlowDestination(float,float) {}
+void MarlowTravel(int) {}
 using namespace characters;
 static Drive game;
 static Roads roads;
@@ -97,8 +102,9 @@ int main(){
         sg_desc d{};d.environment.metal.device=(__bridge const void*)device;
         d.environment.defaults={SG_PIXELFORMAT_RGBA8,SG_PIXELFORMAT_NONE,1};
         d.logger.func=slog_func;
-        sg_setup(d);
+        street::configure(d);sg_setup(d);
         assert(game.load());
+        roads.load();
         load(SG_PIXELFORMAT_RGBA16F,1,true);
         quality(true,768);
         auto& p=game.camera;
@@ -118,7 +124,7 @@ int main(){
         shot("actor-face.png",pose,-2.7616f,-.02f,14.);
         // Jules's own arms: held upright, on its side, down by the corner, and at the wheel.
         auto settle=[&](int frames){for(int i=0;i<frames;i++){now+=1/30.f;update(game,roads,now);sg_commit();}};
-        auto page=[](bool,bool,float,float* mean){mean[0]=.3f;mean[1]=.35f;mean[2]=.45f;return sg_view{};};
+        auto page=[](bool,int,float,float* mean){mean[0]=.3f;mean[1]=.35f;mean[2]=.45f;return sg_view{};};
         pose={};pose.phone=Phone::hand;pose.page=page;pose.box[0]=768;pose.box[1]=768;
         p.fov=62;p.yaw=p.pitch=0;
         const float held=1/std::tan(31*3.14159265f/180);
@@ -184,7 +190,7 @@ int main(){
         game.camera.yaw=0;game.facing=3.14159f;
         for(int i=0;i<20;i++)game.update(.08f,{});
         assert(game.orbit && &game.lens()==&game.shoulder);
-        shot("actor-jules-coat.png",{},0,-.22f,2.15f);
+        // How they look on foot, in the street's light, is for tests/bodies.mm.
         game.cycleFoot();
         assert(!game.onFoot && !game.orbit && &game.lens()==&game.camera);
         game.update(.08f,{});
@@ -192,7 +198,6 @@ int main(){
         game.cycleFoot();
         for(int i=0;i<20;i++)game.update(.08f,{});
         assert(game.onFoot==1 && game.orbit && &game.lens()==&game.shoulder);
-        shot("actor-jules-close.png",{},0,-.025f,3.f);
         // Nobody else's eyes in the story: the key does nothing there.
         game.ownEyes(true);
         game.cycleFoot();

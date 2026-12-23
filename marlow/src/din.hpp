@@ -10,7 +10,9 @@ void reports();                             // lamps and panes that broke, posts
 /// lid: what the closed cabin lets through of the street.
 void update(float dt,space::V3 eye,bool inside,float lid);
 float rub(int id);                          // our own car's rubbing, 0 to about 7 m/s, for the car's voice
+void rest();                                // the game stands still; what goes on after it is started again by the next update
 void close();                               // out of the city
 /// Everything that happened since the last time.
 std::vector<crash::News> takeNews();
+float takeHit();                            // the hardest blow our own car took since the last time, m/s
 }

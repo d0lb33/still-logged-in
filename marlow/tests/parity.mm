@@ -40,6 +40,7 @@ struct View { std::string name,mode,flags; float n[10]; int w,h; };
 struct State { float eye[8],car[5]; };
 Drive game;
 Roads roads;
+std::vector<vehicles::Car> guests; // one of the town's cars, for its own picture
 
 struct Target {
     int w,h;
@@ -124,6 +125,7 @@ double frame(Target& target,float time,bool traffic){
             [](const vehicles::Car& c){return c.driverId!=0 || std::hypot(c.x-game.car.x,c.y-game.car.y)>.5f;}),roads.visible.end());
         roads.people.clear();
     }
+    roads.visible.insert(roads.visible.end(),guests.begin(),guests.end());
     street::draw(game,roads,target.w,target.h,time,target.pass,true);
     id<MTLCommandBuffer> commands=_sg.mtl.cmd_buffer;
     sg_commit();
@@ -235,6 +237,33 @@ int damage(int argc,char** argv){
     return 0;
 }
 
+// In the rooms, or at their front doors: what of the doors, the lamp in the hand and the lights a player would have there.
+void stand(const View& v,Walk& eye){
+    const Walk to=eye;
+    const bool torch=v.flags.find("torch")!=std::string::npos;
+    const auto at=v.flags.find("door=");
+    const float open=at==std::string::npos?0:std::stof(v.flags.substr(at+5));
+    using rooms::Spawn;
+    rooms::end();
+    if(v.mode=="front"){
+        eye.x=0;eye.y=-.88f;eye.yaw=0;
+        rooms::begin(eye,Spawn::approach);
+        const Controls still{};
+        const Walk door=eye;
+        for(int k=0;k<4 && open>0 && rooms::frontOpening()<=0;k++){ // it sticks, then it gives
+            rooms::use(eye);
+            for(int i=0;i<1500 && rooms::frontOpening()<=0;i++){rooms::tick(eye,.002f,still,torch,false,false);eye=door;}
+        }
+        for(int i=0;i<4000 && rooms::frontOpening()<open-.002f;i++)rooms::tick(eye,.001f,still,torch,false,false);
+    }else rooms::begin(eye,v.mode=="lobby"?Spawn::entrance:v.mode=="stairs"?Spawn::stairs:v.mode=="landing"?Spawn::landing:Spawn::booth);
+    eye=to;
+    for(int i=0;i<60 && v.mode!="front";i++){
+        eye.yaw=to.yaw;eye.pitch=to.pitch;
+        rooms::tick(eye,.05f,Controls{},torch,v.mode=="landing",false);
+    }
+    eye=to;
+}
+
 int main(int argc,char** argv){
     @autoreleasepool {
         if(argc>1 && std::string(argv[1])=="damage")return damage(argc,argv);
@@ -277,8 +306,19 @@ int main(int argc,char** argv){
             start(device,mobile);
             for(auto& v:views)if((v.flags.find("mobile")!=std::string::npos)==mobile)@autoreleasepool {
                 const State& to=states[v.name];
-                const bool foot=v.mode=="foot",traffic=v.flags.find("traffic")!=std::string::npos;
+                const bool hall=v.mode=="front" || v.mode=="lobby" || v.mode=="stairs" || v.mode=="landing" || v.mode=="booth";
+                const bool foot=v.mode=="foot" || hall,traffic=v.flags.find("traffic")!=std::string::npos;
                 game.setAspect(float(v.w)/v.h);
+                game.farDoor=v.flags.find("fardoor")!=std::string::npos;
+                guests.clear();
+                if(auto at=v.flags.find("car=");at!=std::string::npos){
+                    vehicles::Car c;
+                    const float yaw=v.n[2]*.0174532925f;
+                    c.model=v.flags.substr(at+4,v.flags.find(',',at)-at-4);
+                    c.x=v.n[0]+std::sin(yaw)*v.n[4];c.y=v.n[1]+std::cos(yaw)*v.n[4];c.z=game.ground.height(c.x,c.y);
+                    c.yaw=yaw-1.5707963f;c.lights=1;c.driverId=0;
+                    if(c.model!="mine")guests.push_back(c);
+                }
                 game.view=v.mode=="cabin"?1:v.mode=="bonnet"?2:0;
                 game.spawn(to.car[0],to.car[1],to.car[3],!foot);
                 game.car.speed=to.car[4];
@@ -287,7 +327,9 @@ int main(int argc,char** argv){
                 e.x=to.eye[0];e.y=to.eye[1];e.z=to.eye[2];
                 e.yaw=to.eye[3];e.pitch=to.eye[4];e.roll=to.eye[5];e.fov=to.eye[6];
                 Target target(v.w,v.h);
-                rooms::house(true);     // free roam has the lobby lights on, as episode.cpp does
+                rooms::end();
+                if(hall)stand(v,e);
+                rooms::house(!hall || v.flags.find("lit")!=std::string::npos); // free roam has the lobby lights on, as episode.cpp does
                 const float time=to.eye[7],warm=4;
                 std::vector<double> times; // paced like a game, or the chip changes its clock between frames
                 // The same seconds of rain on the glass and in the puddles before the picture is taken.

@@ -99,7 +99,7 @@ void Pileup::tick(float dt) {
             const V2 w2=(c->place+c->pose.act(V3(s.half[k[0]]*float(k[1]),s.rows[k[0]],s.mid[k[0]])-s.middle)).plan();
             const auto g=ground.clear(w2);
             if(g.distance<.03f+space::len(c->velocity)*dt*1.5f && space::len2(g.away)>.25f && space::dot(c->velocity.plan(),g.away)<-Smash::from &&
-               std::none_of(ours->smash.posts.begin(),ours->smash.posts.end(),[&](auto& q){return !q.broken && space::len2(q.at-w2)<.36f;})){c->wake();break;}
+               std::none_of(ours->smash.posts.begin(),ours->smash.posts.end(),[&](auto& q){return !q.broken && space::len2(q.at-w2)<.36f;})){c->wake(-space::dot(c->velocity.plan(),g.away));break;}
         }
     }
 }

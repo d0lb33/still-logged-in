@@ -15,7 +15,8 @@ struct Car {
     float paint[3]={-1,-1,-1};
     int view=0; // 0 outside, 1 cabin, 2 bonnet
     float rpm=0, wipePhase=-1, door=0;
-    float window=0, dome=0;
+    float window=0, dome=0, farDoor=0; // the passenger's
+    float inner=.002f;        // light of its own inside, as it falls on what is near
     int gear=0;
     int driverId=0;
     float lean=0,sway=0,glance=0;
@@ -34,6 +35,7 @@ struct Prop {
     bool grounded;
 };
 inline std::vector<Prop> props;
+inline bool company=false; // somebody sits beside Jules: written by characters::set
 Car player(const Drive& drive, float time);
 // Native controls animate the handbrake, radio knobs and tuner.
 void cockpit(float handbrake,int station);

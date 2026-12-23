@@ -604,7 +604,7 @@ void main(){
     }
 #endif
     float depth=poolLevel(w.r,shape.b,slab,setts,clamp((1.0-ng.z)*40.0,0.0,1.0))
-                 +gutter+lift*55.0+eavesAt(p)*2.2-(1.0-openAir)*2.5;
+                 +gutter+lift*55.0+eavesAt(p)*2.2; // under the canopy too: feet and wind carry it in
     float pool=max(smoothstep(-.7,.5,depth),min(stir*14.0,1.0)*smoothstep(-2.6,-.6,depth));
     float damp=smoothstep(-2.6,-.2,depth);
     vec3 dry=col*(slab ? vec3(.5,.48,.46):setts?vec3(.42,.41,.41):vec3(.12,.125,.135));
@@ -1034,7 +1034,7 @@ void main(){
         // Its height over the ground: it thins out there, or the road would cut it off in a line.
         curtain=vec2(p.z+(camUp.z*r.y+camRight.z*r.x)*size-goFloor.w,0);
         lighting=(airLight(p)+.35*airGlow(p,vec3(0,0,1))+(kind<.5?.25:.12)*airGlow(p,normalize(eyeTime.xyz-p)))
-                *opacity*pow(1.0-k,1.5)*smoothstep(0.0,.09,k)*smoothstep(.35,2.2,dist)*exp(-dist*.018);
+                *opacity*pow(1.0-k,1.5)*smoothstep(0.0,.09,k)*smoothstep(.35,kind>1.2?.7:2.2,dist)*exp(-dist*.018); // 1.25: breath, seen close by too
         return;
     }
     if(kind<2.5){
@@ -1166,8 +1166,8 @@ void main(){
     }
     vec3 to=eyeTime.xyz-flareAt.xyz;
     float d=length(to);
-    // Pulled a little to the eye, so that its own housing does not hide it.
-    vec4 c=project(flareAt.xyz+to/max(d,.01)*min(.25,d*.5));
+    // In front of its own glass, but not of a bonnet between.
+    vec4 c=project(flareAt.xyz+to/max(d,.01)*clamp(d*.03,.05,.25));
     float size=max(flareColor.w,c.w*2.4/(camFront.w*extent.y));
     c.xy+=st*size*vec2(camRight.w,camFront.w);
     gl_Position=c;
@@ -1510,17 +1510,18 @@ void main(){
         float under=dot(ray,ng);        // a bump cannot send it into the wall
         if(under<0.0)ray-=1.05*under*ng;
         vec3 env=envelope(f0,rough,nv);
-        vec3 image;
-        if(flags.z<0.0)image=e*.8;        // the mirror's own picture does without
+        vec3 image,whole;                // whole: before a dark corner takes its share, for the varnish
+        float shown=1.0;
+        if(flags.z<0.0)whole=image=e*.8;        // the mirror's own picture does without
         else{
             vec3 mean=boxReflection(world,ng,capture.x+taken,1.0);
             // A corner that gets little light must not reflect a bright room.
             float seen=clamp(dot(e,vec3(.3,.59,.11))/max(dot(mean,vec3(.3,.59,.11)),1e-4)*1.25,0.0,1.0);
             seen=mix(1.0,seen,.35+.65*rough);
-            if(forwardCar.w>.5 && rough<.22 && max(env.g,info.z*.5)>.05 && distance(blockEye.xyz,world)<28.0)
-                image=localReflection(world,ray,rough,sky);
-            else image=boxReflection(world,ray,capture.x+taken,rough);
+            image=boxReflection(world,ray,capture.x+taken,rough);
+            whole=image;
             image*=seen;
+            shown=mix(seen,1.0,.3);
         }
         c+=image*env;
         // The strongest direction of the baked light still catches on bumps and edges.
@@ -1533,7 +1534,7 @@ void main(){
         if(info.z>0.0){     // varnish
             float cv=clamp(abs(dot(ng,v)),0.0,1.0)+.0001;
             float fr=(.04+.96*pow(1.0-cv,5.0))*info.z;
-            c=c*(1.0-fr)+(rough<.2?image:flags.z<0.0?image:boxReflection(world,reflect(-v,normalize(mix(ng,n,.3))),capture.x+taken,.09))*fr;
+            c=c*(1.0-fr)+(rough<.2||flags.z<0.0?whole:boxReflection(world,reflect(-v,normalize(mix(ng,n,.3))),capture.x+taken,.09))*fr*shown;
         }
         float torch=beamPower(world);
         if(torch>0.0){

@@ -48,7 +48,7 @@ endif()
 set(cooked "${CMAKE_CURRENT_SOURCE_DIR}/build")
 if(NOT EXISTS "${cooked}/generated/story_data.hpp" OR NOT EXISTS "${cooked}/content/episode.ui"
    OR NOT EXISTS "${cooked}/generated/things.hpp" OR NOT EXISTS "${cooked}/content/actor_jules_face.bin"
-   OR NOT EXISTS "${cooked}/content/actor_walker.bin" OR NOT EXISTS "${cooked}/content/actor_jules_groom.bin"
+   OR NOT EXISTS "${cooked}/content/actor_jules_body.bin" OR NOT EXISTS "${cooked}/content/actor_sam_body.bin" OR NOT EXISTS "${cooked}/content/actor_jules_groom.bin"
    OR NOT EXISTS "${cooked}/generated/street.glsl.h" OR NOT EXISTS "${cooked}/content/street.bin"
    OR NOT EXISTS "${cooked}/content/tiles.bin" OR NOT EXISTS "${cooked}/content/sounds.bank"
    OR NOT EXISTS "${cooked}/content/plan.dat" OR NOT EXISTS "${cooked}/content/loose.bin"
@@ -59,7 +59,7 @@ if(NOT EXISTS "${cooked}/generated/story_data.hpp" OR NOT EXISTS "${cooked}/cont
 endif()
 
 target_sources(marlow PRIVATE
-    src/main.cpp src/rooms.cpp src/characters.cpp src/narration.cpp src/story.cpp src/story_ui.cpp src/episode.cpp src/renderer.cpp src/felled.cpp src/dark.cpp src/assets.cpp src/ambience.cpp src/din.cpp src/walk.cpp src/drive.cpp src/crash.cpp src/roads.cpp src/blocks.cpp src/vehicles.cpp src/bent.cpp src/atmosphere.cpp src/pond.cpp src/glass.cpp src/rays.cpp src/hud.cpp src/sokol.c)
+    src/main.cpp src/rooms.cpp src/characters.cpp src/narration.cpp src/story.cpp src/story_ui.cpp src/episode.cpp src/renderer.cpp src/felled.cpp src/dark.cpp src/assets.cpp src/ambience.cpp src/din.cpp src/walk.cpp src/drive.cpp src/boarding.cpp src/seating.cpp src/companion.cpp src/crash.cpp src/roads.cpp src/blocks.cpp src/vehicles.cpp src/bent.cpp src/atmosphere.cpp src/pond.cpp src/glass.cpp src/rays.cpp src/hud.cpp src/sokol.c)
 target_compile_features(marlow PRIVATE c_std_11 cxx_std_17)
 target_include_directories(marlow PRIVATE third_party/sokol "${cooked}/generated")
 

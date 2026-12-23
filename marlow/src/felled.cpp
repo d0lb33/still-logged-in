@@ -1,5 +1,6 @@
 #include "felled.hpp"
 #include "assets.hpp"
+#include "pixels.hpp"
 #include "blocks.hpp"
 #include <algorithm>
 #include <array>
@@ -233,14 +234,16 @@ Files fetch(bool astc){
 void picture(int slot,const Bytes& b,bool layers,bool astc){
     Reader f{b};
     sg_image_desc d{};
-    d.width=int(f.number());d.height=int(f.number());d.num_mipmaps=int(f.number());
+    d.width=int(f.number());d.height=int(f.number());uint32_t levels=f.number();
+    const bool small=pixels::squeezed(levels);
+    d.num_mipmaps=int(levels);
     check(d.width>0 && d.width<=4096 && d.height>0 && d.height<=4096 && d.num_mipmaps>0 && d.num_mipmaps<=13,"Damaged picture of the wreckage");
     if(layers){d.type=SG_IMAGETYPE_ARRAY;d.num_slices=int(f.number());check(d.num_slices==3,"Damaged picture of the road");}
-    d.pixel_format=astc?SG_PIXELFORMAT_ASTC_6x6_RGBA:SG_PIXELFORMAT_RGBA8;
+    d.pixel_format=astc?SG_PIXELFORMAT_ASTC_6x6_RGBA:pixels::format(small);
     size_t n=0;
     for(int i=0;i<d.num_mipmaps;i++){
         const size_t w=size_t(std::max(1,d.width>>i)),h=size_t(std::max(1,d.height>>i));
-        n+=(astc?(w+5)/6*((h+5)/6)*16:w*h*4)*(layers?3:1);
+        n+=(astc?(w+5)/6*((h+5)/6)*16:pixels::bytes(uint32_t(w),uint32_t(h),small))*(layers?3:1);
     }
     check(b.size()==f.at+n,"Damaged picture of the wreckage");
     d.data={b.data()+f.at,n};
@@ -263,7 +266,7 @@ void unpack(const Files& files){
     for(const auto& n:nodes){
         check(!n.name[23] && n.first+n.count<=np,"Damaged wreck.bin");
         wreck.nodes[n.name]={n.first,n.count};
-        if(std::strncmp(n.name,"deb.",4))continue;
+        if(std::strncmp(n.name,"deb.",4) && std::strncmp(n.name,"leaf",4))continue;
         auto& s=wreck.shapes[n.name];
         std::map<uint32_t,uint32_t> seen;
         for(uint32_t p=n.first;p<n.first+n.count;p++){
@@ -286,7 +289,7 @@ void prepare(){
     if(wreck.ready)return;
     const bool astc=sg_query_pixelformat(SG_PIXELFORMAT_ASTC_6x6_RGBA).sample;
 #if defined(__EMSCRIPTEN__)
-    unpack(fetch(astc));
+    if(prepareBlock("wreck"))unpack(fetch(astc));
 #else
     if(!wreck.busy){wreck.busy=true;wreck.work=std::async(std::launch::async,fetch,astc);}
     else if(wreck.work.wait_for(std::chrono::seconds(0))==std::future_status::ready){wreck.busy=false;unpack(wreck.work.get());}

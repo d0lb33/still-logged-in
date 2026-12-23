@@ -3,7 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
-if [[ ! -s build/generated/story_data.hpp ]]; then
+generated="${GENERATED:-build/generated}"
+export GENERATED="$generated"
+if [[ ! -s "$generated/story_data.hpp" ]]; then
     if [[ -n "${STORY_ROOT:-}" ]]; then python3 tools/cook_dialogue.py "$STORY_ROOT"
     else python3 tools/cook_dialogue.py
     fi
@@ -17,8 +19,9 @@ from pathlib import Path
 import re
 import struct
 
+import os
 source = Path('src/story.cpp').read_text(encoding='utf-8')
-data = Path('build/generated/story_data.hpp').read_text(encoding='utf-8')
+data = Path(os.environ['GENERATED'], 'story_data.hpp').read_text(encoding='utf-8')
 voices = {k: float(t) for k, t in re.findall(r'\{"([^"]+)", \{"[^"]+", ([.0-9]+),', data)}
 bank = Path('build/content/episode.pcm').read_bytes()
 magic, n, tape_rate = struct.unpack_from('<4sII', bank)
@@ -56,11 +59,11 @@ print(f'{len(voices)} voices aligned, {sum(k.endswith("_air") for k in clips)} w
 PY
 
 compiler="${CXX:-clang++}"
-flags=(-std=c++17 -Wall -Wextra -O1 -Isrc -Ibuild/generated)
+flags=(-std=c++17 -Wall -Wextra -O1 -Isrc -I"$generated")
 if [[ "${SANITIZE:-0}" == 1 ]]; then
     flags+=(-g -fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
-"$compiler" "${flags[@]}" src/story.cpp tests/story_test.cpp -o build/story_test
+"$compiler" "${flags[@]}" src/{story,companion,boarding,seating}.cpp tests/story_test.cpp -o build/story_test
 build/story_test
 
 if [[ "$(uname -s)" == Darwin ]]; then flags+=(-framework CoreFoundation); fi

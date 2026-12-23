@@ -203,9 +203,9 @@ def record(m, i, part, mat, joint, textures, shade, wreck):
     grain = mat.get('normal', 1) if mat.get('s') else 0
     # vehicles.cpp takes the driver's pane and the arm of its crank out of the door.
     if joint == 13 and role == 2:
-        joint = 20
-    if part['node'] == 'winder.fl' and rough <= 127 and .750 < x < .796 and -.377 < y < -.263 and .540 < z < .630:
         joint = 21
+    if part['node'] == 'winder.fl' and rough <= 127 and .750 < x < .796 and -.377 < y < -.263 and .540 < z < .630:
+        joint = 22
     return cars.VERT.pack(x, y, z, nx, ny, nz, joint, u, 1 - v, *color, emit, rough, metal, coat, shade,
                           role, layer, tex, int(mat.get('mirror', 0)), lx, 65535 - ly,
                           round(255 * lo), round(255 * hi), round(127 * grain), m.soft[i])
@@ -310,15 +310,16 @@ def cook(name, textures, shape):
             node = part['node']
             if wreck:
                 joint = BLOCKS.index(node) + 1 if node in BLOCKS else 0
-            elif node == 'window.fl':
-                joint = 13
+            elif node in ('window.fl', 'window.fr'):
+                joint = 13 if node == 'window.fl' else 20
             elif node in BOLTED:
-                joint = 22 + BOLTED.index(node)
+                joint = 23 + BOLTED.index(node)
             else:
                 joint = cars.JOINTS.index(node) if node in cars.JOINTS else 0
             if at not in shades:
                 own = m.indices[part['first']:part['first'] + part['count']].tolist()
-                shades[at] = cars.shades(m.raw, own, light, wide, high)
+                shades[at] = cars.shades(m.raw, own, light, wide, high,
+                                         cars.signs(m.raw, m.obj) if part['mat'] in cars.PAINTED and not wreck else None)
             number[at, i] = len(old) // 48
             old.extend(record(m, i, part, m.obj['mats'][part['mat']], joint, textures, shades[at][i], wreck))
 

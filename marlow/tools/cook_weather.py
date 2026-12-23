@@ -114,13 +114,13 @@ def ways():
         subprocess.run(['swiftc','-module-cache-path',root/'build/swift-modules',source,'-o',tool],check=True)
     jobs = root/'build/ways.tsv'
     tiles = json.loads((city/'city.json').read_bytes())['tiles']
-    jobs.write_text(''.join(f"{city/'tiles'/t/'way.ktx'}\t{out/f'w_{t}.tex'}\t512\tmaterial\n" for t in tiles))
+    jobs.write_text(''.join(f"{city/'tiles'/t/'way.ktx'}\t{out/f'w_{t}.tex'}\t1024\tmaterial\n" for t in tiles))
     subprocess.run([tool,jobs],check=True)
     # Alpha carries the age picture's shade. cook_city.py has it in the light of
     # everything in the block, but only the walls want it: the road takes it out again.
     age = root/'build/age.tex'
     for t in tiles:
-        jobs.write_text(f"{city/'tiles'/t/'vary.ktx'}\t{age}\t512\tmaterial\n")
+        jobs.write_text(f"{city/'tiles'/t/'vary.ktx'}\t{age}\t1024\tmaterial\n")
         subprocess.run([tool,jobs],check=True,stdout=subprocess.DEVNULL)
         sheet = out/f'w_{t}.tex'
         lean = np.frombuffer(sheet.read_bytes(),'u1').copy()

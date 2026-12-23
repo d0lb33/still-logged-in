@@ -265,8 +265,8 @@ std::vector<V2> Lanes::curve(V2 a,float ha,V2 b,float hb,Turn turn) const {
         out.push_back(a);
         V2 p=a;
         if(span<wide) {
-            const V2 q=a+da*14+rightOf(da)*(wide-span);
-            for(int i=1;i<=12;i++)out.push_back(bezier(a,a+da*6,q-da*6,q,i/12.f));
+            const V2 q=a+da*9.5f+rightOf(da)*(wide-span); // no longer than this: the barriers stand 20 m on
+            for(int i=1;i<=12;i++)out.push_back(bezier(a,a+da*4.2f,q-da*4.2f,q,i/12.f));
             p=q;
         } else {p=a+da*2;out.push_back(p);}
         const auto s=bow(pi).points;

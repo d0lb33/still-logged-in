@@ -73,7 +73,7 @@ float halfFloat(std::uint16_t h){
 }
 
 struct Arms {
-    enum Clip { steer, phoneUp, phoneDown, phoneHold, wideUp, wideDown, wideHold, phoneTurn, phoneUnturn, cradleTap, windowDown, clips };
+    enum Clip { steer, phoneUp, phoneDown, phoneHold, wideUp, wideDown, wideHold, phoneTurn, phoneUnturn, cradleTap, windowDown, doorPush, handlePull, clips };
     enum { gPhone=0, gPick=9, gEar=1, gPress=10, gSide=11 };
 #pragma pack(push,1)
     struct Point { Vec p; float sky; std::uint8_t bone[4],weight[4]; U32 ring[6]; std::uint8_t feel[4]; };
@@ -139,6 +139,8 @@ struct Arms {
     struct { int clip=-1; float time=0,speed=1; Frame thing; bool back=false; float act=0; } lever;
     bool holding=false;
     Frame held;
+    Frame door; // what they hold on to, in the world
+    bool fore=false; // in the car, the hand with the phone lies in front of everything, as the phone does
 
     bool ready() const {return !points.empty();}
     void load(){
@@ -216,6 +218,12 @@ struct Arms {
         easeTime=atWheel?std::max(.36f,t):std::max(.001f,t);
         playing=clip;next=then;time=0;speed=rate;done=false;atWheel=false;
     }
+    // One moment of a movement, for whoever knows how far it has got: a door.
+    void scrub(int clip,float frame){
+        if(playing!=clip){from=plain;ease=from.empty()?1:0;easeTime=.25f;}
+        playing=clip;next=-1;speed=0;time=std::clamp(frame,0.f,float(moves[clip].count-1))/60;done=false;atWheel=false;
+    }
+    bool atDoor() const {return playing==doorPush || playing==handlePull;}
     void stop(){
         playing=next=-1;poses.clear();plain.clear();from.clear();holding=false;lever.clip=-1;
         zoom=1;near=0;onRim=atWheel=false;done=true;count=0;
@@ -259,9 +267,9 @@ struct Arms {
         if(k<=.002f)return;
         const auto& table=thumb[wide];const auto& ys=tall[wide];const auto& h=holds[wide?gSide:gPhone];
         int nx=int(across[2]),ny=int(ys[2]);
-        float x=std::clamp(((at.x-.5f)*64.3f-across[0])/(across[1]-across[0])*(nx-1),0.f,nx-1.001f);
+        float x=std::clamp(((at.x-.5f)*64.3f-across[0])/(across[1]-across[0])*(nx-1),0.f,nx-.35f); // to the far edge, and a little past the last place measured
         float y=std::clamp(((at.y-.5f)*139.6f-ys[0])/(ys[1]-ys[0])*(ny-1),0.f,ny-1.001f);
-        int i=int(x),j=int(y);
+        int i=std::min(int(x),nx-2),j=int(y);
         x-=i;y-=j;
         float r[28];
         for(int c=0;c<28;c++){
@@ -300,7 +308,7 @@ struct Arms {
             for(int i=both?0:1;i<2;i++){
                 float d=off(i),rate=wheelRate*side(i);
                 float other=both?std::min(off(1-i),std::clamp(off(1-i)-rate*longs,-78.f,112.f)):200;
-                auto clear=[&](float t){return std::max(t,-(other+82));}; // no nearer to the other than a hand is wide
+                auto clear=[&](float t){return std::max(t,-(other+54));}; // no nearer to the other than a hand is wide
                 float much=0,to=0;
                 if(rate>0 && d>82){much=d-62;to=clear(-42);}
                 else if(rate<0 && d<-52){much=-51-d;to=44;}
@@ -317,7 +325,7 @@ struct Arms {
             // Too quick for hands: the rim runs through a loose one.
             if(g.free>=1 && (d<lo || d>hi)){float k=std::clamp(d,lo,hi);g.hold+=(d-k)*side(i);d=k;slide=1;}
             if(g.free<1 && both){
-                float bar=-(std::clamp(off(1-i),lo,hi)+74);
+                float bar=-(std::clamp(off(1-i),lo,hi)+50);
                 float before=d;
                 d=std::max(d,bar);
                 g.b=std::max(g.b,before<g.b?g.b:std::min(d,bar));
@@ -399,6 +407,7 @@ struct Arms {
             Frame stand{right,up.cross(right),up,eye.p};
             body=back*stand;
         }
+        if(atDoor())thing=back*door;
         time+=dt*speed;
         float end=(moves[playing].count-1)/60.f;
         if(!moves[playing].loop && speed>0 && time>=end){

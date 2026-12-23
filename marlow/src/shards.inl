@@ -27,6 +27,7 @@ void Shards::spill(const char* what,int n,V3 at,V3 v,float spread,float burst) {
         V3 out=any(0);out.z=.1f+out.z;
         b.v=v*along+out*burst;
         b.w=any(-1)*18;
+        b.light=!std::strcmp(what,"leaf");
         bits.push_back(b);
     }
     if(bits.size()>160)bits.erase(bits.begin(),bits.end()-160);
@@ -60,6 +61,7 @@ void Shards::step(float dt,const Floor& ground) {
         if(!b.flies)continue;
         any=true;
         b.age+=dt;
+        if(b.light){b.v*=std::exp(-dt*2.6f);b.v.z+=6*dt;} // the air carries it
         b.v.z-=9.81f*dt;b.at+=b.v*dt;
         const float s=len(b.w);
         if(s>1e-3f)b.q=(Quat::about(s*dt,b.w/s)*b.q).unit();

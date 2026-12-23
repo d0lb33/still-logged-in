@@ -79,6 +79,8 @@ bool CityGround::load() {
     left=b[0]; bottom=b[1]; kerb=b[4];
     cellScale=w/(b[2]-b[0]); cellSize=(b[2]-b[0])/w; hillScale=hw/(b[2]-b[0]);
     cells=std::move(grid);
+    plants=readAsset("plants.bin"); // a pack without it has no bushes to brush through
+    if (!valid(plants,1) || std::memcmp(plants.data(),cells.data(),8)) plants.clear();
     hill.resize(hw*hh);
     for (int i=0; i<hw*hh; ++i)
         hill[i]=halfFloat(elev[8+i*2]+256u*elev[9+i*2]);
@@ -187,6 +189,38 @@ space::Clear CityGround::clear(space::V2 p) const {
     return {far,best};
 }
 
+float CityGround::leaves(space::V2 p) const {
+    if (plants.empty()) return 0;
+    const float u=(p.x-left)/cellSize, v=(p.y-bottom)/cellSize;
+    return u>=0 && v>=0 && int(u)<w && int(v)<h ? plants[8+std::size_t(v)*w+int(u)]/255.f : 0;
+}
+// How far a cell is from being free, m, as less than nothing; free ones as they are.
+float CityGround::depth(int i,int j) const {
+    const float cs=cellSize;
+    const int v=cells[8+(j*w+i)*3];
+    if (v>0) return v*.02f;
+    float best=1.5f;
+    for (int r=1;r<=6;r++) {
+        if (!(r*cs<best+.25f)) continue;
+        for (int y=max(0,j-r);y<=min(h-1,j+r);y++) for (int x=i-r;x<=i+r;x+=abs(y-j)==r ? 1:2*r) {
+            if (x<0 || x>=w) continue;
+            const int k=cells[8+(y*w+x)*3];
+            if (k>0) best=min(best,std::sqrt(float((x-i)*(x-i)+(y-j)*(y-j)))*cs-k*.02f);
+        }
+    }
+    return -max(best,0.f);
+}
+space::Clear CityGround::wall(space::V2 p) const {
+    if (!w || read(p.x,p.y,0)>=14) return clear(p); // no cell round it is inside anything
+    const float u=clamp((p.x-left)*cellScale-.5f,0.f,float(w)-1.001f), v=clamp((p.y-bottom)*cellScale-.5f,0.f,float(h)-1.001f);
+    const int i=int(u), j=int(v);
+    const float s=u-i, t=v-j, a=depth(i,j), b=depth(i+1,j), c=depth(i,j+1), e=depth(i+1,j+1);
+    const float far=(a*(1-s)+b*s)*(1-t)+(c*(1-s)+e*s)*t;
+    const space::V2 grow{(b-a)*(1-t)+(e-c)*t,(c-a)*(1-s)+(e-b)*s};
+    const float l=space::len(grow);
+    return l>.02f ? space::Clear{far,grow/l} : space::Clear{far,clear(p).away};
+}
+
 struct Drive::State {
     motor::Car body;
     motor::Rig rig;
@@ -196,13 +230,15 @@ struct Drive::State {
     float blend=1, glide=1, door=0;
     float key=2;                // seconds since the key was turned
     // On foot.
-    V2 at, sway;
+    V2 sway;
+    float caught=0, by=0, dodged=0, brushed=0;
+    float clock=40, gas=0;
     float high=0, stride=0, swing=0, bob=0;
     bool left=false;
     void restore(Walk& w) { if (borrowed) eyes.apply(w); borrowed=false; }
 };
 
-Drive::Drive() : s(new State) {}
+Drive::Drive() : s(new State) { companion.onSound=[this](const char* what,V3 at) { heardSam(what,at); }; }
 Drive::~Drive() = default;
 
 bool Drive::load() {
@@ -264,13 +300,12 @@ void Drive::ownEyes(bool only) {
     onFoot=only ? 0:1;
     orbit=false;
     arm=armLength;
-    if (only && view==0) { view=1; s->rig.reset(); }
+    if (only) { view=1; s->rig.reset(); }
 }
 
 void Drive::spawn(float x,float y,float yaw,bool inside) {
     driving=inside;
-    onFoot=own ? 0:1;
-    if (own && view==0) view=1;
+    if (own) onFoot=0;
     car={};
     around.clear();kicks.clear();movers.clear();
     s->body.controls={};
@@ -282,6 +317,7 @@ void Drive::spawn(float x,float y,float yaw,bool inside) {
     publish();
     if (driving) {
         s->blend=s->glide=1; s->door=0; s->borrowed=false; orbit=false;
+        seating.on=seating.nearing=false; shut=true; body::jules={};
         camera.reset();
         aim(.001f);
     } else {
@@ -298,7 +334,8 @@ void Drive::stand(float x,float y,float yaw) {
     s->body.controls={0,0,0,1};
     publish();
     s->blend=s->glide=1; s->door=0; s->borrowed=false;
-    s->sway={}; s->stride=s->swing=s->bob=0;
+    seating.on=seating.nearing=false; shut=true; body::jules={};
+    s->sway={}; s->stride=s->swing=s->bob=s->caught=s->by=0;
     s->high=ground.height(x,y);
     camera.reset();
     camera.x=x; camera.y=y; camera.z=s->high+eyeHeight;
@@ -339,6 +376,9 @@ void Drive::setAspect(float aspect) {
 
 bool Drive::settled() const { return s->blend>=1 && s->glide>=1; }
 float Drive::doorSwing() const { return s->door; }
+float Drive::blend() const { return s->blend; }
+bool Drive::inCabin() const { return driving && view==1 && s->blend>.55f; }
+V2 Drive::feet() const { return (s->borrowed ? s->eyes.eye:V3{camera.x,camera.y,0}).plan()-s->sway; }
 
 bool Drive::canEnter() const {
     if (driving || s->blend<1) return false;
@@ -358,8 +398,8 @@ bool Drive::exitPoint(float& x,float& y) const {
         return true;
     };
     for (float side : {1.42f,-1.42f}) for (float along : {.2f,.9f,-.6f}) if (open(side,along,.34f)) return true;
-    // Narrow gaps and posts can block both doors. Never leave Jules in a wall.
-    for (float along : {2.98f,-2.98f}) for (float side : {0.f,-.8f,.8f}) if (open(side,along,.34f)) return true;
+    // Wedged on both sides: over the bonnet or the boot, wherever there is room to stand.
+    for (float along : {-2.9f,2.9f,-3.6f,3.6f}) for (float side : {0.f,.8f,-.8f}) if (open(side,along,.34f)) return true;
     return false;
 }
 
@@ -371,8 +411,10 @@ bool Drive::toggleCar() {
         s->from=Lens(lens());
         clearInput();
         s->restore(camera);
-        s->blend=0; s->glide=1;
-        driving=true; orbit=false; cold=false;
+        s->blend=0; s->glide=1; shut=false;
+        driving=true; cold=false;
+        camera.paceX=camera.paceY=0;
+        seating.goIn(feet(),facing);
         s->body.occupy(true);
         s->rig.look={}; s->rig.reset();
         s->key=0;
@@ -381,12 +423,18 @@ bool Drive::toggleCar() {
     if (!canLeave()) return false;
     s->from=Lens(camera);
     V2 at=s->body.world({1.5f,.1f,0}).plan();
-    exitPoint(at.x,at.y);
+    Seating out=seating; // standing starts afresh
+    const auto door0=out.goOut(s->body.frame(),[&](V2 p) {
+        for (const auto& o : around) if (o.thing<0 && !(off(p,o.box,.30f)==p)) return 0.f;
+        return ground.clear(p).distance;
+    });
+    if (door0) at=*door0; else exitPoint(at.x,at.y);
     const float yaw=car.yaw;
     const Lens from=s->from;
     const float door=s->door;
     clearInput();
     stand(at.x,at.y,yaw);
+    seating=out;
     s->from=from; s->blend=0; s->door=door;
     s->body.controls={0,0,1,1};
     aim(.0001f);
@@ -395,7 +443,8 @@ bool Drive::toggleCar() {
 
 void Drive::cycleView() {
     if (!driving) return;
-    view=own ? (view==1 ? 2:1) : (view+1)%3;
+    // From the seat, behind the car, from the bonnet; the city begins behind it.
+    view=own ? (view==1 ? 0:view==0 ? 2:1) : (view+1)%3;
     s->rig.reset();
     aim(.0001f);
 }
@@ -435,9 +484,49 @@ bool Drive::wipersReady() const {
     return driving && !cold && s->key>1.6f;
 }
 
+// Whether somebody this thick could stand there.
+bool Drive::room(V2 p,float r) const {
+    if (ground.clear(p).distance<r || !(off(p,solid(),r)==p)) return false;
+    for (const auto& o : around) if (o.thing<0 && !(off(p,o.box,r)==p)) return false;
+    return true;
+}
+// How much room there is for somebody on foot: walls, posts, and cars that stand or come.
+space::Clear Drive::room(V2 p) const {
+    auto c=ground.clear(p);
+    for (const auto& o : around) if (o.thing<0) {
+        const V2 q=off(p,o.box,.6f);
+        const float l=space::gap(q,p);
+        if (l>.001f && .6f-l<c.distance) c={.6f-l,(q-p)/l};
+    }
+    return c;
+}
+// The side on which there is a way on within one step: 1 right, -1 left, 0 none.
+float Drive::beside(V2 at,V2 way,V2 aside,float r) const {
+    const float first=dot(ground.clear(at).away,aside)<0 ? -1:1;
+    for (float k : {.12f,.24f,.36f,.48f,.60f}) for (float side : {first,-first}) {
+        const V2 p=at+aside*(side*k);
+        if (room(p,r) && room(p+way*.35f,r)) return side;
+    }
+    return 0;
+}
+// Through a bush: it rustles, and a few leaves come off.
+void Drive::brush(float gone,V2 p,float z,V2 pace,float k,float loud) {
+    State& a=*s;
+    if (!(k>.12f)) { a.brushed=9; return; }
+    a.brushed+=gone;
+    if (!(a.brushed>.75f+loud)) return;
+    a.brushed=0;
+    const V3 at(p,z);
+    noise("leaves_brush",at,loud*(.4f+.6f*k));
+    const bool big=loud>.6f;
+    if (metal) metal->shards.spill("leaf",big ? 7:2,at,{pace.x,pace.y,.6f},big ? .7f:.3f,1.1f);
+}
+
 void Drive::walk(float elapsed,const Controls& controls) {
     State& a=*s;
     if (onFoot) camera.pitch=clamp(camera.pitch,-.75f,.85f);
+    // The body is where the rooms or the story put it, without the last step's sway.
+    const V2 at=feet();
     V2 stick{controls.right+camera.rightAxis(),controls.forward+camera.forwardAxis()};
     const bool analog=controls.analogWalk || camera.stickActive;
     const float amount=len(stick), l=min(1.f,amount);
@@ -446,17 +535,24 @@ void Drive::walk(float elapsed,const Controls& controls) {
     const float run=controls.sprint && l>=.05f ? 1.f:analog ? smooth(.86f,1,l):0.f;
     const float speed=l<.05f ? 0:controls.sprint ? 4.05f:1.75f*min(1.f,l/(analog ? .7f:1.f))+2.3f*run;
     const V2 f=forward(camera.yaw), r=right(f);
-    const V2 want=l<.05f ? V2{}:(f*stick.y+r*stick.x)/l*speed*(stick.y<-.2f && !onFoot ? .7f:1.f);
+    const V2 want=l<.05f ? V2{}:(f*stick.y+r*stick.x)/l*speed*(stick.y<-.2f && !onFoot ? .7f:1.f)*(1-.38f*ground.leaves(at));
     V2 pace{camera.paceX,camera.paceY};
     pace+=(want-pace)*min(1.f,elapsed*(l<.05f ? 11.f:7.f));
     camera.paceX=pace.x; camera.paceY=pace.y;
-    // The body is where the rooms or the story put it, without the last step's sway.
-    const V2 at=V2{camera.x,camera.y}-a.sway;
     V2 p=at;
-    const float r0=.30f;
-    const motor::Mover parked=solid();
-    if (a.blend>.6f) {
+    if (a.blend>seating.loose()) {
+        if (a.blend<1 && l>.05f) seating.letGo();
+        const float r0=.30f, go=len(want);
+        const V2 u=go>.1f ? want/go:f, aside=right(u);
+        const motor::Mover parked=solid();
         V2 left=pace*elapsed;
+        // Caught on an edge with room beside it, a door post or the end of a low wall: the body goes round it by itself.
+        if (go<.5f) a.caught=a.by=0;
+        else if (a.caught>.05f) {
+            if (a.by==0) { a.by=beside(at,u,aside,r0-.02f); a.dodged=0; if (a.by==0) a.caught=0; }
+            if (a.by!=0) { left=(u*.35f+aside*(a.by*.94f))*(min(go,1.9f)*elapsed); a.dodged+=elapsed; }
+        }
+        const auto he=samAt();
         for (int n=0;n<4;n++) {
             const float far=len(left);
             const V2 part=far>.12f ? left*(.12f/far):left;
@@ -472,26 +568,43 @@ void Drive::walk(float elapsed,const Controls& controls) {
                     if (o.thing>=0) kicks.push_back({o.thing,pace});
                     p=q;
                 }
+                if (he) {
+                    const V2 d=p-he->plan();
+                    const float far=len(d);
+                    if (far<.5f && far>.01f) p+=d/far*(.5f-far);
+                }
             }
             if (space::len2(left)<1e-8f) break;
         }
-        if (space::gap(p,at)>=1) p=at;
+        if (ground.clear(p).distance<min(.15f,ground.clear(at).distance)) p=at; // pushed from two sides: never into a wall
+        // From inside their own car they may come out further than a step.
+        const float gone=space::gap(p,at);
+        if (!(gone<1 || (gone<3 && !(off(at,parked,.05f)==at)))) p=at;
+        if (go>=.5f) {
+            if (a.by==0) a.caught=dot(p-at,u)<go*elapsed*.25f ? a.caught+elapsed:min(a.caught,0.f);
+            else if (room(p+u*.3f,r0-.02f) || a.dodged>.9f) { a.by=0; a.caught=a.dodged>.9f ? -.5f:0; }
+        }
+        brush(gone,p,a.high+.8f,pace*.4f,ground.leaves(p),.45f);
+        const float h=ground.height(p.x,p.y);
+        a.high+=(h-a.high)*min(1.f,elapsed*12);
+        if (abs(h-a.high)>.6f) a.high=h;
+        a.stride+=gone;
+        // The body turns to where it is going; the eye may look elsewhere.
+        if (len(pace)>.25f) facing=turnOf(facing+turnOf(std::atan2(pace.x,pace.y)-facing)*min(1.f,elapsed*9));
+        walked+=gone;
+        const float v=gone/elapsed, length=.62f+.13f*max(0.f,v-1.4f);
+        rest=clamp(rest+(v>.2f ? -elapsed:elapsed)*4,0,1);
+        a.bob+=((v>.3f ? 1:0)-a.bob)*min(1.f,elapsed*6);
+        camera.fast=v>2.6f;
+        if (a.stride>length) { a.stride=min(a.stride-length,length); a.left=!a.left; }
+        a.swing=a.stride/length;
     }
-    const float gone=space::gap(p,at);
-    const float h=ground.height(p.x,p.y);
-    a.high+=(h-a.high)*min(1.f,elapsed*12);
-    if (abs(h-a.high)>.6f) a.high=h;
-    a.stride+=gone;
-    // The body turns to where it is going; the eye may look elsewhere.
-    if (len(pace)>.25f) facing=turnOf(facing+turnOf(std::atan2(pace.x,pace.y)-facing)*min(1.f,elapsed*9));
-    walked+=gone;
-    const float v=gone/elapsed, length=.62f+.13f*max(0.f,v-1.4f);
-    rest=clamp(rest+(v>.2f ? -elapsed:elapsed)*4,0,1);
-    a.bob+=((v>.3f ? 1:0)-a.bob)*min(1.f,elapsed*6);
-    camera.fast=v>2.6f;
-    if (a.stride>length) { a.stride=min(a.stride-length,length); a.left=!a.left; }
-    a.swing=a.stride/length;
-
+    pose(p);
+}
+// The eye over a pair of feet, with the last step still in it.
+void Drive::pose(V2 p) {
+    State& a=*s;
+    const V2 r=right(forward(camera.yaw));
     const float t=(a.swing+(a.left ? 1:0))*pi, k=prefs::on(PrefSteady) ? 0:a.bob;
     a.sway=r*(std::sin(t)*.018f*k);
     camera.x=p.x+a.sway.x; camera.y=p.y+a.sway.y;
@@ -499,22 +612,117 @@ void Drive::walk(float elapsed,const Controls& controls) {
     camera.roll=std::sin(t)*.0035f*k;
     camera.fov=a.aspect<1 ? 60:58;
 }
+// The last steps to the door.
+void Drive::near(float elapsed) {
+    State& a=*s;
+    V2 at=feet();
+    const Lens before(lens());
+    if (seating.near(elapsed,a.body.frame(),at,facing,[this](V2 p) { return ground.clear(p); })) a.from=before;
+    a.high=ground.height(at.x,at.y);
+    if (!onFoot) {
+        camera.yaw=turnOf(camera.yaw+turnOf(facing-camera.yaw)*min(1.f,elapsed*7));
+        camera.pitch+=(-.42f-camera.pitch)*min(1.f,elapsed*5);
+    }
+    pose(at);
+}
+
+// MARK: Sam
+
+space::Frame Drive::frame() const { return s->body.frame(); }
+Companion& Drive::sam() { met=true; return companion; }
+bool Drive::samSits() const {
+    using S=Companion::State;
+    return samAboard && !(met && companion.state()!=S::seated && companion.state()!=S::away);
+}
+std::optional<V3> Drive::samAt() const {
+    if (!met || !companion.bodied()) return {};
+    const V2 p=companion.at();
+    return V3(p,ground.height(p.x,p.y));
+}
+void Drive::heardSam(const char* what,V3 at) {
+    const auto& l=lens();
+    const float d=space::gap(at,V3{l.x,l.y,l.z}), close=1/(1+max(0.f,d-1.5f)*.22f);
+    if (!std::strcmp(what,"open")) noise("car_door_open",at,.85f*close);
+    else if (!std::strcmp(what,"close")) { noise("car_door_close",at,.9f*close); if (driving) bump=max(bump,.2f); }
+    else if (d<16) {
+        const int k=ground.surface(at.x,at.y);
+        noise(k==2 || k==3 ? "step:pavement":k==4 ? "step:carpet":"step:asphalt",at,.6f*close);
+    }
+}
+void Drive::tendSam(float elapsed) {
+    using S=Companion::State;
+    if (!met) return;
+    const auto& l=lens();
+    Companion::World w;
+    w.car=s->body.frame();
+    w.jules=driving ? V2{car.x,car.y}:feet();
+    w.eye={l.x,l.y,l.z};
+    w.clock=s->clock; w.driving=driving;
+    w.clear=[this](V2 p) { return room(p); };
+    w.height=[this](V2 p) { return ground.height(p.x,p.y); };
+    companion.step(elapsed,w);
+    const auto now=companion.state();
+    if (now==S::gettingIn || now==S::gettingOut || companion.doorOpen()>farDoor) farDoor=companion.doorOpen();
+    else if (farDoor>0 && (abs(car.speed)>1.2f || (driving && !held && s->gas>.05f) || now==S::seated)) { // shut before the car moves off
+        companion.shut();
+        farDoor=max(0.f,farDoor-elapsed*1.9f);
+        if (farDoor==0 && now!=S::seated) heardSam("close",{car.x,car.y,car.z});
+    }
+}
+void Drive::farDoorShut() { companion.shut(); farDoor=0; }
+bool Drive::farDoorFree() const {
+    for (V2 q : {V2{-1.25f,.1f},V2{-1.25f,.6f},V2{-1.6f,-.3f}})
+        if (!(room(s->body.world({q.x,q.y,0}).plan()).distance>.22f)) return false;
+    return s->body.up().z>.8f;
+}
+bool Drive::boardable() const {
+    if (!(s->body.up().z>.8f) || !farDoorFree()) return false;
+    for (V2 q : {V2{1.42f,.2f},V2{1.42f,.9f},V2{1.42f,-.6f},V2{0,-2.9f},V2{0,2.9f}})
+        if (ground.clear(s->body.world({q.x,q.y,0}).plan()).distance>.34f) return true;
+    return false;
+}
+bool Drive::samUnseen() const {
+    const auto p=samAt();
+    if (!p) return true;
+    const auto& l=lens();
+    const V2 d=p->plan()-V2{l.x,l.y};
+    return len(d)>6 && abs(turnOf(std::atan2(d.x,d.y)-l.yaw))>1.2f;
+}
+float Drive::seatBearing() const {
+    const auto& l=lens();
+    const V3 q=s->body.world({-.36f,.15f,1.1f});
+    return turnOf(std::atan2(q.x-l.x,q.y-l.y)-l.yaw);
+}
 
 // Where the picture is taken from: the rig in the car, the walker's eyes or
 // over their right shoulder, and the way between when a door has just opened.
 void Drive::aim(float elapsed) {
     State& a=*s;
     const bool tall=a.aspect<1;
-    if (driving) {
+    // Hands and body go in before the lens; one that looks through their eyes goes with them.
+    auto door=[&](Lens to) {
+        auto turn=[](const Lens& l) { return Seating::Eye{l.eye,l.yaw,l.pitch}; };
+        if (!onFoot && (!driving || view==1))
+            if (const auto e=seating.eye(a.blend,a.body.frame(),[this](V2 p) { return ground.height(p.x,p.y); },turn(a.from),turn(to))) {
+                const float k=a.blend*a.blend*(3-2*a.blend);
+                Lens l;
+                l.eye=e->at; l.yaw=e->yaw; l.pitch=e->pitch;
+                l.roll=mix(a.from.roll,to.roll,k); l.fov=mix(a.from.fov,to.fov,k);
+                return l;
+            }
+        const float t=seating.held(a.blend);
+        Lens l=between(a.from,to,t);
+        if (view==0) l.eye.z+=std::sin(t*t*(3-2*t)*pi)*.25f;
+        return l;
+    };
+    if (driving && !seating.nearing) {
         a.rig.tall=tall; a.rig.steady=prefs::on(PrefSteady); a.rig.view=view;
-        if (cold) a.rig.hold();
+        a.rig.held=holding || camera.lookHeld();
+        a.rig.toward=toward;
         a.rig.step(elapsed,a.body,ground);
         Lens l;
         l.eye=a.rig.eye; l.yaw=a.rig.yaw; l.pitch=a.rig.pitch; l.roll=a.rig.roll; l.fov=a.rig.fov;
-        if (a.blend<1) {
-            l=between(a.from,l,a.blend);
-            if (view==0) l.eye.z+=std::sin(a.blend*a.blend*(3-2*a.blend)*pi)*.25f;
-        }
+        if (a.blend<1) l=door(l);
         l.apply(camera);
         orbit=false;
         return;
@@ -563,13 +771,11 @@ void Drive::aim(float elapsed) {
         else if (out>0) { l.eye=mix(l.eye,far.eye,out); l.roll*=1-out; l.fov=mix(l.fov,far.fov,out); }
         orbit=out>0;
     }
-    if (a.blend<1) {
-        l=between(a.from,l,a.blend);
-        if (view==0) l.eye.z+=std::sin(a.blend*a.blend*(3-2*a.blend)*pi)*.25f;
-    }
+    const bool blending=a.blend<1 && !seating.nearing;
+    if (blending) l=door(l);
     if (a.glide<1) l=between(a.from,l,a.glide);
     if (orbit) l.apply(shoulder);
-    else if (a.blend<1 || a.glide<1) {
+    else if (blending || a.glide<1) {
         a.eyes=Lens(camera);
         a.borrowed=true;
         l.apply(camera);
@@ -602,25 +808,30 @@ void Drive::publish() {
     car.spin=car.wheels[0].turned;
 }
 
-void Drive::update(float elapsed,const Controls& input) {
-    if (!(elapsed>0) || !std::isfinite(elapsed)) return;
-    elapsed=min(.1f,elapsed);
+// Jules, whenever they are out of the car and the eye is far enough back to see them.
+void Drive::appear() {
     State& a=*s;
-    a.restore(camera);
-    car.impact=car.kerb=car.landing=0;
-    a.key+=elapsed;
-    const float before=a.blend;
-    a.blend=min(1.f,a.blend+elapsed/.95f);
-    if (before<.8f && a.blend>=.8f) bump=max(bump,.25f); // the door shuts
-    a.glide=min(1.f,a.glide+elapsed/.8f);
-    // The door swings while the eye moves between seat and street.
-    const float swing=a.blend<1 ? std::sin(min(1.f,a.blend*1.15f)*pi):0;
-    a.door+=(max(0.f,swing)-a.door)*min(1.f,elapsed*14);
+    const auto& l=lens();
+    auto& j=body::jules;
+    j={};
+    if (auto b=seating.body(a.blend,a.body.frame(),a.clock,[this](V2 p) { return ground.height(p.x,p.y); })) { // at the door of the car, with their hands
+        j.there=j.posed=true; j.folk=b->folk; j.pose=b->pose;
+        j.headless=space::gap(V3{l.x,l.y,l.z},b->head)<.45f;
+        return;
+    }
+    const V2 at=feet();
+    j.there=(!driving || seating.nearing) && onFoot && space::gap(V2{l.x,l.y},at)>.62f && (seating.nearing || seating.on || a.blend>.35f);
+    j.folk={V3(at,a.high),pi-facing,walked,rest,a.clock};
+}
+
+void Drive::run(float elapsed,const Controls& input) {
+    State& a=*s;
     const bool running=driving && !cold;
     if (running!=a.body.occupied()) {
         a.body.occupy(running);
         if (running) a.key=0;
     }
+    a.gas=input.throttle;
     if (running && a.blend>=.85f) {
         motor::Hands h{clamp(input.steer+camera.rightAxis(),-1,1),input.throttle,input.brake,input.handbrake};
         // Dedicated pedals override incidental vertical travel of the steering thumb.
@@ -628,11 +839,18 @@ void Drive::update(float elapsed,const Controls& input) {
             h.throttle=max(0.f,camera.forwardAxis());
             h.brake=max(0.f,-camera.forwardAxis());
         }
+        a.gas=h.throttle;
         // Let the starter catch first.
         if (a.key<=1) h.throttle=0;
         a.body.controls=h;
     } else if (driving) a.body.controls={0,0,0,1};
+    if (held) a.body.controls={a.body.controls.steer,0,1,1};
     a.body.step(elapsed,ground,movers);
+    if (driving && abs(a.body.speed)>1) {
+        const auto& b=a.body;
+        brush(abs(b.speed)*elapsed,b.position().plan()+forward(b.yaw())*(b.speed>0 ? 1.7f:-1.7f),b.position().z+.1f,
+              b.velocity.plan()*.45f,b.brushed,.95f);
+    }
     if (metal) {
         crash::Ours::Now n;
         const auto& b=a.body;
@@ -641,6 +859,44 @@ void Drive::update(float elapsed,const Controls& input) {
         metal->step(elapsed,n);
     }
     publish();
+}
+
+void Drive::linger(float elapsed) {
+    if (!(elapsed>0) || !std::isfinite(elapsed)) return;
+    elapsed=min(.1f,elapsed);
+    car.impact=car.kerb=car.landing=0;
+    s->clock+=elapsed; s->key+=elapsed;
+    run(elapsed,{});
+    tendSam(elapsed);
+    body::jules={};
+}
+
+void Drive::update(float elapsed,const Controls& input) {
+    if (!(elapsed>0) || !std::isfinite(elapsed)) return;
+    elapsed=min(.1f,elapsed);
+    State& a=*s;
+    a.restore(camera);
+    car.impact=car.kerb=car.landing=0;
+    a.clock+=elapsed;
+    a.key+=elapsed;
+    const float before=a.blend;
+    if (seating.nearing) near(elapsed);
+    else if (a.blend<1) a.blend=min(1.f,a.blend+elapsed/(seating.on ? seating.seconds():.95f));
+    a.glide=min(1.f,a.glide+elapsed/.8f);
+    // The door goes with the hand; without one it swings while the eye moves between seat and street.
+    const float swing=a.blend<1 && !seating.on ? std::sin(min(1.f,a.blend*1.15f)*pi):0;
+    a.door=seating.on ? seating.door(a.blend):a.door+(max(0.f,swing)-a.door)*min(1.f,elapsed*14);
+    const V3 here{car.x,car.y,car.z};
+    if (before<=seating.opens() && a.blend>seating.opens() && a.blend>before) noise("car_door_open",here,.8f);
+    if (before<seating.shuts() && a.blend>=seating.shuts()) {
+        noise("car_door_close",here,.9f);
+        bump=max(bump,.25f);
+        shut=true;
+    }
+    if (before<1 && a.blend>=1) seating.end();
+    run(elapsed,input);
     if (!driving) walk(elapsed,input);
+    tendSam(elapsed);
     aim(elapsed);
+    appear();
 }

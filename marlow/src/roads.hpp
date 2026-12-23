@@ -47,7 +47,8 @@ public:
     MapPoint target{};
     bool navigating=false;
     float metres=0;
-    void destination(MapPoint point, MapPoint at);
+    // via: places to pass on the way there.
+    void destination(MapPoint point, MapPoint at, const std::vector<MapPoint>& via={}, float yaw=0);
     void head(int place, MapPoint at);
     void cancel();
     void navigate(MapPoint at);
@@ -66,8 +67,14 @@ public:
     void begin(Drive&);
     bool resume(Drive&,const std::string& saved);
     std::string remember(const Drive&) const;
-    void park(Drive&,MapPoint near,bool seated);
-    void travel(Drive&,MapPoint to);
+    // The car at the kerb beside a place, pointing the way the traffic goes, or
+    // the way it was going (a yaw) when that is asked for.
+    void park(Drive&,MapPoint near,bool seated,const float* facing=nullptr);
+    void travel(Drive&,MapPoint to,const float* facing=nullptr);
+    // To a free place at the kerb close by, on its wheels, where both can get in.
+    void right(Drive&);
+    // There is a reason to stand still: a crossing with lights, or somebody in front.
+    bool queuing(const Drive&) const;
     void recover(Drive& d) {d.mend();travel(d,{d.car.x,d.car.y});} // whole again, at the kerb
     int rescues=0;       // how often a story had to be helped on: see stranded()
     float dark=0;        // 1 when that happened, for whoever draws the picture; he sets it back

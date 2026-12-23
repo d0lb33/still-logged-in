@@ -112,14 +112,14 @@ void rooms(const std::vector<unsigned char>& bank) {
 // One line cuts another short: thirty milliseconds, and the new one begins at once.
 void cut(const std::vector<unsigned char>& bank) {
     const auto next = find(bank, "s.breath");
-    Event a{Kind::voice, "s.maya"}, b{Kind::voice, "s.breath"};
+    Event a{Kind::voice, "s.jules"}, b{Kind::voice, "s.breath"};
     a.pan = -1; b.pan = 1;
     // What the first one would have been, had nobody cut it short.
     narration::send(a);
     const auto whole = render(24000 + 2880, 48000);
     narration::reset(); render(64, 48000);
     narration::send(a);
-    CHECK(find(bank, "s.maya").count > 28800);
+    CHECK(find(bank, "s.jules").count > 28800);
     const auto before = render(24000, 48000);
     CHECK(std::equal(before.begin(), before.end(), whole.begin()));
     narration::send(b);
@@ -133,7 +133,7 @@ void cut(const std::vector<unsigned char>& bank) {
     narration::reset();
     silence();
     // Done with its last word, it is not cut: its room rings out under the next.
-    const auto v = find(bank, "s.maya"), air = find(bank, "s.maya_air");
+    const auto v = find(bank, "s.jules"), air = find(bank, "s.jules_air");
     a.gain = b.gain = 1;
     narration::send(a);
     render(int(v.count) + 1, 48000);

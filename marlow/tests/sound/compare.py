@@ -37,10 +37,12 @@ db = lambda p: 10 * np.log10(np.maximum(p, 1e-12))
 def look(x):
     n = min(8192, x.shape[1])
     w = np.hanning(n)
+    level, side = db((x**2).mean()), db((x[0]**2).mean()) - db((x[1]**2).mean())
+    x = np.pad(x, ((0, 0), (n // 2, n // 2)))       # or what begins with the stretch is heard without its attack
     s = sum((np.abs(np.fft.rfft(x[:, i:i + n] * w))**2).sum(0) for i in range(0, x.shape[1] - n + 1, n // 2))
     f = np.fft.rfftfreq(n, 1 / R)
     # The bands are weighed against the whole, so an empty band does not count for as much as a full one.
-    return db((x**2).mean()), np.array([s[(f >= a) & (f < b)].sum() for a, b in zip(edges, edges[1:])]) / s.sum(), db((x[0]**2).mean()) - db((x[1]**2).mean())
+    return level, np.array([s[(f >= a) & (f < b)].sum() for a, b in zip(edges, edges[1:])]) / s.sum(), side
 
 
 loud, tone, wrong = [], [], 0

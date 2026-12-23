@@ -1,0 +1,16 @@
+# the town's cars, seen from the pavement into their windows: yaw offset is how far away the car stands
+car_sedan foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=sedan
+car_coupe foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=coupe
+car_hatch foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=hatch
+car_estate foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=estate
+car_taxi foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=taxi
+car_police foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=police
+car_pickup foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=pickup
+car_van foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=van
+car_bus foot 44.5 -2 0 1.8 5 2 62 61 1280 720 car=bus
+car_lorry foot 44.5 -2 0 1.8 5 2 62 61 1280 720 car=lorry
+car_halden foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=halden
+car_mine foot 44.5 -2 0 1.45 2.7 -9 58 61 1280 720 car=mine
+far_door cabin -20 -18.8 90 0 50 -12 0 88 1280 720 fardoor
+far_door_phone cabin -20 -18.8 90 0 50 -12 0 88 2622 1206 mobile,fardoor
+car_sedan_phone foot 44.5 -2 0 1.45 2.7 -9 58 61 2622 1206 mobile,car=sedan

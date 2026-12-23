@@ -1,13 +1,19 @@
-"""Cook the plan's terrain, obstacle field and the extra Marlow frontages."""
+"""Cook the plan's terrain, obstacle field, bushes and the extra Marlow frontages."""
 import json
 import math
 from pathlib import Path
-import shutil
 import struct
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = ROOT / "build/input/game3d/packs/city"
+
+
+def put(path, data):
+    """Whole or not at all: a game may be reading the old one."""
+    new = path.with_name(path.name+'.new')
+    new.write_bytes(data)
+    new.replace(path)
 
 
 def frontages(path, plan, grid, w, h):
@@ -81,10 +87,15 @@ def cook(source, output):
         if name == 'ground.bin':
             grid = bytearray(src.read_bytes())
             frontages(source/'street.mesh', plan, grid, w, h)
-            (output/name).write_bytes(grid)
+            put(output/name, grid)
         else:
-            shutil.copyfile(src, output/name)
-    (output/'bounds.bin').write_bytes(struct.pack('<5f', x0, y0, x1, y1, plan['kerb']))
+            put(output/name, src.read_bytes())
+    put(output/'bounds.bin', struct.pack('<5f', x0, y0, x1, y1, plan['kerb']))
+    # Where one brushes through bushes, on the same cells as the ground.
+    plants = (source/'plants.bin').read_bytes()
+    if plants[:8] != (source/'ground.bin').read_bytes()[:8] or len(plants) != 8+math.prod(struct.unpack('<II', plants[:8])):
+        raise ValueError(f'The bushes are of another city: {source/"plants.bin"}')
+    put(output/'plants.bin', plants)
     print(f'City ground: {x1-x0} × {y1-y0} m')
 
 

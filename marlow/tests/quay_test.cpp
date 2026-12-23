@@ -47,7 +47,7 @@ Parking park(const Roads& roads,const CityGround& ground,MapPoint p) {
 
 void exitCar(Drive& d) {
     require(d.canLeave() && d.toggleCar() && !d.driving,"blocked car exit");
-    for (int i=0;i<60;++i) d.update(step,{}); // Finish the door camera blend.
+    for (int i=0;i<180 && !d.canEnter();++i) d.update(step,{}); // Out of the seat, the door shut by hand: a little over a second.
     require(d.canEnter() && d.ground.clearance(d.camera.x,d.camera.y)>.29f,"unsafe exit");
 }
 
@@ -145,7 +145,7 @@ int main() {
     // Slice.street starts on the pavement after the interior sequence.
     d.spawn(street.at.x,street.at.y,street.yaw,false);
     d.camera.x=0; d.camera.y=-3.6f; d.camera.yaw=pi;
-    d.camera.z=d.ground.height(0,-3.6f)+1.62f;
+    d.camera.z=d.ground.height(0,-3.6f)+1.60f;
     walk(d,{sam.x,-22});
     walk(d,sam);
     require(!d.driving && gap({d.camera.x,d.camera.y},sam)<9,"missed Sam");

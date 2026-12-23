@@ -1,5 +1,6 @@
 #include "atmosphere.hpp"
 #include "assets.hpp"
+#include "body.hpp"
 #include "crash.hpp"
 #include <algorithm>
 #include <cmath>
@@ -42,8 +43,8 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
     float dt=now-previous;
     bool warp=previous<0 || dt<0 || dt>.5f || sq(oldX-p.x)+sq(oldY-p.y)>16*16;
     if(warp){particles={};dt=1.f/60;}
-    if(!warp && dt>0 && !d.driving && sq(oldX-p.x)+sq(oldY-p.y)<sq(6*dt)){
-        float response=1-std::exp(-dt*18);
+    if(!warp && dt>0 && !(d.driving && d.blend()<1) && sq(oldX-p.x)+sq(oldY-p.y)<sq((d.driving?90:6)*dt)){
+        float response=d.driving?1:1-std::exp(-dt*18); // behind the car the eye swings round it
         velocity[0]+=((p.x-oldX)/dt-velocity[0])*response;
         velocity[1]+=((p.y-oldY)/dt-velocity[1])*response;
     }else velocity[0]=velocity[1]=0;
@@ -101,15 +102,15 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
             float u=x+sy*side-sx*1.6f,v=y-sx*side-sy*1.6f;
             mistFrom(u,v,z+.08f,-sx*back,-sy*back,.7f+.6f*hash(write*57),std::min(.7f,speed/16),z);
         }
-        // Cold exhaust falls behind the player's own tailpipe until the wind of
-        // driving takes it. Engine load brightens it. Behind all the traffic it was fog.
+        // Cold exhaust at the player's own tailpipe. It keeps with the car, as in the native
+        // game: left behind, a dozen puffs are nothing. Engine load brightens it.
         int n=mine && std::abs(speed)<9?12:0;
         for(int j=0;j<n;j++){
             float cycle=now/1.5f+(j+.6f*hash(id+j*61))/n,k=fract(cycle),t=k*1.5f;
             float rnd=hash(id+j*29+unsigned(cycle)*13);
             float dist=2.34f+(1-std::exp(-2.6f*t))*(.30f+.45f*gas);
-            float u=x-sx*dist+sy*.43f+gust[2]*t*t*.16f+(rnd-.5f)*.10f*t-vx*t;
-            float v=y-sy*dist-sx*.43f+gust[3]*t*t*.16f-vy*t;
+            float u=x-sx*dist+sy*.43f+gust[2]*t*t*.16f+(rnd-.5f)*.10f*t;
+            float v=y-sy*dist-sx*.43f+gust[3]*t*t*.16f;
             add({u,v,z+.21f+.05f*t+.10f*t*t,1,k,(.19f+.16f*gas)*(.65f+.35f*rnd),.035f+.34f*k,rnd,0,0,0,z});
         }
     };
@@ -120,11 +121,18 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
         id+=59;
     }
     // The spray shader handles the first and last part of each puff's life.
-    for(const auto& w:roads.people){
+    auto folk=roads.people;
+    // Sam and Jules breathe too: mouths and paces from their own files, as crowd.dat has them of the others.
+    if(body::sam.there){const auto& f=body::sam.folk;folk.push_back({8999,0,f.at.x,f.at.y,f.at.z,3.14159265f-f.yaw,f.walked,f.still>0?0:1.228f,f.still,1.6095f,.1635f});}
+    if(body::jules.there && !body::jules.headless){const auto& f=body::jules.folk;folk.push_back({9000,0,f.at.x,f.at.y,f.at.z,3.14159265f-f.yaw,f.walked,f.still>0?0:1.222f,f.still,1.5735f,.1599f});}
+    for(const auto& w:folk){
         if(sq(w.x-p.x)+sq(w.y-p.y)>81)continue;
-        unsigned who=w.id*71;
+        const bool friends=w.id>=8999;
+        const float t=w.id==8999?body::sam.folk.time:w.id==9000?body::jules.folk.time:now;
+        const unsigned n=w.id==9000 && body::sam.there; // Sam comes first in the native game's list
+        unsigned who=w.id*71+(friends?n*13:0);
         float every=2.9f+.9f*hash(who);
-        float cycle=now/every+.18f*std::sin(now*.31f+w.id)+hash(who+47)+1;
+        float cycle=friends?t/every+.18f*std::sin(t*.31f+n)+(t<1?1:0):now/every+.18f*std::sin(now*.31f+w.id)+hash(who+47)+1;
         unsigned k=unsigned(cycle);
         float big=hash(who+k*7);
         if(big<.42f)continue;
@@ -137,9 +145,11 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
             float q=age/life,out=w.ahead+.015f+(1-std::exp(-3.4f*age))*(.13f+.11f*r)-w.speed*age;
             float side=(r2-.5f)*.16f*q;
             float fall=.45f+.55f*std::sin(3.14159f*std::min(1.f,(born+.12f)/length));
-            float opacity=.34f*big*fall*(.55f+.45f*r2);
+            // None of it inside the face of somebody who walks.
+            float clear=std::clamp((out-w.ahead*.35f)/(w.ahead*.65f+.03f),0.f,1.f);
+            float opacity=.34f*big*fall*(.55f+.45f*r2)*clear*clear*(3-2*clear);
             add({w.x+sx*out+sy*side+gust[2]*age*.16f,w.y+sy*out-sx*side+gust[3]*age*.16f,
-                w.z+w.mouth+(.09f*r-.03f)*age,1,q,opacity,.018f+(.055f+.05f*r)*std::sqrt(q),r,0,0,0,w.z});
+                w.z+w.mouth+(.09f*r-.03f)*age,1.25f,q,opacity,.018f+(.055f+.05f*r)*std::sqrt(q),r,0,0,0,w.z});
         }
     }
     for(auto& item:particles){

@@ -3,6 +3,8 @@
 #include "walk.hpp"
 #include "drive_pad.hpp"
 #include "motor.hpp"
+#include "seating.hpp"
+#include "companion.hpp"
 
 #include <array>
 #include <memory>
@@ -51,6 +53,8 @@ public:
     space::V3 normal(space::V2) const override;
     int surface(space::V2 p) const override { return surface(p.x,p.y); }
     space::Clear clear(space::V2) const override;
+    space::Clear wall(space::V2) const override;
+    float leaves(space::V2) const override;
     // Something that stood here stands no more: at, how thick.
     void forget(space::V2 at,float r);
     void recall(); // and all of it stands again
@@ -61,7 +65,8 @@ public:
     int surface(float x, float y) const;
 private:
     float read(float x, float y, int channel) const;
-    std::vector<unsigned char> cells;
+    float depth(int i,int j) const;
+    std::vector<unsigned char> cells,plants;
     std::vector<std::pair<int,unsigned char>> lost; // as those were at first
     std::vector<float> hill;
     float left = 0, bottom = 0, kerb = 0, cellScale = 1, hillScale = 1, cellSize=1;
@@ -75,16 +80,18 @@ public:
     Drive();
     ~Drive();
     DrivePad pad;
+    int veil=0;         // the pad steps aside, see DrivePad::sample. The story says so
+    bool hushed=false;  // the large phone lies over the words beside the map
     Walk camera; // Physical eye and interaction origin.
     Walk shoulder;
     int onFoot=1; // Through Jules's eyes, or over their shoulder.
-    // A story is only ever seen through Jules's own eyes: no eye behind the
-    // car or the shoulder.
+    // A story is seen through Jules's own eyes: never over the shoulder, and
+    // at the wheel too, unless the player asks to see the car from outside.
     bool own=false;
     void ownEyes(bool only);
     float facing=0,walked=0,rest=1,arm=0;
     bool orbit=false;
-    const Walk& lens() const { return !driving && orbit && onFoot ? shoulder : camera; }
+    const Walk& lens() const { return orbit && onFoot ? shoulder : camera; }
     void cycleFoot();
     Car car;
     CityGround ground;
@@ -95,10 +102,48 @@ public:
     bool cold = false;
     bool wipersReady() const;
     float doorSwing() const; // 0...1 while somebody gets in or out
+    float farDoor = 0;       // the passenger's, 0...1. Left open it stays open until the car pulls away under it
     bool settled() const;    // not between seat and street
     // What the hand holding the phone should feel, 0...1: the hardest since the
     // last time somebody asked. Asking takes it.
     float takeBump() { const float b=bump; bump=0; return b; }
+    // The hardest blow the car took since somebody asked, m/s. Heard by the din, so it needs the sound.
+    float takeHit() { const float b=blow; blow=0; return b; }
+    mutable float blow = 0;
+
+    // Getting in and out: the hands on the door, the body into the seat.
+    Seating seating;
+    float blend() const;     // 0...1 from the one way of being to the other
+    bool inCabin() const;    // the eye is inside the car
+    // Behind the wheel, with the door shut. The eye may be somewhere else.
+    bool seated() const { return driving && blend()>=.98f && !cold; }
+    bool outside() const { return driving && view==0; } // the car is looked at from behind
+    bool atWheel() const { return outside() && (blend()>=1 || (!seating.on && blend()>.4f)); } // Jules is seen there, from outside
+    bool byHand() const { return seating.on && blend()<1; } // Jules's own hands are still at the door
+    bool engine() const { return driving && !cold && shut; } // it runs once the door is shut
+
+    // Sam. While he is on his own feet he is not in the seat.
+    bool samAboard = false;  // the story has him along
+    Companion& sam();        // he is somewhere: from now on he is looked after once a picture
+    bool samSits() const;
+    std::optional<space::V3> samAt() const; // on the ground, when he is not in the seat
+    bool samUnseen() const;  // where the player does not look, not even with the corner of the eye
+    bool farDoorFree() const; // room for his door, and for him beside it
+    void farDoorShut();      // nobody is left to shut it
+    // Both of them can get in: it stands on its wheels, his door opens, and Jules can come close enough on some side.
+    bool boardable() const;
+    // Which way the passenger's seat is from where the eye looks, radians to the right.
+    float seatBearing() const;
+    bool held = false;       // the car stands, whatever the feet do: somebody is getting in or out
+    // Somewhere worth looking at from the wheel, radians right of the car and up. A finger always wins.
+    std::optional<space::V2> toward;
+    bool holding = false;    // a finger lies on the part one looks round with
+    // The street goes on while the player stands in a room off it.
+    void linger(float seconds);
+
+    // What is to be heard of all this, emptied by whoever plays it. Steps are "step:" and what is trodden on.
+    struct Noise { const char* name; space::V3 at; float volume; };
+    mutable std::vector<Noise> noises;
 
     // What stands close by. Roads fills these before each update and reads
     // back what a blow did. Things to walk round carry the number of the
@@ -109,6 +154,7 @@ public:
     struct Kick { int thing; space::V2 pace; };
     std::vector<Kick> kicks;
     motor::Mover solid() const; // The car as others see it.
+    space::Frame frame() const; // and where its own axes are
 
     // Its metal, the posts, and what lies about after a crash. There from
     // load() on; Roads adds the metal of everybody else.
@@ -142,9 +188,24 @@ public:
 private:
     struct State;
     float bump = 0;
+    bool shut = true;        // the driver's door, for the starter
+    Companion companion;
+    bool met = false;
+    void noise(const char* name,space::V3 at,float volume) const { if (noises.size()<32) noises.push_back({name,at,volume}); }
+    void near(float dt);
+    void run(float dt,const Controls&);
+    void heardSam(const char* what,space::V3 at);
+    void tendSam(float dt);
+    space::Clear room(space::V2) const;
+    bool room(space::V2,float thick) const;
+    float beside(space::V2 at,space::V2 way,space::V2 aside,float thick) const;
+    void brush(float gone,space::V2 at,float z,space::V2 pace,float leaves,float loud);
+    void appear();
     std::unique_ptr<State> s;
     void publish();
     void aim(float dt);
+    void pose(space::V2 feet);
     void walk(float dt, const Controls& controls);
     bool exitPoint(float& x, float& y) const;
+    space::V2 feet() const;
 };

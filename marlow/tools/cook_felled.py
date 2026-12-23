@@ -25,6 +25,21 @@ listed = np.fromfile(city/'uproot.bin', '<u4')
 info = json.loads((city/'city.json').read_bytes())
 
 
+class put:
+    """A file of the content, whole or not at all: a game may be reading the old one."""
+    def __init__(self, name):
+        self.to = CONTENT/name
+        self.new = CONTENT/(name+'.new')
+
+    def __enter__(self):
+        self.f = self.new.open('wb')
+        return self.f
+
+    def __exit__(self, wrong, *_):
+        self.f.close()
+        self.new.unlink() if wrong else self.new.replace(self.to)
+
+
 def places(tile):
     """Which draw each triangle of the pack went to in cook_city.py, and where in it."""
     room = json.loads((city/'tiles'/tile/'room.json').read_bytes())
@@ -80,10 +95,35 @@ def uprooted():
         at = np.array(p['at'])+(f*1.7+[0, 0, 7.35] if tall else [0, 0, 3.45])
         way = np.array([f[0]*.9, f[1]*.9, -7.35])
         lamps.append([*at, float(tall), *(way/np.linalg.norm(way)), p['at'][2]])
-    with (CONTENT/'posts.bin').open('wb') as f:
+    with put('posts.bin') as f:
         f.write(struct.pack('<4s3I', b'PST1', len(posts), len(runs), len(lamps)))
         f.write(b''.join(records)+np.array(runs, '<u4').tobytes()+np.array(lamps, '<f4').tobytes())
     print(f'{len(posts)} posts in {len(runs)} runs, {len(lamps)} lamps')
+
+
+def leaves(v, ix, room, order, mats, nodes, pieces, first, base):
+    """Off a bush: three greens and a brown one, in the paint of a flake but dull. Shards.swift."""
+    flake = next(p for p in room['parts'] if p.get('node') == 'deb.paint1')
+    like = v[ix[flake['first']]]
+    head = mats[order[flake['mat']]][:8]
+    corners = []
+    greens = [(.030, .052, .014), (.048, .066, .020), (.020, .036, .012), (.085, .050, .020)]
+    for i, (a, k) in enumerate(zip((.034, .026, .040, .030), (.40, .50, .32, .45))):
+        b, up = a*k, a*.35
+        e = np.array([(-a, 0, up), (-a*.1, b, .2*up), (-a*.1, -b, .2*up), (-a*.1, 0, 0), (a, 0, up*.8)], 'f')
+        n = e*[-4, 6, 0]+[0, 0, 1]
+        n /= np.linalg.norm(n, axis=1)[:, None]
+        t = np.array([(0, 3, 1), (0, 2, 3), (3, 4, 1), (3, 2, 4)])
+        nodes.append(struct.pack('<24s2I', f'leaf{i}'.encode(), len(pieces), 1))
+        pieces.append((len(mats), first+len(corners), len(t)*6))
+        mats.append(head+struct.pack('<12f', *greens[i], 0, .55, .55, 0, 1, 0, 0, 0, 0))
+        for side in (1, -1):
+            p = np.repeat(like, len(e))
+            p['xyz'] = e
+            p['normal'][:, :3] = np.rint(n*side*127)
+            corners += list((t[:, ::side]+base+len(v)).ravel())
+            v = np.concatenate([v, p])
+    return v, corners
 
 
 def wreckage(ids):
@@ -156,10 +196,13 @@ def wreckage(ids):
             if len(pieces) > start:
                 nodes.append(struct.pack('<24s2I', n.encode(), start, len(pieces)-start))
         v['uv'][:, 1] = 1-v['uv'][:, 1]
+        if name == 'debris':
+            v, corners = leaves(v, ix, room, order, mats, nodes, pieces, len(index), base)
+            index.extend(corners)
         verts.append(v)
         base += len(v)
     v = np.concatenate(verts)
-    with (CONTENT/'wreck.bin').open('wb') as f:
+    with put('wreck.bin') as f:
         f.write(struct.pack('<4s5I', b'WRK1', len(mats), len(nodes), len(pieces), len(v), len(index)))
         f.write(b''.join(mats)+b''.join(nodes)+np.array(pieces, '<u4').tobytes()+v.tobytes()+np.array(index, '<u4').tobytes())
 
@@ -176,7 +219,7 @@ def wreckage(ids):
     plate = sheet[:160, :320]
     from PIL import Image
     plate = levels(np.asarray(Image.fromarray(plate).resize((256, 128), Image.LANCZOS)))
-    with (CONTENT/'wreck-p.tex').open('wb') as f:
+    with put('wreck-p.tex') as f:
         f.write(struct.pack('<3I', 256, 128, len(plate))+b''.join(p.tobytes() for p in plate))
 
     # Crumbs, coolant, paving: three layers. The blocks of the pack as they are
@@ -193,10 +236,10 @@ def wreckage(ids):
             mine.append(r[at+4:at+4+size])
             at += 4+(size+3)//4*4
         packed.append(mine)
-    with (CONTENT/'spill.astc').open('wb') as f:
+    with put('spill.astc') as f:
         f.write(struct.pack('<4I', 1024, 1024, 7, 3)+b''.join(p[k] for k in range(7) for p in packed))
     plain = [levels(p)[:7] for p in plain]
-    with (CONTENT/'spill.bin').open('wb') as f:
+    with put('spill.bin') as f:
         f.write(struct.pack('<4I', 1024, 1024, 7, 3)+b''.join(p[k].tobytes() for k in range(7) for p in plain))
     print(f'wreck.bin: {len(nodes)} pieces, {len(v)} points, {len(index)//3} triangles')
 

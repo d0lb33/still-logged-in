@@ -1,5 +1,6 @@
 #include "blocks.hpp"
 #include "assets.hpp"
+#include "pixels.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -45,19 +46,22 @@ static uint32_t u32(const Bytes& data,size_t offset) {
     std::memcpy(&v,data.data()+offset,4);
     return v;
 }
+// Only the leaves are cooked this large: smaller, their teeth and twigs are gone.
+static unsigned materialLimit(const Bytes& bytes){return phone && u32(bytes,0)<2048?768:2048;}
 static void texture(const Bytes& bytes,sg_image& image,sg_view& srv,unsigned limit) {
     auto w=u32(bytes,0),h=u32(bytes,4),n=u32(bytes,8);
+    const bool small=pixels::squeezed(n);
     check(w && h && w<=4096 && h<=4096 && n && n<=13,"Bad city texture");
     size_t offset=12,end=12;
-    for(unsigned i=0;i<n;i++)end+=4u*std::max(1u,w>>i)*std::max(1u,h>>i);
+    for(unsigned i=0;i<n;i++)end+=pixels::bytes(std::max(1u,w>>i),std::max(1u,h>>i),small);
     check(bytes.size()==end,"Incomplete city texture");
     while(n>1 && (w>limit || h>limit)){
-        offset+=4*w*h;
+        offset+=pixels::bytes(w,h,small);
         w=std::max(1u,w/2);h=std::max(1u,h/2);--n;
     }
     sg_image_desc desc{};
     desc.width=int(w);desc.height=int(h);desc.num_mipmaps=int(n);
-    desc.pixel_format=SG_PIXELFORMAT_RGBA8;
+    desc.pixel_format=pixels::format(small);
     desc.data={bytes.data()+offset,end-offset};
     image=sg_make_image(desc);
     sg_view_desc v{};v.texture.image=image;
@@ -106,7 +110,7 @@ static void upload(Tile& tile,const Payload& data,bool detailed) {
     for(const auto& entry:data.maps){
         auto id=entry.first;
         if(shared.test(id))continue;
-        texture(entry.second,materials[id].image,materials[id].view,phone?768:2048);
+        texture(entry.second,materials[id].image,materials[id].view,materialLimit(entry.second));
         shared.set(id);
     }
     sg_buffer_desc b{};
@@ -119,7 +123,7 @@ static void upload(Tile& tile,const Payload& data,bool detailed) {
           sg_query_buffer_state(tile.indices)==SG_RESOURCESTATE_VALID,"City geometry allocation failed");
     texture(data.tex,tile.image,tile.light,phone && detailed ? 1024:2048);
     if(data.way.empty())tile.way=level.view;
-    else texture(data.way,tile.lean,tile.way,512);
+    else texture(data.way,tile.lean,tile.way,1024);
     tile.detailed=detailed;
     if(!data.see.empty()){
         uint32_t count=u32(data.see,0),w=u32(data.see,4),h=u32(data.see,8),sets=u32(data.see,12);
@@ -254,7 +258,7 @@ void need(unsigned id){
     if(!id || id>=materials.size() || shared.test(id))return;
     const auto bytes=readAsset(("c_"+std::to_string(id)+".tex").c_str());
     if(bytes.empty())return; // the browser has let it go: whoever wears it goes without
-    texture(bytes,materials[id].image,materials[id].view,phone?768:2048);
+    texture(bytes,materials[id].image,materials[id].view,materialLimit(bytes));
     shared.set(id);
 }
 const char* name(int index){return all.at(size_t(index)).box.name;}

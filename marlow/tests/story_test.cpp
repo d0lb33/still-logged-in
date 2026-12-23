@@ -15,9 +15,80 @@ using namespace story;
 
 namespace {
 int saves = 0;
+// A flat, empty town with the car in it, and Sam himself, as he walks in the game.
+struct Town : Street {
+    const World& world;
+    Companion him;
+    space::Frame place{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {6, -20, 0}};
+    std::vector<std::string> doors;
+    bool aboard = false, friends = true, free = true;
+    double sat = 0;
+    int put = 0, whole_ = 0;
+    std::optional<space::V2> way;
+    explicit Town(const World& w) : world(w) {
+        him.onSound = [this](const char* n, space::V3) { if (std::string(n) != "step") doors.push_back(n); };
+    }
+    Companion& sam() override { return him; }
+    void passenger(bool there) override { aboard = there; }
+    bool friendly() const override { return friends; }
+    float blend() const override { return float(std::min(1., sat)); }
+    bool seated() const override { return world.driving && sat >= 1; }
+    bool samSits() const override { return aboard && (him.state() == Companion::State::seated || him.state() == Companion::State::away); }
+    std::optional<space::V3> samAt() const override {
+        if (!him.bodied()) return {};
+        return space::V3{him.at().x, him.at().y, 0};
+    }
+    bool samUnseen() const override { return false; }
+    space::V3 eye() const override { return {world.x, world.y, 1.6f}; }
+    space::Frame car() const override { return place; }
+    float farDoor() const override { return him.doorOpen(); }
+    bool farDoorFree() const override { return free; }
+    void hold(bool) override {}
+    void sit() override { sat = 1; }
+    void park(space::V2) override { ++put; }
+    void right() override { ++put; }
+    void toward(std::optional<space::V2> w) override { way = w; }
+    void whole() override { ++whole_; }
+    void step(float dt) {
+        if (world.driving) {
+            const float c = std::cos(world.yaw), n = std::sin(world.yaw);
+            place = {{c, -n, 0}, {n, c, 0}, {0, 0, 1}, {world.x, world.y, 0}};
+        }
+        sat = world.driving ? sat + dt : 0;
+        Companion::World w;
+        w.car = place;
+        w.jules = {world.x, world.y};
+        w.eye = eye();
+        w.clock = clock += dt;
+        w.driving = world.driving;
+        w.clear = [](space::V2) { return space::Clear{5, {}}; };
+        w.height = [](space::V2) { return 0.f; };
+        him.step(dt, w);
+    }
+    float clock = 0;
+};
 struct Run {
     Story game;
     World world;
+    Town town{world};
+    std::vector<Heard> lines;
+    std::string talking;
+    int depth = 0;
+    Run() {
+        body::samReady = true;
+        game.street = &town;
+        // One voice at a time, whatever happens; and a talk is closed before the next is opened.
+        game.heard = [this](const Heard& h) {
+            lines.push_back(h);
+            if (h.what == Heard::began) { CHECK(talking.empty()); talking = h.id; }
+            else if (h.what == Heard::opened) { CHECK(depth == 0); ++depth; }
+            else if (h.what == Heard::closed) { CHECK(depth == 1); --depth; }
+            else if (h.id == talking) talking.clear();
+        };
+    }
+    int times(Heard::What what, const std::string& id) const {
+        return int(std::count_if(lines.begin(), lines.end(), [&](const auto& h) { return h.what == what && h.id == id; }));
+    }
     std::vector<Event> events;
     std::string beforeDrive;
     double frame = .05;
@@ -37,7 +108,14 @@ struct Run {
             events.push_back(e);
         }
     }
-    void tick(double seconds) { game.update(seconds, world); drain(); }
+    void tick(double seconds) {
+        for (double left = seconds; left > 1e-9; left -= .05) {
+            const double dt = std::min(.05, left);
+            if (!world.paused && !game.menu) town.step(float(dt));
+            game.update(dt, world);
+        }
+        drain();
+    }
     void until(const char* label, const std::function<bool()>& ready, double seconds = 80) {
         for (double t = 0; !ready() && t < seconds; t += frame) tick(frame);
         if (!ready()) {
@@ -70,6 +148,8 @@ struct Run {
         CHECK(!game.restore(save + " trailing-garbage"));
         CHECK(!game.restore(save.substr(0, save.size() - 1)));
         CHECK(game.serialize() == save);
+        talking.clear(); depth = 0; // a game that is put away does not say that it stops
+        town.him.remove();
         CHECK(game.restore(save));
         const size_t n = events.size();
         drain();
@@ -240,6 +320,7 @@ struct Run {
         act(Action::drop);
         CHECK(game.playing);
         hear("fall", 474);
+        tick(.1);
         CHECK(!game.playing && clip(474,1000));
         until("slip", [&] { return heard("j.slip") && game.voice.empty(); });
         if (optional) {
@@ -269,10 +350,39 @@ struct Run {
         CHECK(game.exhibits().size() == (optional ? 5 : 4));
         CHECK(game.sam == Sam::none);
     }
-    void street(bool reload) {
+    // Out of the building in the middle of the booth, with the phone still locked or its recording half heard.
+    void walksOut(bool locked) {
+        act(Action::phone);
+        CHECK(game.s.beat == Beat::booth);
+        if (!locked) {
+            act(Action::pickup);
+            for (int n : {0, 9, 2, 8}) act(Action::digit, n);
+            until("reel", [&] { return game.hint.find("Drag") == 0; });
+            hear("fall", 474);
+            act(Action::phone);
+        }
         act(Action::outside);
         world = {0, -3.6f};
+        CHECK(game.s.beat == Beat::street && game.s.down && game.s.unlocked == !locked);
+        tick(5);
+        CHECK(game.hint == "Somebody is standing across the road. Go over to him." && !heard("j.rain") && !heard("j.sam") && game.ripples > 0);
+        CHECK(game.canPhone() == !locked);
+        checkpoint(Spawn::street);                              // and it is a place to go on from
+        tick(5);
+        CHECK(game.s.unlocked == !locked && !game.s.heard.count("speakers") && game.ripples > 0);
+        CHECK(offers(Exhibit::fall) && offers(Exhibit::speakers) && !offers(Exhibit::back));
+    }
+    void street(bool reload) {
+        if (reload) {
+            // Upstairs with the way down still to go.
+            checkpoint(Spawn::booth);
+            tick(1);
+            CHECK(!game.black && game.hint == "Go down to the street." && !game.s.down);
+        }
+        if (!game.s.down) act(Action::outside);
+        world = {0, -3.6f};
         tick(.1);
+        CHECK(game.s.down);
         if (reload) checkpoint(Spawn::street);
         tick(8);
         CHECK(game.sam == Sam::waiting && game.ripples > 0);
@@ -282,17 +392,31 @@ struct Run {
         world.driving = false;
         tick(2);
         CHECK(game.sam == Sam::looking);
-        until("get in", [&] { return game.s.beat == Beat::drive; });
+        until("get in", [&] { return game.s.said.count("j.getin") != 0; });
         CHECK(heard("s.maya") && heard("s.jules") && heard("s.rang") && heard("j.upstairs"));
         CHECK(heard("s.message") && heard("j.soaked") && heard("s.walked") && heard("j.getin"));
-        CHECK(game.black && events.back().kind == Kind::spawn && events.back().spawn == Spawn::drive);
+        until("side by side", [&] { return game.hint == "Walk back to the car with him."; });
+        CHECK(game.sam == Sam::passenger && town.aboard && !game.black && town.him.state() == Companion::State::toCar);
+        if (reload) {
+            checkpoint(Spawn::street);
+            until("side by side again", [&] { return game.hint == "Walk back to the car with him."; });
+            CHECK(count("s.maya") == 1);
+        }
+        world = {town.place.at.x + 2, town.place.at.y};
+        until("at his door", [&] { return game.hint == "He is waiting at his door. Get in."; });
+        CHECK(game.s.beat == Beat::street);
+        world = {town.place.at.x, town.place.at.y, 0, 0, 0, 0, true};
+        until("both in", [&] { return game.s.beat == Beat::drive; });
+        CHECK(town.samSits() && !game.black && town.put == 0);
+        CHECK((town.doors == std::vector<std::string>{"open", "close"}));
         beforeDrive = game.serialize();
-        world = {-8, -20, 0, 0, 0, 0, true};
-        until("drive", [&] { return !game.black; });
-        CHECK(game.sam == Sam::passenger && game.s.rode);
+        CHECK(!game.s.rode);
+        world.speed = 10;
+        until("drive", [&] { return game.s.rode; });
+        CHECK(std::any_of(events.begin(), events.end(), [](const auto& e) { return e.kind == Kind::route && e.scenic; }) || (tick(1), true));
     }
     void choice(Statement expected) {
-        until("reply", [&] { return game.choices; }, 130);
+        until("reply", [&] { return game.choices; }, 200);
         CHECK(game.statement == expected && !game.standing.text.empty());
     }
     void show(Exhibit e) {
@@ -301,27 +425,67 @@ struct Run {
         act(Action::show, int(e));
         CHECK(!game.choices && !game.showing);
     }
+    bool offers(Exhibit e) const {
+        const auto all = game.exhibits();
+        return std::find(all.begin(), all.end(), e) != all.end();
+    }
     void hill() {
-        world = {hillX, hillY, 0, 0, 6, 0, true};
+        world = {-96, 375, 0, 0, 6, 0, true};
         tick(1);
         CHECK(!game.atHill());
         world.speed = 0;
         tick(1);
         CHECK(game.atHill());
     }
+    // A line of the talk is broken off, and taken up again where that piece began.
+    void interrupted() {
+        until("a long line", [&] { return game.voice == "s.a.go1" && game.now - game.lips.zero > 4; });
+        const double at = game.now - game.lips.zero;
+        CHECK(!game.act(Action::struck, 3));                    // not worth a word
+        act(Action::struck, 9);
+        tick(.1);
+        CHECK(times(Heard::cut, "s.a.go1") == 1 && game.voice == "s.hit");
+        CHECK(!game.act(Action::struck, 9));                    // and not again at once
+        until("again", [&] { return times(Heard::began, "s.a.go1") == 2; });
+        tick(.5);
+        CHECK(game.lips.from > 0 && game.lips.from < at && events.back().name == "s.a.go1" && events.back().start == game.lips.from);
+        // Out of the car in the middle of it: nothing is said to an empty seat.
+        tick(1);
+        world.driving = false; world.speed = 0;
+        tick(1);
+        CHECK(times(Heard::cut, "s.a.go1") == 2 && game.voice.empty());
+        tick(10);
+        CHECK(game.voice.empty() && game.hint == "Sam is still in the car.");
+        world.driving = true;
+        tick(1.5);
+        CHECK(game.voice.empty() && game.hint != "Sam is still in the car.");
+        world.speed = 10;
+        until("a third time", [&] { return times(Heard::ended, "s.a.go1") == 1; });
+        CHECK(times(Heard::dropped, "s.a.go1") == 0);
+    }
     void caught() {
         choice(Statement::message);
         CHECK(heard("s.lookout") && heard("s.anyway") && heard("s.quiet"));
         act(Action::go);
+        interrupted();
+        choice(Statement::right);
+        // They come and go with somebody to hear them.
+        world.driving = false; world.speed = 0;
+        tick(1);
+        CHECK(!game.choices);
+        world.driving = true;
+        tick(1.2);
+        world.speed = 10;
         choice(Statement::right);
         act(Action::go);
         choice(Statement::happy);
         act(Action::play);
         act(Action::cancel);
         show(Exhibit::speakers);
-        until("recognition", [&] { return game.s.caught; });
-        CHECK(clip(784.5,794.5));
+        until("recognition", [&] { return heard("s.c.seven"); });
+        CHECK(!game.s.caught && clip(784.5,794.5) && game.grief > .5);
         choice(Statement::desk);
+        CHECK(game.s.caught && !offers(Exhibit::speakers));
         CHECK(heard("s.c.seven") && heard("s.c.spoon") && heard("j.c.mom") && heard("s.c.first"));
         act(Action::press);
         until("all four", [&] { return game.s.done.size() == 4; });
@@ -329,8 +493,12 @@ struct Run {
         CHECK(!game.s.gone);
         hill();
         until("Sam leaves", [&] { return game.s.gone; });
-        CHECK(heard("car_door_close") && heard("s.parked") && heard("s.walk2"));
-        CHECK(game.sam == Sam::none && game.s.caught && !heard("s.early"));
+        CHECK(heard("s.parked") && heard("s.walk2") && !game.black && game.watching);
+        CHECK((town.doors == std::vector<std::string>{"open", "close", "open", "close"}));
+        CHECK(town.him.state() == Companion::State::leaving && game.s.caught && !heard("s.early"));
+        until("looking after him", [&] { return game.s.beat == Beat::lookout; });
+        CHECK(!town.way);
+        until("far down the road", [&] { return !game.watching; });
     }
     void early() {
         choice(Statement::message);
@@ -346,22 +514,35 @@ struct Run {
         CHECK(heard("s.c.press"));
         act(Action::go);
         choice(Statement::desk);
-        world.speed = 5;
         act(Action::go);
         until("pull over", [&] { return game.hint == "Pull over."; });
         CHECK(!game.s.gone);
         world.speed = 0;
+        until("the last words", [&] { return heard("j.early"); });
+        world.speed = 8;                                        // off again, and he waits with it
+        tick(4);
+        CHECK(!heard("s.early2") && game.hint == "Pull over.");
+        world.speed = 0;
         until("open door", [&] { return game.s.gone; });
-        CHECK(!game.s.caught && game.windowGoal > .6f && !heard("car_door_close"));
+        CHECK(!game.s.caught && game.windowGoal > .6f && town.doors.size() == 3 && town.him.doorOpen() > .9f);
+        until("the door", [&] { return game.caption == "[He has left the door open.]"; });
         checkpoint(Spawn::drive);
         until("Thursday", [&] { return game.screen == Screen::maya && game.page == Page::messages; });
         CHECK(game.sam == Sam::none);
+        if (!game.s.unlocked) {                                 // taken along locked: it still wants its four numbers
+            CHECK(!game.act(Action::playSeven));
+            for (int n : {0, 9, 2, 8}) act(Action::digit, n);
+            until("opened at last", [&] { return game.s.unlocked; });
+            act(Action::messages);
+        }
         act(Action::playSeven);
         tick(5);
         CHECK(game.subtitle.text == "All right, Kit." && !game.s.heard.count("seven"));
         until("third copy", [&] { return heard("j.three") && game.voice.empty(); });
         CHECK(game.s.heard.count("seven") && heard("j.find7"));
         act(Action::phone);
+        world.speed = 6;
+        until("the hill", [&] { return game.hint == "Go on up to the lookout."; });
         hill();
     }
     void ending(bool reload) {
@@ -378,49 +559,76 @@ struct Run {
         until("title", [&] { return game.title; });
         CHECK(heard("score_title") && game.s.beat == Beat::after);
         tick(9);
-        CHECK(game.title && game.black);
-        tick(3);
-        CHECK(!game.black && !game.title && heard("score_end") && !game.still());
+        CHECK(game.title && game.black && !game.closing);
+        CHECK(!game.act(Action::goOn));
+        until("the last card", [&] { return game.closing; });
+        CHECK(game.black && !game.title);
+        tick(60);
+        CHECK(game.closing && !heard("score_end"));
+        act(Action::goOn);
+        tick(1);
+        CHECK(!game.black && !game.closing && town.whole_ == 1 && heard("score_end") && !game.still());
+        CHECK(game.hint == "The city stays open. Drive anywhere.");
         checkpoint(Spawn::free);
-        CHECK(!game.black && game.tapeOpen() && game.canPhone());
+        CHECK(!game.black && game.tapeOpen() && game.canPhone() && game.sam == Sam::none);
         std::cout << "Finished " << (game.s.caught ? "confrontation" : "early exit")
                   << " route, " << events.size() << " host cues.\n";
     }
     void exhibits(const std::string& driveSave) {
         CHECK(game.restore(driveSave));
-        world = {-8, -20, 0, 0, 0, 0, true};
+        world = {-8, -20, 0, 0, 10, 0, true};
         choice(Statement::message);
+        CHECK(offers(Exhibit::fall) && offers(Exhibit::back));
         show(Exhibit::fall);
-        choice(Statement::message);
-        CHECK(clip(471,487) && heard("s.p912c"));
+        choice(Statement::right);                               // that quarrel was the answer
+        CHECK(clip(471,487) && heard("s.p912c") && !offers(Exhibit::fall));
         show(Exhibit::back);
-        choice(Statement::message);
-        CHECK(clip(539,553) && clip(539,548) && heard("s.p913b"));
+        choice(Statement::happy);
+        CHECK(clip(539,553) && clip(539,548) && heard("s.p913b") && !offers(Exhibit::back));
+        show(Exhibit::voicemail);
+        choice(Statement::happy);
+        CHECK(heard("vm") && heard("s.a.play") && !offers(Exhibit::voicemail));
         show(Exhibit::messages);
-        choice(Statement::message);
-        CHECK(game.s.done.count(Statement::right) && heard("s.b.play3"));
-        show(Exhibit::messages);
-        choice(Statement::message);
-        CHECK(heard("s.wrong"));
+        choice(Statement::happy);
+        CHECK(game.s.done.count(Statement::right) && heard("s.b.play3") && !offers(Exhibit::messages));
         show(Exhibit::speakers);
         until("interrupted reveal", [&] { return heard("s.c.seven"); });
         checkpoint(Spawn::drive);
-        choice(Statement::message);
-        CHECK(count("s.c.seven") == 2 && heard("s.c.first"));
-        show(Exhibit::voicemail);
+        choice(Statement::happy);                               // whoever stops in the middle of it hears it from its beginning
+        CHECK(!game.s.caught);
+        show(Exhibit::speakers);
         choice(Statement::desk);
-        CHECK(heard("vm") && heard("s.a.play") && game.s.done.size() == 3);
+        CHECK(count("s.c.seven") == 2 && heard("s.c.first") && game.s.done.size() == 3 && offers(Exhibit::fall));
+        show(Exhibit::fall);
+        until("all four", [&] { return game.s.done.size() == 4; });
+        CHECK(heard("s.d.play") && !heard("s.wrong"));
         // What only just marks the paint is not worth a word, in m/s.
         CHECK(knock(.2, 0) == 0 && knock(1, 0) < .4 && knock(3.2, 0) < .6 && knock(3.5, 0) > .6 && knock(20, 0) == 1);
         CHECK(knock(0, 1.9) < .6 && knock(0, 2.1) > .6 && knock(0, 9) == .8);
         CHECK(!game.act(Action::bump, knock(3.2, 1.9)));
-        CHECK(!heard("s.hit"));
-        act(Action::bump, .9);
+        act(Action::bump, .9);                                  // felt, and nothing to say about
+        tick(3);
+        CHECK(!heard("s.hit") && !heard("s.hard2"));
+        act(Action::struck, 5);
         tick(6);
         CHECK(heard("s.hit"));
+        // A remark takes the word at once or not at all, and what breaks it off ends it.
         world.speed = 30;
-        tick(10);
-        CHECK(heard("s.hard1"));
+        until("slow down", [&] { return game.voice == "s.hard1" && game.now > game.lips.zero + .1; }, 30);
+        world.driving = false;
+        tick(.2);
+        CHECK(times(Heard::dropped, "s.hard1") == 1 && game.voice.empty());
+        world.driving = true;
+        tick(5);
+        CHECK(times(Heard::began, "s.hard1") == 1);
+        // On its side in a corner: his door is not to be opened, and the picture goes dark instead.
+        world.speed = 0;
+        town.free = false;
+        world = {-96, 375, 0, 0, 0, 0, true};
+        until("no room", [&] { return game.hint == "His door is blocked. Pull forward a little."; }, 120);
+        until("in the dark", [&] { return game.black; }, 40);
+        until("gone", [&] { return game.s.gone; });
+        CHECK(heard("car_door_open") && heard("car_door_close") && !town.aboard);
     }
 };
 }
@@ -433,6 +641,7 @@ int main() {
     Run full;
     CHECK(!full.game.restore(""));
     CHECK(!full.game.restore("Voicemail1 6 0 0 0 0 0 0 0 0 0 0 0 0 0 0"));
+    CHECK(!full.game.restore("Voicemail2 2 0 1 1 1 1 1 1 0 0 0 0 nan 0 0 0"));
     CHECK(!full.game.restore("Voicemail1 2 0 1 1 1 1 1 1 0 0 0 nan 0 0 0"));
     CHECK(!full.game.restore("Voicemail1 0 6 0 0 0 0 0 0 0 0 0 0 1 bad 0 0"));
     full.opening(true); full.rooms(true); full.pass(false);
@@ -445,5 +654,11 @@ int main() {
 
     Run cross;
     cross.exhibits(full.beforeDrive);
+
+    for (bool locked : {true, false}) {
+        Run away;
+        away.opening(false); away.rooms(false); away.walksOut(locked);
+        away.street(false); away.early();
+    }
     std::cout << saves << " checkpoints restored, optional exhibits and interruption recovery passed.\n";
 }

@@ -42,7 +42,7 @@ bool active=false;
 int station=-1;
 struct Listener {
     bool known=false,seated=false,running=false;
-    float x=0,y=0,stride=0,door=0,knock=0,splash=0,lastWipe=-1,listened=0,shiftWait=0;
+    float x=0,y=0,stride=0,knock=0,splash=0,lastWipe=-1,listened=0,shiftWait=0;
     int gear=0,room=0;
     float open=0;                       // the theatre's doors
     float throttle=-1,brake=-1;
@@ -51,6 +51,7 @@ struct Listener {
     std::vector<char> near;             // which of the city's emitters are going
     std::string cue,mixed;
 } ear;
+uint32_t scatter=7;
 
 std::vector<unsigned char> shelter;      // half a metre a bit: something overhead keeps the rain off here
 bool sheltered(float x,float y){
@@ -87,7 +88,7 @@ void feet(const Drive& drive,float dt){
 
 void motor(const Drive& drive,float dt,bool horn,float wipe,float through){
     const auto& c=drive.car;
-    const bool inside=drive.driving && drive.view==1;
+    const bool inside=drive.inCabin();
     const float speed=std::abs(c.speed);
     stagesound::car::Now now;
     now.level=through;
@@ -164,7 +165,7 @@ void surroundings(const Drive& drive,float dt){
         stagesound::enter(bed,indoors || ear.bed=="lobby" || ear.bed=="stairs"?walked?2.2f:.6f:3);
         ear.bed=bed;
     }
-    stagesound::muffle("bed",drive.driving && drive.view==1?.55f-.4f*clamp(drive.window,0.f,1.f):!indoors && sheltered(ear.eye.x,ear.eye.y)?.35f:0);
+    stagesound::muffle("bed",drive.inCabin()?.55f-.4f*clamp(drive.window,0.f,1.f):!indoors && sheltered(ear.eye.x,ear.eye.y)?.35f:0);
     things();
     quietStreet(indoors?.75f*(1-ear.open):0);
 }
@@ -205,6 +206,7 @@ bool effect(const story::Event& e){
     const At hand{p.x+std::sin(ear.yaw)*.9f,p.y+std::cos(ear.yaw)*.9f,p.z-.3f},front{0,.75f,1.2f},booth{1.6f,6.26f,8.8f},stair{6.6f,6.07f,1.3f},stalls{2.6f,11.1f,1.4f};
     if(begins(n,"car_") || begins(n,"score_") || begins(n,"torch_"))stagesound::play(n,nullptr,e.gain);
     else if(begins(n,"door_front"))stagesound::play(n,&front,n=="door_front_close"?.8f:1);
+    else if(n=="door_office_close")stagesound::play(n,e.name=="door_office_close_2"?&booth:&stair,.8f);
     else if(n=="door_swing"){
         // The two doors on the stairs are the offices' kind. The swing doors are the stalls'.
         const bool atBooth=e.name=="door_swing_2",atStair=!atBooth && std::hypot(p.x-stair.x,p.y-stair.y)<2.4f;
@@ -262,29 +264,29 @@ void update(float dt,const Drive& drive,bool horn,Roads* roads,float wipe,bool i
     stagesound::listener(ear.eye,ear.yaw);
     if(indoors && !ear.room)ear.room=1;     // when nobody has said which room
     if(!indoors)ear.room=0;
-    const bool running=drive.driving && !drive.cold;
+    const bool running=drive.engine();
     // Put somewhere else in one step: whatever was going on there is already going on.
     const bool jumped=!ear.known || std::hypot(drive.camera.x-ear.x,drive.camera.y-ear.y)>6;
-    if(jumped){stagesound::car::running(running);ear.door=0;}
-    else if(ear.seated!=drive.driving){
-        // Roam.getIn and getOut: the door, and then, with it shut behind them, the starter.
-        if(!drive.driving)stagesound::car::stop();
-        stagesound::car::hit("car_door_open",.8f);
-        ear.door=.76f;
-    }else if(ear.running!=running && ear.door<=0){
-        if(running)stagesound::car::start();else stagesound::car::stop();
+    if(jumped)stagesound::car::running(running);
+    // The doors of the car, Sam's boots, a bush. The starter comes once the door is shut.
+    for(auto& n:drive.noises){
+        const At at{n.at.x,n.at.y,n.at.z};
+        if(begins(n.name,"car_door"))stagesound::car::hit(n.name,n.volume);
+        else if(begins(n.name,"step:"))stagesound::step(n.name+5,std::strcmp(n.name+5,"carpet")!=0,n.volume);
+        else{
+            scatter=scatter*747796405u+2891336453u;
+            stagesound::play(n.name,&at,n.volume,.92f+.16f*float(scatter>>24)/255);
+        }
     }
-    if(ear.door>0 && (ear.door-=dt)<=0){
-        stagesound::car::hit("car_door_close",.9f);
-        if(running)stagesound::car::start();
-    }
+    drive.noises.clear();
+    if(!jumped && ear.running!=running){if(running)stagesound::car::start();else stagesound::car::stop();}
     // From the lobby some of the street is seen through the glass, and heard as far as the doors stand open.
     const float through=!indoors?1:ear.room==1?.22f+.78f*ear.open:0;
     if(!drive.driving && !indoors)feet(drive,dt);
     // What a crash sounds like. How much of the street comes into the car: less behind shut windows.
     // The lobby hears what it hears of everything else out there; deeper inside, the street is let go.
     if(through>0){
-        const bool cabin=!indoors && drive.driving && drive.view==1;float lid=through;
+        const bool cabin=!indoors && drive.inCabin();float lid=through;
         if(cabin){
             float open=drive.window;
             if(auto* own=crash::scene.car(-1))for(int i=1;i<4;i++)open=std::max(open,std::min(1.f,own->harm.cracks[i].w));
@@ -293,6 +295,7 @@ void update(float dt,const Drive& drive,bool horn,Roads* roads,float wipe,bool i
         din::reports();
         din::update(dt,{ear.eye.x,ear.eye.y,ear.eye.z},cabin,lid);
     }else{din::reports();din::close();}
+    drive.blow=std::max(drive.blow,din::takeHit());
     motor(drive,dt,horn,wipe,through);
     std::vector<stagesound::traffic::Car> cars;
     if(roads)for(auto& c:roads->visible)if(!c.wrecked)
@@ -308,7 +311,7 @@ void update(float dt,const Drive& drive,bool horn,Roads* roads,float wipe,bool i
         for(auto& h:roads->horns){const At at{h.x,h.y,h.z};if(!indoors)stagesound::play(h.big?"horn_truck":"horn_small",&at,.8f);}
         roads->knocks.clear();roads->horns.clear();
     }
-    const bool cabin=drive.driving && drive.view==1;
+    const bool cabin=drive.inCabin();
     stagesound::traffic::update(dt,cars,through,cabin);
     stagesound::radio::update(dt,cabin && !drive.cold?1:drive.driving && !drive.cold?.3f:0,cabin?0:.8f,drive.car.x,drive.car.y,sheltered(drive.car.x,drive.car.y));
     stagesound::stems::talk(narration::speaking()?1:0);
@@ -331,7 +334,10 @@ void doors(float open){ear.open=clamp(open,0.f,1.f);}
 void pedals(float throttle,float brake){ear.throttle=clamp(throttle,0.f,1.f);ear.brake=clamp(brake,0.f,1.f);}
 void speakers(bool yes){stagesound::speakers(yes);}
 
-void hold(bool value){held=value;}
+void hold(bool value){
+    if(value && !held){din::rest();stagesound::quietCars();}
+    held=value;
+}
 void suspend(bool value){
     away=value;
     stagesound::rest(value);

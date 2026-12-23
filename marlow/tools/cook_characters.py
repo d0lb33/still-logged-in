@@ -89,9 +89,6 @@ def face_maps(source):
 def textures():
     face_maps(SAM)
     face_maps(JULES)
-    walkers=JULES.parent / 'walkers'
-    pictures=json.loads((walkers / 'jules.json').read_text())['pictures']
-    maps('walker', [walkers / name for part in ('parka','jeans','hand') for name in pictures[part]])
     images = []
     for pose in ['stand', 'look', 'seat']:
         images += [THINGS / f'sam_{pose}' / f'{s}-c' for s in ['jacket', 'trousers', 'bits']]
@@ -221,62 +218,45 @@ def face(out, source):
 
 def groom(info, read, tangent, name):
     """Keep every knot and all four visibility coefficients from the groom.
-    Bind roots follow the subdivided face. Draw order is progressive so an
-    older phone can use a shorter prefix of each clump at a distance."""
+    Bind roots follow the subdivided face. The strands stay in the tufts of the
+    native game: a tuft can be left out when it is behind the head, and any
+    first part of it is spread evenly over it."""
     roots = read('root', [('i', '<u4'), ('rnd', '<u4')])
     strands = read('strand', [('p', '<i2', 3), ('t', '<u2'), ('sh', 'i1', 4)])
     ids, lookup = np.unique(roots['i'], return_inverse=True)
     lookup = lookup.reshape(-1)
-    rng = np.random.default_rng(24)
     dtype = [('offset', '<i2', 4), ('tangent', 'i1', 4), ('shade','i1',4),
              ('along', 'u1', 4), ('root', '<f4')]
-    batches, npoints = [], 0
-    compact = name == 'jules'
+    kinds = ("hair","beard","stub","brow","lash","loose")
+    tufts, knots = [], []
+    for g in info['groups']:
+        kind = kinds[g['kind']]
+        h = info['hair'][kind]
+        m, n = g['count'], h['points']
+        s = strands[g['points'] + np.arange(m*n).reshape(m,n)]
+        mine = np.arange(m) + g['first']
+        v = np.empty((m,n),dtype)
+        v['offset'][...,:3] = s['p']
+        v['offset'][...,3] = -32767
+        v['tangent'][...,:3] = np.rint(unit(np.gradient(s['p'].astype(np.float32),axis=1))*127)
+        # Codes 5 and 6 retain the 25 cm and 9 cm strand frames.
+        v['tangent'][...,3] = {'hair':5,'loose':6}[kind] if 'reach' in h else g['kind']
+        v['shade'] = s['sh']
+        v['along'][...,0] = s['t'] >> 8
+        v['along'][...,1] = ((roots['rnd'][mine] >> 8) & 255)[:,None]
+        v['along'][...,2:] = np.rint(np.array(h['r'])*4.e6).astype(np.uint8)
+        v['root'] = lookup[mine,None]
+        tufts.append(struct.pack('<4I12f', g['kind'], sum(map(len, knots)), m, n, *g['at'], g['r'], *g['axis'], g['spread'],
+                                 h['r'][0], h['full']/h['strands'], .9 if 'reach' in h else .55, 0))
+        knots.append(v.ravel())
+    knots = np.concatenate(knots)
+    assert len(knots) == len(strands) and sum(g['count'] for g in info['groups']) == len(roots)
     with (CACHE / (name+'_groom.tmp')).open('wb') as out:
-        out.write(struct.pack('<4sIII', b'GRM2' if compact else b'GRM1', len(ids), len(strands)*2, (len(strands)-len(roots))*6))
+        out.write(struct.pack('<4sIII', b'GRM3', len(ids), len(tufts), len(knots)))
         out.write(ids.astype('<u4').tobytes())
         out.write(tangent[ids].astype('<f4').tobytes())
-        for kind,h in info["hair"].items():
-            k = ("hair","beard","stub","brow","lash","loose").index(kind)
-            groups = [g for g in info['groups'] if g['kind'] == k]
-            idx = np.concatenate([np.arange(g['count']) + g['first'] for g in groups])
-            starts = np.concatenate([np.arange(g['count'])*h['points'] + g['points'] for g in groups])
-            order = rng.permutation(len(idx))
-            idx, starts = idx[order], starts[order]
-            m, n = len(idx), h['points']
-            assert m == h['strands']
-            s = strands[starts[:,None]+np.arange(n)]
-            v = np.empty((m,n,2),dtype)
-            v['offset'][...,:3] = s['p'][:,:,None,:]
-            v['offset'][...,3] = [-32767,32767]
-            v['tangent'][...,:3] = np.rint(unit(np.gradient(s['p'].astype(np.float32),axis=1))*127)[:,:,None,:]
-            # Codes 5 and 6 retain the 25 cm and 9 cm strand frames.
-            v['tangent'][...,3] = {'hair':5,'loose':6,'lash':4,'brow':3}[kind] if compact else k
-            v['shade'] = s['sh'][:,:,None,:]
-            v['along'][...,0] = (s['t'] >> 8)[:,:,None]
-            v['along'][...,1] = ((roots['rnd'][idx] >> 8) & 255)[:,None,None]
-            v['along'][...,2:] = np.rint(np.array(h['r'])*4.e6).astype(np.uint8)
-            v['root'] = lookup[idx,None,None]
-            if compact:
-                # Expand ribbon sides and triangle strips at load time.
-                out.write(v[:,:,0].tobytes())
-                starts = npoints + np.arange(m,dtype='<u4') * n
-                batches.append(np.stack((starts, np.full_like(starts,n)),axis=1))
-            else:
-                out.write(v.tobytes())
-                path = npoints + np.arange(m*n,dtype=np.uint32).reshape((m,n))
-                batches.append((2 * path[:,:-1,None] + np.array([0,1,2,2,1,3],'<u4')).reshape(m,-1))
-            npoints += m*n
-        assert npoints == len(strands)
-        # Interleave 128 small batches of each type; a cut never removes
-        # one eyebrow or a whole side of the beard.
-        counts=[]
-        for i in range(128):
-            for batch in batches:
-                section = batch[len(batch)*i//128:len(batch)*(i+1)//128]
-                out.write(section.tobytes())
-                counts.append(int((section[:,1]-1).sum())*6 if compact else section.size)
-        out.write(np.cumsum(np.array(counts).reshape(128,-1).sum(1)).astype('<u4').tobytes())
+        out.write(b''.join(tufts))
+        out.write(knots.tobytes())
         out.write(read('lids', '<u4').tobytes())
         drops = read('drop', [('v','<u4'),('p','<f4',3),('r','<f4',3),('up','<f4',3)])
         out.write(struct.pack('<I', len(drops)))
@@ -476,9 +456,7 @@ def actors():
         lips(out, names, ('j.','x.'))
         out.write(struct.pack('<4sI', b'SHT2', len(transfer)))
         out.write(transfer.tobytes())
-    from cook_walker import walker
-    walker(JULES.parent/'walkers',CACHE/'walker.tmp')
-    for name in ['sam', 'sam_groom','jules_groom','jules_face','walker']:
+    for name in ['sam', 'sam_groom','jules_groom','jules_face']:
         target = name
         (CACHE / f'{name}.tmp').replace(OUT / f'actor_{target}.bin')
 

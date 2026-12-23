@@ -15,6 +15,12 @@
 * { box-sizing: border-box; }
 [hidden], .touch { display: none !important; }
 body { margin: 0; overflow: hidden; overscroll-behavior: none; }
+#edges {
+    position: fixed;
+    visibility: hidden;
+    pointer-events: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
 #canvas, #splash {
     display: block;
     position: fixed;
@@ -183,6 +189,24 @@ progress:indeterminate {
 }
 @keyframes scan { to { background-position: 100% 0; } }
 #bytes { display: block; font-size: 12px; font-variant-numeric: tabular-nums; opacity: .8; }
+#detail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    border: 0;
+    margin: 20px 0 0;
+    padding: 0;
+    font-size: 14px;
+}
+#detail legend { float: left; margin-right: 12px; padding: 0; opacity: .8; }
+#detail label { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; cursor: pointer; position: relative; }
+#detail input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+#detail span { padding: 3px 0; border-bottom: 1px solid transparent; }
+#detail input:checked + span { color: var(--gold); border-color: currentColor; font-weight: 600; }
+#detail input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 5px; }
+#detail small { flex-basis: 100%; min-height: 2.8em; max-width: 34em; font-size: 12px; opacity: .8; }
+#splash[data-state="starting"] #detail { visibility: hidden; }
 #failure { max-width: 26em; margin: 1.3em 0 0; overflow-wrap: anywhere; max-height: 25vh; overflow: auto; }
 
 dialog {
@@ -228,11 +252,15 @@ dialog p { font-size: 14px; opacity: .8; margin: 0; padding-top: 16px; border-to
     .actions { flex-direction: column; gap: 12px; }
     .primary { width: min(66vw, 260px); }
     #failure { text-align: center; }
+    #detail { justify-content: center; margin-top: 8px; }
+    #detail small { text-align: center; }
 }
 @media (max-height: 540px) and (orientation: landscape) {
     .menu { bottom: max(9vh, env(safe-area-inset-bottom)); }
     h1 { font-size: min(14vw, 27vh); }
     .primary { height: 46px; }
+    #detail { margin-top: 6px; }
+    #detail small { min-height: 1.4em; }
 }
 @media (prefers-reduced-motion: reduce) {
     .rain { display: none; }

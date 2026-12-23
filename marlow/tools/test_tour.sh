@@ -7,12 +7,15 @@
 # MARLOW_TOUR_CRASHES=1 has a crash every twenty seconds of the drive, whatever is being said.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out="$PWD/build/tour-story"
+# BUILD and GENERATED name another folder to run in (with its own `content`) and other generated headers.
+build="${BUILD:-$PWD/build}"
+generated="${GENERATED:-build/generated}"
+out="$build/tour-story"
 mkdir -p "$out"
 export MARLOW_SAVE_DIR="$out/saves"
 clang++ -std=c++17 -O1 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG \
-    -Ithird_party/sokol -Ibuild/generated -Isrc tests/episode_tour.mm \
-    src/{walk,assets,renderer,felled,dark,rooms,characters,roads,vehicles,bent,drive,crash,blocks,atmosphere,pond,glass,rays,hud,story,story_ui,narration}.cpp \
+    -Ithird_party/sokol -I"$generated" -Isrc tests/episode_tour.mm \
+    src/{walk,assets,renderer,felled,dark,rooms,characters,roads,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays,hud,story,story_ui,narration,ambience,din}.cpp \
     -framework AppKit -framework Metal -framework QuartzCore -o "$out/episode_tour"
-cd build
+cd "$build"
 "$out/episode_tour" 2>&1 | tee "$out/episode_tour.log"

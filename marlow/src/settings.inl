@@ -39,9 +39,28 @@ EM_JS(void, download,(const char* text),{
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 });
 #endif
+#if defined(__EMSCRIPTEN__)
+// How much detail the page was asked for: 2 everything, 1 as on an iPhone, 0 the least.
+EM_JS(int, pageDetail,(),{return globalThis.MarlowDetail??2;});
+// The iPhone's rules (governor.hpp) with what a page can know: how long pictures take, not what they cost.
+void pace(float ms){
+    auto& g=performance::governor;
+    const int detail=pageDetail();
+    int picture=int(prefs::get(PrefPicture));
+    if(!detail && !picture)picture=2;
+    const bool changed=picture!=g.mode;
+    const float frame=1000.f/g.effort().fps;
+    // Late pictures count as too dear, punctual ones as with a little to spare.
+    g.review(picture,0,false,ms<=0?0:ms>frame*1.22f?frame:frame*.4f);
+    if(changed && !picture && detail==2)g.tier=0;
+    street::setUltra(g.tier<3);
+}
+#endif
 void quality(){
 #if defined(__APPLE__) && TARGET_OS_IOS
     MarlowReviewQuality();
+#elif defined(__EMSCRIPTEN__)
+    pace(0);
 #else
     street::setUltra(prefs::get(PrefPicture)<2);
 #endif
@@ -128,6 +147,13 @@ void measure(float dt,int width){
     std::snprintf(text,sizeof text,"%.2f,%.1f,%.2f,%d,%s,%d\n",total,hz,ms,scale,street::isUltra()?"sharp":"balanced",int(ui.paused));
     samples.emplace_back(text);
     if(samples.size()>3600)samples.pop_front();
+#endif
+#if defined(__EMSCRIPTEN__)
+    // Not while something loads or the page has just come back.
+    static int settling=8;
+    if(ms>400)settling=4;
+    if(settling)settling--;
+    else if(!ui.paused)pace(ms);
 #endif
     elapsed=0;count=0;
 }

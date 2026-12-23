@@ -54,22 +54,17 @@ def check_actor(actor):
                 raise ValueError(f'Incorrect native color space or dimensions for {stem}')
 
     with asset(actor + '_groom.bin').open('rb') as f:
-        magic, roots, vertices, indices = struct.unpack('<4sIII', f.read(16))
-        # Each strand uses a ribbon with two vertices per knot and two triangles
-        # per segment, so subtract the number of segments from the knot count.
-        strands = vertices // 2 - indices // 6
-        # Jules stores each knot once and a start/count pair per strand.
-        if compact:
-            f.seek(16 + roots*16 + (vertices//2)*24 + strands*8)
-        else:
-            f.seek(16 + roots*16 + vertices*24 + indices*4)
-        lod = struct.unpack('<128I', f.read(512))
+        magic, roots, tufts, knots = struct.unpack('<4sIII', f.read(16))
+        f.seek(16 + roots*16)
+        hair = [struct.unpack('<4I12f', f.read(64)) for _ in range(tufts)]
+        strands = sum(t[2] for t in hair)
+        f.seek(knots*24, 1)
         f.seek(192*4, 1)  # eyelid bindings
         beads, = struct.unpack('<I', f.read(4))
-        expected = (b'GRM2', 103244, 1187) if compact else (b'GRM1', 112980, 1357)
+        expected = (b'GRM3', 103244, 1187) if compact else (b'GRM3', 112980, 1357)
         if (magic != expected[0] or strands < expected[1] or beads < expected[2] or
-                lod[-1] != indices or list(lod) != sorted(lod)):
-            raise ValueError(f'Reduced {actor} groom, omitted water geometry or incomplete LOD table')
+                sum(t[2]*t[3] for t in hair) != knots):
+            raise ValueError(f'Reduced {actor} groom, omitted water geometry or incomplete tufts')
         f.seek(beads * 52, 1)  # attachment records and tangent frames
         wet, margin, tracks, triangles = struct.unpack('<4sIII', f.read(16))
         if (wet != b'WET1' or margin < 7824 or margin % 3 or tracks < 5337 or
@@ -86,16 +81,12 @@ def check_actor(actor):
 
 check_actor('sam')
 check_actor('jules')
-with asset('walker.bin').open('rb') as f:
-    magic, vertices, indices, walk, idle, loop, rest = struct.unpack('<4sIIIIff', f.read(28))
-    if magic != b'WLK2' or walk < 48 or idle < 24 or min(loop, rest) <= 0 or not vertices or not indices:
-        raise ValueError('Missing or reduced walking or idle animation')
-    # Each frame carries two 3x4 transforms and one packed pose per vertex.
-    size = 28 + vertices*48 + indices*4 + (walk + idle)*(96 + vertices*12)
-    # Then the soles, the bones, how each point goes with the boots, and the wet hem.
-    size += 36 + 108 + (walk + idle)*9*32 + vertices*2
-    f.seek(size)
-    drips, = struct.unpack('<I', f.read(4))
-    if f.seek(0, 2) != size + 4 + drips*(walk + idle)*6:
-        raise ValueError('Incomplete walker geometry or pose stream')
-    print(f'Jules passed with {walk} walking frames and {idle} idle frames.')
+for actor in ('jules', 'sam'):
+    with asset(actor + '_body.bin').open('rb') as f:
+        magic, walk, idle, loop, rest, size, friend, pace = struct.unpack('<4s2I3fIf', f.read(32))
+        run, pocket = struct.unpack('<2I2f', f.read(16)), struct.unpack('<2I2f', f.read(16))
+        if magic != b'PPL4' or not friend or walk < 48 or idle < 24 or min(loop, rest, size, pace) <= 0:
+            raise ValueError(f'Missing or reduced walking or idle animation of {actor}')
+        if (run if actor == 'sam' else pocket)[1] < 24 or f.seek(0, 2) < 60_000_000:
+            raise ValueError(f'{actor} cannot run or put a hand away, or has lost cloth')
+        print(f'{actor} body: {walk} walking, {idle} idle, {run[1]} running, {pocket[1]} with a hand in a pocket.')

@@ -1,5 +1,6 @@
 #include "story_ui.hpp"
-#include "handset.hpp"
+#include "drive_pad.hpp"
+#include "characters.hpp"
 #include "settings.hpp"
 #ifdef __APPLE__
 #include <TargetConditionals.h>
@@ -12,8 +13,14 @@ __asm__(".linker_option \"-framework\", \"CoreFoundation\"");
 #include "story_ui.glsl.h"
 #include "assets.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <deque>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -27,10 +34,12 @@ using std::to_string;
 using Color=uint32_t; // RRGGBBAA
 // The inks of the Swift phone (PhoneStyle.swift).
 constexpr Color cream=0xefe1c6ff, amber=0xe3a857ff, soft=0xb9aba6ff, letters=0xeceaefff, dim=0x9c99a5ff,
-    rule=0xffffff1a, plate=0x1b1a1fff, white=0xffffffff, ink=0x070609ff,
-    alarm=0xff6b5cff, green=0x298a4aff, red=0xcc2b26ff;
-enum Font { body,bold,serif,mono,medium,round };
-constexpr int faces=6;
+    rule=0xffffff1a, white=0xffffffff, ink=0x070609ff;
+enum Font { body,bold,serif,mono,medium,round,heavy };
+constexpr int faces=7;
+// The sheet of letters: seven faces of 128 places each, and under them the figures
+// of a large clock.
+constexpr float sheetWide=2048,sheetHigh=2560,bigSize=210,bigTop=2240;
 struct Vtx {float x,y,u,v,dx,dy,w,h,r,mode; Color c;};
 struct Rect {
     float x,y,w,h;
@@ -39,86 +48,124 @@ struct Rect {
 };
 struct Target {Rect rect{}; Input input;};
 constexpr int pageLevels=4;
+// What is seen of the page, from which corner on.
+struct Cut {
+    Rect inner{0,0,handset::pageW,handset::pageH},card=inner;
+    float r=0;
+    size_t from=0;
+    bool same(const Cut& c)const{return inner.same(c.inner) && card.same(c.card) && r==c.r && from==c.from;}
+};
+// The picture on one of the two phones.
+struct Glass {
+    sg_image image{};
+    sg_view view{},level[pageLevels]{};
+    sg_buffer buffer{};
+    int w=0,h=0,as=-1;
+    float painted=-9,mean[3]{.3f,.35f,.45f};
+    std::vector<Vtx> drawn;
+    std::vector<Cut> cuts;
+};
 struct {
     sg_image fonts{},photos{};
     sg_view fontView{},photoView{};
     sg_pipeline pipe{},pagePipe{};
-    sg_buffer buffer{},pageBuffer{};
+    sg_buffer buffer{};
     sg_shader shader{};
     sg_sampler sampler{};
-    sg_image glass{};
-    sg_view glassView{},glassLevel[pageLevels]{};
-    int glassW=0,glassH=0;
-    float widths[faces*128]{},spread[faces][52]{};
+    Glass glass[2]; // Jules's, Maya's
+    float widths[faces*128]{},spread[faces][52]{},big[11]{};
     bool system=false; // the letters of the device itself
-    std::vector<Vtx> mesh,page,drawn;
-    std::vector<Target> hits,keys; // on the picture, and on the page of the phone
-    std::vector<unsigned char> wave,small; // small: the photographs, 48 across
+    std::vector<Vtx> mesh,page;
+    std::vector<Cut> cuts;
+    std::vector<Target> hits;      // on the picture
+    std::vector<unsigned char> wave,small; // small: the photographs, 64 across
+    size_t painted=0,sent=0;       // how often a page was laid out, and how often it was drawn
 } art;
 // What the story waits for on the glass, if it does.
 enum class Face { none,dash,call,line,lock,pad,ring,tape,notes,pieces };
 struct ScreenState {
-    bool pad=false, confirm=false, held=false;
+    bool confirm=false, held=false;
     uintptr_t finger=0,glassFinger=0;
     bool touching=false;       // a finger on the glass
     float touch[2]{},touched=-9,landed=-9;
     float press=0,quiet=0;
-    bool tracking=false,onPage=false;
+    bool tracking=false;
     Target target{};
-    float start=0,previous=0,scroll=0,speed=0,limit=0,clock=0,fade=0,ripple=99,title=0,raised=0,choices=0;
-    int tab=0,rings=0;
+    float start=0,previous=0,clock=0,step=0,fade=0,ripple=99,title=0,raised=0,choices=0;
+    int rings=0;
     double cursor=0,grab=0;
     Screen last=Screen::none;
     State now;                 // as it was drawn, for fingers
     float quad[4][2]{};
     bool quadSeen=false;
     // the plain letters for whom the glass does not answer
-    bool helping=false,helped=false;
-    unsigned proven=0;
-    float idle=0,lost=0;
-    string mark;
+    bool helping=false;
+    int reading=0; // the line of the page VoiceOver is at
+    float idle=0,lost=0,helpHigh=0;
+    string mark,read;
     Face before=Face::none;
-    // the page as it was last painted
-    float painted=-9;
-    int paintedAs=-1;
-    float mean[3]{.3f,.35f,.45f};
 } ui;
-const Story* watched=nullptr;
-constexpr size_t capacity=60000;
+constexpr size_t capacity=60000,pageCapacity=30000;
 float W=852,H=393,top,bottom,left,right,margin,mid,minHit;
 bool wide=true;
 float clipTop,clipBottom;
 float faint=1;        // everything drawn now is this much there
 bool onGlass=false,turned=false; // on the phone's page; and that lying on its side
+struct Fold { float k=1,x=0,y=0; } fold; // a part of the page that slides or shrinks
+Cut cut;
+void cutHere(){
+    cut.from=art.mesh.size();
+    if(!art.cuts.empty() && art.cuts.back().from==cut.from)art.cuts.back()=cut;
+    else art.cuts.push_back(cut);
+}
+float glyphBlur=0,grey=0;       // letters out of focus, for their shadows; how little colour there is
+std::vector<handset::Spot>* noting=nullptr;
 float samples[72][3];
 Color alpha(Color c,float f){return (c&0xffffff00u)|unsigned((c&255)*std::clamp(f,0.f,1.f));}
-Color native(Color c){c=alpha(c,faint);return (c>>24)|((c>>8)&0xff00u)|((c<<8)&0xff0000u)|(c<<24);}
+Color native(Color c){
+    if(grey>0){
+        const float g=.2126f*(c>>24)+.7152f*((c>>16)&255)+.0722f*((c>>8)&255);
+        Color q=c&255;
+        for(int k=8;k<32;k+=8)q|=Color(((c>>k)&255)*(1-grey)+g*grey)<<k;
+        c=q;
+    }
+    c=alpha(c,faint);return (c>>24)|((c>>8)&0xff00u)|((c<<8)&0xff0000u)|(c<<24);}
 void place(Vtx& v,float x,float y){
+    x=fold.x+x*fold.k;y=fold.y+y*fold.k;
     if(turned){v.x=1-2*y/H;v.y=1-2*x/W;} // its left end is the top of the phone
     else{v.x=2*x/W-1;v.y=1-2*y/H;}
 }
 // What the page looks like as a whole, at 6 by 12 places: the light it throws on a hand.
 void taste(Rect b,Color c,float mode,Rect uv,Color end){
+    b={fold.x+b.x*fold.k,fold.y+b.y*fold.k,b.w*fold.k,b.h*fold.k};
     for(int i=0;i<72;i++){
         float x=(i%6+.5f)/6,y=(i/6+.5f)/12;
         x*=turned?H:W;y*=turned?W:H;
         if(turned){float q=x;x=y;y=H-q;}
-        if(!b.has(x,y) || y<clipTop || y>clipBottom)continue;
-        float t=(y-b.y)/b.h,a=((c&255)*(1-t)+(end&255)*t)/255*faint*(mode==0?.3f:mode==4?0:1);
+        if(!b.has(x,y) || (!turned && !(cut.inner.has(x,y) && cut.card.has(x,y))))continue;
+        float t=(y-b.y)/b.h,a=((c&255)*(1-t)+(end&255)*t)/255*faint*(mode==0?(glyphBlur>0?0:.3f):mode==4?0:1);
         for(int k=0;k<3;k++){
             int shift=24-8*k;
             float v=(((c>>shift)&255)*(1-t)+((end>>shift)&255)*t)/255;
             if(mode==2 && !art.small.empty()){
-                int px=std::clamp(int((uv.x+uv.w*(x-b.x)/b.w)*48),0,47),py=std::clamp(int((uv.y+uv.h*t)*48),0,47);
-                v*=art.small[(py*48+px)*4+k]/255.f;
+                int px=std::clamp(int((uv.x+uv.w*(x-b.x)/b.w)*64),0,63),py=std::clamp(int((uv.y+uv.h*t)*48),0,47);
+                v*=art.small[(py*64+px)*4+k]/255.f;
             }
             samples[i][k]+=(v-samples[i][k])*a;
         }
     }
 }
 void quad(Rect b,Color c,float r=0,float mode=1,Rect uv={},Color end=0){
-    if(b.w<=0 || b.h<=0 || b.y>=clipBottom || b.y+b.h<=clipTop)return;
-    float t=max(0.f,(clipTop-b.y)/b.h),low=min(1.f,(clipBottom-b.y)/b.h);
+    if(b.w<=0 || b.h<=0)return;
+    float t=0,low=1;
+    if(!onGlass){
+        if(b.y>=clipBottom || b.y+b.h<=clipTop)return;
+        t=max(0.f,(clipTop-b.y)/b.h);low=min(1.f,(clipBottom-b.y)/b.h);
+    }else if(faint<=.002f)return;
+    else if(!turned){ // the shader cuts it at the very edge; here only what is not seen at all
+        const float x=fold.x+b.x*fold.k,y=fold.y+b.y*fold.k,w=b.w*fold.k,h=b.h*fold.k;
+        if(x>=cut.inner.x+cut.inner.w || y>=cut.inner.y+cut.inner.h || x+w<=cut.inner.x || y+h<=cut.inner.y)return;
+    }
     if(!end)end=c;
     if(onGlass)taste(b,c,mode,uv,end);
     auto v=[&](float a,float d,Color color){
@@ -130,11 +177,6 @@ void quad(Rect b,Color c,float r=0,float mode=1,Rect uv={},Color end=0){
     art.mesh.insert(art.mesh.end(),{a,b1,c1,a,c1,d});
 }
 void ring(float x,float y,float r,float w,Color c){quad({x-r,y-r,2*r,2*r},c,r,4,{w,0,0,0});}
-void photo(Rect b,int id,float r){
-    float w=id?512:1024,h=id?512:1536;
-    float s=min(w/b.w,h/b.h);
-    quad(b,white,r,2,{((id?1024:0)+(w-s*b.w)*.5f)/1536,((id==2?512:0)+(h-s*b.h)*.5f)/1536,s*b.w/1536,s*b.h/1536});
-}
 int glyph(const string& s,size_t& i){
     unsigned char c=s[i++];
     if(c>=32 && c<=126)return c-32;
@@ -150,8 +192,16 @@ float spacing(int font,float size){
     int i=int(x);
     return art.spread[font][i]+(art.spread[font][i+1]-art.spread[font][i])*(x-i);
 }
+// The hour, written large, has figures of its own.
+bool large(const string& s,float size,int f){
+    return f==round && size>32 && s.find_first_not_of("0123456789:")==string::npos;
+}
 float width(const string& str,float size,int font=body,float track=0){
     float w=0;
+    if(large(str,size,font)){
+        for(char c:str)w+=art.big[c==':'?10:c-'0']*size/bigSize;
+        return w;
+    }
     track+=spacing(font,size);
     for(size_t i=0;i<str.size();)w+=art.widths[font*128+glyph(str,i)]*size/52+track;
     return w;
@@ -159,17 +209,22 @@ float width(const string& str,float size,int font=body,float track=0){
 // Vertical centre, horizontal anchor from zero (left) to one (right).
 void text(float x,float y,const string& str,float size,Color c=cream,int f=body,float anchor=.5f,float track=0){
     x-=width(str,size,f,track)*anchor;
+    if(large(str,size,f)){
+        const float k=size/bigSize;
+        for(char ch:str){
+            const int n=ch==':'?10:ch-'0';
+            quad({x-8*k,y+19*size/52-170*k,180*k,192*k},c,glyphBlur,0,{n*180/sheetWide,bigTop/sheetHigh,180/sheetWide,192/sheetHigh});
+            x+=art.big[n]*k;
+        }
+        return;
+    }
     track+=spacing(f,size);
     float k=size/52;
     for(size_t i=0;i<str.size();){
         int n=f*128+glyph(str,i);
-        if(n%128)quad({x-5*k,y-36*k,64*k,80*k},c,0,0,{(n%32)*64.f/2048,(n/32)*80.f/2048,64.f/2048,80.f/2048});
+        if(n%128)quad({x-5*k,y-36*k,64*k,80*k},c,glyphBlur,0,{(n%32)*64/sheetWide,(n/32)*80/sheetHigh,64/sheetWide,80/sheetHigh});
         x+=art.widths[n]*k+track;
     }
-}
-// Never wider than w; it is written smaller instead.
-void fitted(float x,float y,const string& str,float size,float w,Color c=cream,int f=body,float anchor=.5f){
-    text(x,y,str,min(size,size*w/max(1.f,width(str,size,f))),c,f,anchor);
 }
 // Letters that lie straight on the picture carry a little night with them.
 void lit(float x,float y,const string& str,float size,Color c,int f=body,float anchor=.5f,float track=0){
@@ -200,47 +255,55 @@ void lines(float x,float y,const Lines& rows,float size,Color c=cream,float anch
     for(auto& row:rows){text(x,y,row,size,c,body,anchor);y+=size*1.32f;}
 }
 void target(Rect b,Input in){
-    if(onGlass){ // the page has its own places, in its own points
-        b.y=max(b.y,clipTop);
-        if(turned)b={H-b.y-b.h,b.x,b.h,b.w};
-        art.keys.push_back({b,in});
-        return;
-    }
     float dx=max(0.f,minHit-b.w),dy=max(0.f,minHit-b.h);
     art.hits.push_back({{b.x-dx*.5f,b.y-dy*.5f,b.w+dx,b.h+dy},in});
 }
 // Portable icons are drawn in a 24-point box with round stroke ends. This
 // keeps the same optical weight on high-DPI screens without a platform font.
 enum class Icon { none,play,pause,next,previous,down,up,backspace,call,hang,handset,
-                  wave,compass,home,torch,arrow,settings,chat,restart,check,back,forward,crank,battery,bird };
+                  wave,compass,home,torch,arrow,settings,chat,restart,check,back,forward,crank,battery,bird,
+                  receiver,dial,person,reels,speaker,wheel,downward };
+void stroke(float x,float y,float a,float b,float weight,Color color){
+    const float dx=a-x,dy=b-y,len=std::hypot(dx,dy);
+    if(len==0)return;
+    const auto origin=art.mesh.size();
+    const float ox=(x+a)/2,oy=(y+b)/2;
+    quad({ox-(len+weight)/2,oy-weight/2,len+weight,weight},color,weight/2);
+    for(size_t i=origin;i<art.mesh.size();i++){
+        auto& v=art.mesh[i];
+        place(v,ox+(v.dx*dx-v.dy*dy)/len,oy+(v.dx*dy+v.dy*dx)/len);
+    }
+}
+void three(handset::P2 a,handset::P2 b,handset::P2 c,Color color){
+    for(auto p:{a,b,c}){
+        Vtx v{0,0,0,0,0,0,1,1,0,1,native(color)};
+        place(v,p.x,p.y);
+        art.mesh.push_back(v);
+    }
+}
+// A ring that is higher than it is wide, w thick all round.
+void oval(float x,float y,float rx,float ry,float w,Color c){
+    for(int i=0;i<36;i++){
+        const float a=i*.1745329f,b=a+.1745329f;
+        stroke(x+rx*std::cos(a),y+ry*std::sin(a),x+rx*std::cos(b),y+ry*std::sin(b),w,c);
+    }
+}
 void symbol(Icon icon,float cx,float cy,float size,Color color){
+    // The finer ones are drawn on the sheet of letters: tools/cook_phone.py.
+    static const Icon signs[]={Icon::call,Icon::hang,Icon::receiver,Icon::dial,Icon::person,Icon::reels,Icon::speaker,Icon::wheel,
+                               Icon::chat,Icon::backspace,Icon::play,Icon::next,Icon::previous};
+    for(int i=0;i<int(std::size(signs));i++)if(signs[i]==icon){
+        const int n=heavy*128+108+i;
+        const float w=size*64/52,h=size*80/52;
+        quad({cx-w/2,cy-h/2,w,h},color,0,0,{(n%32)*64/sheetWide,(n/32)*80/sheetHigh,64/sheetWide,80/sheetHigh});
+        return;
+    }
     float k=size/24;
     auto line=[&](float x,float y,float a,float b,float weight=2.f){
-        float dx=a-x,dy=b-y,len=std::hypot(dx,dy);
-        if(len==0)return;
-        auto origin=art.mesh.size();
-        float ox=cx+((x+a)/2-12)*k,oy=cy+((y+b)/2-12)*k;
-        quad({ox-(len+weight)*k/2,oy-weight*k/2,(len+weight)*k,weight*k},color,weight*k/2);
-        for(size_t i=origin;i<art.mesh.size();i++){
-            auto& v=art.mesh[i];
-            place(v,ox+(v.dx*dx-v.dy*dy)/len,oy+(v.dx*dy+v.dy*dx)/len);
-        }
+        stroke(cx+(x-12)*k,cy+(y-12)*k,cx+(a-12)*k,cy+(b-12)*k,weight*k,color);
     };
     auto disk=[&](float x,float y,float r,Color c){quad({cx+(x-12-r)*k,cy+(y-12-r)*k,2*r*k,2*r*k},c,r*k);};
-    auto play=[&](float direction){
-        auto point=[&](float x,float y){
-            Vtx v{0,0,0,0,0,0,1,1,0,1,native(color)};
-            place(v,cx+direction*x*k,cy+y*k);
-            return v;
-        };
-        art.mesh.insert(art.mesh.end(),{point(-6,-8),point(8,0),point(-6,8)});
-        line(6*direction+12,12,6.8f*direction+12,12,2.2f);
-    };
     switch(icon){
-    case Icon::play:play(1);break;
-    case Icon::previous:case Icon::next:{
-        bool next=icon==Icon::next;
-        play(next?1:-1);float edge=next?21:3;line(edge,5,edge,19,2.3f);break;}
     case Icon::pause:line(8,5,8,19,4.3f);line(16,5,16,19,4.3f);break;
     case Icon::back:line(16,3,7,12,2.7f);line(7,12,16,21,2.7f);break;
     case Icon::forward:line(8,3,17,12,2.7f);line(17,12,8,21,2.7f);break;
@@ -253,9 +316,7 @@ void symbol(Icon icon,float cx,float cy,float size,Color color){
     case Icon::torch:quad({cx-6*k,cy-10*k,12*k,3.4f*k},color,1.3f*k);
         for(int i=0;i<5;i++)quad({cx-(5.6f-.62f*i)*k,cy+(-5.4f+i)*k,2*(5.6f-.62f*i)*k,1.15f*k},color,.3f*k);
         quad({cx-3*k,cy-1*k,6*k,11.4f*k},color,1.3f*k);disk(12,14.4f,1.15f,alpha(0x18191dff,(color&255)/255.f));break;
-    case Icon::call:line(5,5,6,9,5.5);line(5,8,8,13,3.6);line(8,13,12,17,3.6);line(12,17,17,19,3.6);line(16,18,20,19,5.5);break;
-    case Icon::hang:line(3,14,5,12,5);line(19,12,21,14,5);line(4,12,9,10,3.6);line(9,10,15,10,3.6);line(15,10,20,12,3.6);break;
-    case Icon::backspace:line(2,12,8,5);line(2,12,8,19);line(8,5,21,5);line(8,19,21,19);line(21,5,21,19);line(11,9,17,15);line(11,15,17,9);break;
+    case Icon::downward:line(12,3.4f,12,20.6f,2.2f);line(5,13.6f,12,20.6f,2.2f);line(19,13.6f,12,20.6f,2.2f);break;
     case Icon::home:line(2,11,12,3);line(12,3,22,11);line(5,9,5,20);line(19,9,19,20);line(5,20,19,20);break;
     case Icon::compass:line(3,10,21,3);line(21,3,14,21);line(14,21,11,13);line(11,13,3,10);break;
     case Icon::settings:
@@ -263,344 +324,101 @@ void symbol(Icon icon,float cx,float cy,float size,Color color){
     case Icon::restart:
         for(int i=0;i<16;i++){float a=3.72f+.327f*i;line(12+8*std::cos(a),12+8*std::sin(a),12+8*std::cos(a+.327f),12+8*std::sin(a+.327f));}
         line(4,3,4,9);line(4,9,10,9);break;
-    case Icon::chat:quad({cx-10*k,cy-9*k,20*k,15*k},color,6*k);line(7,16,6,20,3);break;
     case Icon::crank:line(20,4,20,11);line(20,11,5,11);line(5,11,10,6);line(5,11,10,16);break; // down and round
     case Icon::battery:quad({cx-12*k,cy-6*k,21*k,12*k},color,3*k,4,{1.4f*k,0,0,0});line(22.5f,11,22.5f,13,1.6f);break;
     case Icon::bird:
         // A round pale head that looks to the left, as the telephones draw it.
-        disk(4.6f,15.2f,1.7f,0xc9ced6ff);disk(6.2f,14.6f,2.1f,0xc9ced6ff);disk(13.6f,12.6f,8.4f,0x4fb4d2ff);disk(13.9f,11.6f,7.5f,0x9fdcecff);disk(14.4f,10.4f,5.4f,0xd6f2f8ff);
+        disk(4.6f,15.2f,1.7f,0xc9ced6ff);disk(6.2f,14.6f,2.1f,0xc9ced6ff);disk(13.6f,12.6f,8.4f,0x6f9fb0ff);disk(13.9f,11.6f,7.5f,0xa9ccd6ff);disk(14.4f,10.4f,5.4f,0xdceaeeff);
         disk(9.4f,11.8f,1.9f,0x15181dff);disk(9,11.2f,.6f,0xffffffff);break;
     default:break;
     }
 }
 // How a thing looks while a finger is on it.
-float pressure(Rect box){return ui.held && !ui.onPage && ui.target.rect.has(box.x+box.w/2,box.y+box.h/2) &&
+float pressure(Rect box){return ui.held && ui.target.rect.has(box.x+box.w/2,box.y+box.h/2) &&
     std::abs(ui.target.rect.x+ui.target.rect.w*.5f-box.x-box.w*.5f)<1?ui.press:0;}
-struct Pressed { // on the glass a key is six tenths there
-    float old=faint;
-    explicit Pressed(Rect b){
-        if(turned)b={H-b.y-b.h,b.x,b.h,b.w};
-        if(ui.held && ui.onPage && ui.tracking && ui.target.rect.same(b))faint*=.6f;
-    }
-    ~Pressed(){faint=old;}
-};
 #include "menu.inl"
 
-// MARK: the pages of the two phones. 172 points across, as HandsetPages.swift has them.
-
-void head(const string& time){text(15,19,time,12,letters,bold,0);}
-void onLine(int picture,const string& name,const string& state,bool bad,bool far,float y){
-    float r=far?46:42;
-    photo({mid-r,y,2*r,2*r},picture,r);
-    y+=2*r+(far?2:5);
-    float a=far?40:28,b=far?20:15;
-    text(mid,y+a*.6f,name,a,letters,bold);
-    y+=a*1.2f+(far?2:5);
-    text(mid,y+b*.6f,state,b,bad?alarm:dim,medium);
-}
-void capsule(Rect b,const string& label,Icon icon,Color bg,float size,Input in,bool on=true){
-    Pressed p(b);
-    if(!on)faint*=.5f;
-    quad(b,bg,b.h/2);
-    float w=width(label,size,bold),g=icon==Icon::none?0:size*1.15f,x=b.x+(b.w-w-g-(g?7:0))/2;
-    if(g){symbol(icon,x+g/2,b.y+b.h/2,g,white);x+=g+7;}
-    text(x,b.y+b.h/2,label,size,white,bold,0);
-    if(on)target(b,in);
-}
-void wordKey(Rect b,const string& label,float size,Input in,Color c=amber){
-    Pressed p(b);
-    text(b.x+b.w/2,b.y+b.h/2,label,size,c,bold);
-    target(b,in);
-}
-void iconKey(Rect b,Icon icon,float size,Color c,Input in){
-    Pressed p(b);
-    symbol(icon,b.x+b.w/2,b.y+b.h/2,size,c);
-    target(b,in);
-}
-void julesPage(const Story& s,bool far){
-    quad({0,0,W,H},0x1a2130ff,0,1,{},0x080a0fff);
-    const string clock=s.s.declined?"11:09":s.s.rang?"11:08":"11:07";
-    head(clock);
-    symbol(Icon::battery,W-26,19.5f,21,alarm);
-    text(W-41,19,to_string(s.s.battery)+"%",12,alarm,bold,1);
-    if(s.line!=Line::idle){
-        const bool declined=s.line==Line::declined;
-        onLine(1,"Maya",declined?"Call declined":s.subtitle.who=="Maya"?"Voicemail":"calling…",declined,far,far?38:72);
-        if(declined)return;
-        float r=far?48:33,y=H-(far?40:34)-r;
-        Rect b{mid-r,y-r,2*r,2*r};
-        Pressed p(b);
-        quad(b,red,r);symbol(Icon::hang,mid,y,far?46:30,white);
-        target(b,Action::hangUp);
-        return;
-    }
-    if(far){text(mid,38+(H-38)/3,clock,54,letters,body);return;}
-    float y=38;
-    auto item=[&](const char* who,const char* what,const char* when,bool bad=false){
-        float w=width(when,11.5f);
-        fitted(13,y+6+8.7f,who,14.5f,W-28-w,bad?alarm:letters,bold,0);
-        text(W-13,y+6+9.4f,when,11.5f,dim,body,1);
-        float at=y+6+17.3f+1+7.5f;
-        for(auto& row:wrap(what,W-26,12.5f)){text(13,at,row,12.5f,soft,body,0);at+=15;}
-        y=at-7.5f+6;
-        quad({13,y-.7f,W-13,.7f},rule);
-    };
-    item("Maya",s.s.declined?"Call declined":"Outgoing",s.s.rang?"now":"11:05 PM");
-    item("Maya","Outgoing","11:02 PM");
-    item("Officer Pruitt","I’m so sorry for your loss. Call me on this number at any hour.","10:36 PM");
-    item("Mom","Missed call","10:22 PM",true);
-    float foot=s.s.rang?44:14;
-    capsule({12,H-foot-48,W-24,48},"Call Maya",Icon::call,green,16,Cmd::callMaya,s.canCall());
-    if(s.s.rang)wordKey({0,H-44,W,44},"Put it away",14,Action::phone);
-}
-void lockPage(const Story& s){
-    photo({0,0,W,H},0,0);
-    quad({0,0,W,H},ui.pad?0x000000a8:0x00000029);
-    if(!ui.pad){
-        text(mid,40+34,"11:21",56,letters,round);
-        float y=H-40-2*(51+7);
-        for(int n=0;n<2;n++){
-            quad({9,y,W-18,51},0x382e33db,14);
-            const char* who=n?"Missed call":"Jules";
-            text(20,y+16.5f,who,13.5f,letters,bold,0);
-            if(!n)symbol(Icon::bird,20+width(who,13.5f,bold)+12,y+16,15,0x5aaaf0ff);
-            text(W-20,y+17,n?"11:00 PM":"now",11.5f,alpha(letters,.85f),body,1);
-            text(20,y+34,n?"No name":to_string(max(4,3+s.s.calls))+" missed calls",13,letters,body,0);
-            y+=58;
-        }
-        text(mid,H-20,"Tap to unlock",13,0xffffffe6,medium);
-        target({0,0,W,H},Cmd::pad);
-        return;
-    }
-    if(s.knowing)faint=.5f;
-    text(mid,58+9.5f,s.knowing || !s.tries?"Enter passcode":"Wrong passcode",16,letters,medium);
-    float y=58+19+9;
-    for(int i=0;i<4;i++){
-        float x=mid+(i-1.5f)*27;
-        if(size_t(i)<s.digits.size())quad({x-6,y,12,12},white,6);
-        ring(x,y+6,6.7f,1.4f,white);
-    }
-    y+=12+8+9-3;
-    for(int n=0;n<12;n++){
-        Rect b{mid-80+(n%3)*55.f,y+(n/3)*57.f,50,48};
-        if(n==9)iconKey(b,Icon::down,17,letters,Action::phone);
-        else if(n==11)iconKey(b,Icon::backspace,24,letters,Action::erase);
-        else{
-            Pressed p(b);
-            quad(b,0xffffff33,24);
-            text(b.x+25,b.y+24,to_string((n+1)%11),25,letters);
-            if(!s.knowing)target(b,Input(Action::digit,(n+1)%11));
-        }
-    }
-    y+=4*57-5;
-    if(s.canGiveUp())wordKey({8,y,W-16,44},"Enter my birthday",14.5f,Action::birthday);
-    faint=1;
-}
-void reel(const Story& s,Rect b){
-    const float k=3.5f,cx=b.x+b.w/2;
-    int first=int((s.t-b.w/2/7)*2),last=int((s.t+b.w/2/7)*2)+1;
-    for(int i=max(0,first);i<=min(int(art.wave.size())-1,max(0,last));i++){
-        float x=cx+float((i-s.t*2)*k),h=max(2.f,art.wave[i]/255.f*b.h*.95f);
-        float a=max(x,b.x),e=min(x+k-1.2f,b.x+b.w);
-        quad({a,b.y+(b.h-h)/2,e-a,h},x<cx?cream:alpha(dim,.6f),1);
-    }
-    quad({cx-1,b.y,2,b.h},amber);
-    target(b,Cmd::fine);
-}
-void whole(const Story& s,Rect b){
-    int n=int(b.w/2);
-    double per=double(art.wave.size())/n,length=recording().length;
-    for(int i=0;i<n;i++){
-        int a=int(i*per),e=min(int(art.wave.size()),max(a+1,int((i+1)*per)));
-        float v=*std::max_element(art.wave.begin()+a,art.wave.begin()+e)/255.f,h=max(1.5f,v*b.h);
-        quad({b.x+i*2,b.y+(b.h-h)/2,1.3f,h},a/2.<s.t?cream:alpha(dim,.7f));
-    }
-    quad({b.x+float(s.t/length*b.w)-1,b.y,2,b.h},amber);
-    if(s.reach()<length && s.tapeOpen()){
-        float cut=b.w*float(1-s.reach()/length);
-        quad({b.x+b.w-cut,b.y,cut,b.h},0x00000059);
-    }
-    target(b,Cmd::coarse);
-}
-void playKey(const Story& s,float x,float y,float r,float size){
-    Rect b{x-r,y-r,2*r,2*r};
-    Pressed p(b);
-    quad(b,amber,r);symbol(s.playing?Icon::pause:Icon::play,x,y,size,0x000000ff);
-    target(b,Action::toggle);
-}
-void tapePage(const Story& s){
-    text(mid,36+9,"The last reel",15,letters,bold);
-    text(mid,36+19+7,"1:58:11",11.5f,dim);
-    text(mid,36+19+21,"Ended by incoming call",11.5f,dim);
-    text(mid,36+47+5+15,recording().clock(s.t),25,letters,mono);
-    reel(s,{0,36+47+40,W,78});
-    float y=H-44-61;
-    whole(s,{8,y-44,W-16,44});
-    y+=5+28;
-    iconKey({mid-80,y-24,48,48},Icon::previous,21,letters,Input(Action::jump,-1));
-    playKey(s,mid,y,28,27);
-    iconKey({mid+32,y-24,48,48},Icon::next,21,letters,Input(Action::jump,1));
-    wordKey({0,H-44,W,44},"Messages",14,Action::messages);
-}
-// The same with the phone on its side in both hands. The thumbs lie over the
-// ends, so everything is between them.
-void wideTape(const Story& s){
-    std::swap(W,H);mid=W/2;turned=true;clipBottom=H;
-    constexpr float across=238;
-    float y=(H-(32+58+4+34+38))/2;
-    text(mid-131,y+9,"The last reel",11.5f,letters,bold,0);
-    text(mid-131,y+21.5f,"1:58:11  •  Ended by incoming call",8.2f,dim,body,0);
-    text(mid+131,y+16,recording().clock(s.t),17,letters,mono,1);
-    y+=32;
-    reel(s,{mid-across/2,y,across,58});
-    y+=62;
-    whole(s,{mid-across/2,y,across,34});
-    y+=34+19;
-    float x=mid-(46+38+37+38+52+24)/2.f;
-    iconKey({x,y-19,46,38},Icon::down,11,cream,Action::phone);x+=52;
-    iconKey({x,y-19,38,38},Icon::previous,14.5f,letters,Input(Action::jump,-1));x+=44;
-    playKey(s,x+18.5f,y,18.5f,17);x+=43;
-    iconKey({x,y-19,38,38},Icon::next,14.5f,letters,Input(Action::jump,1));x+=44;
-    wordKey({x,y-19,52,38},"Messages",9.5f,Action::messages);
-    turned=false;std::swap(W,H);mid=W/2;clipBottom=H;
-}
-constexpr float notesTop=78,notesHigh=200;
-void notesPage(){
-    auto& all=threads();
-    float total=-9;
-    auto wideOf=[&](int i){return max(30.f,width(all[i].title,12.5f,bold)+(i==1?15:0));};
-    for(int i=0;i<int(all.size());i++)total+=wideOf(i)+9;
-    float x=mid-total/2;
-    for(int i=0;i<int(all.size());i++){
-        Rect b{x,34,wideOf(i),44};
-        Pressed p(b);
-        bool on=ui.tab==i;
-        float bird=i==1?15:0;
-        text(x+(b.w-bird)/2,56,all[i].title,12.5f,on?amber:letters,bold);
-        if(bird)symbol(Icon::bird,x+b.w-7,55.5f,14,0x5aaaf0ff);
-        if(on)quad({x,69,b.w,2},amber);
-        target(b,Input(Cmd::tab,i));
-        x+=b.w+9;
-    }
-    clipTop=notesTop;clipBottom=notesTop+notesHigh;
-    float y=notesTop-ui.scroll,from=y;
-    bool begin=true;
-    for(auto& b:all[std::clamp(ui.tab,0,int(all.size())-1)].bubbles){
-        if(!b.time.empty()){
-            if(!begin)y+=5;
-            text(mid,y+3+6.5f,b.time,11,dim);y+=16.2f;begin=false;
-        }
-        if(!begin)y+=5;
-        begin=false;
-        auto rows=wrap(b.text,126,13.5f);
-        float w=0;
-        for(auto& r:rows)w=max(w,width(r,13.5f));
-        w+=20;
-        float h=rows.size()*16.2f+12,left=b.mine?W-7-w:7;
-        quad({left,y,w,h},b.mine?0x4d3866ff:0x2b2930ff,13);
-        float at=y+6+8.1f;
-        for(auto& r:rows){text(left+10,at,r,13.5f,letters,body,0);at+=16.2f;}
-        y+=h;
-    }
-    ui.limit=max(0.f,y+8-from-notesHigh);
-    ui.scroll=std::clamp(ui.scroll,0.f,ui.limit);
-    target({0,notesTop,W,notesHigh},Cmd::scroll);
-    clipTop=0;clipBottom=H;
-    y=notesTop+notesHigh;
-    Rect b{6,y,W-12,46};
-    {
-        Pressed p(b);
-        quad(b,plate,12);
-        symbol(Icon::play,24,y+23,17,amber);
-        text(41,y+15.5f,"Kitchen floor, take 7",12.5f,letters,bold,0);
-        text(41,y+31,"Thu, 10:06 PM",11.5f,dim,body,0);
-        target(b,Action::playSeven);
-    }
-    wordKey({0,y+46,W,44},"The last reel",14,Action::tape);
-}
-struct Piece { const char *when,*what; };
-Piece piece(Exhibit e){
-    static const Piece all[]={{"9:12 PM","The balcony"},{"9:13 PM","Someone comes back in"},{"9:17 PM","“All right, Kit.”"},
-        {"Their messages","Tonight, before the show"},{"Her voicemail","“Shh.”"}};
-    return all[int(e)];
-}
-void exhibitsPage(const Story& s){
-    float y=37;
-    for(auto e:s.exhibits()){
-        Rect b{6,y,W-12,51};
-        Pressed p(b);
-        quad(b,plate,12);
-        fitted(14,y+17,piece(e).when,14,W-50,letters,bold,0);
-        fitted(14,y+35,piece(e).what,12,W-50,soft,body,0);
-        symbol(e==Exhibit::messages?Icon::chat:Icon::play,W-21,y+25.5f,14,amber);
-        target(b,Input(Action::show,int(e)));
-        y+=56;
-    }
-    wordKey({6,H-44,W-12,44},"Not now",14,Action::cancel,cream);
-}
-void mayaPage(const Story& s,bool far,bool side){
-    quad({0,0,W,H},0x130f16ff);
-    if(far){
-        photo({0,0,W,H},0,0);quad({0,0,W,H},0x00000059);
-        text(mid,H/2,"11:21",54,letters,round);
-        return;
-    }
-    if(s.showing)exhibitsPage(s);
-    else if(s.incoming){
-        quad({0,0,W,H},0x212b3dff,0,1,{},0x0d0d17ff);
-        onLine(2,"Sam",s.picked?"connected":"is calling",false,false,72);
-        if(!s.picked)capsule({14,H-92,W-28,58},"Answer",Icon::call,green,18,Action::answer);
-        return;
-    }
-    else if(!s.s.unlocked)lockPage(s);
-    else if(s.page==Page::tape){if(side){wideTape(s);return;}tapePage(s);}
-    else notesPage();
-    iconKey({W-15-44+10,-3,44,44},Icon::down,14,cream,s.showing?Input(Action::cancel):Input(Action::phone));
+const Story* watched=nullptr;
+#include "phone_pages.inl"
+// For a reader of the screen: every word and button drawn over the picture this
+// frame, by the names the native game gives them.
+struct Aloud {string name;Rect box;Input go;bool button=false,on=true;int line=-1;};
+std::vector<Aloud> aloud;
+void says(const string& name,Rect box){if(ui.now.spoken && !name.empty())aloud.push_back({name,box});}
+void offers(const string& name,Rect box,Input go,bool on=true){if(ui.now.spoken)aloud.push_back({name,box,go,true,on});}
+// What can be pressed on the glass now, for the plain letters.
+std::vector<const handset::Spot*> offered(){
+    std::vector<const handset::Spot*> all;
+    auto& sh=mind.of(mind.her);
+    const string l=sh.layer();
+    for(auto& q:sh.spots)if(q.act.kind==handset::Act::tap && (q.layer==l || q.layer=="bar"))all.push_back(&q);
+    return all;
 }
 Face facing(const State& st,const Story& s){
     if(s.black)return Face::none;
-    if(s.showing)return st.rolling?Face::none:Face::pieces; // on the move they are letters already
+    if(s.showing)return Face::pieces;
     if(s.incoming)return s.picked?Face::none:Face::ring;
-    if(s.screen==Screen::maya)return !s.s.unlocked?(ui.pad?Face::pad:Face::lock):s.page==Page::tape?Face::tape:Face::notes;
+    if(s.screen==Screen::maya)return !s.s.unlocked?(mind.asking?Face::pad:Face::lock):s.page==Page::tape?Face::tape:Face::notes;
     if(s.screen==Screen::jules)return s.line==Line::idle?Face::call:Face::line;
     if(s.line==Line::calling)return Face::line;
     return st.parked && s.canPhone() && !s.hint.empty() && !s.choices?Face::dash:Face::none;
 }
-// Nobody may be stuck because a touch did not land, or because a hand could not
-// be read: then the same things stand beside it in plain letters.
+// Nobody may be stuck because a touch did not land, or because a hand could not be
+// read: then the same things stand beside it in plain letters. They come when the
+// glass cannot work, after many touches that met nothing, and after a long minute
+// in which nothing happened at all.
 void attend(const State& st,const Story& s,float dt){
-    Face p=facing(st,s);
-    string now=to_string(int(p))+"/"+to_string(int(s.line))+s.digits+(s.playing?"p":"")+to_string(ui.tab)+"/"+
-        to_string(int(ui.scroll))+"/"+to_string(s.playing?0:int(s.t));
-    if(now!=ui.mark){
-        if(ui.clock-ui.touched<.7f && ui.before!=Face::none){
-            ui.proven|=1u<<int(ui.before);
-            if(p==ui.before)ui.helping=false;
-        }
+    const Face p=facing(st,s);
+    auto& sh=mind.of(mind.her);
+    const string now=to_string(int(p))+"/"+to_string(int(s.line))+s.digits+(s.playing?"p":"")+sh.layer()+sh.tab+"/"+to_string(s.playing?0:int(s.t));
+    if(now!=ui.mark || sh.finger){
+        if(now!=ui.mark && ui.helping)sh.forget();
+        if(sh.layer()+sh.thread!=ui.read){ui.read=sh.layer()+sh.thread;ui.reading=0;}
         ui.mark=now;ui.idle=0;
     }
-    ui.idle=s.playing?0:ui.idle+dt;
+    ui.idle=s.playing || s.speaking || st.rolling?0:ui.idle+dt;
     ui.lost=p!=Face::none && st.held && !st.up?ui.lost+dt:0;
     bool on=p!=Face::none && p==ui.before && ui.helping;
     if(p!=Face::none){
-        if(ui.lost>3)on=true;
-        else if(p!=Face::line && ((ui.helped && !ui.proven) || ui.idle>((ui.proven>>int(p)&1) || p==Face::notes?20:8))){
-            on=true;
-            if(p!=Face::dash && st.up)ui.helped=true; // who needed them once need not wait again
-        }
+        // For VoiceOver they are always there: the glass cannot be felt.
+        if(st.spoken && ui.lost<=3)on=p!=Face::dash && (p!=Face::line || st.held);
+        else if(ui.lost>3)on=true;
+        // the phone has its own button on the dash, and its own buttons on the glass
+        else if(p!=Face::line && p!=Face::dash && (sh.missed>=6 || (ui.idle>60 && !sh.worked)))on=true;
     }
     ui.before=p;ui.helping=on;
-}
-float helpHigh(Face p,const Story& s){
-    return p==Face::pad?112+(s.canGiveUp()?46:0):p==Face::tape || p==Face::notes?96:p==Face::pieces?142:50;
 }
 
 // MARK: over the picture
 
+// What lies over the picture at the wheel: the pedals and buttons, the pause
+// button, the phone's own button, and the map.
+constexpr float mapKey=50;
+Rect wheelKey(const State& st){
+    if(!st.touch)return {W-right-68,H-bottom-60,mapKey,mapKey};
+    const PadLayout pad{W,H,{top,right,bottom,left}};
+    return {pad.right-mapKey,pad.viewY-87,mapKey,mapKey}; // over the button for the view
+}
+void keep(const State& st,std::vector<handset::Kept>& all){
+    if(st.touch){
+        for(auto& q:PadLayout{W,H,{top,right,bottom,left}}.taken())all.push_back({q.x0,q.y0,q.x1,q.y1});
+        all.push_back({0,0,max(left,16.f)+120,top+134}); // the map
+        if(!wide && st.rolling)all.push_back({0,0,W,top+128});
+        const Rect k=wheelKey(st);
+        all.push_back({k.x,k.y,k.x+k.w,k.y+k.h});
+    }
+    all.push_back({W-right-68,top+10,W-right-18,top+60});
+}
+
 handset::Seat seatOf(const State& st){
     const float box[]={W,H},edge[]={top,right,bottom,left};
-    return handset::seat(box,edge,false,st.side);
+    static std::vector<handset::Kept> kept;
+    kept.clear();
+    if(st.wheel)keep(st,kept);
+    return handset::seat(box,edge,st.corner,st.side,st.wheel,st.rolling,kept);
 }
+// The left edge of the phone in the hand.
+float beside(const State& st){const auto q=seatOf(st);return q.x-q.longs*.25f;}
 // What is said. The name and the words are one sentence, set in the middle.
 float said(float cx,float y,float w,const Subtitle& q,bool down){
     constexpr float size=20,small=13,high=24.5f;
@@ -612,6 +430,7 @@ float said(float cx,float y,float w,const Subtitle& q,bool down){
     for(size_t i=0;i<rows.size();i++)widest=max(widest,width(rows[i],size,medium)+(i?0:name));
     float h=rows.size()*high+12;
     if(!down)y-=h;
+    says(who.empty()?q.text:who+"   "+q.text,{cx-widest/2-12,y,widest+24,h});
     quad({cx-widest/2-12,y,widest+24,h},0x00000080,8);
     float at=y+6+high/2;
     for(size_t i=0;i<rows.size();i++){
@@ -626,6 +445,7 @@ float advice(float cx,float y,float w,const string& hint,bool down){
     auto rows=wrap(hint,w,16,medium);
     float h=rows.size()*20.f;
     if(!down)y-=h;
+    says(hint,{cx-w/2,y,w,h});
     for(auto& r:rows){lit(cx,y+10,r,16,alpha(cream,.92f),medium);y+=20;}
     return h;
 }
@@ -635,6 +455,7 @@ float overheard(float cx,float y,const string& caption,float w,bool down){
     for(auto& r:rows)widest=max(widest,width(r,13));
     float h=rows.size()*16.f+8;
     if(!down)y-=h;
+    says(caption,{cx-widest/2-10,y,widest+20,h});
     quad({cx-widest/2-10,y,widest+20,h},0x00000080,min(12.f,h/2));
     float at=y+12;
     for(auto& r:rows){text(cx,at,r,13,alpha(cream,.85f));at+=16;}
@@ -642,35 +463,45 @@ float overheard(float cx,float y,const string& caption,float w,bool down){
 }
 // The left side of the phone on the dash. What there is to answer ends before it.
 float dash(){return max(0.f,W*.5f-H*.262f+8-right);}
+// The driving buttons stand at least 14 points from the edge of the glass. On a
+// phone without a lower inset the answers go up by as much, clear of the door's.
+float raised(const State& st){return st.wheel && !st.held && st.touch && !wide?max(0.f,14-bottom):0;}
 // Beside the phone while one is up, never on it.
 void words(const State& st,const Story& s,bool room){
     const auto seat=seatOf(st);
-    const bool beside=st.held && wide && !st.side;
-    Subtitle q=!s.subtitle.text.empty()?s.subtitle:s.choices?s.standing:Subtitle{};
-    if(q.text.empty() && st.held && s.playing){
-        q=recording().line(s.t);
-        if(!q.text.empty())q.on="on the recording";
+    const bool by=st.held && (wide || st.wheel) && !st.side,asked=s.choices && !s.showing;
+    // At the wheel advice stands at the top: below it are the dials, the buttons and what is said.
+    const bool high=st.wheel && !st.held;
+    Subtitle q=!s.subtitle.text.empty()?s.subtitle:s.choices?s.standing:Subtitle{},heard;
+    if(st.held && s.playing){
+        heard=recording().line(s.t);
+        if(!heard.text.empty())heard.on="on the recording";
     }
+    const bool tip=heard.text.empty() && s.subtitle.text.empty() && !s.choices && !s.tip.empty();
+    if(high && tip)advice(W/2,top+(wide?16:70),wide?330:240,s.tip,true);
     float x0=left,x1=W-right,limit=520,low;
     if(st.side){x0+=60;x1-=60;limit=560;}
-    else if(beside){x0+=16;limit=min(330.f,seat.x-seat.longs*.25f-left-34);x1=x0+limit;}
+    else if(by){x0+=wide?16:14;limit=min(330.f,beside(st)-left-34);x1=x0+limit;}
     else if(s.choices && wide){x0+=74;x1-=dash();}
     else{float m=wide?W*.18f:28;x0+=m;x1-=m;}
     const float w=max(120.f,min(limit,x1-x0)),cx=(x0+x1)/2;
     if(st.side){ // over the phone on its side
         float y=top+14;
         if(!s.caption.empty())y+=overheard(cx,y,s.caption,w,true)+8;
-        if(!q.text.empty())said(cx,y,w,q,true);
-        else if(!s.hint.empty())advice(cx,y,w,s.hint,true);
+        if(!q.text.empty())y+=said(cx,y,w,q,true)+8;
+        if(!heard.text.empty())said(cx,y,w,heard,true);
+        else if(tip)advice(cx,y,w,s.tip,true);
         return;
     }
-    float foot=ui.helping && st.held?helpHigh(ui.before,s)+10:0;
-    if(s.choices && !st.held)low=wide?(s.showing?196:142):s.showing?398:294;
-    else if(st.held)low=max(wide?96.f:max(14.f,(H-seat.y-seat.longs/2-64)/2-bottom),foot);
+    const float foot=ui.helping && st.held?ui.helpHigh:0;
+    if(asked)low=(wide?142:294)+raised(st)+(st.held && beside(st)-left-(wide?74:14)<290?76:0);
+    else if(st.held && st.wheel)low=max(wide?96.f:226.f,foot+10);
+    else if(st.held)low=max(wide?96.f:max(14.f,(H-seat.y-seat.longs/2-64)/2-bottom),foot>0?foot+10:0);
     else low=room?84:wide?26:168;
     float y=H-bottom-low;
+    if(!heard.text.empty())y-=said(cx,y,w,heard,false)+8;
+    else if(tip && !high)y-=advice(cx,y,w,s.tip,false)+8;
     if(!q.text.empty())y-=said(cx,y,w,q,false)+8;
-    else if(!s.hint.empty())y-=advice(cx,y,w,s.hint,false)+8;
     if(!s.caption.empty())overheard(cx,y,s.caption,w,false);
 }
 void button(Rect hit,const string& label,Input action,Icon icon=Icon::none){
@@ -685,7 +516,7 @@ void button(Rect hit,const string& label,Input action,Icon icon=Icon::none){
 // back when they are left alone.
 void smallKey(float x,float y,Input in,Icon icon){
     Rect box{x,y,50,50};
-    float push=pressure(box),k=1-.6f*std::clamp((ui.quiet-4)/.8f,0.f,1.f);
+    float push=pressure(box),k=1-.38f*std::clamp((ui.quiet-4)/.8f,0.f,1.f);
     quad(box,alpha(0x00000052,k),25);
     symbol(icon,x+25,y+26.5f,20,alpha(0x000000ff,k*.4f));
     symbol(icon,x+25,y+25,20,alpha(cream,k*(1-.4f*push)));
@@ -698,88 +529,97 @@ void word(Rect b,const string& label,float size,Input in,Color c=amber){
     lit(b.x+b.w/2,b.y+b.h/2,label,max(size*.75f,fit),alpha(c,1-.4f*push),bold);
     target(b,in);
 }
-// Three answers to anything. They wait, in the same quiet letters as what he said.
-Rect answering(float span){
-    float x0=left+(wide?74:0),x1=W-right-(wide?dash():0),w=min(span,x1-x0);
-    if(w<270)w=min(270.f,W-left-right);
-    float x=std::clamp((x0+x1-w)/2,left,W-right-w);
-    return {x,H-bottom-(wide?80.f:226.f),w,0};
-}
-void answers(){
-    Rect b=answering(372);
-    b.y-=56;b.h=56;
-    dusk(b);
-    word({b.x,b.y,b.w/3,56},"Let it go",17,Action::go);
-    word({b.x+b.w/3,b.y,b.w/3,56},"Press",17,Action::press);
-    word({b.x+b.w*2/3,b.y,b.w/3,56},"Play it to him",17,Action::play);
-}
-// On the move the phone stays on the dash, and what there is to play him stands
-// where the answers were.
-void pieces(const Story& s){
-    auto list=s.exhibits();
-    int cols=wide?3:2,rows=(int(list.size())+cols)/cols;
-    Rect b=answering(wide?372:330);
-    b.h=rows*54.f;b.y=H-bottom-(wide?78:226)-b.h;
-    dusk(b);
-    for(int i=0;i<=int(list.size());i++){
-        Rect c{b.x+(i%cols)*b.w/cols,b.y+(i/cols)*54.f,b.w/cols,54};
-        if(i==int(list.size())){word(c,"Not now",16,Action::cancel,cream);break;}
-        float push=pressure(c);
-        auto p=piece(list[i]);
-        lit(mid=c.x+c.w/2,c.y+19,p.when,min(16.f,16*(c.w-6)/width(p.when,16,bold)),alpha(amber,1-.4f*push),bold);
-        lit(mid,c.y+36,p.what,min(12.f,12*(c.w-6)/width(p.what,12,medium)),cream,medium);
-        target(c,Input(Action::show,int(list[i])));
+// Three answers to anything. They wait, in the same quiet letters as what he said:
+// clear of the wheel, of the pedals and of the phone in the hand.
+void answers(const State& st){
+    const float in=st.held?(wide?74:14):0; // clear of the horn
+    const float space=st.held?beside(st)-left-in:372;
+    const bool narrow=space<290;
+    float x0=left+(st.held && wide?in:wide?74:st.held?10:0),x1=W-right-(wide && !st.held?dash():0),w=min({372.f,space,x1-x0});
+    w=max(w,min(st.held?116.f:150.f,W-left-right));
+    if(st.held && x0+w>beside(st))x0=max(left+10,beside(st)-w);
+    float x=st.held?x0:std::clamp((x0+x1-w)/2,left,W-right-w);
+    const float low=H-bottom-(wide?80:226)-raised(st);
+    // At the wheel of an upright phone the phone's own button stands at the same
+    // height. The answers end before it, or the last one would lie under it.
+    if(st.wheel && !st.held && st.touch){
+        const Rect k=wheelKey(st);
+        if(low>k.y && low-56<k.y+k.h && x+w>k.x-6){w=min(w,k.x-6-left);x=k.x-6-w;}
     }
-    mid=W/2;
+    const std::pair<const char*,Action> all[]={{"Let it go",Action::go},{"Press",Action::press},{"Play it to him",Action::play}};
+    dusk({x,low-(narrow?132:56),w,narrow?132.f:56.f});
+    for(int i=0;i<3;i++){
+        const Rect b=narrow?Rect{x,low-132+44*i,w,44}:Rect{x+w*i/3,low-56,w/3,56};
+        word(b,all[i].first,17,all[i].second);
+        offers(all[i].first,b,all[i].second);
+    }
 }
-// The same buttons as on the glass, in plain letters beside it.
+// The same buttons as on the glass, in plain letters beside it, or at the foot of
+// the picture when there is no room there.
+std::vector<string> plainKeys;
 void plain(const State& st,const Story& s,Face p){
-    std::vector<std::pair<string,Input>> all;
-    auto add=[&](const string& name,Input in){all.push_back({name,in});};
-    float least=130;
-    switch(p){
-    case Face::dash:add("Pick up the phone",Action::phone);break;
-    case Face::call:if(s.canCall())add("Call Maya",Cmd::callMaya);if(s.s.rang)add("Put it away",Action::phone);break;
-    case Face::line:add("Hang up",Action::hangUp);break;
-    case Face::lock:add("Unlock",Cmd::pad);add("Put it away",Action::phone);break;
-    case Face::ring:add("Answer",Action::answer);break;
-    case Face::tape:least=96;
-        add(s.playing?"Pause":"Play",Action::toggle);add("Sound before",Input(Action::jump,-1));add("Next sound",Input(Action::jump,1));
-        add("Messages",Action::messages);add("Put it away",Action::phone);break;
-    case Face::notes:least=96;
-        for(int i=0;i<int(threads().size());i++)add(threads()[i].title,Input(Cmd::tab,i));
-        add("Take 7",Action::playSeven);add("The last reel",Action::tape);add("Put it away",Action::phone);break;
-    case Face::pieces:least=140;
-        for(auto e:s.exhibits())add(piece(e).when,Input(Action::show,int(e)));
-        add("Not now",Action::cancel);break;
-    default:break;
-    }
-    const bool beside=st.held && wide && !st.side;
-    const auto seat=seatOf(st);
-    float w=min(460.f,min(W-left-right,beside?max(270.f,seat.x-seat.longs*.25f-left-20):460.f));
-    float x=beside?left+6:left+(W-left-right-w)/2;
-    float y=H-bottom-(p==Face::dash || (p==Face::line && !st.held)?(wide?84:226):6);
-    if(p==Face::pad){
-        float h=112+(s.canGiveUp()?46:0);
-        y-=h;dusk({x,y,w,h},.5f);
-        if(s.canGiveUp()){word({x,y,w,46},"Enter my birthday",16,Action::birthday);y+=46;}
-        lit(x+w/2,y+10,to_string(s.digits.size())+" of 4 numbers",13,alpha(cream,.8f));
-        y+=20;
-        for(int i=0;i<12;i++){
-            Rect b{x+8+(i%6)*(w-16)/6,y+(i/6)*46.f,(w-16)/6,46};
-            if(i<10)word(b,to_string((i+1)%10),16,Input(Action::digit,(i+1)%10));
-            else{
-                symbol(i==10?Icon::backspace:Icon::down,b.x+b.w/2,b.y+23,20,amber);
-                target(b,i==10?Action::erase:Action::phone);
-            }
+    struct One {string name;Input go;bool on=true;string full="";};
+    std::vector<One> all;
+    plainKeys.clear();
+    if(p==Face::dash)all.push_back({"Pick up the phone",Action::phone});
+    else{
+        for(auto* q:offered()){
+            all.push_back({q->name.substr(0,q->name.find(", ")),Input(Cmd::offer,int(plainKeys.size())),q->on,q->name});
+            plainKeys.push_back(q->id);
         }
-        return;
+        const string l=mind.of(mind.her).layer();
+        if(l.rfind("list",0)==0 || l.rfind("deep",0)==0)all.push_back({"Home",Input(Cmd::offer,-1)});
+        if(!s.incoming)all.push_back({"Put it away",Cmd::lower});
     }
-    int cols=max(1,min(int(all.size()),int((w-16+2)/(least+2)))),rows=(int(all.size())+cols-1)/cols;
-    y-=rows*46;
-    dusk({x,y,w,rows*46.f},.5f);
-    for(int i=0;i<int(all.size());i++)
-        word({x+8+(i%cols)*(w-16)/cols,y+(i/cols)*46.f,(w-16)/cols,46},all[i].first,16,all[i].second);
+    const bool by=st.held && wide && !st.side,pad=p==Face::pad;
+    const float w=min(460.f,min(W-left-right,by?max(270.f,beside(st)-left-20):460.f)),x=by?left+6:left+(W-left-right-w)/2;
+    const int cols=pad?6:max(1,min(int(all.size()),int((w-16+2)/112))),rows=(int(all.size())+cols-1)/cols;
+    // For VoiceOver the words on the page as well, as far as there is room: they
+    // move along with the line that is read.
+    struct Row {string text;int line;};
+    std::vector<Row> lines;
+    std::vector<std::pair<int,int>> parts; // of each line: its first row, how many
+    if(st.spoken)for(auto& t:reading(s,mind.of(mind.her),mind.her)){
+        const auto cut=wrap(t,w-16,16);
+        parts.push_back({int(lines.size()),int(cut.size())});
+        for(auto& r:cut)lines.push_back({r,int(parts.size())-1});
+    }
+    const int seen=min(6,int(lines.size()));
+    const float page=seen*21.f;
+    ui.helpHigh=rows*46.f+(pad?20:0)+page;
+    float y=H-bottom-(p==Face::dash || (p==Face::line && !st.held)?(wide?84:226):6)-ui.helpHigh;
+    dusk({x,y,w,ui.helpHigh},.5f);
+    if(pad){lit(x+w/2,y+10,to_string(s.digits.size())+" of 4 numbers",13,alpha(cream,.8f));
+        says(to_string(s.digits.size())+" of 4 numbers",{x,y,w,20});y+=20;}
+    if(seen){
+        const int from=ui.reading<int(parts.size())?min(parts[size_t(ui.reading)].first,int(lines.size())-seen):0;
+        for(int i=0;i<seen;i++)lit(x+8,y+10.5f+i*21,lines[size_t(from+i)].text,16,cream,body,0);
+        const auto all=reading(s,mind.of(mind.her),mind.her);
+        for(size_t i=0;i<parts.size();i++){
+            const int a=std::clamp(parts[i].first-from,0,seen-1),b=std::clamp(parts[i].first+parts[i].second-from,a+1,seen);
+            says(all[i],{x+8,y+a*21,w-16,(b-a)*21.f});aloud.back().line=int(i);
+        }
+        y+=page;
+    }
+    for(int i=0;i<int(all.size());i++){
+        const Rect b{x+8+(i%cols)*(w-16)/cols,y+(i/cols)*46.f,(w-16)/cols,46};
+        const auto& q=all[i];
+        offers(q.full.empty()?q.name:q.full,b,q.go,q.on);
+        if(pad && (q.name=="Delete" || q.name=="Put it away")){
+            symbol(q.name=="Delete"?Icon::backspace:Icon::down,b.x+b.w/2,b.y+23,20,amber);target(b,q.go);
+        }else if(q.on)word(b,q.name,16,q.go);
+        else lit(b.x+b.w/2,b.y+23,q.name,min(16.f,16*(b.w-8)/max(1.f,width(q.name,16,bold))),alpha(amber,.45f),bold);
+    }
+}
+// The plain letters do what the glass does.
+void offer(double n){
+    auto& sh=mind.of(mind.her);
+    if(n<0)sh.home();
+    else if(n<plainKeys.size())for(auto& q:sh.spots)if(q.id==plainKeys[size_t(n)] && q.on && q.act.go){
+        auto go=q.act.go;
+        go();
+        break;
+    }
 }
 // Where a phone or the winder can be touched in the picture itself. A small
 // thing far away needs a bigger place to touch than itself.
@@ -788,18 +628,13 @@ void things(const State& st,const Story& s){
     if(!ui.quadSeen)return;
     float x0=1e9f,x1=-1e9f,y0=1e9f,y1=-1e9f;
     for(auto& q:ui.quad){x0=min(x0,q[0]*W);x1=max(x1,q[0]*W);y0=min(y0,q[1]*H);y1=max(y1,q[1]*H);}
-    const float w=x1-x0,h=y1-y0,cx=(x0+x1)/2,cy=(y0+y1)/2;
-    if(st.up && st.corner){
-        float cut=y0+h*.40f;
-        target({x0,y0,w,cut-y0},Action::phone);
-        target({x0,cut,w,max(50.f,h*.34f)},Action::hangUp);
-    }else if(st.parked){
-        float b=max(60.f,w+14),half=max(50.f,h/2+6);
-        if(s.line==Line::calling){
-            target({cx-b/2,cy-half,b,half},Cmd::lift);
-            target({cx-b/2,cy,b,half},Cmd::hangCradle);
-        }else target({cx-b/2,cy-max(48.f,h/2+6),b,max(96.f,h+12)},Action::phone);
-    }
+    if(!(st.parked || (st.up && st.corner)))return;
+    const float w=x1-x0,h=y1-y0,gx=max(7.f,(60-w)/2),gy=max(6.f,(96-h)/2);
+    const Rect b{x0-gx,y0-gy,w+2*gx,h+2*gy};
+    if(s.line!=Line::calling){target(b,Action::phone);return;}
+    const float at=y0+h*(st.parked?.5f:.4f);
+    target({b.x,b.y,b.w,at-b.y},Action::phone);
+    target({b.x,at,b.w,b.y+b.h-at},st.parked?Input(Cmd::hangCradle):Input(Action::hangUp));
 }
 void markers(const State& st){
     for(int i=0;i<st.dotCount;i++){
@@ -825,6 +660,7 @@ void ripples(const Story& s){
         ring(x,y,r+w/2,w,alpha(amber,(1-(still?u:v))*.6f));
     }
 }
+#include "closing.inl"
 void play(const State& st,const Story& s,const MarlowState& info){
     const bool active=st.mode==Mode::story,room=info.indoors;
     if(active && ui.fade>0)quad({0,0,W,H},alpha(0x000000ff,ui.fade));
@@ -833,6 +669,7 @@ void play(const State& st,const Story& s,const MarlowState& info){
         float size=min(54.f,(W-60)*54/max(1.f,width("STILL LOGGED IN",54,serif,5)));
         text(mid+2.5f,H*.5f,"STILL LOGGED IN",size,alpha(cream,ui.title),serif,.5f,5*size/54);
     }
+    if(active)closing(s,ui.step);
     if(active && s.black){
         if(!s.subtitle.text.empty())words(st,s,room);
         return;
@@ -844,14 +681,11 @@ void play(const State& st,const Story& s,const MarlowState& info){
     if(!st.held && !info.nativeHUD && room)markers(st);
     if(active){
         if(mine)words(st,s,room);
-        if(s.choices && !st.held){
-            if(s.showing)pieces(s);
-            else if(!info.nativeHUD)answers();
-        }
+        if(s.choices && !s.showing && (!info.nativeHUD || st.held))answers(st);
         if(ui.helping)plain(st,s,ui.before);
         const float y=H-bottom-60-(room || !st.touch?0:wide?150:214);
         // It is worth saying only while it helps to hear her.
-        if(s.window && !s.wound && s.s.beat==Beat::car && !s.s.declined && !st.held){
+        if(s.window && !s.wound && s.s.beat==Beat::car && !s.s.declined){
             Rect b{left+18,y-(wide?6:66),118,56};
             float push=pressure(b);
             symbol(Icon::crank,b.x+17,b.y+29.5f,19,0x0000008c);
@@ -859,14 +693,18 @@ void play(const State& st,const Story& s,const MarlowState& info){
             lit(b.x+36,b.y+28,"Window",16,alpha(cream,1-.4f*push),bold,0);
             target(b,Cmd::wind);
         }
+        // It brings the phone up and sends it back, at the wheel in every view of the car.
+        const Input flip=st.held?Input(Cmd::lower):Input(Action::phone);
+        if(st.wheel){
+            if(s.canPhone() && !s.incoming && !s.closing)smallKey(wheelKey(st).x,wheelKey(st).y,flip,Icon::handset);
+        }else if(st.held && s.canPhone() && !s.incoming)smallKey(W-right-68,y,flip,Icon::down);
         if(mine && !st.held && !info.nativeHUD){
-            if(st.touch && info.parkedIntro && info.canLeave)
-                button({W-right-18-116,H-bottom-60,116,50},"Get out",Cmd::use,Icon::arrow);
-            if(s.canPhone() && s.line!=Line::calling && !st.parkedSeen)smallKey(W-right-68,y,Action::phone,Icon::handset);
+            if(s.canPhone() && !st.wheel && !s.incoming && !s.watching && s.line!=Line::calling)smallKey(W-right-68,y,Action::phone,Icon::handset);
             if(s.hasTorch())smallKey(left+18,y,Action::torch,Icon::torch);
         }
     }
     if(info.nativeHUD)return;
+    offers("Pause",{W-right-68,top+10,50,50},Cmd::pause);
     if(!st.touch && !room && !st.held && (info.canLeave || info.canEnter) && active)
         button({mid-80,H*.5f+36,160,48},info.driving?"E    Get out":"E    Get in",Cmd::use,Icon::arrow);
     if(!active){
@@ -876,6 +714,7 @@ void play(const State& st,const Story& s,const MarlowState& info){
     smallKey(W-right-68,top+10,Cmd::pause,Icon::pause);
 }
 // A place in the picture on the glass of the phone, 0...1 from its upper left.
+// How far beyond its edges still counts, for a thumb that comes in from there.
 bool onto(float nx,float ny,float& u,float& v,bool clip=true){
     if(!ui.quadSeen)return false;
     const auto& q=ui.quad;
@@ -890,8 +729,15 @@ bool onto(float nx,float ny,float& u,float& v,bool clip=true){
     float U=(e-f*h)*nx+(c*h-b)*ny+(b*f-c*e),V=(f*g-d)*nx+(a-c*g)*ny+(c*d-a*f),Z=(d*h-e*g)*nx+(b*g-a*h)*ny+(a*e-b*d);
     if(std::abs(Z)<1e-9f)return false;
     u=U/Z;v=V/Z;
-    if(clip)return u>=0 && u<=1 && v>=0 && v<=1;
-    u=std::clamp(u,-1.f,2.f);v=std::clamp(v,-1.f,2.f);
+    if(!clip)return true;
+    const float x=u*handset::pageW,y=v*handset::pageH;
+    if(x>=0 && x<=handset::pageW && y>=0 && y<=handset::pageH)return true;
+    if(x<=-9 || x>=handset::pageW+9 || y<=-8 || y>=handset::pageH+16)return false;
+    if(!ui.now.wheel)return true;
+    // never what belongs to a button
+    std::vector<handset::Kept> kept;
+    keep(ui.now,kept);
+    for(auto& q:kept)if(nx*W>=q.x0 && nx*W<=q.x1 && ny*H>=q.y0 && ny*H<=q.y1)return false;
     return true;
 }
 
@@ -904,9 +750,9 @@ void ownLetters(std::vector<unsigned char>& sheet){
     static const char* extra[]={"’","‘","“","”","–","—","…","·","•","é","É","à","ñ"};
     const struct { int face; float weight,optical; CFStringRef design; } want[]={
         {body,0,16,nullptr},{bold,.3f,16,nullptr},{medium,.23f,18,nullptr},
-        {mono,.23f,20,CFSTR("NSCTFontUIFontDesignMonospaced")},{round,.3f,52,CFSTR("NSCTFontUIFontDesignRounded")}};
+        {mono,.23f,20,CFSTR("NSCTFontUIFontDesignMonospaced")},{round,.3f,52,CFSTR("NSCTFontUIFontDesignRounded")},{heavy,.4f,20,nullptr}};
     CGColorSpaceRef gray=CGColorSpaceCreateDeviceGray();
-    CGContextRef c=CGBitmapContextCreate(sheet.data(),2048,2048,8,2048,gray,kCGImageAlphaNone);
+    CGContextRef c=CGBitmapContextCreate(sheet.data(),2048,size_t(sheetHigh),8,2048,gray,kCGImageAlphaNone);
     CGColorSpaceRelease(gray);
     if(!c)return;
     CTFontRef plain=CTFontCreateUIFontForLanguage(kCTFontUIFontSystem,52,nullptr);
@@ -922,8 +768,11 @@ void ownLetters(std::vector<unsigned char>& sheet){
         CTFontDescriptorRef from=CTFontCopyFontDescriptor(plain),to=CTFontDescriptorCreateCopyWithAttributes(from,wish);
         CTFontRef font=CTFontCreateWithFontDescriptor(to,52,nullptr);
         good=font!=nullptr;
+        // As far apart as the system sets them at that size, whatever drawing it takes.
+        CFDictionaryRef looks=CFDictionaryCreate(nullptr,keys,values,1,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+        CTFontDescriptorRef own=CTFontDescriptorCreateCopyWithAttributes(from,looks);
         for(int pt=6;good && pt<52;pt++){
-            CTFontRef small=CTFontCreateWithFontDescriptor(to,pt,nullptr);
+            CTFontRef small=CTFontCreateWithFontDescriptor(own,pt,nullptr);
             if(!small)break;
             UniChar n='n';
             CGGlyph g=0;
@@ -935,6 +784,7 @@ void ownLetters(std::vector<unsigned char>& sheet){
             }
             CFRelease(small);
         }
+        CFRelease(looks);CFRelease(own);
         for(int n=0;good && n<108;n++){
             string one=n<95?string(1,char(32+n)):extra[n-95];
             CFStringRef str=CFStringCreateWithCString(nullptr,one.c_str(),kCFStringEncodingUTF8);
@@ -946,7 +796,7 @@ void ownLetters(std::vector<unsigned char>& sheet){
             CTFontGetAdvancesForGlyphs(font,kCTFontOrientationHorizontal,&g,&step,1);
             int idx=w.face*128+n;
             art.widths[idx]=float(step.width);
-            CGRect cell=CGRectMake(idx%32*64,2048-(idx/32+1)*80,64,80);
+            CGRect cell=CGRectMake(idx%32*64,sheetHigh-(idx/32+1)*80,64,80);
             CGContextSaveGState(c);
             CGContextClipToRect(c,cell);
             CGContextSetGrayFillColor(c,0,1);CGContextFillRect(c,cell);
@@ -954,6 +804,26 @@ void ownLetters(std::vector<unsigned char>& sheet){
             CGPoint at=CGPointMake(cell.origin.x+5,cell.origin.y+25); // the line the letters stand on
             CTFontDrawGlyphs(font,&g,&at,1,c);
             CGContextRestoreGState(c);
+        }
+        if(good && w.face==round){ // the hour, written large
+            CTFontRef huge=CTFontCreateWithFontDescriptor(to,bigSize,nullptr);
+            for(int n=0;huge && n<11;n++){
+                UniChar ch=UniChar(n<10?'0'+n:':');
+                CGGlyph g=0;
+                CGSize step;
+                CTFontGetGlyphsForCharacters(huge,&ch,&g,1);
+                CTFontGetAdvancesForGlyphs(huge,kCTFontOrientationHorizontal,&g,&step,1);
+                art.big[n]=float(step.width);
+                CGRect cell=CGRectMake(n*180,sheetHigh-bigTop-192,180,192);
+                CGContextSaveGState(c);
+                CGContextClipToRect(c,cell);
+                CGContextSetGrayFillColor(c,0,1);CGContextFillRect(c,cell);
+                CGContextSetGrayFillColor(c,1,1);
+                CGPoint at=CGPointMake(cell.origin.x+8,cell.origin.y+22);
+                CTFontDrawGlyphs(huge,&g,&at,1,c);
+                CGContextRestoreGState(c);
+            }
+            if(huge)CFRelease(huge);
         }
         if(font)CFRelease(font);
         CFRelease(to);CFRelease(from);CFRelease(wish);CFRelease(traits);CFRelease(weight);CFRelease(optical);
@@ -964,47 +834,62 @@ void ownLetters(std::vector<unsigned char>& sheet){
 }
 #endif
 // A picture and its smaller sizes, one after another.
-int halved(std::vector<unsigned char>& px,int side,int n,int levels){
+int halved(std::vector<unsigned char>& px,int w,int h,int n,int levels){
     size_t at=0;
     int made=1;
-    for(;made<levels && side>1;made++,side/=2){
+    for(;made<levels && w>1 && h>1;made++,w/=2,h/=2){
         size_t to=px.size();
-        int half=side/2;
-        px.resize(to+size_t(half)*half*n);
-        for(int y=0;y<half;y++)for(int x=0;x<half;x++)for(int k=0;k<n;k++){
-            auto c=[&](int i,int j){return int(px[at+(size_t(y*2+j)*side+x*2+i)*n+k]);};
-            px[to+(size_t(y)*half+x)*n+k]=(unsigned char)((c(0,0)+c(1,0)+c(0,1)+c(1,1)+2)/4);
+        const int x2=w/2,y2=h/2;
+        px.resize(to+size_t(x2)*y2*n);
+        for(int y=0;y<y2;y++)for(int x=0;x<x2;x++)for(int k=0;k<n;k++){
+            auto c=[&](int i,int j){return int(px[at+(size_t(y*2+j)*w+x*2+i)*n+k]);};
+            px[to+(size_t(y)*x2+x)*n+k]=(unsigned char)((c(0,0)+c(1,0)+c(0,1)+c(1,1)+2)/4);
         }
         at=to;
     }
     return made;
 }
-void remakeGlass(int w,int h){
-    if(art.glass.id){
-        for(auto& v:art.glassLevel)sg_destroy_view(v);
-        sg_destroy_view(art.glassView);sg_destroy_image(art.glass);
+void drop(Glass& g){
+    if(g.image.id){
+        for(auto& v:g.level)sg_destroy_view(v);
+        sg_destroy_view(g.view);sg_destroy_image(g.image);
     }
+    g.image={};g.view={};g.w=g.h=0;g.drawn.clear();
+}
+void remake(Glass& g,int w,int h){
+    drop(g);
     sg_image_desc d{};
-    d.usage.color_attachment=true;d.width=art.glassW=w;d.height=art.glassH=h;
+    d.usage.color_attachment=true;d.width=g.w=w;d.height=g.h=h;
     d.num_mipmaps=pageLevels;d.sample_count=1;d.pixel_format=SG_PIXELFORMAT_RGBA8;d.label="phone page";
-    art.glass=sg_make_image(d);
-    sg_view_desc v{};v.texture.image=art.glass;art.glassView=sg_make_view(v);
+    g.image=sg_make_image(d);
+    sg_view_desc v{};v.texture.image=g.image;g.view=sg_make_view(v);
     for(int i=0;i<pageLevels;i++){
-        v={};v.color_attachment.image=art.glass;v.color_attachment.mip_level=i;
-        art.glassLevel[i]=sg_make_view(v);
+        v={};v.color_attachment.image=g.image;v.color_attachment.mip_level=i;
+        g.level[i]=sg_make_view(v);
     }
-    if(sg_query_view_state(art.glassLevel[0])!=SG_RESOURCESTATE_VALID)throw std::runtime_error("Phone page failed");
-    art.drawn.clear();
+    if(sg_query_view_state(g.level[0])!=SG_RESOURCESTATE_VALID)throw std::runtime_error("Phone page failed");
+    if(!g.buffer.id){
+        sg_buffer_desc b{};b.size=sizeof(Vtx)*pageCapacity;b.usage.write_transient=true;b.label="phone page";
+        g.buffer=sg_make_buffer(b);
+    }
 }
 } // namespace
 
 void load(sg_pixel_format format){
     auto data=readAsset("episode.ui");
-    constexpr size_t cooked=512,fonts=2048*2048, photos=1536*1536*4;
+    constexpr size_t cooked=512,fonts=2048*2048,photos=1536*1536*4;
     if(data.size()!=cooked*4+fonts+photos+14182)throw std::runtime_error("Invalid handset art");
     std::memcpy(art.widths,data.data(),cooked*4);
     auto p=reinterpret_cast<const unsigned char*>(data.data())+cooked*4;
     std::vector<unsigned char> sheet(p,p+fonts);
+    sheet.resize(size_t(sheetWide*sheetHigh));
+    // The bold face, the large figures and the pictures of the phones: cook_phone.py.
+    auto more=readAsset("phone.art");
+    constexpr size_t numbers=128+11,strip=2048*512,album=2048*1536*4;
+    if(more.size()!=numbers*4+strip+album)throw std::runtime_error("Invalid phone art");
+    std::memcpy(art.widths+heavy*128,more.data(),128*4);std::memcpy(art.big,more.data()+128*4,11*4);
+    auto m=reinterpret_cast<const unsigned char*>(more.data())+numbers*4;
+    std::memcpy(&sheet[size_t(heavy*4*80)*2048],m,2048*320);std::memcpy(&sheet[size_t(bigTop)*2048],m+2048*320,2048*192);
     // Two more cuts where the device has them: until then the nearest there is.
     for(int f:{int(medium),int(round)}){
         const int like=f==medium?body:bold;
@@ -1017,15 +902,15 @@ void load(sg_pixel_format format){
 #ifdef __APPLE__
     ownLetters(sheet);
 #endif
-    auto image=[](std::vector<unsigned char>& px,int side,int n,int levels,sg_pixel_format f){
-        sg_image_desc im{};im.width=im.height=side;im.pixel_format=f;
-        im.num_mipmaps=halved(px,side,n,levels);im.data={px.data(),px.size()};
+    auto image=[](std::vector<unsigned char>& px,int w,int h,int n,int levels,sg_pixel_format f){
+        sg_image_desc im{};im.width=w;im.height=h;im.pixel_format=f;
+        im.num_mipmaps=halved(px,w,h,n,levels);im.data={px.data(),px.size()};
         return sg_make_image(im);
     };
-    art.fonts=image(sheet,2048,1,4,SG_PIXELFORMAT_R8);
-    std::vector<unsigned char> pictures(p+fonts,p+fonts+photos);
-    art.photos=image(pictures,1536,4,6,SG_PIXELFORMAT_RGBA8);
-    art.small.assign(pictures.end()-48*48*4,pictures.end());
+    art.fonts=image(sheet,int(sheetWide),int(sheetHigh),1,4,SG_PIXELFORMAT_R8);
+    std::vector<unsigned char> pictures(m+strip,m+strip+album);
+    art.photos=image(pictures,2048,1536,4,6,SG_PIXELFORMAT_RGBA8);
+    art.small.assign(pictures.end()-64*48*4,pictures.end());
     art.wave.assign(p+fonts+photos,p+fonts+photos+14182);
     sg_view_desc v{};v.texture.image=art.fonts;art.fontView=sg_make_view(v);
     v.texture.image=art.photos;art.photoView=sg_make_view(v);
@@ -1034,7 +919,7 @@ void load(sg_pixel_format format){
     art.sampler=sg_make_sampler(sd);
     art.mesh.reserve(capacity);
     sg_buffer_desc b{};b.size=sizeof(Vtx)*capacity;b.usage.write_transient=true;
-    art.buffer=sg_make_buffer(b);art.pageBuffer=sg_make_buffer(b);
+    art.buffer=sg_make_buffer(b);
     sg_pipeline_desc d{};
     d.shader=art.shader=sg_make_shader(story_ui_shader_desc(sg_query_backend()));
     d.colors[0].pixel_format=format;
@@ -1053,19 +938,29 @@ void load(sg_pixel_format format){
 }
 sg_view portrait(){return art.photoView;}
 void release(){
-    if(art.glass.id){
-        for(auto& v:art.glassLevel)sg_destroy_view(v);
-        sg_destroy_view(art.glassView);sg_destroy_image(art.glass);
-    }
+    for(auto& g:art.glass){drop(g);if(g.buffer.id)sg_destroy_buffer(g.buffer);}
     sg_destroy_pipeline(art.pipe);sg_destroy_pipeline(art.pagePipe);sg_destroy_shader(art.shader);
-    sg_destroy_buffer(art.buffer);sg_destroy_buffer(art.pageBuffer);
+    sg_destroy_buffer(art.buffer);
     sg_destroy_view(art.fontView);sg_destroy_view(art.photoView);sg_destroy_image(art.fonts);sg_destroy_image(art.photos);
     sg_destroy_sampler(art.sampler);art={};
 }
-void reset(){ui={};menu={};art.hits.clear();art.keys.clear();}
-bool keypad(){return ui.pad;}
-bool idle(){return !ui.held && !ui.touching && ui.quiet>1.5f && std::abs(ui.speed)<1;}
-void watch(const Story* story){watched=story;}
+void reset(){ui={};menu={};mind={};art.hits.clear();for(auto& g:art.glass)g.as=-1;}
+bool keypad(){return mind.maya.layer()=="pad";}
+bool idle(){return !ui.held && !ui.touching && ui.quiet>1.5f && mind.jules.rests() && mind.maya.rests() && mind.shivers<=0;}
+handset::Shell& shell(bool m){return mind.of(m);}
+void repaint(){for(auto& g:art.glass)g.as=-1;}
+int minute(const Story& s,bool maya){return minutes(s,maya);}
+Cost cost(){return {unsigned(art.painted),unsigned(art.sent)};}
+bool wideTape(){auto& m=mind.maya;return m.app==App::recorder && m.front.goal>.5f && m.depth(App::recorder).goal>.5f;}
+void follow(const Story* story,const State& st,float dt){
+    watched=story;
+    mind.wheel=st.wheel;mind.rolling=st.rolling;mind.side=st.side;
+    if(st.held && !mind.hand && story)mind.sour=story->tries; // picked up afresh, it has forgotten the last wrong number
+    mind.hand=st.held;mind.her=st.her;
+    if(story)followStory(*story,dt);
+}
+handset::Seat seat(const State& st){return seatOf(st);}
+bool hushes(){return ui.now.wheel && ui.now.held && !ui.now.rolling && beside(ui.now)<W*.54f;}
 void measure(float* box,float* edge){
     box[0]=W;box[1]=H;
     edge[0]=top;edge[1]=right;edge[2]=bottom;edge[3]=left;
@@ -1074,55 +969,88 @@ bool finger(float* at){
     at[0]=ui.touch[0];at[1]=ui.touch[1];
     return ui.touching;
 }
-// The page of one phone, drawn when it has changed: far ones five times a
-// second, one before the eyes thirty, or fifteen while the recording runs.
-sg_view page(bool maya,bool far,float scale,float* mean){
+// Which part of a page is seen, for the shader: from its middle, y up. Where it is
+// the edge of the glass itself nothing is cut.
+static void between(float* q,Rect b){
+    float x0=b.x,y0=b.y,x1=b.x+b.w,y1=b.y+b.h;
+    if(x0<=0)x0=-99;
+    if(y0<=0)y0=-99;
+    if(x1>=handset::pageW)x1=handset::pageW+99;
+    if(y1>=handset::pageH)y1=handset::pageH+99;
+    q[0]=(x0+x1-handset::pageW)/2;q[1]=(handset::pageH-y0-y1)/2;q[2]=(x1-x0)/2;q[3]=(y1-y0)/2;
+}
+// The page of one phone, laid out as often as it can be seen to change and drawn
+// only when it did: far ones five times a second, one before the eyes thirty, or
+// fifteen while the car rolls, and the one that lies on a desk twice.
+sg_view page(bool maya,int how,float scale,float* mean){
     if(!watched || !art.pagePipe.id)return {};
     const Story& s=*watched;
-    const int as=maya*2+far;
-    const bool side=ui.now.side && maya && !far;
-    int w=int(handset::pageW*scale),h=int(handset::pageH*scale);
-    if(w!=art.glassW || h!=art.glassH)remakeGlass(w,h);
-    const float often=far?5:ui.touching || ui.clock-ui.touched<1.5f || !s.playing?31:15;
-    if(as!=ui.paintedAs || art.drawn.empty() || ui.clock-ui.painted>1/often || ui.clock<ui.painted){
-        ui.painted=ui.clock;ui.paintedAs=as;
+    auto& g=art.glass[maya];
+    auto& sh=mind.of(maya);
+    const bool far=how==characters::farPage,desk=how==characters::deskPage;
+    const int as=how*2+(sh.wide && !far);
+    const int w=int(handset::pageW*scale),h=int(handset::pageH*scale);
+    if(w!=g.w || h!=g.h)remake(g,w,h);
+    const bool free=!far && !desk && (sh.finger || ui.clock-ui.touched<1.5f || (!sh.rests() && !mind.rolling));
+    const float often=far?5:desk?2:free?31:mind.rolling?15:31;
+    if(as!=g.as || g.drawn.empty() || ui.clock-g.painted>.92f/often || ui.clock<g.painted){
+        g.painted=ui.clock;g.as=as;art.painted++;
         const float hold[]={W,H,mid,clipTop,clipBottom};
-        art.mesh.swap(art.page);art.mesh.clear();art.keys.clear();
+        art.mesh.swap(art.page);art.mesh.clear();art.cuts.clear();
         for(auto& q:samples)q[0]=q[1]=q[2]=0;
-        W=handset::pageW;H=handset::pageH;mid=W/2;clipTop=0;clipBottom=H;onGlass=true;faint=1;
-        if(maya)mayaPage(s,far,side);else julesPage(s,far);
-        onGlass=turned=false;faint=1;
+        W=handset::pageW;H=handset::pageH;mid=W/2;clipTop=0;clipBottom=H;onGlass=true;faint=1;fold={};cut={};
+        cutHere();
+        std::vector<handset::Spot> spots;
+        noting=far || desk?nullptr:&spots;
+        phoneFace(s,maya,far);
+        if(noting)sh.spots=std::move(spots);
+        noting=nullptr;onGlass=turned=false;faint=1;fold={};
         W=hold[0];H=hold[1];mid=hold[2];clipTop=hold[3];clipBottom=hold[4];
         art.mesh.swap(art.page);
         for(int k=0;k<3;k++){
             float sum=0;
             for(auto& q:samples)sum+=q[k]*q[k];
-            ui.mean[k]=sum/72+.02f;
+            g.mean[k]=sum/72+.02f;
         }
         const auto& now=art.page;
-        if(!now.empty() && now.size()<=capacity &&
-           (now.size()!=art.drawn.size() || std::memcmp(now.data(),art.drawn.data(),now.size()*sizeof(Vtx)))){
-            art.drawn=now;
-            sg_write_buffer_desc write{};write.src.data={now.data(),now.size()*sizeof(Vtx)};write.dst.buffer=art.pageBuffer;
+        const bool same=now.size()==g.drawn.size() && !std::memcmp(now.data(),g.drawn.data(),now.size()*sizeof(Vtx)) &&
+            art.cuts.size()==g.cuts.size() && std::equal(art.cuts.begin(),art.cuts.end(),g.cuts.begin(),[](auto& a,auto& b){return a.same(b);});
+        if(!now.empty() && now.size()<=pageCapacity && !same){
+            g.drawn=now;g.cuts=art.cuts;art.sent++;
+            sg_write_buffer_desc write{};write.src.data={now.data(),now.size()*sizeof(Vtx)};write.dst.buffer=g.buffer;
             sg_write_buffer_transient(write);
-            sg_bindings b{};b.vertex_buffers[0]=art.pageBuffer;b.views[VIEW_letters]=art.fontView;b.views[VIEW_album]=art.photoView;
+            sg_bindings b{};b.vertex_buffers[0]=g.buffer;b.views[VIEW_letters]=art.fontView;b.views[VIEW_album]=art.photoView;
             b.samplers[SMP_smoothInk]=art.sampler;
             for(int i=0;i<pageLevels;i++){
                 sg_pass pass{};
-                pass.attachments.colors[0]=art.glassLevel[i];
+                pass.attachments.colors[0]=g.level[i];
                 pass.action.colors[0].load_action=SG_LOADACTION_CLEAR;
                 pass.action.colors[0].clear_value={0,0,0,1};
                 pass.label="phone page";
                 sg_begin_pass(pass);
-                sg_apply_pipeline(art.pagePipe);sg_apply_bindings(b);sg_draw(0,int(now.size()),1);
+                sg_apply_pipeline(art.pagePipe);sg_apply_bindings(b);
+                for(size_t k=0;k<g.cuts.size();k++){
+                    const auto& c=g.cuts[k];
+                    const size_t end=k+1<g.cuts.size()?g.cuts[k+1].from:now.size();
+                    if(end<=c.from)continue;
+                    page_cut_t u{};
+                    between(u.between,c.inner);between(u.card,c.card);
+                    if(c.r>0){const Rect q=c.card;u.card[0]=q.x+q.w/2-handset::pageW/2;u.card[1]=handset::pageH/2-q.y-q.h/2;u.card[2]=q.w/2;u.card[3]=q.h/2;}
+                    u.cutHow[0]=handset::pageW/2;u.cutHow[1]=handset::pageH/2;u.cutHow[2]=c.r;u.cutHow[3]=1;
+                    sg_apply_uniforms(UB_page_cut,sg_range{&u,sizeof u});
+                    sg_draw(int(c.from),int(end-c.from),1);
+                }
                 sg_end_pass();
             }
         }
     }
-    if(mean)std::copy_n(ui.mean,3,mean);
-    return art.glassView;
+    if(mean)std::copy_n(g.mean,3,mean);
+    return g.view;
 }
-void cancelTouch(){ui.touching=false;ui.held=false;ui.speed=0;menu.velocity=0;menu.drag=0;}
+void cancelTouch(){
+    auto& sh=mind.of(mind.her);
+    if(sh.finger)sh.up(sh.upright(*sh.finger),0,false);
+    ui.touching=false;ui.held=false;menu.velocity=0;menu.drag=0;}
 bool opaque(const Story& s){
     return s.black && ui.fade>=1.f;
 }
@@ -1133,28 +1061,24 @@ void draw(const State& st,const Story& s,const MarlowState& info,int w,int h,flo
     ui.press+=((ui.held && ui.tracking?1.f:0.f)-ui.press)*(1.f-std::exp(-dt*(ui.held?39.f:4.f/MARLOW_RELEASE_SECONDS)));
     W=w/k;H=h/k;mid=W/2;wide=W>H;
     clipTop=0;clipBottom=H;faint=1;
-    const bool open=W/H>.8f && W/H<1.6f; // a phone that folds, open: its corners keep less
-    top=st.touch?(open?24:wide?0:59):6;bottom=st.touch?(wide?21:34):8;
-    left=right=st.touch?(open || !wide?0:59):0;
-    margin=left+18;
-    art.mesh.clear();art.hits.clear();
-    ui.clock+=dt;ui.quiet+=dt;
+    const Edges e=!st.touch?Edges{6,0,8,0}:st.safe?*st.safe:likelyEdges(W,H);
+    top=e.top;right=e.right;bottom=e.bottom;left=e.left;
+    margin=max(left,right)+18;
+    art.mesh.clear();art.hits.clear();aloud.clear();
+    ui.clock+=dt;ui.quiet+=dt;ui.step=dt;
     watched=&s;
-    if(!(ui.touching && ui.clock-ui.landed<.7f && ui.quadSeen && st.seen)){
-        // The hand sways and rises, a thumb does not: a button stays where the
-        // thumb came down on it, for as long as a press takes.
+    if(!(ui.touching && ui.quadSeen)){
+        // The hand sways, a thumb does not: a touch keeps the glass as it was when it came down.
         ui.quadSeen=st.seen;
         std::copy_n(&st.quad[0][0],8,&ui.quad[0][0]);
     }
-    if(!st.up)ui.touching=false;
+    if(!st.up && ui.touching)cancelTouch();
     ui.now=st;
     if(!st.paused){
         ui.fade=std::clamp(ui.fade+dt*(s.black?4.f:-.9f),0.f,1.f);
         ui.title=std::clamp(ui.title+dt*(s.title?.625f:-.625f),0.f,1.f);
         if(ui.rings!=s.ripples){ui.rings=s.ripples;ui.ripple=0;}else ui.ripple+=dt;
         if(ui.last!=s.screen){ui.quiet=0;ui.last=s.screen;}
-        if(!s.digits.empty() || s.tries>0)ui.pad=true;
-        if(!ui.held){ui.scroll=std::clamp(ui.scroll+ui.speed*dt,0.f,max(0.f,ui.limit));ui.speed*=std::exp(-dt*7);}
         if(st.mode==Mode::story)attend(st,s,dt);
     }
     if(st.mode==Mode::title && !st.settings)home(st);
@@ -1172,13 +1096,16 @@ void draw(const State& st,const Story& s,const MarlowState& info,int w,int h,flo
         text(x+1,y+1,st.metrics,size,0x000000cd,body,0);
         text(x,y,st.metrics,size,0xffffffb2,body,0);
     }
-    ui.cursor=s.t;
     if(art.mesh.empty() || art.mesh.size()>capacity)return;
     sg_write_buffer_desc write{};write.src.data={art.mesh.data(),art.mesh.size()*sizeof(Vtx)};write.dst.buffer=art.buffer;
     sg_write_buffer_transient(write);
     sg_bindings b{};b.vertex_buffers[0]=art.buffer;b.views[VIEW_letters]=art.fontView;b.views[VIEW_album]=art.photoView;
     b.samplers[SMP_smoothInk]=art.sampler;
-    sg_apply_pipeline(art.pipe);sg_apply_bindings(b);sg_draw(0,int(art.mesh.size()),1);
+    sg_apply_pipeline(art.pipe);sg_apply_bindings(b);
+    page_cut_t whole{};
+    whole.cutHow[0]=whole.cutHow[1]=1;
+    sg_apply_uniforms(UB_page_cut,sg_range{&whole,sizeof whole});
+    sg_draw(0,int(art.mesh.size()),1);
 }
 // Whether the glass before the eyes is under this place.
 static bool glassAt(float nx,float ny,float& u,float& v){
@@ -1202,56 +1129,99 @@ bool landing(float px,float py,float* out){
     out[1]=((q[1][1]-q[0][1]+g*q[1][1])*u+(q[3][1]-q[0][1]+h*q[3][1])*v+q[0][1])/z;
     return true;
 }
-bool find(Input in,float* out){
-    for(bool page:{true,false})for(auto& t:page?art.keys:art.hits)
-        if(t.input.cmd==in.cmd && (in.cmd!=Cmd::action || (t.input.action==in.action && t.input.value==in.value)) &&
-           (in.cmd!=Cmd::tab || t.input.value==in.value)){
-            float x=t.rect.x+t.rect.w/2,y=t.rect.y+t.rect.h/2;
-            if(!page){out[0]=x/W;out[1]=y/H;return true;}
-            if(ui.now.up && !ui.now.corner && landing(x,y,out))return true;
-        }
+int spoken(MarlowSpoken* out,int capacity){
+    int n=0;
+    for(auto& q:aloud){
+        if(n>=capacity)break;
+        out[n]={q.box.x/W,q.box.y/H,q.box.w/W,q.box.h/H,n,q.button,q.on,q.name.c_str()};
+        n++;
+    }
+    return n;
+}
+void listen(int key){if(key>=0 && key<int(aloud.size()) && aloud[size_t(key)].line>=0)ui.reading=aloud[size_t(key)].line;}
+bool speak(int key,const char* name,Input& result){
+    if(key<0 || key>=int(aloud.size()) || aloud[size_t(key)].name!=name || !aloud[size_t(key)].button || !aloud[size_t(key)].on)return false;
+    result=aloud[size_t(key)].go;
+    if(result.cmd==Cmd::offer){offer(result.value);result=Cmd::none;}
+    return true;
+}
+bool find(const char* id,float* out){
+    if(!ui.now.up || ui.now.corner)return false;
+    auto& sh=mind.of(mind.her);
+    const string l=sh.layer();
+    for(auto& q:sh.spots)if(q.id==id && (q.layer==l || q.layer=="bar"))return landing(q.rect.x+q.rect.w/2,q.rect.y+q.rect.h/2,out);
     return false;
+}
+std::vector<handset::Kept> kept(){std::vector<handset::Kept> all;if(ui.now.wheel)keep(ui.now,all);return all;}
+bool find(Input in,float* out,handset::Kept* box){
+    for(auto& t:art.hits)
+        if(t.input.cmd==in.cmd && (in.cmd!=Cmd::action || (t.input.action==in.action && t.input.value==in.value))){
+            out[0]=(t.rect.x+t.rect.w/2)/W;out[1]=(t.rect.y+t.rect.h/2)/H;
+            if(box)*box={t.rect.x,t.rect.y,t.rect.x+t.rect.w,t.rect.y+t.rect.h};
+            return true;
+        }
+    string id;
+    if(in.cmd==Cmd::callMaya)id="call";
+    else if(in.cmd==Cmd::action)switch(in.action){
+        case Action::digit:id="key "+to_string(int(in.value));break;
+        case Action::erase:id="key ⌫";break;
+        case Action::birthday:id="birthday";break;
+        case Action::toggle:id="play";break;
+        case Action::jump:id=in.value>0?"next":"before";break;
+        case Action::hangUp:id="hang";break;
+        case Action::answer:id="answer";break;
+        case Action::playSeven:id="seven";break;
+        case Action::greeting:id="greeting";break;
+        case Action::cancel:id="not now";break;
+        case Action::show:id=string("piece ")+piece(Exhibit(int(in.value))).id;break;
+        default:break;
+    }
+    return !id.empty() && find(id.c_str(),out);
 }
 void scroll(float amount){
     if(menu.page){menu.offset=std::clamp(menu.offset-amount*28,0.f,menu.limit);menu.velocity=0;return;}
-    ui.scroll=std::clamp(ui.scroll-amount*21.f,0.f,ui.limit);ui.speed=0;}
+    auto& sh=mind.of(mind.her);
+    const string l=sh.layer();
+    for(auto& q:sh.spots)if(q.layer==l && q.act.kind==handset::Act::area){sh.scroll(q.id,sh.y(q.id)-amount*21);ui.quiet=0;break;}
+}
+bool next(Input& out){
+    if(mind.asked.empty())return false;
+    out=mind.asked.front();mind.asked.pop_front();
+    return true;
+}
+static double seconds(){return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();}
 bool contact(uintptr_t id,int phase,float nx,float ny,Input& result){
     float x=nx*W,y=ny*H,u=0,v=0;
-    // Blank glass is just as touchable as the buttons: the thumb goes there.
-    const bool glass=!phase?glassAt(nx,ny,u,v):onto(nx,ny,u,v,false);
-    const bool resting=ui.touching && id==ui.glassFinger;
-    if(!phase && glass && !ui.touching){
-        ui.touching=true;ui.glassFinger=id;ui.landed=ui.touched=ui.clock;ui.quiet=0;
-        ui.touch[0]=u;ui.touch[1]=v;
-    }else if(phase && ui.touching && id==ui.glassFinger){
+    auto& sh=mind.of(mind.her);
+    if(phase && ui.touching && id==ui.glassFinger){
         ui.touched=ui.clock;ui.quiet=0;
-        if(glass){ui.touch[0]=std::clamp(u,0.f,1.f);ui.touch[1]=std::clamp(v,0.f,1.f);}
-        if(phase>=2)ui.touching=false;
+        if(onto(nx,ny,u,v,false)){ui.touch[0]=u;ui.touch[1]=v;}
+        const P2 at{ui.touch[0]*handset::pageW,ui.touch[1]*handset::pageH};
+        if(phase==1)sh.move(at,seconds());
+        else{ui.touching=false;sh.up(at,seconds(),phase==2 && ui.now.held);}
+        next(result);
+        return true;
     }
     if(!phase){
         if(ui.held)return hit(nx,ny);
         ui.press=0;ui.quiet=0;
-        if(menu.page){
-            menu.down=y;menu.velocity=0;menu.scrolling=false;menu.sliding=false;
+        if(menu.page){menu.down=y;menu.velocity=0;menu.scrolling=false;menu.sliding=false;}
+        for(auto it=art.hits.rbegin();it!=art.hits.rend();++it)if(it->rect.has(x,y)){
+            ui.finger=id;ui.target=*it;ui.held=true;ui.start=x;ui.previous=y;
+            break;
         }
-        auto take=[&](const std::vector<Target>& all,float a,float b,bool page){
-            for(auto it=all.rbegin();it!=all.rend();++it)if(it->rect.has(a,b)){
-                ui.finger=id;ui.target=*it;ui.held=true;ui.onPage=page;ui.start=page && ui.now.side?b:a;
-                ui.previous=b;ui.grab=ui.cursor;ui.speed=0;
-                return true;
+        // Blank glass is just as touchable as the buttons: the thumb goes there.
+        if(!ui.held && glassAt(nx,ny,u,v)){
+            if(!ui.touching){
+                ui.touching=true;ui.glassFinger=id;ui.landed=ui.touched=ui.clock;ui.touch[0]=u;ui.touch[1]=v;
+                sh.down({u*handset::pageW,v*handset::pageH},seconds());
+                next(result);
             }
-            return false;
-        };
-        if(!take(art.hits,x,y,false) && glass)take(art.keys,u*handset::pageW,v*handset::pageH,true);
-        if(!ui.held && glass)return true; // nothing there, but nobody looks round with it
+            return true;
+        }
     }
-    if(!ui.held || id!=ui.finger)return resting;
+    if(!ui.held || id!=ui.finger)return false;
     auto b=ui.target.rect;auto in=ui.target.input;
-    const bool page=ui.onPage;
-    if(page){
-        if(!glass && phase<2)return true;
-        x=u*handset::pageW;y=v*handset::pageH;
-    }
     ui.tracking=b.has(x,y);
     if(phase>=2)ui.held=false;
     if(menu.page){
@@ -1282,26 +1252,11 @@ bool contact(uintptr_t id,int phase,float nx,float ny,Input& result){
         }else if(phase==2 && ui.tracking && in.cmd!=Cmd::menuScroll)result=in;
         return true;
     }
-    if(in.cmd==Cmd::scroll){
-        if(phase==1){
-            ui.scroll=std::clamp(ui.scroll-(y-ui.previous),0.f,ui.limit);
-            ui.speed=std::clamp(-(y-ui.previous)*42,-1500.f,1500.f);ui.previous=y;
-        }
-    }else if(in.cmd==Cmd::coarse || in.cmd==Cmd::fine){
-        // On its side the recording runs down the page.
-        const bool side=page && ui.now.side;
-        const float along=side?y:x,from=side?b.y:b.x,span=side?b.h:b.w;
-        if(phase==3 || phase==2)result=Input(Action::drop);
-        else if(in.cmd==Cmd::coarse)result=Input(Action::seek,(along-from)/span*recording().length);
-        else if(std::abs(along-ui.start)>2)result=Input(Action::seek,ui.grab+(ui.start-along)/7.);
-    }else if(phase==2 && b.has(x,y)){
-        switch(in.cmd){
-            case Cmd::pad:ui.pad=true;break;
-            case Cmd::tab:ui.tab=int(in.value);ui.scroll=ui.speed=0;break;
-            case Cmd::confirm:ui.confirm=true;break;
-            case Cmd::cancel:ui.confirm=false;break;
-            default:result=in;break;
-        }
+    if(phase==2 && ui.tracking)switch(in.cmd){
+        case Cmd::confirm:ui.confirm=true;break;
+        case Cmd::cancel:ui.confirm=false;break;
+        case Cmd::offer:offer(in.value);next(result);break;
+        default:result=in;break;
     }
     return true;
 }

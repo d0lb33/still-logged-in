@@ -190,6 +190,7 @@ Mesh* mesh(const std::string& kind,double t) {
     auto& m=s.meshes[kind];
     m.used=t;
     if(m.ready)return &m;
+    if(!m.coming.valid() && !prepareBlock(("bent-"+kind).c_str()))return nullptr;
     if(!m.coming.valid())m.coming=later([kind]{return fetch(kind);});
     if(!arrived(m.coming))return nullptr;
     m.take(m.coming.get());
@@ -199,6 +200,7 @@ Mesh* mesh(const std::string& kind,double t) {
 bool paints(double t) {
     s.paintUsed=t;
     if(s.painted)return true;
+    if(!s.coming.valid() && !prepareBlock("bent-art"))return false;
     if(!s.coming.valid())s.coming=later([]{return readAsset("bent-art.bin");});
     if(!arrived(s.coming))return false;
     const Bytes file=s.coming.get();

@@ -7,7 +7,8 @@
 namespace crash {
 class Shards {
 public:
-    struct Piece {int shape;V3 at;Quat q;V3 v,w;float high;bool flies=true;float age=0;};
+    // light: a leaf, that sails
+    struct Piece {int shape;V3 at;Quat q;V3 v,w;float high;bool flies=true;float age=0;bool light=false;};
     struct Pool {V3 at;float yaw,size,much,seed;bool wet;float grow;};
     std::vector<Piece> bits;
     std::vector<Pool> stains;

@@ -11,6 +11,7 @@
 #include "felled.hpp"
 #include "governor.hpp"
 #include "assets.hpp"
+#include "pixels.hpp"
 #include "street.glsl.h"
 #include <algorithm>
 #ifdef __APPLE__
@@ -53,18 +54,19 @@ struct Texture {
     void load(const char* name, unsigned maximum=4096) {
         const auto data = readAsset(name);
         auto w=read<uint32_t>(data,0), h=read<uint32_t>(data,4), mips=read<uint32_t>(data,8);
+        const bool small=pixels::squeezed(mips);
         require(w>0 && h>0 && w<=4096 && h<=4096 && mips>=1 && mips<=13,name);
         size_t expected=12;
-        for (unsigned i=0; i<mips; ++i) expected+=4*std::max(1u,w>>i)*std::max(1u,h>>i);
+        for (unsigned i=0; i<mips; ++i) expected+=pixels::bytes(std::max(1u,w>>i),std::max(1u,h>>i),small);
         require(expected==data.size(),name);
         size_t offset=12;
         while((w>maximum || h>maximum) && mips>1){
-            offset+=w*h*4;
+            offset+=pixels::bytes(w,h,small);
             w=std::max(1u,w/2); h=std::max(1u,h/2); --mips;
         }
         sg_image_desc desc{};
         desc.width=int(w); desc.height=int(h); desc.num_mipmaps=int(mips);
-        desc.pixel_format=SG_PIXELFORMAT_RGBA8;
+        desc.pixel_format=pixels::format(small);
         desc.data={data.data()+offset,expected-offset};
         desc.label=name;
         setup(desc);
@@ -358,7 +360,8 @@ struct State {
         float area=mobile ? (ultra?3900000.f:1600000.f):(ultra?8400000.f:4200000.f);
         float ratio=std::min({1.f,limit/std::max(width,height),std::sqrt(area/(float(width)*height))});
         const auto& governor=performance::governor;
-        bool managed=mobile && governor.mode>=0;
+        // Only the iPhone and the browser set a mode. At its fullest on a computer nothing is held back.
+        bool managed=governor.mode>=0 && (mobile || governor.tier>0);
         if(managed)ratio=std::min(ratio,governor.effort().scale);
         int w=std::max(64,int(width*ratio)), h=std::max(64,int(height*ratio));
         int rw=w*(ultra?2:1)/(ultra?3:2),rh=h*(ultra?2:1)/(ultra?3:2);
@@ -455,7 +458,9 @@ void setup(sg_pixel_format output,bool mobile){
 #if defined(__APPLE__) && TARGET_OS_SIMULATOR
     if(s.samples==2)s.samples=4; // the simulator has no two-sample targets
 #endif
-#if defined(SOKOL_GLES3)
+#if defined(__EMSCRIPTEN__)
+    if(s.samples==2)s.samples=4; // WebGL promises four, not two
+#elif defined(SOKOL_GLES3)
     s.samples=1;
 #endif
     std::printf("Marlow: backend %d, HDR %d, samples %d\n",int(sg_query_backend()),int(s.hdr),s.samples);
@@ -512,9 +517,6 @@ void setup(sg_pixel_format output,bool mobile){
     pond::load(mobile);
     glass::load(mobile);
     vehicles::load(s.hdr,s.samples);
-    if(!rooms::load(s.hdr,s.samples,mobile))throw std::runtime_error("Could not open the Marlow");
-    characters::load(s.hdr,s.samples,mobile,[](sg_bindings& b){rays::bind(b,vehicles::panoramas());});
-    blocks::load(mobile);
     s.sky.load("sky.tex"); s.film.loadFilm();
 }
 
@@ -796,7 +798,7 @@ void cast(const Drive& d,const Roads& roads){
         bool bound=false;
         for(size_t i=0;i<tile->parts.size();++i){
             const auto& part=tile->parts[i];
-            if((part.kind()!=0 && part.kind()!=1) || !tile->inSight(i))continue;
+            if(part.kind()!=0 || !tile->inSight(i))continue; // grass, twigs and wire are cards with holes in them: they would throw the shadow of the whole card
             if(!lit(part.lo,part.hi,part.info[3]>0?std::min(90.f,part.info[3]*.7f):90.f))continue;
             if(!bound){
                 bound=true;
@@ -1051,7 +1053,7 @@ void kindle(const Drive& d,const Roads& roads,float time){
         for(const auto& l:s.shining)add(l.at,l.size,l.color[0],l.color[1],l.color[2],l.halo);
     };
     for(const auto& c:roads.visible)lampsOf(c);
-    if(!(d.driving && d.view==1))lampsOf(s.driver);
+    if(!d.inCabin())lampsOf(s.driver);
     for(const auto& l:s.lamps){
         if(from(l.x,l.y)>420*420 || dark::off(l.x,l.y,l.z))continue;
         bool tall=l.tall>.5f;
@@ -1072,7 +1074,8 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     const auto eye=cam.eyeTime;
     const float sign=cam.camUp[3];
     if(d.driving) {
-        cam.motion[1]=d.car.vx;cam.motion[2]=d.car.vy;
+        const bool behind=d.view==0; // that eye has a way of its own
+        cam.motion[1]=behind?s.air.velocity[0]:d.car.vx;cam.motion[2]=behind?s.air.velocity[1]:d.car.vy;
         cam.motion[3]=float(d.view);
     }else{
         cam.motion[1]=s.air.velocity[0];cam.motion[2]=s.air.velocity[1];
@@ -1226,7 +1229,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         uniforms(UB_storm,s.storm);
         uniforms(UB_vertex_frame,cam);
         int drops=s.mobile?11000:s.ultra?16000:12000;
-        if(s.mobile && performance::governor.mode>=0)drops=performance::governor.effort().drops;
+        if(performance::governor.mode>=0 && (s.mobile || performance::governor.tier>0))drops=performance::governor.effort().drops;
         sg_draw(0,4,225+int(s.storm.impacts[0])+drops);
         if(!s.air.instances.empty()){
             sg_apply_pipeline(s.spray);
@@ -1284,7 +1287,7 @@ Behind behind(const vehicles::Looking& g,int glass,const Walk& p,float time){
 void glimpses(const Drive& d,float time){
     auto& g=s.glasses;
     g.due=0;
-    if(!d.driving || d.view!=1){g.seen=false;return;}
+    if(!d.inCabin()){g.seen=false;return;}
     const auto& p=d.lens();
     const auto main=camera(p,time,s.scene,false);
     const bool first=!g.seen;       // all of them, or the last street would still be in them
@@ -1348,7 +1351,12 @@ void configure(sg_desc& desc){
 }
 void setUltra(bool enabled){s.ultra=enabled;}
 bool isUltra(){return s.ultra;}
-void load(sg_pixel_format outputFormat, bool mobile) { setup(outputFormat,mobile); }
+void load(sg_pixel_format outputFormat, bool mobile, int part) {
+    if(part<=0)setup(outputFormat,mobile);
+    if((part<0 || part==1) && !rooms::load(s.hdr,s.samples,mobile))throw std::runtime_error("Could not open the Marlow");
+    if(part<0 || part==2)characters::load(s.hdr,s.samples,mobile,[](sg_bindings& b){rays::bind(b,vehicles::panoramas());});
+    if(part<0 || part==3)blocks::load(mobile);
+}
 
 // How many of the other cars may be bent at one time, by the memory there is.
 // Engine/Means.swift: a bent one costs about 4.5 MB.
@@ -1368,9 +1376,9 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     s.resize(width,height);
     s.driver=vehicles::player(d,time);
     // On a phone the governor says when faces must go lighter, as in the native app.
-    bool faces=s.mobile && performance::governor.mode>=0 ? !performance::governor.lighter:s.ultra;
+    bool faces=performance::governor.mode>=0 ? !performance::governor.lighter:s.ultra;
     characters::quality(faces,s.scene.h);
-    crash::wrecks=std::min(s.mobile && performance::governor.mode>=0?performance::governor.effort().wrecks:4,wrecksHeld());
+    crash::wrecks=std::min(performance::governor.mode>=0?performance::governor.effort().wrecks:4,wrecksHeld());
     float pavement=d.ground.rise(p.x,p.y);
     float approach=std::clamp((p.y+4.f)/2.5f,0.f,1.f)*std::clamp((7.f-std::abs(p.x))/3.f,0.f,1.f);
     if(rooms::active())approach=1;
@@ -1419,7 +1427,7 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     u.car[0]=car.x; u.car[1]=car.y; u.car[2]=car.z; u.car[3]=std::abs(car.speed);
     // Keep the same landing grid and puddle ripples. Secondary splash
     // particles cost another two full grids, even on dry ground.
-    bool secondary=s.ultra && (!s.mobile || performance::governor.mode<0 || performance::governor.tier==0);
+    bool secondary=s.ultra && (performance::governor.mode<0 || performance::governor.tier==0);
     u.impacts[0]=float(9216*(secondary?11:5));
     u.impacts[2]=pavement;
     std::copy_n(s.airGrid,4,u.airGrid);

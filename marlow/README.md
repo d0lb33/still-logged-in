@@ -77,6 +77,8 @@ In the car, slide your left thumb sideways to steer. Gas is the tall pedal on th
 
 Run `tools/web.sh --verify` after preparing the city. Serve `build/web` over HTTP or HTTPS and choose **Play**. The browser runs the shared C++ game with WebAssembly, WebGL 2 and Web Audio. Desktop controls follow the table above. Press **G** to switch between Ultra and Balanced. On a touchscreen, use the left side to walk or steer, the right side to look and the on-screen controls to drive. Tap the minimap to plan a route.
 
+Choose **Highest**, **Standard** or **Light** before you play. Highest has every model and texture in full and is the default on computers. Standard keeps the same people and rooms with the smaller street textures of the iPhone game and is the default on touchscreens. Light has plainer strangers and a softer picture. The page remembers the choice. Settings > Picture works during play.
+
 The first transfer includes the cast, interiors, dialogue, collision map, distant city, weather and four nearby detailed blocks. High-detail streets stream as you approach them. The web packer reports the initial download size for each preset. See [browser setup and tests](platforms/PORTS.md#web) for build tools, caching and hosting.
 
 ## Apple builds
@@ -155,6 +157,8 @@ tools/controls-test.sh
 tools/diagnostics-test.sh --gpu
 tools/pond-test.sh
 tools/parity-crash.sh
+tools/parity-town.sh   # hours of driving, crashing, getting out and in, by both engines, and how often anything goes wrong
+tools/parity-ride.sh   # five moments of a drive side by side in build/parity/b12-drive-*.jpg
 tools/test.sh
 tools/test.sh mobile
 tools/tour.sh --full

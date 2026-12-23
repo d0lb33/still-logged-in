@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build/people
 clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG \
     -Ithird_party/sokol -Ibuild/generated -Isrc tests/people.mm \
-    src/{walk,assets,renderer,felled,dark,rooms,characters,roads,vehicles,bent,drive,crash,blocks,atmosphere,pond,glass,rays,hud}.cpp \
+    src/{walk,assets,renderer,felled,dark,rooms,characters,roads,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays,hud}.cpp \
     -framework AppKit -framework Metal -framework QuartzCore -o build/people/people_test
 cd build
 people/people_test "${1:-people}" "${2:-}"

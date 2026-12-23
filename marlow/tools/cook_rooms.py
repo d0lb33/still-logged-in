@@ -9,6 +9,8 @@ import struct
 import subprocess
 import sys
 
+import numpy as np
+
 from cook_room_astc import generate
 from room_chunks import CHUNK, validate_chunks
 
@@ -20,7 +22,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 TMP.mkdir(parents=True, exist_ok=True)
 # Keep room geometry and the portable RGBA fallback inside the 2 GiB APK
 # limit together with the cast, audio and streets. The Apple pack is separate.
-ROOM_BUDGET = 382 * 1024**2
+ROOM_BUDGET = 448 * 1024**2
 CHUNK_LIMIT = 48 * 1024**2
 jobs = {}
 names = ['lobby', 'upstairs']
@@ -38,16 +40,49 @@ def texture(path, limit=512, mode='material'):
     return jobs[source][0]
 
 
+panoramas = []
+
+
+def panorama(base, i, always, lit):
+    """What the metal and the varnish show, in one map: what always shines above, the house lights below."""
+    index = texture(base / f'probe-{i}-night.ktx', 1024, 'radiance')
+    file = jobs[PACK / base / f'probe-{i}-night.ktx'][1]
+    parts = [file] + [TMP / f'pan_{index}_{n}.tex' for n in range(len(always) + 1)]
+    panoramas.append((parts, [PACK / base / f'probe-{i}-{layer}.ktx' for layer in [*always, lit]]))
+    return index
+
+
+def stack(files):
+    """The logarithm of hdr() in rooms.glsl. Each half keeps its own mips."""
+    # The lobby's night has a still picture of the street in it, and most of that gives way to the live one.
+    night = .4 if len(files) > 2 else 1
+    raw = [f.read_bytes() for f in files]
+    w, h, _ = struct.unpack_from('<3I', raw[0])
+    assert all(r[:12] == raw[0][:12] for r in raw)
+    levels, at = [], 12
+    while h >= 1:
+        maps = [np.frombuffer(r, np.uint8, w * h * 4, at).reshape(h, w, 4)[..., :3] / 255. for r in raw]
+        light = [(np.exp2(m * 16) - 1) / 256 for m in maps]
+        both = np.log2(1 + 256 * np.concatenate([sum(light[1:-1], night * light[0]), light[-1]])) / 16
+        out = np.full((2 * h, w, 4), 255, np.uint8)
+        out[..., :3] = np.round(np.clip(both, 0, 1) * 255)
+        levels.append(out.tobytes())
+        at += w * h * 4
+        w, h = w // 2, h // 2
+    w, h = struct.unpack_from('<2I', raw[0])
+    files[0].write_bytes(struct.pack('<3I', w, 2 * h, len(levels)) + b''.join(levels))
+
+
 def material(name, mat):
     # Readable clues need more detail than repeating wood, metal and plaster.
     c = mat.get('c', '')
-    label = Path(c).name.startswith(('fire_', 'sign_', 'upstairs_'))
+    label = Path(c).name.startswith(('fire_', 'sign_', 'upstairs_', 'lobby_'))
     diffuse = texture(c, 2048 if label else 512)
     shape = texture(mat.get('s'), 512)
     kind = ['solid', 'cut', 'glass', 'glow'].index(mat['kind'])
     power, layer = mat.get('emit') or [0, '']
     # Below zero: it burns with the house lights only.
-    emit = {'booth': power, 'lit': -power}.get(layer, 0)
+    emit = {'night': power, 'booth': power, 'lit': -power}.get(layer, 0)
     if kind == 3:
         emit = {'night': 1., 'booth': 1., 'lit': -1.}.get(mat['layer'], 0.)
     if name == 'Phone screen':
@@ -74,7 +109,7 @@ def room(place):
               texture(base / 'way-night.ktx', 1024),
               texture(base / 'light-lit.ktx', 2048, 'light'),
               texture(base / 'light-booth.ktx', 2048, 'light') if place == 'lobby' else 0]
-    images.extend(texture(base / f'probe-{i}-night.ktx', 1024, 'radiance') for i in range(4))
+    images.extend(panorama(base, i, ['booth'] if place == 'lobby' else [], 'lit') for i in range(4))
     mats, parts, nav, doors = data['mats'], data['parts'], data['nav'], meta['doors']
     uses = list(meta['uses'])
     for d in doors:
@@ -117,11 +152,15 @@ for name in names:
     room(name)
 plan = TMP / 'materials.tsv'
 plan.write_text(''.join(f'{path}\t{file}\t{edge}\t{mode}\n'
-                        for path, (_, file, edge, mode) in jobs.items()))
+                        for path, (_, file, edge, mode) in jobs.items()) +
+                ''.join(f'{source}\t{file}\t1024\tradiance\n'
+                        for files, sources in panoramas for file, source in zip(files[1:], sources)))
 decoder = ROOT / 'build/cook_city'
 if not decoder.is_file():
     subprocess.run(['swiftc', '-O', ROOT / 'tools/cook_city.swift', '-o', decoder], check=True)
 subprocess.run([decoder, plan], check=True)
+for files, _ in panoramas:
+    stack(files)
 # Keep whole textures in map ID order without buffering all chunks in RAM.
 chunks = [[]]
 size = CHUNK.size

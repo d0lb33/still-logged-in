@@ -86,6 +86,24 @@ int main(int argc,char** argv) {
         std::fclose(f);
     }
     if(way.size()<9)return 1;
+    // Looking about while driving: a finger that drags, one that lies still, something worth seeing, every view.
+    for(int n=0;n<24;n++) {
+        motor::Car c;motor::Rig r;
+        const V3 a=way[2+n*(way.size()-6)/24],b=way[4+n*(way.size()-6)/24];
+        c.put(a,std::atan2(b.x-a.x,b.y-a.y)+(n%5)*.5f,&g);
+        r.view=n%4==1?1:n%4==3?2:0;r.tall=n%3==1;r.steady=n%6==5;
+        for(int i=0;i<1200;i++) {
+            const float t=i/60.f;
+            c.controls={.5f*std::sin(t*.9f+n),t<8?.45f:0,t>9?.6f:0,0};
+            r.held=t>3 && t<7;
+            if(t>3 && t<4.5f)r.drag({.02f*std::sin(float(n)),.004f});
+            r.toward.reset();
+            if(t>10 && t<15)r.toward=V2{1.2f*std::cos(float(n)),.1f};
+            if(n%7==2 && i==960)r.kick(4);
+            c.step(dt,g);r.step(dt,c,g);
+            if(i%6==5)row("look",t,c,r);
+        }
+    }
     motor::Car car;motor::Rig rig;
     car.put(way[2],std::atan2(way[4].x-way[2].x,way[4].y-way[2].y),&g);
     size_t k=3;

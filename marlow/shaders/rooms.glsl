@@ -134,6 +134,12 @@ float unit(float x) { return clamp(x,0.0,1.0); }
 
 // Project the ray onto the walls of the local probe box. This keeps the
 // reflected doors anchored to the terrazzo as the player walks past them.
+vec3 panorama(vec2 uv,float lod){
+    if(volume==0)return textureLod(sampler2D(roomPan0,linearTile),uv,lod).rgb;
+    if(volume==1)return textureLod(sampler2D(roomPan1,linearTile),uv,lod).rgb;
+    if(volume==2)return textureLod(sampler2D(roomPan2,linearTile),uv,lod).rgb;
+    return textureLod(sampler2D(roomPan3,linearTile),uv,lod).rgb;
+}
 vec3 reflection(vec3 ray, float rough){
     vec3 lo=lower[volume].xyz-.05,hi=upper[volume].xyz+.05;
     vec3 point=clamp(world,lo+.005,hi-.005);
@@ -143,12 +149,12 @@ vec3 reflection(vec3 ray, float rough){
     vec3 r=normalize(at-origin[volume].xyz+vec3(.00001));
     vec2 uv=vec2(.5+atan(r.x,r.y)/6.283185,.5-asin(clamp(r.z,-1.0,1.0))/3.141593);
     float lod=log2(1.0+300.0*rough*rough); // as wide as the shine of that roughness
-    vec3 q;
-    if(volume==0) q=textureLod(sampler2D(roomPan0,linearTile),uv,lod).rgb;
-    else if(volume==1) q=textureLod(sampler2D(roomPan1,linearTile),uv,lod).rgb;
-    else if(volume==2) q=textureLod(sampler2D(roomPan2,linearTile),uv,lod).rgb;
-    else q=textureLod(sampler2D(roomPan3,linearTile),uv,lod).rgb;
-    return hdr(q);
+    // What always shines is the upper half of the picture, the house lights the lower: neither may bleed into the other.
+    float edge=exp2(ceil(lod))/1024.0;
+    uv.y=clamp(uv.y,edge,1.0-edge)*.5;
+    vec3 c=hdr(panorama(uv,lod));
+    if(state.z>.001)c+=state.z*hdr(panorama(uv+vec2(0,.5),lod));
+    return c;
 }
 
 // Tangents follow each mesh's texture coordinates, including mirrored labels.
@@ -225,9 +231,12 @@ float sheetLight(vec3 p,vec3 n,vec4 s,float h,int rows,inout vec3 way){
 }
 vec3 streetLight(vec3 p,vec3 n,inout vec3 way){
     float d=p.y-door.x;
-    vec3 e=vec3(0);
-    if(d<.03){ // the outer side of a shut door stands right under the bulbs
+    // The outer side of a door stands right under the bulbs, and leaves them bit by bit as it swings in.
+    float outer=d<.03?1.0:n.y>-.2?0.0:1.0-smoothstep(.03,.75,d);
+    vec3 e=vec3(0),under=vec3(0);
+    if(outer>0.0){
         if(n.y>-.2)return e;
+        vec3 o=vec3(0);
         for(int k=0;k<9;k++){
             vec2 s=vec2(float(k%3)+.5,float(k/3)+.5)/3.0;
             vec3 q=vec3(mix(roof.x,roof.y,s.x),mix(roof.z,roof.w,s.y),bulbs.w)-p;
@@ -235,16 +244,17 @@ vec3 streetLight(vec3 p,vec3 n,inout vec3 way){
             float q2=dot(q,q)+.3,g2=dot(g,g)+.3;
             float a=unit(dot(n,q))*abs(q.z)/(q2*q2),b=unit(dot(n,g))*abs(g.z)/(g2*g2);
             e+=bulbs.rgb*a*(roof.y-roof.x)*(roof.w-roof.z)/9.0+wet.rgb*b*(ground.y-ground.x)*(ground.w-ground.z)/9.0;
-            way+=normalize(q)*a*bulbs.g*3.0;
+            o+=normalize(q)*a*bulbs.g*3.0;
         }
-        return e;
+        way+=o*outer;under=e*outer;
+        if(outer>=1.0)return e;
     }
     vec3 w=vec3(0);
     e=bulbs.rgb*sheetLight(p,n,roof,bulbs.w,encoding.y<-.5?2:4,w);
-    way+=w*bulbs.g;w=vec3(0);
+    way+=w*bulbs.g*(1.0-outer);w=vec3(0);
     e+=wet.rgb*sheetLight(p,n,ground,wet.w,1,w);
-    way+=w*wet.g;
-    if(encoding.y<-.5)return e; // only for a reflection
+    way+=w*wet.g*(1.0-outer);
+    if(encoding.y<-.5)return under+e*(1.0-outer); // only for a reflection
     for(int k=0;k<int(door.z);k++){
         vec3 q=post[k].xyz-p;
         float t=d/-q.y,x=p.x+t*q.x,z=p.z+t*q.z,sharp=1.0/(.004+.11*t);
@@ -255,9 +265,9 @@ vec3 streetLight(vec3 p,vec3 n,inout vec3 way){
         vec3 b=clamp((x-from[2].xyz)*sharp+.5,0.0,1.0)*clamp((to[2].xyz-x)*sharp+.5,0.0,1.0);
         float by=sum3(a)*up.x+sum3(b)*up.y+unit((x-gap.x)*sharp+.5)*unit((gap.y-x)*sharp+.5)*up.z;
         float q2=dot(q,q),inv=inversesqrt(q2),g=min(by,1.0)*post[k].w*unit(dot(n,q)*inv)/q2;
-        e+=vec3(1.0,.62,.30)*g;way+=q*inv*g*.62;
+        e+=vec3(1.0,.62,.30)*g;way+=q*inv*g*.62*(1.0-outer);
     }
-    return e;
+    return under+e*(1.0-outer);
 }
 // The phone's lamp, or the light of a phone that lies there. l points at it.
 float torchLight(vec3 p,float facing,out vec3 l){
@@ -269,7 +279,9 @@ float torchLight(vec3 p,float facing,out vec3 l){
     float cone=smoothstep(.83867,.91127,a);
     cone=cone*.26+.74*smoothstep(.915,.992,a)*cone;
     if(cone<=0.0)return 0.0;
-    return torch.w*cone*unblocked(p,facing)/(r2+1.6);
+    // Close to a wall or a sheet of paper it eases off, as an eye would, so that white things keep their drawing.
+    float t=torch.w*cone*unblocked(p,facing)/(r2+1.6);
+    return t/(1.0+1.3*t);
 }
 // The floor and its virtual image coincide at the mirror plane.
 vec3 polished(vec3 bump,float rough) {
@@ -308,8 +320,6 @@ void main() {
     vec3 v=toEye/dist,ng=normalize(n),grey=vec3(.3,.59,.11),l;
     float mist=1.0-exp(-dist*(lobby?.004:.012));
     vec3 air=(lobby?vec3(.012,.009,.007):vec3(.010,.012,.015))*((lobby?.40:.25)+state.z);
-    // What the house lamps would add to the reflections, which know the night only.
-    float house=1.0+state.z*min(8.0,dot(lamps,grey)/max(1e-4,dot(night,grey)));
     int kind=int(tint.w+.5);
 
     if(kind==2){
@@ -338,8 +348,9 @@ void main() {
         vec3 bent=normalize(reflect(-v,ng)+ng.yzx*tilt.x*.3+vec3(0,0,tilt.y*.3));
         // A leaf that has swung away from where the pictures were taken would drag them out into streaks.
         float swung=door.w>0.0?smoothstep(.02,.3,distance(world,home)):0.0;
-        vec3 c=reflection(bent,mix(finish.x,.5,swung))*house*fr*mix(1.6,.7,swung);
-        if(door.w>0.0 && ng.y<-.5 && abs(world.y-door.x)<.1){ // from the street it is the street that shows in it
+        vec3 c=reflection(bent,mix(finish.x,.5,swung))*fr*mix(1.6,.7,swung);
+        if(door.w>0.0 && ng.y<-.5 && world.y-door.x>-.1 && world.y-door.x<.6){ // from the street it is the street that shows in it
+            vec3 inner=c;
             c=vec3(.004,.007,.012);
             if(bent.z>.02){
                 vec3 p=world+bent*(bulbs.w-world.z)/bent.z;
@@ -351,7 +362,7 @@ void main() {
                 vec2 edge=smoothstep(vec2(0),vec2(1.2),p-ground.xz)*smoothstep(vec2(0),vec2(1.2),ground.yw-p);
                 c+=wet.rgb*edge.x*edge.y;
             }
-            c*=fr;
+            c=mix(c*fr,inner,smoothstep(.08,.6,world.y-door.x));
         }
         if(drop>0.0)c+=reflection(normalize(-v+ng.yzx*tilt.x+vec3(0,0,-tilt.y)),.2)*drop*.10;
         float smear=grime*.22;
@@ -384,7 +395,7 @@ void main() {
     bool held=lifted>.5;
     vec3 lit,way;
     if(held){ // in the hand: soft light from the room all round it
-        lit=reflection(normal,1.0)*house*1.3+.02;way=vec3(0);
+        lit=reflection(normal,1.0)*1.3+.02;way=vec3(0);
     }else{
         float a=dot(night,grey),b=dot(other,grey);
         lit=night*max(0.0,1.0+dot(normal-ng,lean))+other;
@@ -400,9 +411,9 @@ void main() {
     vec3 f0=mix(vec3(.04),base,metal),c=base*((1.0-metal)*lit+shine);
     float e=dot(lit,grey);
     // A corner that gets little light must not reflect a bright room.
-    float seen=held?1.0:unit(e/max(dot(reflection(ng,1.0)*house,grey),1e-4)*1.25);
+    float seen=held?1.0:unit(e/max(dot(reflection(ng,1.0),grey),1e-4)*1.25);
     seen=mix(1.0,seen,.35+.65*rough);
-    vec3 image=reflection(reflect(-v,normal),rough)*house;
+    vec3 image=reflection(reflect(-v,normal),rough);
     bool floorIs=encoding.y>.5 && lobby && abs(world.z-encoding.z)<.006 && ng.z>.97 && layers.x>.25 && finish.y<.25;
     if(floorIs){image=polished(normal-ng,rough);seen=1.0;}
     c+=image*envelope(f0,rough,nv)*seen;
@@ -415,7 +426,7 @@ void main() {
     }
     if(layers.x>0.0){ // varnish
         float fr=(.04+.96*pow(1.0-min(1.0,unit(abs(dot(ng,v)))+1e-4),5.0))*layers.x;
-        vec3 top=floorIs?image:reflection(reflect(-v,normalize(mix(ng,normal,.3))),.09)*house;
+        vec3 top=floorIs?image:reflection(reflect(-v,normalize(mix(ng,normal,.3))),.09);
         c=c*(1.0-fr)+top*fr*mix(seen,1.0,.3);
     }
     c+=(base*.5+.02)*pow(1.0-min(1.0,nv),3.0)*layers.y*lit;

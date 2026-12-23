@@ -32,6 +32,13 @@ void MarlowInstallControls(void) {
     [root addSubview:overlay];
     [overlay refresh:MarlowGetState()];
 }
+int MarlowSafeArea(float edges[4]) {
+    UIWindow* window=(__bridge UIWindow*)sapp_ios_get_window();
+    if (!window) return 0;
+    const UIEdgeInsets s=window.safeAreaInsets;
+    edges[0]=s.top;edges[1]=s.right;edges[2]=s.bottom;edges[3]=s.left;
+    return 1;
+}
 float MarlowReadOption(MarlowOption key, float fallback) {
     return [MRPreferences read:(uint32_t)key fallback:fallback];
 }

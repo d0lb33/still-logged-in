@@ -84,7 +84,7 @@ void Wreck::glass() {
         float most=-1;
         int worst=0;
         for(int k=0;k<4;k++){const float d=len(go[k]-mean);if(d>most){most=d;worst=k;}}
-        const float twist=most/.012f+metal.peak/9.81f/(i==0?26:80);
+        const float twist=most/.012f/metal.tough+metal.peak/(metal.tough*metal.tough)/9.81f/(i==0?26:80); // stubborn metal stops harder, but it is still only a knock
         if(!(twist>(i==0?1:2.6f) && twist>harm.cracks[i].w*1.15f))continue;
         if(harm.cracks[i].w==0){harm.cracks[i]={p.middle+(p.corners[worst]-p.middle)*.36f,twist};tell({Event::glass,0,i});}
         else harm.cracks[i].w=twist;

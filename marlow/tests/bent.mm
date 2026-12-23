@@ -95,6 +95,7 @@ void pose(std::istream& s,vehicles::Car& c) {
 struct Notes {float eye[8]={};int view=0;crash::Scene scene;};
 Notes read(const char* path) {
     Notes out;
+    V3 side,along,up;
     std::ifstream f(path);
     std::string line;
     while(std::getline(f,line)) {
@@ -102,7 +103,7 @@ Notes read(const char* path) {
         std::string what;
         s>>what;
         if(what=="shot") {for(float& x:out.eye)s>>x;s>>out.view;}
-        else if(what=="car") {pose(s,own);s>>own.speed>>own.lights>>own.steer>>own.brake;}
+        else if(what=="car") {const auto here=s.tellg();s>>side.x>>side.y>>side.z>>along.x>>along.y>>along.z>>up.x>>up.y>>up.z;s.seekg(here);pose(s,own);s>>own.speed>>own.lights>>own.steer>>own.brake;}
         else if(what=="auto") {
             vehicles::Car c;
             int blink;
@@ -130,6 +131,13 @@ Notes read(const char* path) {
             for(auto& l:h.lamps)s>>l.x>>l.y>>l.z;
             for(int i=0;i<4;i++)s>>h.wheelMove[i].x>>h.wheelMove[i].y>>h.wheelMove[i].z>>h.wheelTurn[i];
             s>>h.steam;
+            if(h.id==-1 && h.steam>0) {                          // Roam.dress: out of the radiator, wherever that is now
+                const auto m=crash::moved(*h.bones,h.harm,V3(0,-1.72f,.80f));
+                const V3 q(m.x,-1.72f+m.y,.80f+m.z);
+                V3 at(own.x,own.y,own.z);
+                at=at+side*q.x+along*q.y+up*q.z;
+                out.scene.steam.push_back({at,h.steam});
+            }
             out.scene.cars.push_back(h);
         }
         if(!s && !s.eof())throw std::runtime_error("Bad note: "+what);

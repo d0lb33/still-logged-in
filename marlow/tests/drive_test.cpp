@@ -1,6 +1,7 @@
 #include "circuit.hpp"
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -88,7 +89,14 @@ static void touchPedals(){
         pad.press(false,175);pad.steering=false;
         for(int i=0;i<15;i++)pad.sample(1.f/60);
         check(!pad.gas && !pad.steer && std::abs(pad.brake-.58f)<.001f,"rolling to brake");
-        pad.pressing=false;
+        // A second thumb on the gas: that one counts, and when it lifts the first again.
+        pad.press(true,200,1);
+        for(int i=0;i<15;i++)pad.sample(1.f/60);
+        check(!pad.brake && std::abs(pad.gas-.58f)<.001f,"the last pedal pressed counts");
+        pad.lift(1);
+        for(int i=0;i<15;i++)pad.sample(1.f/60);
+        check(!pad.gas && std::abs(pad.brake-.58f)<.001f,"the other thumb still brakes");
+        pad.lift();
         for(int i=0;i<15;i++)pad.sample(1.f/60);
         check(!pad.brake,"stuck brake after release");
     }
@@ -183,11 +191,11 @@ int main() {
     check(c.y<-.9f && c.y>-7,"theatre wall");
     g.spawn(-20,-16,east);
     check(g.toggleCar() && !g.driving && !g.canEnter(),"exit");
-    run(1);
+    run(1.2f); // hands on the door, over a second at first
     check(g.canEnter() && g.toggleCar(),"enter from driver side");
     g.touch(100,0,.2f,.8f,2);
     g.touch(100,1,.2f,.6f,2);
-    run(2);
+    run(3.5f);
     check(c.speed>3,"left stick gas");
     g.touch(101,0,.7f,.5f,2);
     g.touch(101,1,.9f,.5f,2);
@@ -197,7 +205,7 @@ int main() {
     check(!g.camera.stickActive,"input cleared on focus loss");
     g.spawn(-238.491f,-24.206f,-3.046f);
     const bool out=g.toggleCar();
-    run(1);
+    run(1.2f);
     check(out && g.canEnter(),"avoid trapping the driver behind a post");
     g.spawn(-176,150,0);
     run(3,gas);
@@ -206,9 +214,56 @@ int main() {
     run(7,lock);
     check(!c.braking && std::abs(c.speed)<.15f && c.gear>0,"handbrake without reversing");
     g.ownEyes(true);
-    check(g.view!=0,"no lens behind the car in a story");
-    for (int i=0;i<3;i++) { g.cycleView(); check(g.view!=0,"own eyes in every view"); }
+    check(g.view==1 && !g.onFoot,"a story begins in Jules's own eyes");
+    for (int v : {0,2,1}) { g.cycleView(); check(g.view==v,"from the seat, from behind, from the bonnet"); }
     g.ownEyes(false);
+    // A bush gives way: it takes some of the speed, rustles, and stops nobody. Nor does it stop Jules.
+    {
+        using space::V2;
+        float best=0;V2 at,way;
+        for(float y=-60;y<430;y+=1.5f)for(float x=-340;x<340;x+=1.5f)for(V2 u:{V2{1,0},V2{0,1}}) {
+            float least=1,open=9;
+            for(float s=-2;s<=2;s+=1)least=std::min(least,g.ground.leaves(V2{x,y}+u*s));
+            if(least<=best)continue;
+            for(float s=-14;s<=14;s+=.7f)open=std::min(open,g.ground.clear(V2{x,y}+u*s).distance);
+            if(open>1.3f){best=least;at={x,y};way=u;}
+        }
+        check(best>.3f,"no bush to drive through");
+        const V2 from=at-way*11;
+        g.launch(from.x,from.y,std::atan2(way.x,way.y),9);
+        g.noises.clear();
+        int rustles=0;
+        for(int i=0;i<150;i++) {
+            g.update(1.f/60,{});
+            for(auto& n:g.noises)rustles+=std::string(n.name)=="leaves_brush";
+            g.noises.clear();
+        }
+        std::printf("Bush at (%.1f,%.1f): %d rustles, %.1f m/s on the far side, damage %d\n",at.x,at.y,rustles,c.speed,g.damage());
+        check(rustles>0 && c.speed>3 && !g.damage() && space::dot(V2{c.x,c.y}-at,way)>4,"a bush gives way and is heard");
+        g.stand(at.x-way.x*3,at.y-way.y*3,std::atan2(way.x,way.y));
+        Controls on;on.forward=1;
+        for(int i=0;i<300;i++){g.update(1.f/60,on);for(auto& n:g.noises)rustles+=100*(std::string(n.name)=="leaves_brush");g.noises.clear();}
+        check(space::dot(V2{g.camera.x,g.camera.y}-at,way)>2 && rustles>=100,"Jules wades through it");
+    }
+    // Jules in a room off the street: outside the car rolls on and comes to rest.
+    g.launch(-36,-16,east,4);
+    {
+        const float x=c.x;
+        for(int i=0;i<60;i++)g.linger(1.f/60);
+        check(c.x>x+1,"the street goes on without Jules");
+    }
+    // Put down somewhere right after reversing: the eye starts behind the car, not still looking back.
+    {
+        const int was=g.view;
+        g.view=0;g.spawn(-10,-16,east);
+        Controls back;back.brake=1;
+        for(int i=0;i<150;i++)g.update(1.f/60,back);
+        check(c.speed<-1,"reverses");
+        g.spawn(-36,-16,east);g.update(1.f/60,{});
+        check(g.lens().x<c.x-3 && std::abs(std::remainder(g.lens().yaw-east,2*space::pi))<.1f,"the eye is behind a car that was put somewhere");
+        g.view=was;
+    }
+    g.spawn(-36,-16,east);
     marlow_test::circuit(g,30);
     marlow_test::circuit(g,60);
     marlow_test::circuit(g,120);

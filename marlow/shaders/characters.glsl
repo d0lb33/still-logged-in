@@ -144,7 +144,7 @@ layout(binding=1) uniform actor_light {
     vec4 gaze[6];
     vec4 crease;    // brow lift, frown, squint and smile
     vec4 play;       // torch, phone, mirror sign and height
-    vec4 headFrom,headWay,headLeft; // the player's headlamps, as headlamps.glsl has them; z of the last: they fall on this mesh
+    vec4 headFrom,headWay,headLeft; // the player's headlamps, as headlamps.glsl has them; z of the last: they fall on this mesh; w: how bright it is inside his car, or for what he wears in the street, how much light his hand gets
 };
 @end
 
@@ -440,6 +440,17 @@ float catchlight(vec3 r,vec3 l,float radius,float footprint,bool panelLight){
 vec3 reflectedScene(vec3 p,vec3 d,float rough){
     vec3 soft=surround(d);
     if(studioAmbient.w==6.)return localPanorama(0.,d,min(4.,rough*5.))*(.24*studioAmbient.x);
+    if(city.x<.2)return soft;
+    if(city.y<.5){
+        // On foot: from the two places nearest to them, as what they wear has it.
+        vec4 two=pairAt(ivec2(clamp(p.xy+vec2(352.,80.),vec2(0.),vec2(703.,519.))));
+        float a=distance(captureAt(two.x),p),b=distance(captureAt(two.y),p),w=max(0.,1.-abs(b-a)*.125);
+        w=.5*w*w*(3.-2.*w);
+        if(b<a)w=1.-w;
+        vec3 c=boxReflection(p,d,two.x,rough);
+        if(w>.01)c=mix(c,boxReflection(p,d,two.y,rough),w);
+        return mix(c,soft,smoothstep(30.,60.,min(a,b)));
+    }
     if(city.x<.5)return soft;
     float aperture=1.;
     if(city.y>.5){
@@ -598,6 +609,10 @@ void main(){
             // Damp twill loses some diffuse colour and catches grazing light.
             base*=.9;
             rough=.48;gloss=.54;cloth=.9;
+            if(k<14 && city.y<.5 && headLeft.w>0.){ // he has stood in the rain: most of it on the shoulders
+                float soak=mix(.35,1.,smoothstep(-.2,.7,n.z));
+                base*=1.-.40*soak;rough=mix(rough,.40,.65*soak);
+            }
         }
     }else if(k<=18){
         base=k==18 ? (mouth[3].w>.5?surface.xyz:vec3(.48,.33,.22)) : vec3(.22,.047,.034);
@@ -791,8 +806,9 @@ void main(){
         }
         // Below the windows his clothes take the light of the whole cabin, as the
         // seats round him do, and not only what reaches his head.
-        if(k>=5 && k<14 && city.y>.5)c*=vec3(2.2,2.5,2.45);
+        if(k>=5 && k<14 && city.y>.5 && headLeft.w>=0.)c*=vec3(2.2,2.5,2.45);
     }
+    if(k==15 && city.y<.5 && headLeft.w>0.)c*=headLeft.w;
     if(!faceSkin && !optical)c+=pow(1.-sat(dot(v,n)),3.)*vec3(.009,.012,.016)*(.2+sat(gloss));
     c*=sky;
     if(headLeft.z>.5 && headFrom.w>0.){
@@ -883,6 +899,7 @@ out vec3 strandWorld;
 out vec3 strandAxis;
 out vec4 alongSide;
 out vec4 horizon;
+out vec3 strandHead;
 flat out float strandKind;
 void main(){
     vec3 origin;
@@ -892,6 +909,7 @@ void main(){
     vec3 point=origin+local*offsetSide.xyz*strandReach();
     vec3 p=bend*point+vec3(bendX.w,bendY.w,bendZ.w);
     strandWorld=basis*p+vec3(frameX.w,frameY.w,frameZ.w);
+    strandHead=basis*normalize(p-vec3(0.,0.,.03));
     strandAxis=normalize(basis*bend*local*tangentKind.xyz);
     horizon=vec4(visibility.x,basis*bend*visibility.wyz);
     vec3 to=eyeTime.xyz-strandWorld;
@@ -899,8 +917,8 @@ void main(){
     float rnd=alongRnd.y;
     float r=mix(alongRnd.z,alongRnd.w,alongRnd.x)*(.75+.5*rnd)*(255./4.e6);
     strandKind=round(tangentKind.w*127.);
-    r*=mode.y*(strandKind==0.?1.68:(strandKind==3.?1.12:1.));
-    float minimum=.41*mode.z*length(to);
+    r*=mode.y;
+    float minimum=.5*mode.z*length(to);
     float wide=max(r,minimum);
     alongSide=vec4(alongRnd.xy,offsetSide.w,r/max(wide,1.e-8));
     strandWorld+=side*offsetSide.w*wide;
@@ -918,8 +936,10 @@ in vec3 strandWorld;
 in vec3 strandAxis;
 in vec4 alongSide;
 in vec4 horizon;
+in vec3 strandHead;
 flat in float strandKind;
 out vec4 color;
+float sat01(float x){return clamp(x,0.,1.);}
 float bell(float x,float b){return exp(-x*x/(2.*b*b))/(b*2.5066);}
 // Three paths: surface reflection, transmitted light and one internal bounce.
 vec3 strandLight(vec3 t,vec3 n,vec3 v,vec3 l,vec3 hue,float root){
@@ -946,21 +966,30 @@ void main(){
         // Vary melanin by strand. The variation follows the follicle.
         hue*=mix(vec3(.76,.72,.70),vec3(1.85,1.60,1.40),fract(r*13.77));
     }
-    vec3 sum=surround(n)*max(0.,horizon.x)*(hue+.03)*root;
+    // Wet hair is darker.
+    float soak=smoothstep(.24,.42,finish.x);
+    if(studioAmbient.w>0.)soak=0.;
+    vec3 sum=surround(n)*max(0.,horizon.x)*(hue+.03)*root*(1.-.35*soak);
+    hue*=1.-.55*soak;
     for(int i=0;i<int(rig.x);i++){
         vec3 d=emitter[i].xyz-strandWorld;
         sum+=powerRGB[i].rgb/max(.0001,dot(d,d))*strandLight(t,n,v,normalize(d),hue,root);
+    }
+    if(city.y>.5 && headLeft.w>.08){ // looked at from outside, under the lamp in the roof
+        vec3 out_=normalize(strandHead);
+        float edge=1.-abs(dot(out_,v));
+        sum+=(dye.rgb*1.6+.05)*vec3(1.,.76,.52)*smoothstep(.08,.13,headLeft.w)*2.*edge*edge*(.45+.55*sat01(horizon.x))*sat01(.6+.4*out_.z);
     }
     float taper=1.;
     if(strandKind==1. || strandKind==2.){
         taper=mix(.86,1.,fract(r*5.17))*(1.-.70*smoothstep(.65,1.,alongSide.x));
     }
     float coverage=clamp(alongSide.w*taper+(fract(r*7.31)-.5)*.23,.03,1.);
-    if(strandKind==0. || strandKind>=5.){
+    if(strandKind==0. || strandKind>=5. || alongSide.w<1.){
         // Alpha-to-coverage can give stacked curls the same sample mask.
         // Distribute opacity across follicles to let dense layers fill in
         // against bright backgrounds. The pattern follows the animated head.
-        float f=clamp(alongSide.w,0.,1.);
+        float f=clamp(alongSide.w*taper,0.,1.);
         float solid=smoothstep(-.08,.08,f-fract(r*73.373+.17));
         coverage=mix(f,solid,.76);
     }
@@ -978,6 +1007,7 @@ layout(binding=0) uniform cast_rows {
     vec4 shadowDepth;
     vec4 flags;
     vec4 rotateX,rotateY,rotateZ;
+    vec4 tress; // how much wider the few hairs are that throw a shadow
 };
 vec4 projectBeam(vec4 p,out float depth){
     float z=dot(shadowDepth,p);
@@ -1011,9 +1041,7 @@ void main(){
     vec3 p=bend*(origin+local*offsetSide.xyz*strandReach())+vec3(rotateX.w,rotateY.w,rotateZ.w);
     vec3 axis=bend*local*tangentKind.xyz;
     vec3 side=normalize(cross(axis,shadowDepth.xyz)+vec3(1.e-8));
-    // A stable stratified prefix of every clump casts a wider ribbon.
-    float r=mix(alongRnd.z,alongRnd.w,alongRnd.x)*(.75+.5*alongRnd.y)*(255./4.e6);
-    p+=side*offsetSide.w*max(.00009,r*2.);
+    p+=side*offsetSide.w*mix(alongRnd.z,alongRnd.w,alongRnd.x)*(255./4.e6)*tress.x;
     gl_Position=projectBeam(vec4(p,1.),lightDepth);
 }
 @end
@@ -1048,6 +1076,21 @@ void main(){
 }
 @end
 @program actor_beam actor_beam_vs headlamp_fs
+
+// The phone's lamp on what is held in it, as it falls on the rooms.
+@block held_torch
+const vec3 lampWhite=vec3(1.02,.92,.74);
+float torchLight(vec3 p,out vec3 l){
+    vec3 d=torchAt.xyz-p;
+    float r2=max(dot(d,d),1e-6);
+    l=d*inversesqrt(r2);
+    if(torchAt.w<=0.)return 0.;
+    float a=-dot(l,torchWay.xyz),cone=smoothstep(.83867,.91127,a);
+    cone=cone*.26+.74*smoothstep(.915,.992,a)*cone;
+    float t=torchAt.w*cone/(r2+1.6);
+    return t/(1.+1.3*t);
+}
+@end
 
 // Jules's own arms. The skin arrives posed from src/hands.inl; the coat is
 // bent here, over half the elbow's turn first and then the rest.
@@ -1137,9 +1180,13 @@ layout(binding=2) uniform arm_look {
     vec4 glowUp;    // half its width
     vec4 glowOut;
     vec4 glowColor;
-    vec4 damp;      // how wet, a bent coat's share of it
+    vec4 damp;      // how wet, a bent coat's share of it, held close to the eye, in a room
+    vec4 torchAt;   // the phone's lamp in a room: from where, how strong
+    vec4 torchWay;
+    vec4 torchBack; // what the room throws back of it: from where, how strong
     vec4 armFilm[3]; // the film of the room we are in
 };
+@include_block held_torch
 vec3 develop(vec3 c){return max(vec3(0.),vec3(dot(armFilm[0].xyz,c),dot(armFilm[1].xyz,c),dot(armFilm[2].xyz,c)));}
 in vec3 armAt;
 in vec3 armP;
@@ -1212,25 +1259,54 @@ void main(){
     vec3 soft=normalize(mix(n,ng,.72*(1.-nail)));
     rough=mix(rough,.30,nail*.6);
     float curve=armFeel.y*(1.-nail*.7),thin=armFeel.x*.09,cavity=m.g*mix(.35,1.,open),wet=damp.x;
+    // What is held close is drawn through a lens that spreads it: seen that way a
+    // finger faces the eye more than it does in the room, and does not shine like an edge.
+    if(damp.z>.5)v=normalize(v+n*.8);
     // Corners of flesh are filled with red light, not with black.
     vec3 dark=pow(vec3(max(open,.02)),vec3(.72,1.,1.08));
     float nv=sat(dot(n,v))+.02;
     vec2 ab=split(rough,nv);
     float film=.12+.22*wet;
-    vec3 c=base*mix(surround(n),surround(soft),vec3(.7,.38,.2))*dark
-          +surround(reflect(-v,n))*sat(open*1.5)*cavity*(.028*ab.x+ab.y+film*(.022+.6*pow(1.-min(1.,nv),5.)));
+    // A blue night on warm skin comes out as grey metal: flesh keeps its own colour,
+    // and only a little of the sky's shine.
+    const vec3 Y=vec3(.3,.6,.1);
+    vec3 eN=surround(n),eS=surround(soft),image=surround(reflect(-normalize(viewer.xyz-armAt),n));
+    eN=mix(vec3(dot(eN,Y)),eN,.42);eS=mix(vec3(dot(eS,Y)),eS,.42);
+    image=mix(vec3(dot(image,Y)),image,.6)*mix(.42,.75,nail);
+    vec3 c=base*mix(eN,eS,vec3(.7,.38,.2))*dark
+          +image*sat(open*1.5)*cavity*(.028*ab.x+ab.y+film*(.022+.6*pow(1.-min(1.,nv),5.)));
+    vec3 beam;
+    float torch=torchLight(armAt+ng*.004,beam);
     vec3 nc=normalize(mix(soft,n,.62)),w=vec3(.42,.14,.07)*(.25+sat(curve*2.5));
-    for(int i=0;i<int(rig.x);i++){
-        Ray ray=lampAt(i,armAt);
+    for(int i=0;i<=int(rig.x);i++){
+        Ray ray;
+        float lit=1.;
+        if(i<int(rig.x)){
+            ray=lampAt(i,armAt);
+            lit=occlusion(i,armP+vec3(0.),dot(ng,ray.l),ray.size,sat(open*1.7-.1),12).x;
+        }else{ // and last the lamp of the phone
+            if(torch<=0.)break;
+            ray=Ray(beam,lampWhite*torch,.02);
+        }
         float gl=dot(soft,ray.l),nl=dot(n,ray.l);
-        float lit=occlusion(i,armP+vec3(0.),dot(ng,ray.l),ray.size,sat(open*1.7-.1),12).x;
         vec3 x=clamp((vec3(mix(gl,nl,.25),mix(gl,nl,.6),mix(gl,nl,.8))+w)/(1.+w),0.,1.);
         vec3 d=x*x*(1.+.5*w)*pow(vec3(lit),vec3(.62,.9,1.));
         d+=thin*sat(.35-gl)*throughSkin(.002)*.8;
         c+=ray.energy*(base*d+lit*cavity*skinSheen(n,nc,v,ray.l,rough,film,ray.size));
     }
     vec3 way,g=screenGlow(armAt,soft,way);
-    c+=base*g*mix(.5,1.,open)+g*cavity*.9*skinSheen(n,soft,v,way,max(rough,.4),.12,.5);
+    g=mix(vec3(dot(g,Y)),g,.35)*vec3(1.10,1.,.90)*mix(.45,1.,open);
+    c+=base*g+g*cavity*.22*skinSheen(n,soft,v,way,max(rough,.4),.12,.5);
+    if(torchBack.w>0.){
+        vec3 q=torchBack.xyz-armAt;
+        float r2=dot(q,q);
+        c+=base*dark*lampWhite*torchBack.w*sat(dot(n,q*inversesqrt(r2+1e-4))*.6+.4)/(r2+.8);
+    }
+    // The rooms are pictured for warm lamps, so a white torch comes out blue in
+    // them: skin keeps its own colour.
+    float lamp=sat(torch*5.),mine=max(damp.w>.5?.45:0.,.88*lamp),y=dot(c,Y);
+    vec3 deep=pow(max(base,vec3(1e-5)),vec3(1.+.9*lamp));
+    c=mix(c,deep/max(dot(deep,Y),1e-4)*y,mine*(1.-.6*sat(y*1.2-.5)));
     color=vec4(develop(c),1.);
 }
 @end
@@ -1313,6 +1389,19 @@ void main(){
     }
     vec3 way,g=screenGlow(armAt,n,way);
     c+=dif*g*open;
+    vec3 beam;
+    float torch=torchLight(armAt+n*.004,beam);
+    if(torch>0. && kind!=6){
+        vec3 h=normalize(beam+v);
+        float a=max(rough,.1);a*=a;
+        float k=a*.5,nl=sat(dot(n,beam)),nh=sat(dot(n,h)),d=nh*nh*(a*a-1.)+1.;
+        c+=lampWhite*torch*nl*(dif+spec*a*a/(d*d)*.25/((nv*(1.-k)+k)*((nl+1e-3)*(1.-k)+k)));
+    }
+    if(torchBack.w>0.){
+        vec3 q=torchBack.xyz-armAt;
+        float r2=dot(q,q);
+        c+=dif*open*lampWhite*torchBack.w*sat(dot(n,q*inversesqrt(r2+1e-4))*.6+.4)/(r2+.8);
+    }
     color=vec4(develop(c),1.);
 }
 @end
@@ -1334,13 +1423,13 @@ layout(location=2) in vec4 finishUV; // page or millimetres, kind, sky
 out vec3 heldAt;
 out vec3 heldN;
 out vec2 heldUV;
-out vec2 heldHome;
+out vec3 heldHome;
 flat out float heldKind;
 out float heldSky;
 void main(){
     heldAt=phoneAt.xyz+phoneX.xyz*mould.x+phoneY.xyz*mould.y+phoneZ.xyz*mould.z;
     heldN=phoneX.xyz*facet.x+phoneY.xyz*facet.y+phoneZ.xyz*facet.z;
-    heldUV=finishUV.xy;heldHome=mould.xy*1000.;heldKind=finishUV.z;heldSky=finishUV.w;
+    heldUV=finishUV.xy;heldHome=mould*1000.;heldKind=finishUV.z;heldSky=finishUV.w;
     vec3 rel=heldAt-phoneEye.xyz;
     float z=dot(rel,phoneFront.xyz);
     gl_Position=vec4(dot(rel,phoneRight.xyz)*phoneRight.w,dot(rel,phoneUp.xyz)*phoneFront.w,phoneEye.w>.5?.20*z-.011:z-.045,z);
@@ -1351,18 +1440,21 @@ layout(binding=1) uniform phone_look {
     vec4 eyeAt;     // seconds
     vec4 axisX,axisY;
     vec4 screenIs;  // 0 Jules, 1 Maya, 2 the clamp; brightness of the page; rain on it; v flip
-    vec4 even;      // broad light, and how much of it from above
+    vec4 even[4];   // the light from all round, and which way it comes: x, y, z;
+                    // w of the first: how much more of it than that stands in the glass
     vec4 lampAt[4]; // radius
     vec4 lampIs[4];
     vec4 heldFilm[3]; // the film of the room we are in
+    vec4 torchAt,torchWay; // the phone's lamp in a room
 };
+@include_block held_torch
 layout(binding=0) uniform texture2D page;
 layout(binding=1) uniform texture2D crack;
 layout(binding=0) uniform sampler pageSampler;
 in vec3 heldAt;
 in vec3 heldN;
 in vec2 heldUV;
-in vec2 heldHome;
+in vec3 heldHome;
 flat in float heldKind;
 in float heldSky;
 out vec4 color;
@@ -1381,42 +1473,65 @@ float heldShine(float nh,float nv,float nl,float rough){
     float k=a*.5;
     return a*a/(3.14159*q*q)*.25/((nl*(1.-k)+k)*(nv*(1.-k)+k));
 }
+vec3 heldAir(vec3 w){return max(vec3(0),even[0].rgb+even[1].rgb*w.x+even[2].rgb*w.y+even[3].rgb*w.z);}
+vec3 envelope(vec3 f0,float rough,float nv){ // Karis's fit of the split-sum table
+    vec4 r=rough*vec4(-1,-.0275,-.572,.022)+vec4(1,.0425,1.04,-.04);
+    float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
+    return f0*(-1.04*a+r.z)+1.04*a+r.w;
+}
 void main(){
     int kind=int(heldKind+.5);
     int whose=int(screenIs.x+.5);
     vec3 v=normalize(eyeAt.xyz-heldAt),n=normalize(heldN);
-    vec2 mm=heldHome;
+    vec2 mm=heldHome.xy;
     vec3 base=vec3(.02),f0=vec3(.04),own=vec3(0);
     float rough=.5;
     bool metal=false;
     vec4 mark=vec4(0);
     bool glass=kind==1 || kind==2;
+    // worn: how far an edge stands out; grip: where a hand holds it
+    float worn=heldUV.x,grip=heldUV.y,fine=heldNoise(mm*6.),broad=heldNoise(mm*.35+7.),z=heldHome.z,up=clamp(heldN.z,0.,1.);
     if(kind==0){
-        metal=true;rough=.36+.1*heldNoise(mm*vec2(1.4,.3));
-        f0=mix(vec3(.115,.12,.13),vec3(.45),.4*smoothstep(.62,.8,heldNoise(mm*.35+7.)));
+        // Dark metal, and bright where its colour has gone.
+        metal=true;f0=vec3(.105,.112,.125);
+        rough=.30+.10*heldNoise(vec2(mm.x+mm.y,z)*vec2(.5,5.))+.10*grip*broad;
+        float gone=smoothstep(.55,.95,worn*(.55+.75*broad)+.12*fine);
+        f0=mix(f0,vec3(.46,.46,.45),gone*.55);rough+=gone*.10;
+        float nick=smoothstep(.90,.95,heldNoise(vec2(mm.x+mm.y,z)*vec2(1.1,2.4)+31.))*smoothstep(.2,.6,worn);
+        f0=mix(f0,vec3(.6),nick*.7);
     }else if(glass){base=vec3(.003);f0=vec3(.045);rough=.05;}
     else if(kind==3){
-        // A soft amber case, thumbed for a couple of years.
+        // Soft and rubbed: greasy where the palm lies, paler where a pocket has polished the edge.
         float dirt=heldNoise(mm*.22)*.6+heldNoise(mm*.9)*.4;
-        base=mix(vec3(.36,.17,.035),vec3(.17,.09,.035),.6*smoothstep(.35,.9,dirt));
-        rough=.62-.2*smoothstep(.5,.8,dirt);
-    }else if(kind==4){base=vec3(.014);rough=.42+.15*heldNoise(mm*1.5);}
-    else if(kind==5){base=vec3(.010);rough=.8;}
+        base=mix(vec3(.37,.165,.034),vec3(.19,.095,.034),clamp(smoothstep(.42,.9,dirt)*.55+grip*.35,0.,1.));
+        base=mix(base,vec3(.46,.27,.10),smoothstep(.5,1.,worn)*broad*.6);
+        rough=.60+.08*fine-.22*grip-.12*smoothstep(.5,1.,worn);
+        float line=smoothstep(.80,.86,heldNoise(vec2(dot(mm,vec2(.94,.34))*.16,dot(mm,vec2(-.34,.94))*4.)+3.));
+        base*=1.-.25*line;
+    }else if(kind==4){ // and dust on what looks up
+        base=vec3(.015+.012*smoothstep(.6,1.,worn)*broad+.010*smoothstep(.5,.9,heldNoise(mm*.5+11.))*up);
+        rough=.40+.18*heldNoise(mm*1.5)+.05*fine;
+    }else if(kind==5 || kind==11){base=vec3(.011+.010*broad*up);rough=.82;}
     else if(kind==6){base=vec3(.002,.002,.005);f0=vec3(.06,.04,.09);rough=.04;}
-    else{metal=true;f0=vec3(.5,.49,.47);rough=.3;}
+    else if(kind==8){ // the glass over the cameras
+        base=vec3(.010,.014,.018);f0=vec3(.05);
+        rough=.24+.25*smoothstep(.25,.7,heldNoise(mm*vec2(.11,.07))*heldNoise(mm*vec2(.4,.2)));
+    }else if(kind==9){base=vec3(.001);f0=vec3(.01);rough=.95;}
+    else if(kind==10){base=vec3(.5,.46,.34);rough=.3;}
+    else{metal=true;f0=vec3(.5,.49,.47);rough=.3+.2*broad;}
     if(glass){
         vec2 uv=kind==2?heldUV:vec2(mm.x/64.3+.5,.5-mm.y/139.6),off=vec2(0);
         float drop=0.;
         float smear=heldNoise(vec2(mm.x*.09+mm.y*.02,mm.y*.05)+3.)*heldNoise(mm*vec2(.5,.16));
         rough+=.22*smoothstep(.22,.6,smear);
         if(screenIs.z>0.)for(int k=0;k<2;k++){ // each drop of rain a little lens
-            float cell=k==1?3.6:7.5;
+            float cell=k==1?4.2:9.;
             vec2 g=mm/cell+float(k)*5.3,id=floor(g);
             vec2 c=vec2(held1(id+1.7),held1(id+9.1))*.6+.2,d=(fract(g)-c)*cell;
-            float R=cell*(.10+.17*held1(id+4.4))*step(held1(id+6.6),screenIs.z*(k==1?.55:.42)),q=length(d*vec2(1.,.88));
+            float R=cell*(.06+.10*held1(id+4.4))*(kind==2?.8:1.2)*step(held1(id+6.6),screenIs.z*(k==1?.30:.26)),q=length(d*vec2(1.,.88));
             if(q<R){
-                float z=sqrt(1.-q*q/(R*R));
-                drop=1.;off=-d/vec2(64.3,-139.6)*(.55+.6*z);
+                float bow=sqrt(1.-q*q/(R*R));
+                drop=1.;off=-d/vec2(64.3,-139.6)*(.55+.6*bow);
                 n=normalize(n+(axisX.xyz*d.x+axisY.xyz*d.y)/R*.75);rough=.05;
             }
         }
@@ -1435,9 +1550,8 @@ void main(){
     if(dot(n,v)<0.)n=-n;
     float nv=clamp(dot(n,v),0.,1.)+.001,edge=(1.-min(1.,nv))*(1.-min(1.,nv));
     vec3 dif=metal?vec3(0):base,d=reflect(-v,n);
-    vec3 fresnel=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-min(1.,nv),5.);
-    vec3 seen=even.rgb*(.55+even.w*d.z)*fresnel*heldSky;
-    vec3 c=own+dif*even.rgb*(.55+even.w*n.z)*heldSky;
+    vec3 seen=heldAir(d)*envelope(f0,glass?max(rough,.42):rough,nv)*heldSky*(kind==2?even[0].w:1.);
+    vec3 c=own+dif*heldAir(n)*heldSky;
     for(int i=0;i<4;i++){
         if(lampAt[i].w<=0.)continue;
         vec3 q=lampAt[i].xyz-heldAt;
@@ -1461,6 +1575,9 @@ void main(){
     if(screenIs.y>0. && kind!=2)
         c+=picture(vec2(.5),8.)*screenIs.y*(dif*.6+f0*.25)*smoothstep(6.,0.,max(abs(mm.x)-32.,abs(mm.y)-70.))*
             clamp(.35+dot(n,normalize(cross(axisX.xyz,axisY.xyz))),0.,1.);
+    vec3 beam;
+    float torch=torchLight(heldAt+n*.004,beam);
+    if(torch>0. && kind!=2)c+=lampWhite*torch*clamp(dot(n,beam),0.,1.)*(dif+f0*.3);
     color=vec4(max(vec3(0.),vec3(dot(heldFilm[0].xyz,c),dot(heldFilm[1].xyz,c),dot(heldFilm[2].xyz,c))),1.);
 }
 @end
@@ -1476,11 +1593,11 @@ layout(binding=0) uniform walking {
     vec4 pFront;
     vec4 pUp;
     vec4 pOrigin;   // where, yaw
-    vec4 pShare;    // how much of each of the four pictures
+    vec4 pShare;    // how much of each of the four pictures; on joints: how far the left and the right hand are closed
     vec4 pMix;      // on joints 1; how much they stand; the mirror's height; in a car 1
     vec4 pDye;      // the coat's colour; does the picture's y run down
     vec4 pDark[4];  // into the picture the strongest lamp has of them; is there one, 1 / its size, near, deep
-    vec4 pLeg[4];   // left, right: how far that boot is from where the picture has it, and its turn; where it turns about, the knee
+    vec4 pLeg[4];   // left, right: how far that boot is from where the picture has it, and its turn; where it turns about, the knee, how far they lean to their left and back
     vec4 joints[27];
 };
 vec3 boneAt(int id,vec4 v){
@@ -1501,7 +1618,8 @@ vec4 toLamp(vec3 p,out float depth){
     vec4 q=vec4(p,1.);
     float w=dot(pDark[2],q);
     depth=(w-pDark[3].z)/pDark[3].w;
-    return vec4(dot(pDark[0],q),dot(pDark[1],q),depth*w,w);
+    // Above 1: into the finished face's picture, which measures early depth by that.
+    return vec4(dot(pDark[0],q),dot(pDark[1],q),depth*(pDark[3].x>1.?pDark[3].x:w),w);
 }
 @end
 @block person_cloth
@@ -1524,7 +1642,8 @@ vec3 unpackN(vec2 q){
 }
 void dressed(out vec3 p,out vec3 n){
     if(pMix.x>.5){
-        vec3 a=cloth0.xyz*(32767./16000.),b=unpackN(vec2(cloth0.w,axis0.x));
+        float hold=cloth0.x>0.?pShare.x:pShare.y;
+        vec3 a=mix(cloth0.xyz,cloth1.xyz,hold)*(32767./16000.),b=mix(unpackN(vec2(cloth0.w,axis0.x)),unpackN(vec2(cloth1.w,axis1.x)),hold);
         p=vec3(0.);n=vec3(0.);
         for(int j=0;j<4;j++)if(weights[j]>0.){
             int i=int(jointIDs[j]+.5);
@@ -1546,6 +1665,7 @@ void dressed(out vec3 p,out vec3 n){
             p+=o.xyz*w;
             n.xy=vec2(c*n.x-s*n.y,s*n.x+c*n.y);
         }
+        p.xy+=vec2(pLeg[1].w,pLeg[3].w)*p.z;
     }
     p=turnAt(p)+pOrigin.xyz;
     n=normalize(turnAt(n)+vec3(1e-9));
@@ -1642,6 +1762,7 @@ out vec4 kLock; // across, root, open, faint
 out vec3 kTint;
 out vec3 kGlow;
 flat out float kRnd;
+flat out vec3 kSkull;
 vec3 lampLight(float kind){return kind>.5?vec3(95.,47.5,16.15):vec3(40.,12.8,1.2);}
 float bell(float x,float b){return exp(-x*x/(2.*b*b))/(b*2.5066);}
 // After Marschner and Karis: off the surface, through, and back out.
@@ -1688,6 +1809,7 @@ void main(){
         c+=energy*roof*see*root*(hairLight(t,l,v,tint,.22)*.60+tint*.10*clamp(.45+.55*dot(n,l),0.,1.));
     }
     kP=p;kT=t;kTint=tint;kRnd=rnd;
+    kSkull=turnAt(boneAt(0,vec4(hSkull.xyz,1.)))+pOrigin.xyz;
     kGlow=min(c,vec3(60.));
     kLock=vec4(side,root,open,min(1.,r/least));
     gl_Position=onStreet(p);
@@ -1719,7 +1841,7 @@ layout(binding=1) uniform pedestrian_light {
     vec4 posts[4];   // the nearest lamps: where, 1 tall sodium or 0 old lantern
     vec4 around[12]; // the street's own light from six sides, low and high
     vec4 weather;    // seconds, rain, are the original pictures there, is this the mirror
-    vec4 seat;       // in a car; how much light of its dials they get; the light inside a bus; the ground
+    vec4 seat;       // in a car; how much light of its dials they get; how bright it is in there; the ground
     vec4 heading;    // the way they face; does the picture's y run down
     vec4 place;      // where they are, for the reflections taken nearest to them
     vec4 lampX;
@@ -1753,12 +1875,18 @@ in vec4 kLock;
 in vec3 kTint;
 in vec3 kGlow;
 flat in float kRnd;
+flat in vec3 kSkull;
 out vec4 color;
 void main(){
     if(kP.z<observer.w)discard;
     vec3 v=normalize(observer.xyz-kP),t=normalize(kT),a=normalize(cross(t,v)),n=normalize(cross(a,t)+a*kLock.x*.8);
     if(dot(n,v)<0.)n=-n;
     vec3 c=airAt(kP,n)*(seat.x>.5?cabinAt(kP,n):1.)*kLock.z*(kTint*.9+.003)*kLock.y+kGlow;
+    if(seat.x>.5 && seat.z>.06){ // looked at from outside: light along the edge
+        vec3 out_=normalize(kP-kSkull);
+        float edge=1.-abs(dot(out_,v));
+        c+=(kTint*1.6+.05)*vec3(1.,.76,.52)*smoothstep(.06,.12,seat.z)*.95*edge*edge*(.35+.65*kLock.z)*clamp(.55+.45*out_.z,0.,1.);
+    }
     float power=beamAt(kP);
     if(power>0.)c+=TORCH*power*kTint*kLock.y;
     // Thinner than a dot: only that share of the samples, and not the same ones for every hair.
@@ -1804,6 +1932,19 @@ float ggx(float nh,float nv,float nl,float rough){
     float a=max(rough*rough,.004),a2=a*a,d=nh*nh*(a2-1.)+1.,k=a*.5;
     return a2/(3.14159265*d*d)*.25/((nv*(1.-k)+k)*(nl*(1.-k)+k));
 }
+// Rough cloth sees a wider piece of the street than the smallest of its pictures
+// blurs by itself: four looks round the way it goes.
+vec3 broadReflection(vec3 p,vec3 d,float id,float rough){
+    if(rough<.45)return boxReflection(p,d,id,rough);
+    int k=int(id+.5);
+    vec3 lo=pairAt(ivec2(176+k,520)).xyz,hi=pairAt(ivec2(352+k,520)).xyz,at=captureAt(id);
+    vec3 way=d+mix(vec3(-1e-5),vec3(1e-5),step(vec3(0.),d)),far=max((hi+.05-p)/way,(lo-.05-p)/way);
+    vec3 q=normalize(p+d*max(.05,min(far.x,min(far.y,far.z)))-at);
+    vec3 a=normalize(vec3(-q.y,q.x,1e-4)),b=cross(q,a);
+    float s=.42*smoothstep(.35,.75,rough);
+    return .25*(localPanorama(id,normalize(q+a*s+b*s*.4),4.)+localPanorama(id,normalize(q-a*s-b*s*.4),4.)
+        +localPanorama(id,normalize(q+b*s-a*s*.4),4.)+localPanorama(id,normalize(q-b*s+a*s*.4),4.));
+}
 vec3 mirrorAt(vec3 p,vec3 d,float rough){
     // From the two places nearest to them, as for the cars: a ray walked along
     // the street leaves ragged edges in cloth, which only shines softly.
@@ -1813,8 +1954,8 @@ vec3 mirrorAt(vec3 p,vec3 d,float rough){
     float w=max(0.,1.-abs(b-a)*.125);
     w=.5*w*w*(3.-2.*w);
     if(b<a)w=1.-w;
-    vec3 c=boxReflection(p,d,two.x,rough);
-    if(w>.01)c=mix(c,boxReflection(p,d,two.y,rough),w);
+    vec3 c=broadReflection(p,d,two.x,rough);
+    if(w>.01)c=mix(c,broadReflection(p,d,two.y,rough),w);
     return mix(c,airAt(p,d)*.5,smoothstep(30.,60.,min(a,b)));
 }
 // Water on the wax: beads that stand, and drops that let go, run down the cloth
@@ -1942,9 +2083,11 @@ void main(){
         float fr=(.022+.978*pow(1.-min(1.,ncv),5.))*coat;
         c=c*(1.-fr)+mirrorAt(pWorld,reflect(-v,nc),slick)*fr*shut;
     }
+    if(car)c+=vec3(1.,.80,.58)*smoothstep(.06,.12,seat.z)*pow(1.-min(1.,nv),3.)*.11*open;
     if(car)c+=base*vec3(1.,.93,.80)*seat.z*open*(.65+.35*n.z)
              +base*vec3(1.,.72,.48)*.035*seat.y*open*sat(dot(n,normalize(vec3(heading.xy*.8,-.6)))); // the lit dials
     float power=beamAt(pWorld+ng*.03);
+    power/=1.+.12*power;
     if(power>0.){
         vec3 l=normalize(beam.xyz-pWorld),h=normalize(l+v);
         float nl=sat(dot(n,l));

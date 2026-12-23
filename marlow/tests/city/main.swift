@@ -82,6 +82,27 @@ do {
         if i % 15 == 14 { row("push", Float(i) / 60, car, rig); print("other", m[0].at.x, m[0].at.y, m[0].yaw, m[0].struck) }
     }
 }
+// Looking about while driving: a finger that drags, one that lies still, something worth seeing, every view.
+do {
+    let folder = URL(fileURLWithPath: args[1]), plan = try! JSONDecoder().decode(CityPlan.self, from: Data(contentsOf: folder.appendingPathComponent("city.json")))
+    let g = try! CityGround(folder: folder, plan: plan)
+    let way = plan.edges.filter { $0.road == "hill" }.flatMap(\.points)
+    for n in 0..<24 {
+        let car = Car(), rig = Rig(), a = way[2 + n * (way.count - 6) / 24], b = way[4 + n * (way.count - 6) / 24]
+        car.put(a + F3(nudge, 0, 0), yaw: atan2(b.x - a.x, b.y - a.y) + Float(n % 5) * 0.5, on: g)
+        rig.view = Rig.View(rawValue: n % 4 == 1 ? 1 : n % 4 == 3 ? 2 : 0)!; rig.tall = n % 3 == 1; rig.steady = n % 6 == 5
+        for i in 0..<1200 {
+            let t = Float(i) / 60
+            car.controls = .init(steer: 0.5 * sin(t * 0.9 + Float(n)), throttle: t < 8 ? 0.45 : 0, brake: t > 9 ? 0.6 : 0)
+            rig.held = t > 3 && t < 7
+            if t > 3, t < 4.5 { rig.drag(F2(0.02 * sin(Float(n)), 0.004)) }
+            rig.toward = t > 10 && t < 15 ? F2(1.2 * cos(Float(n)), 0.1) : nil
+            if n % 7 == 2, i == 960 { rig.kick(4) }
+            car.step(1.0 / 60, on: g); rig.step(1.0 / 60, car, on: g)
+            if i % 6 == 5 { row("look", t, car, rig) }
+        }
+    }
+}
 // Round the real streets: the same driver looks at the same points.
 do {
     let folder = URL(fileURLWithPath: args[1]), plan = try! JSONDecoder().decode(CityPlan.self, from: Data(contentsOf: folder.appendingPathComponent("city.json")))
