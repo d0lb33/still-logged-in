@@ -89,6 +89,20 @@
 "seconds": 4.0
 }
 },
+"car_buckle": {
+"0": {
+"frames": 34588,
+"seconds": 0.784
+},
+"1": {
+"frames": 34470,
+"seconds": 0.782
+},
+"2": {
+"frames": 42458,
+"seconds": 0.963
+}
+},
 "car_crash_heavy": {
 "0": {
 "frames": 102772,
@@ -115,6 +129,46 @@
 "2": {
 "frames": 48285,
 "seconds": 1.095
+}
+},
+"car_crunch": {
+"0": {
+"frames": 18274,
+"seconds": 0.414
+},
+"1": {
+"frames": 16721,
+"seconds": 0.379
+},
+"2": {
+"frames": 19683,
+"seconds": 0.446
+},
+"3": {
+"frames": 17310,
+"seconds": 0.393
+},
+"4": {
+"frames": 20282,
+"seconds": 0.46
+},
+"5": {
+"frames": 19100,
+"seconds": 0.433
+}
+},
+"car_debris": {
+"0": {
+"frames": 78371,
+"seconds": 1.777
+},
+"1": {
+"frames": 79459,
+"seconds": 1.802
+},
+"2": {
+"frames": 77673,
+"seconds": 1.761
 }
 },
 "car_door_close": {
@@ -159,6 +213,12 @@
 "0": {
 "frames": 264600,
 "seconds": 6.0
+}
+},
+"car_hiss": {
+"0": {
+"frames": 176400,
+"seconds": 4.0
 }
 },
 "car_horn": {
@@ -211,6 +271,20 @@
 "seconds": 0.633
 }
 },
+"car_lamp": {
+"0": {
+"frames": 42227,
+"seconds": 0.958
+},
+"1": {
+"frames": 47183,
+"seconds": 1.07
+},
+"2": {
+"frames": 44820,
+"seconds": 1.016
+}
+},
 "car_pop": {
 "0": {
 "frames": 4375,
@@ -245,6 +319,30 @@
 "0": {
 "frames": 220500,
 "seconds": 5.0
+}
+},
+"car_screen": {
+"0": {
+"frames": 36626,
+"seconds": 0.831
+},
+"1": {
+"frames": 35077,
+"seconds": 0.795
+}
+},
+"car_settle": {
+"0": {
+"frames": 69517,
+"seconds": 1.576
+},
+"1": {
+"frames": 55326,
+"seconds": 1.255
+},
+"2": {
+"frames": 64913,
+"seconds": 1.472
 }
 },
 "car_setts": {
@@ -293,6 +391,16 @@
 "0": {
 "frames": 79586,
 "seconds": 1.805
+}
+},
+"car_tear": {
+"0": {
+"frames": 31626,
+"seconds": 0.717
+},
+"1": {
+"frames": 31914,
+"seconds": 0.724
 }
 },
 "car_thump": {
@@ -431,6 +539,12 @@
 "seconds": 9.0
 }
 },
+"loop_jet": {
+"0": {
+"frames": 220500,
+"seconds": 5.0
+}
+},
 "loop_lighthouse": {
 "0": {
 "frames": 441000,
@@ -441,6 +555,44 @@
 "0": {
 "frames": 485100,
 "seconds": 11.0
+}
+},
+"post_fall": {
+"0": {
+"frames": 58315,
+"seconds": 1.322
+},
+"1": {
+"frames": 55953,
+"seconds": 1.269
+},
+"2": {
+"frames": 54496,
+"seconds": 1.236
+}
+},
+"post_hit": {
+"0": {
+"frames": 91759,
+"seconds": 2.081
+},
+"1": {
+"frames": 97621,
+"seconds": 2.214
+},
+"2": {
+"frames": 89600,
+"seconds": 2.032
+}
+},
+"post_iron": {
+"0": {
+"frames": 75417,
+"seconds": 1.71
+},
+"1": {
+"frames": 65127,
+"seconds": 1.477
 }
 },
 "siren_far": {

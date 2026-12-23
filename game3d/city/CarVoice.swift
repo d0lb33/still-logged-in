@@ -140,7 +140,7 @@ final class CarVoice {
 
     // How much of each the bodywork keeps out. What comes through the seat, or happens beside the hand, is not kept out at all.
     private static let lid: [String: Float] = [
-        "car_start": 1, "car_stop": 0.9, "car_pop": 1, "car_horn": 0.75, "car_splash": 0.6, "car_crash_light": 0.3, "car_crash_heavy": 0.2, "car_glass": 0.1, "car_kerb": 0.25, "car_thump": 0.15,
+        "car_start": 1, "car_stop": 0.9, "car_pop": 1, "car_horn": 0.75, "car_splash": 0.6, "car_crash_light": 0.3, "car_crash_heavy": 0.2, "car_glass": 0.1, "car_crunch": 0.25, "car_buckle": 0.2, "car_tear": 0.35, "car_lamp": 0.55, "car_screen": 0, "car_debris": 0.6, "car_settle": 0.3, "car_kerb": 0.25, "car_thump": 0.15,
         "car_gear": 0, "car_handbrake": 0, "car_indicator_tick": 0, "car_indicator_tock": 0, "car_wiper_out": 0.15, "car_wiper_back": 0.15, "car_door_open": 0, "car_door_close": 0.1]
     private let core = Core(), book: [String: SoundStage.Info]
     private weak var stage: SoundStage?

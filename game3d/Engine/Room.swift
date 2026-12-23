@@ -122,10 +122,12 @@ final class Room {
 
     let file: RoomFile
     let name: String
-    let vertices: Int
-    let mesh: MTLBuffer
-    let pieces: [Piece]
-    let paints: [Paint]
+    private(set) var vertices: Int
+    private(set) var mesh: MTLBuffer
+    /// Of a car that has been in a crash: how far each point has gone. Bent.swift
+    let gone: MTLBuffer?
+    var pieces: [Piece]
+    var paints: [Paint]
     let light: [MTLTexture], way: [MTLTexture], vary: MTLTexture, probes: MTLTexture?, film: MTLTexture?
     let nav: Data
     let nodeNames: [String]
@@ -162,6 +164,7 @@ final class Room {
         let (nv, ni) = data.withUnsafeBytes { (Int($0.loadUnaligned(as: UInt32.self)), Int($0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))) }
         guard data.count == 8 + nv * 28 + ni * 4 else { throw PackFault.damaged(name) }
         vertices = nv
+        gone = nil
         mesh = data.withUnsafeBytes { shelf.device.makeBuffer(bytes: $0.baseAddress! + 8, length: data.count - 8, options: .storageModeShared)! }
         nav = sort == .room ? try Data(contentsOf: folder.appendingPathComponent("nav.bin")) : Data()
         let floor = nav.count
@@ -242,6 +245,30 @@ final class Room {
         fill(&constants.hi) { $0.hi }
     }
 
+    /// Something that came out of a block: it wears the block's paints, but the light baked into the block is not its own any more. Its lamps burn as long as the city says so.
+    init(_ r: Room, bare white: MTLTexture, mesh: MTLBuffer, vertices: Int, pieces: [Piece]) {
+        (file, name, sort, way, vary, probes, film, nav, sight) = (r.file, r.name, .thing, [], r.vary, nil, nil, Data(), nil)
+        // Only the pictures it wears itself: with the rest it would keep a whole block in memory that has long been left behind. Without pieces they come later (Shards.swift), and it keeps all.
+        let worn = Set(pieces.map(\.paint))
+        paints = r.paints.enumerated().map { i, p in var p = p; if p.look == .glow { p.u.emit.w = 1 }; if !pieces.isEmpty, !worn.contains(i) { (p.color, p.shape) = (white, white) }; return p }
+        light = [white]
+        (nodeNames, nodeIndex) = (["", "stub", "fall"], ["": 0, "stub": 1, "fall": 2])
+        (self.mesh, self.vertices, self.pieces) = (mesh, vertices, pieces)
+        (nodes, levels, constants, gone) = (Array(repeating: NodeU(), count: 3), [1], r.constants, nil)
+    }
+
+    /// The same thing with another mesh: Bent.swift.
+    init(_ r: Room, mesh: MTLBuffer, vertices: Int, pieces: [Piece], more names: [String] = [], gone: MTLBuffer? = nil) {
+        self.gone = gone
+        (file, name, sort, paints, light, way, vary, probes, film, nav, sight) = (r.file, r.name, r.sort, r.paints, r.light, r.way, r.vary, r.probes, r.film, r.nav, r.sight)
+        nodeNames = r.nodeNames + names
+        nodeIndex = Dictionary(uniqueKeysWithValues: nodeNames.enumerated().map { ($1, $0) })
+        (self.mesh, self.vertices, self.pieces) = (mesh, vertices, pieces)
+        (nodes, levels, constants) = (r.nodes + names.map { _ in NodeU() }, r.levels, r.constants)
+        // Its points stand where they stood in the list, only elsewhere in space: the lighter versions still fit.
+        if gone != nil { lite = r.lite.map { ($0.list, $0.pieces.map { p in var p = p; p.id = 0; p.lo -= V3(repeating: 0.6); p.hi += V3(repeating: 0.6); return p }) } }
+    }
+
     /// Makes the lighter versions. Slow, so not while a picture is waiting.
     func thinOut() {
         let nv = vertices, p = mesh.contents()
@@ -255,6 +282,9 @@ final class Room {
             return (flat.withUnsafeBytes { mesh.device.makeBuffer(bytes: $0.baseAddress!, length: max(4, $0.count), options: .storageModeShared)! }, q)
         }
     }
+
+    /// Its points and triangles with more behind them, in one place for this room and for the one that folds: the old ones first, so that its own pieces still fit.
+    func share(_ m: MTLBuffer, _ count: Int) { mesh = m; vertices = count }
 
     var uniforms: RoomU {
         var u = constants

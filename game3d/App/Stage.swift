@@ -72,6 +72,10 @@ import simd
                     link?.invalidate()
                     await Tour(stage: self, game: g, device: device, folder: folder).runCity()
                 }
+                if let folder = UserDefaults.standard.string(forKey: "crashTour") {
+                    link?.invalidate()
+                    await Tour(stage: self, game: g, device: device, folder: folder).runCrash()
+                }
                 if let folder = UserDefaults.standard.string(forKey: "storyTour") {
                     City.timed = true
                     link?.invalidate()

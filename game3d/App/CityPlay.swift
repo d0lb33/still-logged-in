@@ -75,8 +75,8 @@ import simd
         map = false
         roam.travel(to: p.at)
     }
-    /// The car stuck somewhere no car should be.
-    func recover() { menu = false; roam.travel(to: SIMD2(roam.car.position.x, roam.car.position.y)) }
+    /// The car stuck somewhere no car should be, or wrecked: it stands at the kerb again, whole.
+    func recover() { menu = false; roam.mend(); roam.travel(to: SIMD2(roam.car.position.x, roam.car.position.y)) }
 }
 
 struct CityScreen: View {

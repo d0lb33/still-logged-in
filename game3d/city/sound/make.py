@@ -14,11 +14,12 @@ import sys
 import motor  # noqa: F401  finds the lab
 import lab as L
 import saloon
+import smash
 import streets
 
 np = L.np
 PRE, LIFT = 22050, 4        # as in tools/audio/build.py
-REG = {**saloon.SOUNDS, **streets.SOUNDS}
+REG = {**saloon.SOUNDS, **streets.SOUNDS, **smash.SOUNDS}
 MARK = L.GAME / "city" / "sound" / "made.json"
 
 

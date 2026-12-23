@@ -17,6 +17,7 @@ struct RainU {
     float4 gust;             // how far the wind has carried the rain, how fast it does now
     uint4 count;             // drops, picture number, pokes, places for rims
     uint4 more;              // thrown water: first new one, how many new, how many in all, who throws
+    float4 burst[2];         // where water comes out of the ground: x y, for how many seconds, how hard
 };
 struct Drop { packed_float3 at; float when; packed_float2 lean; float big; uint kind; };      // where and when it lands; kind: 0 damp stone, 1 standing water, 2 a thing, 3 sea, 7 out of sight; seed above
 struct Poke { float4 a, b; };                                              // from x y, radius, how hard; to x y, froth, 1 foot 2 wheel
@@ -117,7 +118,7 @@ static float3 rainLight(float3 p, float3 v, constant CityU &u, constant Frame &f
     if (f.drive.x > 0.5) {                                                  // the headlamps' own weather
         float3 e = p - f.torchAt.xyz;
         float r = length(e), a = dot(e / r, f.torchDir.xyz);
-        c += TORCH * f.torchAt.w * 0.030 * smoothstep(0.80, 0.99, a) / (r * r + 6.0);
+        c += TORCH * f.torchAt.w * (f.torchDir.w + f.drive.x - 1.0) * 0.015 * smoothstep(0.80, 0.99, a) / (r * r + 6.0);
     }
     return c;
 }
@@ -600,6 +601,11 @@ vertex CloudOut cloudVertex(uint i [[vertex_id]], uint k [[instance_id]], consta
     float a = kind == 2 ? 0.0 : c.how.z * 6.28 + c.at.w * 0.8;
     float2 r = float2(s.x * cos(a) - s.y * sin(a), s.x * sin(a) + s.y * cos(a));
     float3 w = p + (f.right.xyz * r.x * (kind == 2 ? 3.2 : 1.0) + (kind == 2 ? float3(0, 0, 1) : f.up.xyz) * r.y) * c.how.x;
+    if (kind == 4) {                                                        // water thrown: drawn out along the way it flies
+        float fast = length(c.go.xyz);
+        float3 along = c.go.xyz / max(fast, 0.01), side = normalize(cross(along, v) + 1e-4);
+        w = p + side * s.x * c.how.x + along * s.y * c.how.x * (1.0 + fast * 0.42);
+    }
     o.position = f.viewProj * float4(w, 1);
     float near = smoothstep(0.35, kind == 3 ? 0.7 : 2.2, dist);
     if (o.position.w < 0.2 || near <= 0) o.position = float4(2, 2, 2, 1);
@@ -615,6 +621,15 @@ fragment half4 cloudFragment(CloudOut in [[stage_in]], constant RainU &q [[buffe
     bool low = in.more.w > 1.5 && in.more.w < 2.5;
     float2 uv = in.st * (low ? float2(0.42, 0.13) : in.more.w < 0.5 ? float2(0.27, 0.34) : float2(0.17)) + in.more.x * float2(7.3, 3.9);
     float t = q.eye.w;
+    if (in.more.w > 3.5) {                                                  // ropes and drops, sharp where a cloud is soft
+        float2 q2 = in.st * float2(0.21, 0.055) + in.more.x * float2(5.1, 8.7);
+        float a = float(noise.sample(around_, q2).z), b = float(noise.sample(around_, q2 * float2(3.7, 3.1) + 0.3).z), d = float(noise.sample(around_, q2 * float2(9.0, 7.0) + 0.7).z);
+        float edge = 1 - abs(in.st.x), rag = in.more.y;                     // the older, the more torn
+        float sheet = smoothstep(0.42 + 0.20 * rag, 0.62 + 0.20 * rag, a * 0.45 + b * 0.35 + d * 0.20 + 0.16 * edge);
+        float drops2 = smoothstep(0.62, 0.74, d * 0.7 + b * 0.3) * rag;
+        float k = (sheet * (1 - 0.6 * rag) + drops2 * 1.3) * smoothstep(0.0, 0.45, edge) * smoothstep(1.0, 0.45, abs(in.st.y)) * smoothstep(0.0, 0.10, in.world.z - in.more.z);
+        return half4(in.color * half(k), 0);
+    }
     float n = float(noise.sample(around_, uv + float2(0.02 * t, -0.05 * t * (low ? 1.0 : 1.6))).z), m = float(noise.sample(around_, uv * 2.3 + float2(-0.03 * t, -0.07 * t) + n * 0.12).z);
     float body = (1 - r2) * (1 - r2);
     float k = body * smoothstep(0.30, 0.74, n * 0.62 + m * 0.38 + 0.22 * body);
@@ -664,17 +679,30 @@ static Water waterAt(float2 p, float3 ng, float dist, bool road, constant RainU 
         w.lift += k * (0.010 * (n2.z - 0.45) + 0.006 * (n.z - 0.45));
     }
     if (road && dist < 45) {
-        float g = gutterAt(edgeAt(p, q.map, edge));
+        float g = gutterAt(edgeAt(p, q.map, edge)), river = 0, side = 0;
+        for (int j = 0; j < 2; j++) if (q.burst[j].w > 0) {
+            float r = distance(p, q.burst[j].xy);                            // it runs off along the kerb, and its front is seen going
+            if (r < 26) { river = max(river, q.burst[j].w * smoothstep(1.0, 0.0, (r - min(q.burst[j].z * 1.6, 17.0)) / 3.0 + 0.5)); side = j; }
+        }
         if (g > 0.01) {
             float2 dx = float2(edgeAt(p + float2(0.3, 0), q.map, edge) - edgeAt(p - float2(0.3, 0), q.map, edge), edgeAt(p + float2(0, 0.3), q.map, edge) - edgeAt(p - float2(0, 0.3), q.map, edge));
             float2 along = normalize(float2(dx.y, -dx.x) + 1e-5);
             float way = clamp(dot(along, ng.xy) * 60.0 + 0.9, -1.6, 1.6);   // downhill; on the flat, toward the next drain
+            if (river > 0) { float s = dot(along, p - q.burst[int(side)].xy) * sign(way); river *= smoothstep(-2.6, -1.0, s); way *= 1.0 + 2.2 * river; }
             float3 n = running(p, along * way * 0.42, t, 0.42, noise), n2 = running(p, along * way * 0.55, t * 1.21, 1.2, noise);
             float k = saturate(g);
-            w.slope += k * (n.xy * 0.15 + n2.xy * 0.09);
-            w.lift += k * 0.010 * (n2.z - 0.5);
+            w.slope += k * (n.xy * 0.15 + n2.xy * 0.09) * (1.0 + 1.3 * river);
+            w.lift += k * (0.010 * (n2.z - 0.5) + 0.016 * river);
+            w.froth += k * river * 0.7 * smoothstep(0.52, 0.72, n2.z);
             w.gutter = g;
         }
+    }
+    for (int j = 0; j < 2; j++) if (q.burst[j].w > 0 && dist < 45) {        // round the hole it stands and boils, and spreads
+        float2 d = p - q.burst[j].xy; float r = length(d), wide = min(1.0 + q.burst[j].z * 0.5, 3.4);
+        if (r > wide + 1.2) continue;
+        float3 n = running(p, d / max(r, 0.05) * 0.9, t * 1.3, 0.55, noise);
+        float k = q.burst[j].w * smoothstep(1.2, -0.6, r - wide + (n.z - 0.5) * 1.4);
+        w.slope += k * n.xy * 0.45 * exp(-r * 0.35); w.lift += k * (0.030 + 0.012 * (n.z - 0.5)); w.froth += k * 0.8 * exp(-r * 1.1) * smoothstep(0.35, 0.7, n.z);
     }
     return w;
 }

@@ -186,18 +186,31 @@ final class Rig {
         tilt.x += (nose - tilt.x) * follow
         tilt.y += (lean * (steady ? 0.2 : 0.55 + 0.45 * (1 - loose)) - tilt.y) * follow
 
-        let s = shake(car)
+        let s = shake(car), b = belt(dt, car) * loose
         let m = car.matrix, side = place + V3(-look.x * 0.05 * loose, 0, 0)
         let base = m * SIMD4(side, 1)
-        eye = V3(base.x, base.y, base.z) + r * (head.x + s.x * 0.5) + f * head.y + u * (head.z + s.y * 0.6)
+        eye = V3(base.x, base.y, base.z) + r * (head.x + b.x + s.x * 0.5) + f * (head.y + b.y) + u * (head.z + b.z - max(b.y, 0) * 0.35 + s.y * 0.6)
         yaw = Self.wrap(atan2(f.x, f.y) + glance + simd_clamp(look.x, -2.5, 2.5))
         // Looking to the side, the car's nose going down is a lean, not a nod.
         let c = cos(look.x), z = sin(look.x)
-        pitch = tilt.x * c - tilt.y * z + simd_clamp(look.y, -0.6, 0.6) + (loose == 1 ? -0.045 : -0.03) - head.y * 0.12 * loose + s.y * 0.35
-        roll = tilt.y * c + tilt.x * z + head.x * 0.10 + s.z * 0.4
+        pitch = tilt.x * c - tilt.y * z + simd_clamp(look.y, -0.6, 0.6) + (loose == 1 ? -0.045 : -0.03) - head.y * 0.12 * loose - b.y * 0.85 + s.y * 0.35
+        roll = tilt.y * c + tilt.x * z + head.x * 0.10 + b.x * 0.5 + s.z * 0.4
         let fast = Self.smooth(8, 42, abs(car.speed))
         wide += (fast - wide) * min(1, dt * 2.2)
         fov = (tall ? 66 : 54) + 5 * wide
     }
     private var lastRise: Float = 0
+    /// In a crash the belt holds the body and the head flies on. Only from a blow no brake can give; otherwise all of it is zero.
+    private var thrown = V3(), thrownSpeed = V3(), before: V3?
+    private func belt(_ dt: Float, _ car: Car) -> V3 {
+        let d = car.velocity - (before ?? car.velocity)
+        before = car.velocity
+        if simd_length(d) > max(0.35, 32 * dt) { thrownSpeed -= V3(simd_dot(d, car.right), simd_dot(d, car.forward), simd_dot(d, car.up)) * V3(0.30, 0.36, 0.15) }
+        guard thrown != V3() || thrownSpeed != V3() else { return V3() }
+        let n = max(1, Int((dt * 240).rounded(.up))), h = dt / Float(n)
+        for _ in 0..<n { thrownSpeed += (thrown * -150 - thrownSpeed * 13) * h; thrown += thrownSpeed * h }
+        thrown = simd_clamp(thrown, V3(-0.14, -0.12, -0.05), V3(0.14, 0.21, 0.05))
+        if simd_length(thrown) < 0.0004, simd_length(thrownSpeed) < 0.004 { thrown = V3(); thrownSpeed = V3() }
+        return thrown
+    }
 }

@@ -6,6 +6,7 @@ import simd
 private struct RainU {
     var eye = V4(), step = V4(), ahead = V4(), go = V4(), lid = V4(), height = V4(), pond = V4(), was = V4(), near = V4(), far = V4(), map = V4(), gust = V4()
     var count = SIMD4<UInt32>(), more = SIMD4<UInt32>()
+    var burst0 = V4(), burst1 = V4()
 }
 private struct Poke { var a: V4, b: V4 }
 private struct Thrower { var at: V4, go: V4 }
@@ -130,6 +131,10 @@ final class Rain {
     func breathe(_ mouth: V3, _ way: V3, now: Float) { breaths.append((mouth, way, now)); if breaths.count > 8 { breaths.removeFirst() } }
     /// Tail pipes: the mouth, the way it points, how hard the engine works 0…1. Set every frame.
     var pipes: [(at: V3, way: V3, load: Float)] = []
+    /// A broken radiator: where it blows out, how hard 0…1.
+    var steam: [(at: V3, hard: Float)] = []
+    /// Broken hydrants: a column of white water that breaks up at the top and comes down round it.
+    var jets: [(at: V3, hard: Float, age: Float)] = []
     private var breaths: [(at: V3, way: V3, born: Float)] = []
 
     private func put<T>(_ a: [T]) -> (MTLBuffer, Int)? {
@@ -204,6 +209,8 @@ final class Rain {
         // where the live water and the two pictures of rings lie
         let pc = Self.pondSize / Float(Self.pondCells), mid = SIMD2((eye.x / pc).rounded(), (eye.y / pc).rounded())
         u.pond = V4(mid.x, mid.y, pc, 1 / Self.pondSize)
+        let open = jets.sorted { simd_distance_squared($0.at, eye) < simd_distance_squared($1.at, eye) }.map { V4($0.at.x, $0.at.y, $0.age, $0.hard) }
+        u.burst0 = open.first ?? V4(); u.burst1 = open.count > 1 ? open[1] : V4()
         u.was = V4(pondAt.x, pondAt.y, abs(pondAt.x) > 1e5 || fresh ? -1 : 0, Float(Self.pondCells / 2))
         if abs(pondAt.x) > 1e5 { u.was.x = 0; u.was.y = 0 }
         pondAt = mid
@@ -421,6 +428,29 @@ final class Rain {
                 let life: Float = 1.5, x = now / life + (Float(j) + 0.6 * hash(i * 61 + j)) / 12, k = x - x.rounded(.down), t = k * life, s = hash(i * 17 + j * 29 + Int(x) * 13)
                 let out = (1 - exp(-2.6 * t)) * (0.30 + 0.45 * e.load), p = e.at + e.way * out + V3(wind.x * t * t * 0.16 + (s - 0.5) * 0.10 * t, wind.y * t * t * 0.16, 0.05 * t + 0.10 * t * t)
                 a.append(Cloud(at: V4(p, k), go: V4(0, 0, 0, (0.20 + 0.16 * e.load) * (0.65 + 0.35 * s) * simd_smoothstep(0, 0.08, k) * pow(1 - k, 1.4)), how: V4(0.035 + 0.34 * k, p.z - 9, s, 1)))
+            }
+        }
+        for (i, e) in steam.enumerated() where simd_distance(e.at, eye) < 40 {
+            for j in 0..<44 {                                            // hot: it climbs fast, then the wind has it
+                let life: Float = 2.6, x = now / life + (Float(j) + 0.7 * hash(i * 53 + j)) / 44, k = x - x.rounded(.down), t = k * life, s = hash(i * 23 + j * 31 + Int(x) * 17), z = hash(i * 7 + j * 41 + Int(x) * 5)
+                let p = e.at + V3((s - 0.5) * (0.55 + 0.30 * t) + wind.x * t * t * 0.13, (z - 0.5) * (0.30 + 0.30 * t) + wind.y * t * t * 0.13, 0.85 * (1 - exp(-1.3 * t)) + 0.16 * t)
+                a.append(Cloud(at: V4(p, k), go: V4(0, 0, 0, 0.42 * e.hard * (0.5 + 0.5 * z) * simd_smoothstep(0, 0.10, k) * pow(1 - k, 1.5)), how: V4(0.07 + 0.50 * k, p.z - 9, s, 1)))
+            }
+        }
+        for (i, e) in jets.enumerated() where simd_distance(e.at, eye) < 70 {
+            for j in 0..<190 {
+                let life: Float = 2.0, x = now / life + (Float(j) + 0.8 * hash(i * 59 + j)) / 190, k = x - x.rounded(.down), t = k * life, n = i * 29 + j * 37 + Int(x) * 19, s = hash(n), z = hash(n + 7), a2 = 6.283 * hash(n + 13)
+                // It comes in gulps: some throw high and thick, some hardly come up. And the higher it is, the more the wind has of it.
+                let born = now - t, gulp = 0.5 + 0.28 * sin(born * 7.3 + Float(i) * 2) + 0.22 * sin(born * 17.9 + 1.3 * sin(born * 3.1)), gust = 0.30 + 0.14 * sin(born * 1.1) + 0.12 * s
+                let up = (6.6 + 1.7 * gulp + 1.3 * z * z) * e.hard.squareRoot(), wide = 0.12 + 1.05 * s * s, go = V3(cos(a2) * wide * t + wind.x * t * t * gust, sin(a2) * wide * t + wind.y * t * t * gust, up * t - 4.9 * t * t)
+                guard go.z > -0.1 else { continue }
+                let fall = simd_smoothstep(0.55, 1.10, t), v = V3(cos(a2) * wide + wind.x * t * 2 * gust, sin(a2) * wide + wind.y * t * 2 * gust, up - 9.8 * t)       // whole on its way up, rags on its way down
+                a.append(Cloud(at: V4(e.at + go, fall), go: V4(v, e.hard * (0.50 - 0.16 * fall) * (0.15 + 0.85 * gulp) * (0.4 + 0.6 * z)), how: V4(0.055 + 0.07 * min(t, 1) + 0.12 * fall, e.at.z - (t < 0.2 ? 1 : 0.02), s, 4)))
+                if j % 5 == 0 { a.append(Cloud(at: V4(e.at + go, k), go: V4(0, 0, 0, e.hard * 0.10 * simd_smoothstep(0.3, 0.8, t)), how: V4(0.25 + 0.3 * fall, e.at.z - 0.02, s, 0))) }
+            }
+            for j in 0..<22 {                                            // and what it beats out of the road
+                let life: Float = 0.7, x = now / life + (Float(j) + hash(i * 43 + j)) / 22, k = x - x.rounded(.down), n = i * 11 + j * 47 + Int(x) * 23, s = hash(n), a2 = 6.283 * hash(n + 5), r = 0.3 + 1.5 * s.squareRoot()
+                a.append(Cloud(at: V4(e.at + V3(cos(a2) * r, sin(a2) * r, 0.05 + 0.5 * k), k), go: V4(0, 0, 0, 0.16 * e.hard * (1 - k) * simd_smoothstep(0, 0.15, k)), how: V4(0.16 + 0.4 * k, e.at.z - 0.02, s, 0)))
             }
         }
         for (i, b) in breaths.enumerated() { puffs(b.at, b.way, now - b.born, i * 19 + Int(b.born * 10)) }

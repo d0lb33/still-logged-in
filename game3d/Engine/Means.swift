@@ -32,5 +32,8 @@ enum Means {
     /// How much of everything to carry, settled once at the start from what the game was given.
     static let size: Size = { let n = free; return n > 4_200_000_000 ? .large : n > 2_500_000_000 ? .middle : .small }()
 
+    /// How many of the other cars may be bent at one time. A bent one costs about 4.5 MB, the player's and what all of them share about 35.
+    static var wrecks: Int { !affords(12_000_000) ? 0 : size == .large ? 4 : size == .middle ? 2 : 1 }
+
     static var words: String { "\(free / 1_000_000) MB free, \(size)" }
 }

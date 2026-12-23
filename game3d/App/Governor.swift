@@ -10,9 +10,9 @@ final class Governor {
         Effort(scale: 1.00, mirror: 0.50, drops: 12000, fps: 60),
         Effort(scale: 0.85, mirror: 0.50, drops: 11000, fps: 60),
         Effort(scale: 0.74, mirror: 0.45, drops: 11000, fps: 60),
-        Effort(scale: 0.64, mirror: 0.42, drops: 9000, fps: 60),
-        Effort(scale: 0.55, mirror: 0.40, drops: 7000, fps: 60),
-        Effort(scale: 0.64, mirror: 0.40, drops: 7000, fps: 30),
+        Effort(scale: 0.64, mirror: 0.42, drops: 9000, fps: 60, wrecks: 3),
+        Effort(scale: 0.55, mirror: 0.40, drops: 7000, fps: 60, wrecks: 2),
+        Effort(scale: 0.64, mirror: 0.40, drops: 7000, fps: 30, wrecks: 1),
     ]
     var mode = Mode.auto { didSet { calm = 0; hot = 0; patience = 8; if mode == .auto { tier = 1 }; settle() } }
     private(set) var tier = 1

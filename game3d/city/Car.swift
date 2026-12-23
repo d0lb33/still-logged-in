@@ -74,6 +74,8 @@ final class Car {
         var velocity = SIMD3<Float>(), spin: Float = 0                   // m/s; radians a second, positive turns right
         var mass: Float = 1300
         var struck: Float = 0                                            // N s it took during this step
+        var trimmed = false                                              // and has been in a crash already
+        var soft = false                                                 // a car that folds: a hard blow is not for boxes
         init(at: SIMD3<Float>, yaw: Float, half: SIMD3<Float>, velocity: SIMD3<Float> = .zero, spin: Float = 0, mass: Float = 1300) {
             self.at = at; self.yaw = yaw; self.half = half; self.velocity = velocity; self.spin = spin; self.mass = mass
         }
@@ -85,6 +87,8 @@ final class Car {
     var wet: Float = 1                                                   // 0 a dry night
     /// Nobody inside: engine off, handbrake on, and it stays where it is.
     var occupied = true { didSet { if occupied != oldValue { wake() } } }
+    /// The metal, and what it is breaking against. Without them the car is a stiff box, as it always was; with them it still is, until something hits it hard.
+    var metal: Crush?, smash: Smash?
 
     // what happened, for sound, thumbs and camera
     var onImpact: ((_ strength: Float, _ at: SIMD3<Float>) -> Void)?     // strength: the change of speed in m/s
@@ -124,17 +128,20 @@ final class Car {
     private var still: Float = 0, tipped: Float = 0, air: Float = 0, fall: Float = 0, sinceSafe: Float = 0, sinceHit: Float = 9
     private var room: Float = 0                                          // how far it can move before walls need looking at again
     private var rest = V2(), rubber: Float = 0                           // spring force at rest, front and rear; how far a tyre is pressed at rest
-    private let rings: [V2]                                              // the outline, as small discs
+    private var rings: [V2]                                              // the outline, as small discs
     private static let disc: Float = 0.24
 
-    init(_ spec: Spec = .halden, at: V3 = V3(), yaw: Float = 0) {
-        self.spec = spec
-        let r = Self.disc, w = spec.body.x / 2 - r, l = spec.body.y / 2 - r
+    private static func outline(_ spec: Spec) -> [V2] {
+        let r = disc, w = spec.body.x / 2 - r, l = spec.body.y / 2 - r
         var out: [V2] = []
         let a = Int((2 * w / 0.26).rounded(.up)), b = Int((2 * l / 0.32).rounded(.up))
         for i in 0...a { let x = -w + 2 * w * Float(i) / Float(a); out += [V2(x, -l), V2(x, l)] }
         for i in 1..<b { let y = -l + 2 * l * Float(i) / Float(b); out += [V2(-w, y), V2(w, y)] }
-        rings = out
+        return out
+    }
+    init(_ spec: Spec = .halden, at: V3 = V3(), yaw: Float = 0) {
+        self.spec = spec
+        rings = Self.outline(spec)
         let front = (spec.axle + spec.wheelbase - spec.middle.y) / spec.wheelbase, m = spec.mass - 4 * spec.hub
         rest = V2(front, 1 - front) * m * Self.g / 2
         rubber = spec.mass * Self.g / 4 / spec.tyreSpring
@@ -210,6 +217,11 @@ final class Car {
                 if simd_distance_squared(movers[i].at.plan, pose.at.plan) < 36 + simd_length_squared(movers[i].half) * 4 { hit(&movers[i]) }
             }
             if asleep { idle() } else { settle(ground) }
+            if let smash {
+                metal?.stand(at: pose.at, pose.q, velocity: velocity, turning: turning)
+                smash.tick(Self.tick, on: ground)
+                if let metal, metal.awake || folding { back(metal) }
+            }
         }
         let a = min(1, Float(ticks) * Self.tick * 14)
         if ticks > 0 {
@@ -567,6 +579,9 @@ final class Car {
             let spun = max(abs(yawRate) - abs(want), 0) > 0 || yawRate * want < 0 ? over : 0
             help_ = (extra * 0.95 - spun * 0.085) * help.steering * smooth(4, 9, speed) * (hand > 0.2 ? 0.25 : 1)
         }
+        // A blow that folds the car takes the wheel out of Jules's hands for a moment: nobody catches a slide in the middle of a crash, and their arms would fly across the picture.
+        if folding || metal?.awake == true { shaken = 1.3 } else if shaken > 0 { shaken = max(0, shaken - dt) }
+        if shaken > 0 { help_ *= max(0, 1 - shaken) }
         aid += (help_ - aid) * min(1, dt * 22)
         goal = simd_clamp(goal + aid, -s.steer, s.steer)
         if hand > 0.2 { goal = simd_mix(goal, atan(tan(s.steer * 0.8) * thumb), 0.6) }
@@ -619,6 +634,12 @@ final class Car {
     /// Move, then get out of whatever was run into.
     private func settle(_ ground: Ground) {
         let dt = Self.tick, s = spec
+        if let metal, metal.awake {                      // the metal has the car: tell it what wheels, weight and wind did, and it moves by itself
+            floor(ground)
+            metal.push(velocity - metal.velocity, turning - metal.turning)
+            still = 0
+            return
+        }
         if tipped > 0.6, velocity.z < 1.2, pose.at.z < ground.height(pose.at.plan) + 1.0 { velocity.z += 14 * dt }
         pose.at += velocity * dt
         let w = turning * dt, a = simd_length(w)
@@ -670,6 +691,10 @@ final class Car {
         }
         room = max(0, free - 0.02)
         guard !hits.isEmpty else { return }
+        if let metal, smash != nil {
+            let hard = hits.reduce(Float(0)) { max($0, -simd_dot(velocity + simd_cross(turning, V3(spot($1.p).x, spot($1.p).y, pose.at.z) - pose.at), V3($1.away.x, $1.away.y, 0))) }
+            if hard > Smash.from { fold(metal, hard); return }
+        }
 
         // Out of the wall, deepest first.
         var moved = V2()
@@ -711,6 +736,37 @@ final class Car {
         if hardest.sum > 0 { scrape = max(scrape, abs(simd_dot(velocity + simd_cross(turning, hardest.at - pose.at), along))) }
         if blow > 0.35, sinceHit > 0.09 { sinceHit = 0; onImpact?(blow, hardest.at) }
     }
+    /// Hard enough to bend it: from where it was a tick ago the metal takes over.
+    private var folding = false, shaken: Float = 0
+    private var blow = (from: V3(), told: false, t: Float(0))
+    func fold(_ metal: Crush, _ hard: Float) {
+        guard !metal.awake else { return }
+        wake(); folding = true; room = 0
+        blow = (velocity, true, 0)
+        sinceHit = 0; onImpact?(hard, pose.at)
+        pose = last
+        metal.wake(at: pose.at, pose.q, velocity: velocity, turning: turning)
+    }
+    /// The outline of the bent car, or of the new one.
+    func fit() {
+        rings = Self.outline(spec).map { $0 + (metal?.pushed($0) ?? V2()) }
+        trim = metal?.shorter ?? V2()
+    }
+    /// A whole car again.
+    func mend() { metal?.mend(); folding = false; blow.told = true; fit(); wake() }
+    /// How much shorter it has become, in front and behind.
+    private var trim = V2()
+    /// What the metal says the car is doing now.
+    private func back(_ metal: Crush) {
+        if metal.awake, !folding { blow = (velocity, false, 0); wake() }
+        blow.t += Self.tick
+        if !blow.told, blow.t > 0.03 || !metal.awake { blow.told = true; let k = simd_length(metal.velocity - blow.from); if k > 0.35 { sinceHit = 0; onImpact?(k * 1.6, metal.struckAt) } }
+        folding = metal.awake
+        pose = Pose(at: metal.place, q: metal.pose)
+        velocity = metal.velocity; turning = metal.turning
+        room = 0
+        if !metal.awake { fit() }
+    }
     private func shove(_ j: V3, _ arm: V3) {
         velocity += j / spec.mass
         turning += turn(simd_cross(arm, j), pose.q)
@@ -740,7 +796,8 @@ final class Car {
         let foot = pose.at - pose.q.act(spec.middle)
         guard o.at.z < foot.z + spec.body.z, o.at.z + o.half.z * 2 > foot.z + 0.1 else { return 0 }
         let f = pose.q.act(V3(0, -1, 0)), a1 = simd_normalize(V2(f.x, f.y)), a0 = V2(a1.y, -a1.x), b1 = V2(sin(o.yaw), cos(o.yaw)), b0 = V2(b1.y, -b1.x)
-        let ha = V2(spec.body.x, spec.body.y) / 2, hb = V2(o.half.x, o.half.y), ca = foot.plan, cb = o.at.plan, d = ca - cb
+        if o.soft, let metal, metal.awake { return 0 }
+        let ha = V2(spec.body.x, spec.body.y - trim.x - trim.y) / 2, hb = V2(o.half.x, o.half.y), ca = trim == V2() ? foot.plan : foot.plan + a1 * (trim.y - trim.x) / 2, cb = o.at.plan, d = ca - cb
         let v = velocity - o.velocity
         // The way out that is shortest, counting that a fast one has gone deeper than it looks.
         var best = Float.infinity, out = V2(), deep: Float = 0
@@ -751,6 +808,7 @@ final class Car {
             let way = c < 0 ? -n : n, score = in_ + max(0, simd_dot(V2(v.x, v.y), way)) * 0.02
             if score < best { best = score; out = way; deep = in_ }
         }
+        if o.soft, smash != nil, -simd_dot(V2(v.x, v.y), out) > Smash.from { return 0 }
         // Where: the corners of each that are inside the other, or the middle of them.
         var sum = V2(), n: Float = 0
         for i in 0..<4 {
@@ -762,7 +820,7 @@ final class Car {
         }
         let p = n > 0 ? sum / n : (ca + cb) / 2
         wake()
-        let share = o.mass / (o.mass + spec.mass), most = min(deep, 0.25)
+        let share = o.mass / (o.mass + spec.mass), most = min(deep, o.soft && (trim != V2() || o.trimmed) ? 0.004 : 0.25)
         pose.at += V3(out.x, out.y, 0) * most * share
         o.at -= V3(out.x, out.y, 0) * most * (1 - share)
 

@@ -1,4 +1,5 @@
 #include "Room.h"
+#include "Dark.h"
 
 vertex Out roomVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant uint &mirror [[buffer(2)]], constant Node &node [[buffer(3)]]) {
     Out o;
@@ -25,7 +26,8 @@ constant bool FAR [[function_constant(1)]];                      // the mirror's
 fragment half4 roomFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Node &node [[buffer(3)]], constant Mat &m [[buffer(4)]],
                             array<texture2d<half>, 3> light [[texture(0)]], array<texture2d<half>, 3> way [[texture(3)]],
                             texture2d<half> vary [[texture(6)]], texture2d<half> color [[texture(7)]], texture2d<half> shape [[texture(8)]],
-                            texturecube_array<half> probes [[texture(9)]], texture2d<half> mirror [[texture(10)]], depth2d<float> shadow [[texture(11)]]) {
+                            texturecube_array<half> probes [[texture(9)]], texture2d<half> mirror [[texture(10)]], depth2d<float> shadow [[texture(11)]],
+                            constant DarkU &dark [[buffer(13), function_constant(DARK)]], depthcube_array<float> unlit [[texture(46), function_constant(DARK)]], constant float4 *street [[buffer(6), function_constant(DARK)]], texture2d_array<half> breath [[texture(14), function_constant(DARK)]]) {
     half4 tex = color.sample(tiled, in.t);
     if (CUT && tex.a < 0.5h) discard_fragment();
     half4 s = shape.sample(tiled, in.t);
@@ -50,6 +52,7 @@ fragment half4 roomFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
         lit.way = 0;
     } else {
         lit = gather(in, ng, n, r, light, way);
+        if (DARK) lit.e = without(lit.e, in.world, n, dark, unlit, street, breath);
         lit.e += node.held.yzw * (0.8 + 0.2 * n.z);
         if (r.door.w > 0) {
             float3 lean = 0, e = streetLight(in.world, n, r, FAR, lean);
