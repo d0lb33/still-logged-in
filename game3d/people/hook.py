@@ -35,6 +35,9 @@ if "Jules.figure" not in (D / "Engine/City.swift").read_text():                 
 if "jules?.mouth" not in (D / "Engine/Rain.swift").read_text():
     t = (D / "Engine/Rain.swift").read_text(); i = t.index("        for w in city.folk where simd_distance(w.at, eye) < 10 {"); j = t.index("        for (i, e) in pipes.enumerated()", i)
     (D / "Engine/Rain.swift").write_text(t[:i] + BREATH + t[j:])
+# people in the cars: one line in the traffic's loop
+if "jules?.seat(" not in (D / "City/Roam.swift").read_text():
+    ed("City/Roam.swift", ("            bodies.append(Body(thing: n, m: a.body, pose: pose, paint: a.paint,", "            if city.jules?.seat(a.id, in: n, at: a.body, clock: clock) == true { pose[\"driver\"] = float4x4() }          // somebody real instead of the dark shape\n            bodies.append(Body(thing: n, m: a.body, pose: pose, paint: a.paint,"))
 if len(sys.argv) > 2 and sys.argv[2] == "game": raise SystemExit          # only what the game itself needs
 # our own copy of the test drive only: cost=N draws the same picture N times each without Jules, in full and light, by turns, and gives the middle times
 # what is hidden is worked out for the game's own eye: nothing may be left out for another one
@@ -73,7 +76,7 @@ p = D / "Engine/City.swift"; t = p.read_text(); assert t.count("var no: UInt32 =
 ed("Harness/drive.swift", ("        roam.black = 0\n", """        roam.black = 0; City.nobody = o["nobody"] != nil; City.old = o["old"] != nil; Jules.only = o["who"]
         if o["sam"] != nil { roam.passenger = Roam.Cast(thing: Roam.seat); city.beside = try FaceModel(folder: folder.deletingLastPathComponent().appendingPathComponent("people/sam"), device: device, queue: renderer.queue, library: renderer.library); city.beside?.shirt = false }
 """))
-ed("Engine/Jules.swift", ("    var off = false\n", "    var off = false, bald = false, plain = false\n"), ("    private func hair(_ e: MTLRenderCommandEncoder, _ w: Now, _ tag: String, share: Float, mirror: Bool) {\n", "    private func hair(_ e: MTLRenderCommandEncoder, _ w: Now, _ tag: String, share: Float, mirror: Bool) {\n        if bald { return }\n"),
+ed("Engine/Jules.swift", ("    var off = false\n", "    var off = false, bald = false, plain = false\n"), ("    private func hair(_ e: MTLRenderCommandEncoder, _ w: Now, _ tag: String, share: Float, mirror: Bool, brows: Bool = true, under: (MTLBuffer, Int, Int)? = nil) {\n", "    private func hair(_ e: MTLRenderCommandEncoder, _ w: Now, _ tag: String, share: Float, mirror: Bool, brows: Bool = true, under: (MTLBuffer, Int, Int)? = nil) {\n        if bald { return }\n"),
    ("let first = now.isEmpty, lit = first &&", "let first = now.isEmpty, lit = first && !plain &&"))
 # crowd=N: N strangers walking on the spot in rows just ahead of Jules, for what a full pavement costs
 ed("Engine/City.swift", ("static var nobody = false, old = false", "static var nobody = false, old = false, crowd = 0"))
@@ -84,3 +87,31 @@ ed("City/Roam.swift", ("        city.folk = traffic.walkers.map", """        def
         city.folk = traffic.walkers.map"""))
 # follow=N: with folk=1, the N-th walker in every picture instead of one after another, for a strip of their steps
 ed("Harness/drive.swift", ("let w = q[(n * 2) % q.count]", "let w = q[(o[\"follow\"].flatMap { Int($0) } ?? n * 2) % q.count]"))
+# cars=1: make=KIND only that kind; round=degrees from its front (90 = its left side, where the driver sits), near=, high=, aim=, along= (looking at a place so far ahead of its middle) metres, wide=degrees of the picture
+ed("Harness/drive.swift", ("let q = roam.traffic.autos.sorted { ($0.kind.rawValue, $0.id) < ($1.kind.rawValue, $1.id) }; if !q.isEmpty { let c = q[n % q.count]; portrait(SIMD3(c.at.x, c.at.y, c.z), atan2(c.ahead.y, c.ahead.x) + (n % 2 == 0 ? 0.6 : 2.5), 6.4, 1.5, 0.7); print(\"  \", c.kind) }",
+   "let q = roam.traffic.autos.filter { o[\"make\"] == nil || $0.kind.rawValue == o[\"make\"] }.sorted { ($0.kind.rawValue, $0.id) < ($1.kind.rawValue, $1.id) }; func v(_ k: String, _ d: Float) -> Float { o[k].flatMap { Float($0) } ?? d }; if !q.isEmpty { let c = q[(o[\"follow\"].flatMap { Int($0) } ?? n) % q.count]; portrait(SIMD3(c.at.x + c.ahead.x * v(\"along\", 0), c.at.y + c.ahead.y * v(\"along\", 0), c.z), atan2(c.ahead.y, c.ahead.x) + (o[\"round\"] != nil ? v(\"round\", 0) * .pi / 180 : n % 2 == 0 ? 0.6 : 2.5), v(\"near\", 6.4), v(\"high\", 1.5), v(\"aim\", 0.7)); shot.fov = v(\"wide\", 45); print(\"  \", c.kind, c.id, c.speed) }"))
+# jam=N: N cars with people in them, two abreast, coming toward whoever stands there (stand=x,y turn=degrees); ride=N: draws the same picture N times each with and without the people in the cars
+ed("Engine/City.swift", ("old = false, crowd = 0", "old = false, crowd = 0, jam = 0, brake: Float = 0, began: Float = -1, first = float4x4(), bare = false"))
+ed("Harness/drive.swift", ("City.crowd = Int(o[\"crowd\"] ?? \"0\")!", "City.crowd = Int(o[\"crowd\"] ?? \"0\")!; City.jam = Int(o[\"jam\"] ?? \"0\")!; City.brake = Float(o[\"brake\"] ?? \"0\")!; City.bare = o[\"bare\"] != nil"))
+ed("City/Roam.swift", ("        for b in plan.beacons ?? [] {\n            let to = eye - b.at", """        if City.began < 0 { City.began = clock }
+        for i in 0..<City.jam {
+            // brake=s: they come at 8 m/s round a bend and are stopped dead at that second
+            let n = ["sedan", "taxi", "hatch", "van", "coupe", "estate", "pickup", "police", "sedan", "bus"][i % 10], t = City.brake > 0 ? min(clock - City.began, City.brake) - City.brake : 0, away = City.brake > 0 ? 3.2 - 8 * t : 0, a = City.brake > 0 ? 0.35 * sin(t * 0.9) : 0
+            var m = float4x4(simd_quatf(angle: a - lens.yaw, axis: V3(0, 0, 1))); let f = V3(sin(lens.yaw), cos(lens.yaw), 0), s = V3(f.y, -f.x, 0); let g = P2(eye.x, eye.y) + P2(f.x, f.y) * ((City.brake > 0 ? 0 : 3.4) + Float(i / 2) * 5.6 + away) + P2(s.x, s.y) * (City.brake > 0 ? 6 : i % 2 == 0 ? 1.3 : -1.3)
+            m.columns.3 = V4(g.x, g.y, ground.height(g), 1); var pose: [String: float4x4] = [:]
+            if city.jules?.seat(100000 + i, in: n, at: m, clock: clock) == true { pose["driver"] = float4x4() }
+            if i == 0 { City.first = m }
+            if !City.bare { bodies.append(Body(thing: n, m: m, pose: pose, paint: V3(0.2 + 0.1 * Float(i % 4), 0.25, 0.3), lamps: 0, inner: n == "bus" ? 0.09 : 0.002, rain: 1)) }
+        }
+        for b in plan.beacons ?? [] {\n            let to = eye - b.at"""))
+ed("Harness/drive.swift", ("                if o[\"tally\"] != nil {", """                if let m = o["ride"].flatMap({ Int($0) }), t >= next, let j = city.jules {
+                    var ms: [[Double]] = [[], []], tr = [0, 0]
+                    for i in 0..<m * 2 { Jules.empty = i % 2 == 0; renderer.slots.wait(); let c = renderer.queue.makeCommandBuffer()!; renderer.draw(shot, effort: Effort(), to: target, commands: c); c.commit(); c.waitUntilCompleted(); if i > 9 { ms[i % 2].append((c.gpuEndTime - c.gpuStartTime) * 1000) }; tr[i % 2] = j.drawn }
+                    let s = ms.map { $0.sorted() }; Jules.empty = false; print("    empty cars, then with people, ms, fastest / tenth / middle: " + s.map { String(format: "%.2f / %.2f / %.2f", $0[0], $0[$0.count / 10], $0[$0.count / 2]) }.joined(separator: ", "), "| triangles of people", tr)
+                }
+                if o["tally"] != nil {"""))
+# bare=1: those people without their cars
+# with jam= and lookin=1 the picture is taken beside the first of those cars and goes along with it: round=, near=, high=, aim=, along=, wide= as for cars=1
+ed("Harness/drive.swift", ("                if o[\"folk\"] != nil {", "                if o[\"lookin\"] != nil { func v(_ k: String, _ d: Float) -> Float { o[k].flatMap { Float($0) } ?? d }; let m = City.first, f = -m.columns.1, q = m.columns.3; portrait(SIMD3(q.x + f.x * v(\"along\", 0), q.y + f.y * v(\"along\", 0), q.z), atan2(f.y, f.x) + v(\"round\", 0) * .pi / 180, v(\"near\", 4), v(\"high\", 1.3), v(\"aim\", 1.05)); shot.fov = v(\"wide\", 40); roam.city.inCar = false; roam.city.blind = true; front?.blind = true; roam.city.look(shot.eye, shot.eye) }\n                if o[\"folk\"] != nil {"))
+# who=NAME also takes the wheel of every car, with somebody beside them
+ed("Engine/Jules.swift", ("let first = Int(Self.chance(id * 13 + 1) * Float(riders.count))", "let first = riders.firstIndex { $0.one.file.name == Self.only } ?? Int(Self.chance(id * 13 + 1) * Float(riders.count))"), ("c.beside && Self.chance(id * 7 + 3) < 0.38", "c.beside && (Self.only != nil || Self.chance(id * 7 + 3) < 0.38)"))
