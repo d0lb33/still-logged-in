@@ -38,7 +38,7 @@ A first-person mystery for iPhone, set in one harbor city, at night, in the rain
 ## Work on it
 
 > [!IMPORTANT]
-> **This is a big download, about 5 GB.** The finished rooms, city blocks and people are in `game3d/packs`, so a fresh copy builds. For the code alone, clone with `--filter=blob:none --no-checkout`, run `git sparse-checkout set --no-cone '/*' '!/game3d/packs/' '!/game3d/art/'`, then `git checkout main`.
+> **This is big: about 4 GB to download with `git clone --depth 1`, 9 GB on disk.** The finished rooms, city blocks and people are in `game3d/packs`, so a fresh copy builds. For the code alone, clone with `--filter=blob:none --no-checkout`, run `git sparse-checkout set --no-cone '/*' '!/game3d/packs/' '!/game3d/art/'`, then `git checkout main`.
 
 Check the Swift code against the iPhone SDK. This works in a fresh copy:
 
