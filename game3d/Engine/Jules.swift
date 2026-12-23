@@ -8,17 +8,29 @@ import simd
 final class Jules {
     /// The number a Folk carries to be drawn here and not with the crowd.
     static let figure = 9000
+    /// The colour of one person's coat on another's: their coats may be of different cloth, painted in different colours.
+    private static func lend(_ a: File, to b: File) -> [Float]? {
+        guard let p = a.parts.first(where: { $0.name == "jacket" }), let q = b.parts.first(where: { $0.name == "jacket" }), let d = p.dye else { return nil }
+        guard let x = p.base, let y = q.base, x.count == 3, y.count == 3, d.count == 3 else { return p.material == q.material ? d : nil }
+        return (0..<3).map { d[$0] * x[$0] / y[$0] }
+    }
     /// Which of the strangers a walker of the street is, by their number: nobody walks past in the same coat twice in a row. Nil until they have been read.
     func stranger(_ id: Int) -> Int? { fetch?(); fetch = nil; let n = ones.count - 1; return n > 0 ? Self.figure + 1 + id % n + 100 * (id / n % 4) : nil }
+    /// The mouth of somebody in the street, for their breath: how high, how far before them, metres, and how fast they are going, m/s.
+    func mouth(_ w: Folk) -> (up: Float, ahead: Float, speed: Float)? {
+        let i = w.figure - Self.figure; guard i >= 0, i % 100 < ones.count else { return nil }
+        let f = ones[i % 100].file, k = f.size ?? 1, e = f.eyes ?? [0, -0.07, 1.64]
+        return (e[2] - 0.068 * k, 0.03 * k - e[1], w.still > 0 ? 0 : f.pace ?? 1.1)
+    }
     /// How fast that stranger walks when nothing hurries them, m/s: as they were recorded or up to a quarter more, for the steps go with it. Nil until they have been read.
     func pace(_ id: Int) -> Float? { stranger(id).flatMap { ones[($0 - Self.figure) % 100].file.pace }.map { $0 * (1.05 + Float(id * 37 % 21) * 0.01) } }
     struct File: Decodable {
-        struct Part: Decodable { let name: String, material: String, points: Int, look: Int, cloth: Int?, stiff: Int?, index: [[Int]], dye: [Float]? }
+        struct Part: Decodable { let name: String, material: String, points: Int, look: Int, cloth: Int?, stiff: Int?, index: [[Int]], dye: [Float]?, base: [Float]? }
         struct Hair: Decodable { let kind: String, first: Int, strands: Int, points: Int, r: [Float], colour: [Float]?, grey: Float?, even: Float? }
         let name: String, loop: Float, walk: Int, stand: Int, standSeconds: Float
         let parts: [Part], hair: [Hair], rest: [[Float]], skull: [Float], track: Int, strands: Int
         let eyes: [Float]?, floor: [Float]?, size: Float?, pace: Float?
-        let drips: [Int], figures: [String: [String]], pictures: [String: [String]], metres: [String: Float]
+        let drips: [Int], figures: [String: [String]], pictures: [String: [String]], metres: [String: Float], kinds: [String: Int]?
     }
     /// Mirrors JulesU.
     private struct Walker {
@@ -192,7 +204,7 @@ final class Jules {
             }
             plant(&g, file, w, k, dt, rows, &u); g.at = w.at; g.time = w.time; g.fresh = false; next.append(g)
             p.copyMemory(from: &u, byteCount: MemoryLayout<Walker>.stride)
-            now.append(Now(at: at, one: one_, star: who == 0, coat: change == 0 ? nil : ones[1 + (who - 1 + change * 3) % (ones.count - 1)].file.parts.first { $0.material == "parka" }?.dye, far: far, dark: Float4x4Box(u.dark, lit), a: one.0, b: two.0))
+            now.append(Now(at: at, one: one_, star: who == 0, coat: change == 0 ? nil : Self.lend(ones[1 + (who - 1 + change * 3) % (ones.count - 1)].file, to: file), far: far, dark: Float4x4Box(u.dark, lit), a: one.0, b: two.0))
             // the ground under them
             func over(_ b: Int, _ p: V3) -> V3 { let q = V4(p - V3(file.rest[b][0], file.rest[b][1], file.rest[b][2]) + V3(file.rest[b][0], file.rest[b][1], file.rest[b][2]), 1), h = V3(simd_dot(rows[b * 3], q), simd_dot(rows[b * 3 + 1], q), simd_dot(rows[b * 3 + 2], q)); let c = cos(w.yaw), s = sin(w.yaw); return V3(c * h.x - s * h.y, s * h.x + c * h.y, h.z) + w.at }
             func flat(_ m: V3, _ along: V3, _ wide: Float, _ long: Float, _ dark: Float) { let d = simd_normalize(V3(along.x, along.y, 0)), s = V3(-d.y, d.x, 0); marks.append(RoadMark(m: float4x4(V4(s * wide, 0), V4(d * long, 0), V4(0, 0, 1, 0), V4(m.x, m.y, w.at.z + 0.010, 1)), color: V4(dark, 0, 0, 0))) }
@@ -327,9 +339,9 @@ final class Jules {
         for p in file.parts where head || !["skin", "neck", "eye"].contains(p.material) {
             let i = p.index[min(level, p.index.count - 1)]; guard i[1] > 0, let from = p.cloth ?? p.stiff else { continue }
             let kind = p.cloth == nil ? "stiff" : "cloth"; if kind != last { e.setRenderPipelineState(states[kind + tag]!); last = kind }
-            var q = Piece(points: UInt32(p.points), material: UInt32(Self.kinds[p.material] ?? 3), mirror: mirror ? 1 : 0, first: 0); q.size.x = file.metres[p.material] ?? 1; q.size.y = p.material == "hand" ? 1 : 0; if let d = (p.material == "parka" ? w.coat : nil) ?? p.dye { q.dye = V4(d[0], d[1], d[2], 0) }
+            var q = Piece(points: UInt32(p.points), material: UInt32(file.kinds?[p.material] ?? Self.kinds[p.material] ?? 3), mirror: mirror ? 1 : 0, first: 0); q.size.x = file.metres[p.material] ?? 1; q.size.y = p.material == "hand" ? 1 : 0; if let d = (p.name == "jacket" ? w.coat : nil) ?? p.dye { q.dye = V4(d[0], d[1], d[2], 0) }
             e.setVertexBuffer(data, offset: from, index: 0); e.setVertexBuffer(data, offset: p.look, index: 3); e.setVertexBytes(&q, length: MemoryLayout<Piece>.stride, index: 5)
-            if tag != "-dark" { e.setFragmentBytes(&q, length: MemoryLayout<Piece>.stride, index: 5); let t = pictures[p.material] ?? pictures["parka"]!; e.setFragmentTexture(t[0], index: 0); e.setFragmentTexture(t[t.count > 1 ? 1 : 0], index: 1) }
+            if tag != "-dark" { e.setFragmentBytes(&q, length: MemoryLayout<Piece>.stride, index: 5); let t = pictures[p.material] ?? pictures.values.first!; e.setFragmentTexture(t[0], index: 0); e.setFragmentTexture(t[t.count > 1 ? 1 : 0], index: 1) }
             e.drawIndexedPrimitives(type: .triangle, indexCount: i[1], indexType: .uint32, indexBuffer: data, indexBufferOffset: i[0]); drawn += i[1] / 3
         }
     }

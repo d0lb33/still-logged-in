@@ -209,7 +209,7 @@ extension Tour {
                 await pass(1.4); await snap("wrong"); await until("ready", 20) { s.subtitle == nil && s.digits.isEmpty }
                 for d in ["1", "2", "2", "5"] { s.press(d); await pass(0.2) }
                 await pass(2); await snap("wrong again"); await until("ready", 20) { s.subtitle == nil && s.digits.isEmpty }; await pass(1); await snap("the plain hint"); print("still locked:", !s.s.unlocked)
-                s.screen = .none; await pass(1); await snap("phone put down"); _ = await walk(to: SIMD2(-7.3, 8.75), most: 12); g.touch(thing: "upstairs/jamb"); await pass(2.5); await snap("the door frame"); await until("said", 20) { s.quiet }
+                s.screen = .none; await pass(1.5); await snap("phone put down"); let up = g.pitch; g.pitch = -0.85; await pass(0.6); await snap("looking down after it"); print("hands left in the air:", g.renderer.hands?.count ?? 0); g.pitch = up; _ = await walk(to: SIMD2(-7.3, 8.75), most: 12); g.touch(thing: "upstairs/jamb"); await pass(2.5); await snap("the door frame"); await until("said", 20) { s.quiet }
                 g.touch(thing: "upstairs/booth.phone"); await pass(1.5)
             }
             for d in ["0", "9", "2", "8"] { s.press(d); await pass(0.2) }

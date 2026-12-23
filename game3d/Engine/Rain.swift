@@ -403,9 +403,18 @@ final class Rain {
                 a.append(Cloud(at: V4(at + way * (0.05 + out) + V3(wind.x * s * 0.22, wind.y * s * 0.22, 0.05 * s), k), go: V4(0, 0, 0, 0.16 * (1 - k) * simd_smoothstep(0, 0.12, s)), how: V4(0.035 + 0.17 * k, at.z - 9, hash(seed + j * 13), 3)))
             }
         }
-        for w in city.folk where simd_distance(w.at, eye) < 10 {
-            let every = 3.4 + 0.9 * hash(w.figure * 71), x = w.time / every
-            puffs(w.at + V3(sin(w.yaw) * 0.13, -cos(w.yaw) * 0.13, 1.50), V3(sin(w.yaw), -cos(w.yaw), -0.1), (x - x.rounded(.down)) * every, w.figure * 31 + Int(x))
+        for (n, w) in city.folk.enumerated() where simd_distance(w.at, eye) < 9 {
+            // one breath in two or three shows; each is as long and as strong as it likes. It is let go bit by bit, hangs where it was let go, and thins out unevenly
+            let who = w.figure * 71 + n * 13, every = 2.9 + 0.9 * hash(who), x = w.time / every + 0.18 * sin(w.time * 0.31 + Float(n)), k = Int(x.rounded(.down)), big = hash(who + k * 7)
+            guard big > 0.42 else { continue }
+            let m = city.jules?.mouth(w) ?? (1.50, 0.13, 1.1), way = V3(sin(w.yaw), -cos(w.yaw), 0), side = V3(way.y, -way.x, 0), t = (x - Float(k)) * every, long = 0.55 + 0.6 * hash(who + k * 11), life: Float = 0.75 + 0.35 * big
+            for j in 0..<6 {
+                let r = hash(who + k * 5 + j * 17), r2 = hash(who + k * 3 + j * 29), born = (Float(j) + 0.7 * r) / 6 * long, s = t - born
+                guard s > 0, s < life else { continue }
+                let q = s / life, out = (1 - exp(-3.4 * s)) * (0.13 + 0.11 * r), fall = 0.45 + 0.55 * sin(.pi * min(1, (born + 0.12) / long))
+                let p = w.at + V3(0, 0, m.up) + way * (m.ahead + 0.015 + out - m.speed * s) + side * ((r2 - 0.5) * 0.16 * q) + V3(wind.x * s * 0.16, wind.y * s * 0.16, (0.09 * r - 0.03) * s)
+                a.append(Cloud(at: V4(p, q), go: V4(0, 0, 0, 0.34 * big * fall * (0.55 + 0.45 * r2) * simd_smoothstep(0, 0.10, q) * pow(1 - q, 1.6)), how: V4(0.018 + (0.055 + 0.05 * r) * sqrt(q), p.z - 9, r + r2 * 3, 3)))
+            }
         }
         for (i, e) in pipes.enumerated() where simd_distance(e.at, eye) < 24 {
             for j in 0..<12 {                                            // cold, wet air: it shows for a second and a half, and lies low

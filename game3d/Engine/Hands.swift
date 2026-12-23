@@ -159,9 +159,11 @@ final class HandModel {
         run = Run(clip: c, time: simd_clamp(frame, 0, Float(c.count - 1)) / 60, speed: 0, next: nil); playing = name; done = false
     }
     /// Nothing in the picture any more.
-    func stop() { run = nil; playing = nil; poses = []; plain = []; held = nil; lever = nil; zoom = 1; near = 0; onRim = false; done = true; act = 0 }
+    func stop() { run = nil; playing = nil; poses = []; plain = []; held = nil; lever = nil; zoom = 1; near = 0; onRim = false; done = true; act = 0; ready = []; arms = []; tops = []; shown = nil }   // and none left hanging in the air where they were last
     /// Seconds a movement takes.
     func length(_ name: String) -> Float { file.clips.first { $0.name == name }.map { Float($0.count) / 60 } ?? 0 }
+    /// How many are drawn.
+    var count: Int { ready.count }
     var debug: String { "\(ready.count) hands, on \(poses.map(\.on)), at \(arms.map { $0.0.columns.3 }), origin \(origin), grips \(poses.map(\.grips))" }
     /// Straight to a moment of the current movement (for tests).
     func seek(_ t: Float) { run?.time = t; ease = 1; near = closer; jump = true }
