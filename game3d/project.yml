@@ -78,6 +78,7 @@ targets:
         type: folder
         buildPhase: resources
       - path: build/listen/audio
+        optional: true      # only on the Mac that recorded them
         type: folder
         buildPhase: resources
       - App/Media.xcassets
