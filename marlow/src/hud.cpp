@@ -41,6 +41,7 @@ constexpr float radius=56;               // MiniMap.side/2
 std::string message;
 float until=-1;
 bool small=false,nativeControls=false;
+unsigned fingers=0;                     // which of the round buttons have one on them, a bit for each action
 // Where the words beside the map must end: the pause button stands there.
 float wordsEnd(){return width-(small?std::max(glassPoints.edge.right,16.f)+62:24);}
 struct Hit {float x,y,r,half;MarlowAction action;};
@@ -290,10 +291,10 @@ void load(sg_pixel_format format,bool mobile,bool native){
         uint32_t header[3]{};
         if(bytes.size()<12)throw std::runtime_error("No city chart");
         std::memcpy(header,bytes.data(),12);
-        const bool small=pixels::squeezed(header[2]);
+        const auto form=pixels::squeezed(header[2]);
         if(header[0]>4096 || header[1]>4096 || header[2]!=4)throw std::runtime_error("Bad city chart");
         im.width=header[0];im.height=header[1];im.num_mipmaps=4;
-        im.pixel_format=pixels::format(small);
+        im.pixel_format=pixels::format(form);
         im.data={bytes.data()+12,bytes.size()-12};
         maps[i]=sg_make_image(im);
         v.texture.image=maps[i];charts[i]=sg_make_view(v);
@@ -349,10 +350,20 @@ static void glyph(float x,float y,MarlowAction action,Color color){
         }
     };
     switch(action){
-    case MarlowHorn:
-        stroke(-10,-3,-5,-3);stroke(-10,3,-5,3);stroke(-10,-3,-10,3);
-        stroke(-5,-3,2,-9);stroke(-5,3,2,9);stroke(2,-9,2,9);
-        arc(2,0,5,-.72f,.72f);arc(2,0,9,-.76f,.76f);break;
+    case MarlowHorn:{
+        // An old bugle on its side: mouthpiece, tube, flare and the valve under it.
+        std::vector<P> tube;
+        for(float side:{-1.f,1.f})for(int i=0;i<=10;i++){
+            const float t=(side<0?i:10-i)/10.f;
+            tube.push_back({x-1.4f+10.2f*t,y+side*(2.1f+5.6f*std::pow(t,1.8f))});
+        }
+        tube.insert(tube.begin(),{x-9.4f,y-2.1f});tube.push_back({x-9.4f,y+2.1f});
+        path(tube,1.7f,color);
+        path({{x+8.8f,y-7.7f},{x+9.8f,y-7.f},{x+9.8f,y+7.f},{x+8.8f,y+7.7f}},1.7f,color);
+        path({{x-10,y-3.3f},{x-10,y+3.3f}},1.7f,color);
+        path({{x-6.9f,y+2.6f},{x-7,y+4.6f},{x-5.7f,y+5.9f},{x+.5f,y+5.9f},{x+1.8f,y+4.6f},{x+1.7f,y+2.6f}},1.6f,color);
+        break;
+    }
     case MarlowHandbrake:
         arc(0,0,9,0,2*pi);arc(0,0,13,-.7f,.7f);arc(0,0,13,pi-.7f,pi+.7f);
         stroke(-2,5,-2,-5);stroke(-2,-5,1,-5);arc(1,-2,3,-pi/2,pi/2);stroke(1,1,-2,1);break;
@@ -363,6 +374,14 @@ static void glyph(float x,float y,MarlowAction action,Color color){
         disk(x,y,2.5f,color);
         for(float r:{6.f,10.f})for(float a:{0.f,pi})arc(0,0,r,a-.86f,a+.86f);
         break;
+    case MarlowEnterExit:
+        // Somebody walking off to the right.
+        disk(x,y-8.6f,2,color);
+        path({{x-1.2f,y-4.3f},{x-1.4f,y+.6f}},3.5f,color);
+        path({{x-2,y-4.7f},{x-4.7f,y-2},{x-5,y+1}},1.6f,color);
+        path({{x+.6f,y-3.7f},{x+2.3f,y-1.3f},{x+5.4f,y-1.3f}},1.6f,color);
+        path({{x-1.6f,y+1},{x-2.4f,y+4.6f},{x-5.4f,y+8.6f}},1.7f,color);
+        path({{x-1,y+.6f},{x+1.2f,y+3.8f},{x+3.4f,y+8.6f}},1.7f,color);break;
     default:{
         bool run=action==MarlowRun;
         disk(x+(run?5:2),y-9,2.8f,color,12);
@@ -427,18 +446,20 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
                 size_t start=mesh.size();
                 const float shown=!d.driving?1:a==MarlowEnterExit?std::min(1.f,d.pad.opacity[2]*2):d.pad.opacity[a==MarlowHandbrake?1:2];
                 if(shown<.02f)return;
-                disk(bx,by,p.round,0x64000000);
-                glyph(bx,by,a,rgba(MARLOW_TYPE));
+                const bool on=fingers&1u<<a;
+                disk(bx,by,p.round,on?faded(cream,.85f):ink(0,.38f));
+                glyph(bx,by,a,on?night:faded(cream,.92f));
                 fadeFrom(start,shown);
                 controls.push_back({bx,by,p.round+2,0,a});
             };
             ease(offered,state.canEnter?1.f:0.f,14,14);
-            if(offered>0){
+            if(float offer=offered;offer>0){
                 // CityHud's "Get in", above where the right thumb already is.
+                if(fingers&1u<<MarlowEnterExit)offer*=.75f;
                 const float w=147,x=p.right-w/2,y=p.bottom-90+(1-offered)*8;
-                capsule(x,y,w,26,ink(0,.55f*offered));
-                draw(saloon,x-44,y-1,40,faded(cream,offered));
-                words(x-12,y+6,"Get in",17,faded(cream,offered),strong);
+                capsule(x,y,w,26,ink(0,.55f*offer));
+                draw(saloon,x-44,y-1,40,faded(cream,offer));
+                words(x-12,y+6,"Get in",17,faded(cream,offer),strong);
                 if(state.canEnter)controls.push_back({x,y,28,w/2-26,MarlowEnterExit});
             }
             if(!d.driving && (!state.story || prefs::on(PrefSprint)))button(p.right-25,p.bottom-25,MarlowRun);
@@ -455,15 +476,25 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
                 if(prefs::on(PrefSteering)){
                     for(float side:{-1.f,1.f}){
                         float x=p.buttonX(side),y=p.buttonY();
-                        disk(x,y,33,pad.steering && side*pad.aim>0?0xaa3777ae:0x70000000);
-                        for(float dy:{-9.f,9.f})line({x-side*4,y+dy},{x+side*5,y},2.4f,cream);
+                        const bool on=pad.steering && side*pad.aim>0;
+                        disk(x,y,33,on?faded(cream,.85f):ink(0,.38f));
+                        for(float dy:{-9.f,9.f})line({x-side*4,y+dy},{x+side*5,y},2.4f,on?night:faded(cream,.92f));
                     }
                 }else{
-                capsule(cx,cy,192,22,0x62090706);
-                for(float side:{-1.f,1.f})for(float dy:{-5.f,5.f})
-                    line({cx+side*75,cy+dy},{cx+side*80,cy},1.5f,0x99e1ecfa);
-                line({cx,cy-9},{cx,cy+9},1.2f,0x99e1ecfa);
-                disk(cx+(pad.steering?pad.aim:pad.steer)*p.reach,cy,17,pad.steering?amber:0x99e1ecfa);
+                capsule(cx,cy,192,22,ink(0,.30f));
+                for(float side:{-1.f,1.f}){
+                    const Color edge=faded(cream,.42f),mark=faded(cream,.55f);
+                    line({cx-74,cy+side*22},{cx+74,cy+side*22},1,edge);
+                    P last{cx+side*74,cy-22};
+                    for(int i=1;i<=16;i++){
+                        const float a=pi*i/16;
+                        const P next{cx+side*(74+22*std::sin(a)),cy-22*std::cos(a)};
+                        line(last,next,1,edge);last=next;
+                    }
+                    for(float dy:{-5.f,5.f})line({cx+side*(p.reach+1),cy+dy},{cx+side*(p.reach+6),cy},1.6f,mark);
+                }
+                line({cx,cy-8},{cx,cy+8},1.6f,faded(cream,.55f));
+                disk(cx+(pad.steering?pad.aim:pad.steer)*p.reach,cy,17,faded(cream,.82f));
                 }
                 fadeFrom(start,pad.opacity[0]);
                 button(p.left+27,p.hornY(),MarlowHorn);
@@ -515,6 +546,7 @@ void tick(float real,float black,bool still){
     table.move(tickTime);
 }
 void resetMap(){table.contacts.clear();}
+void press(unsigned actions){fingers=actions;}
 void scroll(float delta,float nx,float ny){table.wheel(delta,{nx*width,ny*height});}
 void mapContact(uintptr_t id,int phase,float nx,float ny){table.contact(id,phase,{nx*width,ny*height});}
 void release(){

@@ -27,14 +27,15 @@ HAIR = {'hair':0,'brow':1,'lash':2,'beard':3}
 def bust(part): return part['material'] in BUST or part['name']=='hat'
 
 
-def native(source):
+def native(source,name=None):
     # The original blocks with a short header: width, height, mips, GL format.
-    # Cloth stays 6x6. Skin and eyes are 5x5, which sokol has no name for: 4x4.
+    # Cloth stays 6x6. Skin and eyes are 5x5, which sokol has no name for, and the folds
+    # of the seated clothes are written for light of any strength: 4x4.
     def fields(ktx): return struct.unpack_from('<13I',ktx,12)
     ktx=source.read_bytes()
-    dst=OUT/f'actor_wear_{source.stem}.astc'
+    dst=OUT/f'actor_wear_{name or source.stem}.astc'
     if dst.is_file() and dst.stat().st_mtime>source.stat().st_mtime: return
-    if fields(ktx)[4] in (0x93b2,0x93d2):
+    if fields(ktx)[4] in (0x93b2,0x93d2) or source.stem=='light':
         size,srgb=fields(ktx)[6],fields(ktx)[4]==0x93d2
         maps('wear',[source],size,single=True,srgb=srgb)
         plate=OUT/'actor_wear.bin'
@@ -61,13 +62,13 @@ def native(source):
     (CACHE/'wear.tmp').replace(dst)
 
 
-def plain(source):
+def plain(source,name=None):
     # The same picture for everybody else's devices. Heads are seen from behind or
     # some metres off like this: close by the finished one takes their place.
     size={'skin':512,'neck':512,'eye':256}.get(source.stem.split('_')[-1].split('-')[0],256 if source.stem.startswith('eye') else 1024)
-    dst=OUT/f'actor_worn_{source.stem}.bin'
+    dst=OUT/f'actor_worn_{name or source.stem}.bin'
     if dst.is_file() and dst.stat().st_mtime>source.with_suffix('.ktx').stat().st_mtime: return
-    maps(f'worn_{source.stem}',[source.with_suffix('.ktx')],size,single=True,srgb=source.stem.endswith('-c'))
+    maps(f'worn_{name or source.stem}',[source.with_suffix('.ktx')],size,single=True,srgb=source.stem.endswith('-c'))
 
 
 def planes(frames):
@@ -239,6 +240,10 @@ def friends(folder):
                 native(folder/picture);plain(folder/picture)
         dye=next(p for p in who['parts'] if p['name']=='jacket').get('dye') or [1]*3
         print(name,f"{person(folder,who,[],[dye]*4,True,True)/1e6:.1f} MB")
+    # What Sam wears in the car is another cut of it, with pictures of its own.
+    seat=folder.parents[1]/'city/things/sam_seat'
+    for stem in [f'{part}-{side}' for part in ('jacket','trousers','bits','hands') for side in 'cs']+['light']:
+        native(seat/f'{stem}.ktx',f'seat_{stem}');plain(seat/f'{stem}.ktx',f'seat_{stem}')
 
 
 def cook(folder):

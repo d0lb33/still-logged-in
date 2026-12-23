@@ -50,6 +50,15 @@ kernel void cook(texture2d<float, access::read> base [[texture(0)]],
         float lum = dot(c.rgb, float3(0.2126f, 0.7152f, 0.0722f));
         c.a = c.a / max(5.0f * lum, 1e-12f);
     }
+    if (mode == 1 || mode == 2) {
+        // Light stays light: three nine-bit numbers and their exponent.
+        float most = max3(c.r, c.g, c.b);
+        int e = most > 0 ? max(-15, ilogb(most) + 1) : -15;
+        if (round(ldexp(most, 9 - e)) > 511) e++;
+        uint3 m = uint3(clamp(round(ldexp(c.rgb, 9 - e)), 0.0f, 511.0f));
+        output[index] = as_type<uchar4>(m.r | m.g << 9 | m.b << 18 | uint(e + 15) << 27);
+        return;
+    }
     if (mode != 0) c.rgb = log2(1.0f + 256.0f * c.rgb) / 16.0f;
     output[index] = uchar4(round(saturate(c) * 255.0f));
 }
@@ -128,7 +137,7 @@ func run() throws {
         if let error = command.error { throw error }
 
         var data = Data(capacity: 12 + output.length)
-        for n in [sizes[0].width, sizes[0].height, sizes.count] {
+        for n in [sizes[0].width, sizes[0].height, sizes.count | (mode == .sky || mode == .lit ? 1 << 25 : 0)] {
             withUnsafeBytes(of: UInt32(n).littleEndian) { data.append(contentsOf: $0) }
         }
         data.append(output.contents().assumingMemoryBound(to: UInt8.self), count: output.length)

@@ -22,12 +22,13 @@ def trim_texture(path, output):
         w, h, n = struct.unpack('<III', stream.read(12))
         if path.name.startswith('c_') and w >= 2048:       # the leaves: tools/cook_city.py
             return
+        form, n = n & ~0xffff, n & 0xffff       # src/pixels.hpp: light in t_, four bytes a dot too
         while n > 1 and max(w, h) > limit:
             stream.seek(4 * w * h, os.SEEK_CUR)
             w, h, n = max(1, w // 2), max(1, h // 2), n - 1
         if stream.tell() > 12:
             with output.open('xb') as tmp:
-                tmp.write(struct.pack('<III', w, h, n))
+                tmp.write(struct.pack('<III', w, h, n | form))
                 shutil.copyfileobj(stream, tmp)
 
 

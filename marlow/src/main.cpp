@@ -197,6 +197,9 @@ void frame(){
     visit(dt);
     dark=dark>.004f?dark*std::exp(-dt*2.4f):0;
     hud::tick(dt,dark,prefs::calm());
+    unsigned down=0;
+    for(auto& b:buttons)down|=1u<<b.second;
+    hud::press(down);
 #if defined(__APPLE__) && TARGET_OS_IOS
     // Read again for every picture: the phone may have been turned or folded.
     float four[4];

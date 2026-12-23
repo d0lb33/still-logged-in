@@ -9,6 +9,8 @@ import sys
 
 import numpy as np
 
+import originals
+
 ROOT = Path(__file__).resolve().parents[1]
 CITY = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / 'build/input/game3d/packs/city').resolve()
 BUILD = ROOT / 'build'
@@ -58,6 +60,7 @@ def textures(city):
     for name in NAMES:
         folder = CITY/'things'/name
         job(folder/'light.ktx', TMP/f'{name}.tex', 1024 if name=='halden' else 512)
+        job(folder/'vary.ktx', TMP/f'{name}-worn.tex', 512)
         for data in json.loads((folder/'room.json').read_text())['mats'].values():
             if 'c' in data:
                 mats.add(Path(data['c']).stem[:-2])
@@ -65,10 +68,11 @@ def textures(city):
     scanfiles = [job(CITY/'materials'/f'{s}-c.ktx', TMP/f'{s}.tex', 256, 9) for s in scans]
     normals = [job(CITY/'materials'/f'{s}-s.ktx', TMP/f'{s}-normal.tex', 256, 9) for s in scans]
     # RGB transfers for the four windows, the courtesy lamp and instrument cluster.
-    # The third slice stores the wear mask shared by the cabin and exterior.
+    # The third slice stores the wear mask shared by the cabin and exterior, the
+    # fourth how much of the street each place outside sees.
     halden = CITY/'things'/'halden'
     interior = [job(halden/f'{s}.ktx', TMP/f'light-{s}.tex', 1024, 4)
-                for s in ('cabin-a', 'cabin-b', 'vary')]
+                for s in ('cabin-a', 'cabin-b', 'vary', 'light')]
     for i, name in enumerate(SHEETS):
         side = 2048 if i == 1 else 1024
         job(CITY/'materials'/f'{name}-c.ktx', OUT/f'v-{name}.tex', side, side.bit_length())
@@ -84,8 +88,13 @@ def textures(city):
         plan = TMP/'plates.tsv'
         plan.write_text(''.join(jobs))
         subprocess.run([binary, plan], check=True)
+    originals.keep({f'v-{name}.tex': CITY/'materials'/f'{name}-c.ktx' for name in SHEETS})
     make_array('v-trim.array', scanfiles)
     make_array('v-normal.array', normals)
+    shade = np.fromfile(interior[3], np.uint8)
+    shade[12::4] = shade[14::4] = shade[13::4]
+    interior[3] = TMP/'light-shade.tex'
+    shade.tofile(interior[3])
     make_array('v-cabin.array', interior)
     shutil.copyfile(CITY/'air.bin', TMP/'v-air.bin')
     (TMP/'v-air.bin').replace(OUT/'v-air.bin')
@@ -125,7 +134,20 @@ def covered(p, n, sheets):
     return out
 
 
-def shades(mesh, corners, light, w, h, sheets=None):
+def tagged(role, layer, tex, cabin, worn):
+    """Four bytes: shaders/bent_skin.glsl takes them apart. worn: how light and how rough wear leaves the point, 128 as new."""
+    assert role < 8 and layer < 32 and tex < 64 and cabin < 4
+    return role+8*layer, worn[0], tex*4+cabin, worn[1]
+
+
+def worn_at(mesh, corners, name):
+    vary = (TMP/f'{name}-worn.tex').read_bytes()
+    w,h,_ = struct.unpack_from('<3I', vary)
+    light, rough = (shades(mesh,corners,vary,w,h,None,c) for c in (0,1))
+    return {i: (light[i],rough[i]) for i in light}
+
+
+def shades(mesh, corners, light, w, h, sheets=None, channel=1):
     """The baked shade at each point of a part, looked up a little inside the
     faces round it: right at the corner of a large panel lies only the dark of its seam."""
     points = {i: RAW.unpack_from(mesh,8+RAW.size*i) for i in set(corners)}
@@ -146,7 +168,7 @@ def shades(mesh, corners, light, w, h, sheets=None):
         area = math.hypot(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])+1e-9
         for n,i in enumerate(face):
             u,v = [sum(p[m][c]*(.76 if m==n else .12) for m in range(3)) for c in (9,10)]
-            shine = light[12+4*(int((65535-v)*h)//65536*w + int(u*w)//65536)+1]
+            shine = light[12+4*(int((65535-v)*h)//65536*w + int(u*w)//65536)+channel]
             if hidden is not None and hidden[k+n] and shine < 128:
                 continue
             sums[i][0] += area*shine
@@ -216,18 +238,101 @@ def vertices_for(name, textures, vertices, indices):
             mapping = {}
             corners = [i for (i,) in INT.iter_unpack(mesh[first:first+4*part['count']])]
             shade = shades(mesh,corners,light,w,h,sheets if part['mat'] in PAINTED else None)
+            worn = worn_at(mesh,corners,name)
             for i in corners:
                 if i not in mapping:
                     x,y,z,nx,ny,nz,_,u,v,lx,ly = RAW.unpack_from(mesh,8+RAW.size*i)
                     occlusion = shade[i]
                     mapping[i] = len(vertices)//VERT.size
                     vertices.extend(VERT.pack(x,y,z,nx,ny,nz,bone,u,1-v,*color,emit,
-                                             r,m,c,occlusion,role,layer,tex,cabin,lx,65535-ly,
+                                             r,m,c,occlusion,*tagged(role,layer,tex,cabin,worn[i]),lx,65535-ly,
                                              round(255*lo),round(255*hi),round(127*grain),0))
                 indices.extend(INT.pack(mapping[i]))
     starts.append(len(indices)//4)
     print(f'{name}: {(starts[2]-starts[0])//3:,} triangles')
     return struct.pack('<16s3I',name.encode(),*starts)+record
+
+
+def looked_round(name='halden', seat=(-.36,.19,1.18), side=128, kept=32):
+    """The car as the passenger's head sees it, once: how much of each way is only
+    glass, and what colour the rest is. Face.swift's sit(): six pictures round him,
+    +x -x +y -y +z -z; across and down each are the two other axes in their order."""
+    folder = CITY/'things'/name
+    obj = json.loads((folder/'room.json').read_text())
+    mesh = (folder/'room.mesh').read_bytes()
+    count, items = struct.unpack_from('<2I', mesh)
+    raw = np.frombuffer(mesh, [('p','<f4',3),('n','i1',4),('uv','<f4',2),('light','<u2',2)], count, 8)
+    index = np.frombuffer(mesh, '<u4', items, 8+count*RAW.size)
+    def plate(path):
+        data = path.read_bytes()
+        w,h,_ = struct.unpack_from('<3I', data)
+        return np.frombuffer(data, 'u1', w*h*4, 12).reshape(h,w,4)
+    light = plate(TMP/f'{name}.tex')[:,:,1]/255.
+    near = .05
+    deep = np.zeros((6,side,side))
+    seen = np.zeros((6,side,side,4))
+    seen[...,3] = 1
+    dots = (np.arange(side)+.5)/side*2-1
+    for part in obj['parts']:
+        mat = obj['mats'][part['mat']]
+        if mat['kind'] not in ('solid','cut') or part['node']=='driver':
+            continue
+        sheet = None
+        if mat.get('c'):
+            cloth = Path(mat['c']).stem[:-2]
+            sheet = plate(OUT/f'v-{cloth}.tex' if cloth in SHEETS else TMP/f'{cloth}.tex')[:,:,:3]/255.
+        ids = index[part['first']:part['first']+part['count']].reshape(-1,3)
+        p = raw['p'][ids]-np.array(seat)
+        uv = raw['uv'][ids]*[1,-1]+[0,1]
+        lit = raw['light'][ids]/65535.*[1,-1]+[0,1]
+        for way in range(6):
+            axis, sign = way//2, 1-2*(way%2)
+            a,b = [k for k in range(3) if k!=axis]
+            w = p[:,:,axis]*sign
+            front = (w>near).any(1)
+            for t in np.flatnonzero(front):
+                # Cut off what lies behind him, then a fan of what is left.
+                corners = [np.array([p[t,k,a],p[t,k,b],w[t,k],*uv[t,k],*lit[t,k]]) for k in range(3)]
+                shape = []
+                for k in range(3):
+                    one, two = corners[k], corners[(k+1)%3]
+                    if one[2]>=near:
+                        shape.append(one)
+                    if (one[2]<near)!=(two[2]<near):
+                        shape.append(one+(two-one)*(near-one[2])/(two[2]-one[2]))
+                for k in range(1,len(shape)-1):
+                    three = np.array([shape[0],shape[k],shape[k+1]])
+                    xy = three[:,:2]/three[:,2:3]
+                    lo = np.clip(np.ceil((xy.min(0)+1)*side/2-.5),0,side).astype(int)
+                    hi = np.clip(np.floor((xy.max(0)+1)*side/2-.5)+1,0,side).astype(int)
+                    if (hi<=lo).any():
+                        continue
+                    x,y = dots[lo[0]:hi[0]][None,:], dots[lo[1]:hi[1]][:,None]
+                    e = xy[[1,2,0]]-xy
+                    area = e[0,0]*-e[2,1]+e[0,1]*e[2,0]
+                    if abs(area)<1e-12:
+                        continue
+                    share = [((xy[(j+2)%3,0]-xy[(j+1)%3,0])*(y-xy[(j+1)%3,1])-(xy[(j+2)%3,1]-xy[(j+1)%3,1])*(x-xy[(j+1)%3,0]))/area for j in range(3)]
+                    over = 1/three[:,2]
+                    z = sum(q*o for q,o in zip(share,over))
+                    field = deep[way,lo[1]:hi[1],lo[0]:hi[0]]
+                    hit = (np.minimum(np.minimum(share[0],share[1]),share[2])>=0)&(z>field)
+                    if not hit.any():
+                        continue
+                    field[hit] = z[hit]
+                    at = [sum(q*o*c for q,o,c in zip(share,over,three[:,n]))[hit]/z[hit] for n in range(3,7)]
+                    color = np.array(mat.get('color',[1,1,1]))
+                    if sheet is not None:
+                        h,l = sheet.shape[:2]
+                        color = color*sheet[(at[1]*h).astype(int)%h,(at[0]*l).astype(int)%l]
+                    h,l = light.shape
+                    shade = light[np.clip((at[3]*h).astype(int),0,h-1),np.clip((at[2]*l).astype(int),0,l-1)]
+                    seen[way,lo[1]:hi[1],lo[0]:hi[0]][hit] = np.concatenate([np.broadcast_to(color,(len(shade),3))*np.minimum(1,shade*1.5)[:,None],np.zeros((len(shade),1))],1)
+    step = side//kept
+    seen = seen.reshape(6,kept,step,kept,step,4).mean((2,4))
+    (TMP/'cabin-seen.bin').write_bytes(struct.pack('<4sI',b'SEE1',kept)+seen.astype('<f2').tobytes())
+    (TMP/'cabin-seen.bin').replace(OUT/'cabin-seen.bin')
+    print(f'cabin-seen.bin: {seen[...,3].mean()*100:.0f}% of what is round him is glass')
 
 
 def main():
@@ -244,7 +349,7 @@ def main():
     vertices,indices = bytearray(),bytearray()
     records = b''.join(vertices_for(n,names,vertices,indices) for n in NAMES)
     with (TMP/'vehicles.bin').open('wb') as stream:
-        stream.write(struct.pack('<4s5I',b'CAR3',len(NAMES),len(lamps),len(probes),
+        stream.write(struct.pack('<4s5I',b'CAR4',len(NAMES),len(lamps),len(probes),
                                  len(vertices)//VERT.size,len(indices)//4))
         stream.write(records)
         for vec in lamps+probes:
@@ -255,6 +360,7 @@ def main():
         stream.write(indices)
     (TMP/'vehicles.bin').replace(OUT/'vehicles.bin')
     print(f'{len(lamps)} streetlights, {len(probes)} reflection probes')
+    looked_round()
 
 
 if __name__=='__main__':

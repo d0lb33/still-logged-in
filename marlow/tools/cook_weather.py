@@ -8,6 +8,8 @@ import sys
 
 import numpy as np
 
+import originals
+
 root = Path(__file__).resolve().parents[1]
 out = root / "build/content"
 only = '--light' in sys.argv   # just airlight.bin and the w_ sheets
@@ -15,14 +17,18 @@ args = [a for a in sys.argv[1:] if a!='--light']
 city = Path(args[0]) if args else root / "build/input/game3d/packs/city"
 rng = np.random.default_rng(7321)
 
-# Quintic periodic value noise, five octaves like Rain.metal. The first two
-# channels carry derivatives so glassy water and steam share the same wind.
+# Quintic periodic value noise, five octaves by the same dice as Rain.metal, so
+# that it comes down hard in the same places. The first two channels carry
+# derivatives so glassy water and steam share the same wind.
 def clouds():
     n = 256
     y, x = np.indices((n,n))
     v = np.zeros((n,n))
     for layer, repeat in enumerate([5,10,20,40,80]):
-        grid = rng.random((repeat,repeat))
+        q = np.arange(repeat,dtype='f4')+np.float32(3.1)
+        q = np.stack(np.broadcast_arrays(q*np.float32(.1031),q[:,None]*np.float32(.1030),q*np.float32(.0973)))%1
+        q += (q*(q[[1,2,0]]+np.float32(33.33))).sum(axis=0)
+        grid = (q[0]+q[1])*q[2]%1
         a = (x+.5)*repeat/n
         b = (y+.5)*repeat/n
         i, j = a.astype(int), b.astype(int)
@@ -74,7 +80,7 @@ def sources():
     for name, rate in [('drains',-1),('covers',-2)]:
         coords = re.search(r'let '+name+r': \[Int16\] = \[([^\]]+)\]', swift)
         points = np.fromstring(coords[1],sep=',').reshape(-1,2)/50
-        rows.extend([x,y,0,rate] for x,y in points)
+        rows.extend([x,y,i+(500 if name=='drains' else 0),rate] for i,(x,y) in enumerate(points))
     rows.sort(key=lambda a:(int(a[0]//16),int(a[1]//16)))
     np.array(rows,dtype='<f4').tofile(out/'runoff.bin')
     print(f'Weather: {len(rows)} drip and steam sources')
@@ -114,22 +120,9 @@ def ways():
         subprocess.run(['swiftc','-module-cache-path',root/'build/swift-modules',source,'-o',tool],check=True)
     jobs = root/'build/ways.tsv'
     tiles = json.loads((city/'city.json').read_bytes())['tiles']
-    jobs.write_text(''.join(f"{city/'tiles'/t/'way.ktx'}\t{out/f'w_{t}.tex'}\t1024\tmaterial\n" for t in tiles))
+    jobs.write_text(''.join(f"{city/'tiles'/t/'way.ktx'}\t{out/f'w_{t}.tex'}\t1024\tway\n" for t in tiles))
     subprocess.run([tool,jobs],check=True)
-    # Alpha carries the age picture's shade. cook_city.py has it in the light of
-    # everything in the block, but only the walls want it: the road takes it out again.
-    age = root/'build/age.tex'
-    for t in tiles:
-        jobs.write_text(f"{city/'tiles'/t/'vary.ktx'}\t{age}\t1024\tmaterial\n")
-        subprocess.run([tool,jobs],check=True,stdout=subprocess.DEVNULL)
-        sheet = out/f'w_{t}.tex'
-        lean = np.frombuffer(sheet.read_bytes(),'u1').copy()
-        shade = np.frombuffer(age.read_bytes(),'u1')
-        if len(lean) != len(shade) or bytes(lean[:12]) != bytes(shade[:12]):
-            raise ValueError(f'{t}: way.ktx and vary.ktx differ in size')
-        lean[15::4] = shade[12::4]
-        sheet.write_bytes(lean.tobytes())
-    age.unlink()
+    originals.keep({f'w_{t}.tex': city/'tiles'/t/'way.ktx' for t in tiles}, 'w_')
 
 if not only:
     clouds()

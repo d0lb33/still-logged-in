@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "enlarge.hpp"
 #include "settings.hpp"
 #include "rooms.hpp"
 #include "characters.hpp"
@@ -10,6 +11,7 @@
 #include "dark.hpp"
 #include "felled.hpp"
 #include "governor.hpp"
+#include "means.hpp"
 #include "assets.hpp"
 #include "pixels.hpp"
 #include "street.glsl.h"
@@ -44,6 +46,7 @@ template<class T> T read(const Bytes& bytes, size_t offset) {
 struct Texture {
     sg_image image{};
     sg_view view{};
+    bool coded=false; // light, but as its logarithm in bytes: 16*log2(1+256*light) over the range of a byte
     void setup(const sg_image_desc& desc) {
         image = sg_make_image(desc);
         require(sg_query_image_state(image)==SG_RESOURCESTATE_VALID,"Texture creation failed");
@@ -51,25 +54,33 @@ struct Texture {
         v.texture.image = image;
         view = sg_make_view(v);
     }
-    void load(const char* name, unsigned maximum=4096) {
-        const auto data = readAsset(name);
+    void load(const char* name, unsigned maximum=4096) {take(readAsset(name),name,maximum);}
+    // Baked light. Squeezed, it comes as light in blocks for whatever chip reads that, and for the others coded.
+    void loadLight(const std::string& name, unsigned maximum=4096) {
+        std::vector<unsigned char> data;
+        if(sg_query_pixelformat(SG_PIXELFORMAT_ASTC_6x6_HDR).sample)data=readAsset(("h_"+name).c_str());
+        if(data.empty())data=readAsset(name.c_str());
+        take(data,name.c_str(),maximum);
+    }
+    void take(const std::vector<unsigned char>& data, const char* name, unsigned maximum) {
         auto w=read<uint32_t>(data,0), h=read<uint32_t>(data,4), mips=read<uint32_t>(data,8);
-        const bool small=pixels::squeezed(mips);
+        const auto form=pixels::squeezed(mips);
         require(w>0 && h>0 && w<=4096 && h<=4096 && mips>=1 && mips<=13,name);
         size_t expected=12;
-        for (unsigned i=0; i<mips; ++i) expected+=pixels::bytes(std::max(1u,w>>i),std::max(1u,h>>i),small);
+        for (unsigned i=0; i<mips; ++i) expected+=pixels::bytes(std::max(1u,w>>i),std::max(1u,h>>i),form);
         require(expected==data.size(),name);
         size_t offset=12;
-        while((w>maximum || h>maximum) && mips>1){
-            offset+=pixels::bytes(w,h,small);
+        while((w>maximum || h>maximum) && mips>1 && !form.original){
+            offset+=pixels::bytes(w,h,form);
             w=std::max(1u,w/2); h=std::max(1u,h/2); --mips;
         }
         sg_image_desc desc{};
         desc.width=int(w); desc.height=int(h); desc.num_mipmaps=int(mips);
-        desc.pixel_format=pixels::format(small);
+        desc.pixel_format=pixels::format(form);
         desc.data={data.data()+offset,expected-offset};
         desc.label=name;
         setup(desc);
+        coded=!form.light && !form.bright;
     }
     void loadFilm() {
         // Keep the full native film LUT. GLES without norm16 uses a half-float
@@ -215,7 +226,7 @@ struct Mesh {
 };
 
 using ShaderFn = const sg_shader_desc* (*)(sg_backend);
-enum class Geometry { screen, mesh, particles, spray, flare, block, pavement, bare, hull }; // bare, hull: only the places, of a block and of the mesh
+enum class Geometry { screen, mesh, particles, spray, flare, block, pavement, bare, hull, hits }; // bare, hull: only the places, of a block and of the mesh
 enum class Depth { none, read, write };
 // Where one of the car's mirrors looks from.
 struct Behind {
@@ -228,7 +239,7 @@ struct State {
     std::vector<Texture> plates; // parallel to mesh.parts, one per baked surface
     Texture sky, film, ground[6], weather, wind;
     Atmosphere air;
-    sg_buffer instances{},flares{};
+    sg_buffer instances{},flares{},hits{};
     Texture airLight,airLeft; // airLeft: without the lamps that are out
     int airVersion=0;
     float airGrid[4]={},airSpan[4]={};
@@ -256,9 +267,20 @@ struct State {
     struct Shade {
         sg_image image{};
         sg_view view{},target{};
-        sg_pipeline tiles{},hero{},things{};
+        sg_pipeline tiles{},hero{},things{},lid{}; // lid: tiles for the rain, cover()
         int idle=0;
     } shade;
+    // What the rain meets first round the player, seen from straight above: what stands
+    // still, drawn again when they have gone a little way, and what does not.
+    struct Cover {
+        static constexpr float width=38,deep=24;
+        sg_image image[2]{};
+        sg_view view[2]{},target[2]{};
+        sg_sampler exact{};
+        float x=1e6f,y=0,z=0,since=0;
+        std::vector<int> tiles;
+        bool clear=false; // nothing is in the second one
+    } cover;
     // What lies in the street. Made with the first crash.
     struct Lying {sg_pipeline solid{},glass{},spill{},cloud{};sg_buffer marks{},clouds{};} lying;
     vehicles::Car driver{};
@@ -267,10 +289,11 @@ struct State {
     bool ultra=true;
     sg_sampler clamp{}, tiled{}, smooth{};
     sg_pipeline city{}, cityCut{}, glass{}, paving{}, pavingCut{}, // Cut: may leave holes
-                 solids{}, panes{}, skyPass{}, sea{}, rain{}, spray{}, flare{}, ripple{}, blur{}, reconstruct{}, grade{};
+                 solids{}, panes{}, skyPass{}, sea{}, rain{}, splash{}, spray{}, flare{}, ripple{}, blur{}, reconstruct{}, grade{};
     sg_pixel_format hdr{};
     int samples=1;
     bool mobile=false;
+    float grass=1;     // of the distance to which it is drawn, by the governor
     float orientation=1;
     // The rain lights its drops from the last frame's blurred mirror. Its vertices
     // would otherwise wait until this frame's is drawn, and the GPU with them.
@@ -292,7 +315,7 @@ struct State {
     std::vector<sg_shader> shaders;
     std::vector<sg_pipeline> pipelines;
     sg_pipeline pipeline(ShaderFn fn, Geometry geometry, Depth depth, sg_pixel_format format,
-                         bool additive=false, int n=1) {
+                         bool additive=false, int n=1,bool exact=false) {
         sg_pipeline_desc p{};
         p.shader=sg_make_shader(fn(sg_query_backend()));
         require(sg_query_shader_state(p.shader)==SG_RESOURCESTATE_VALID,"Shader compile failed");
@@ -307,12 +330,12 @@ struct State {
             p.depth.pixel_format=format;
             if(fn==look_clear_shader_desc)p.depth.compare=SG_COMPAREFUNC_ALWAYS;
         }
-        if(fn==beam_shader_desc || fn==beam_thing_shader_desc)rays::caster(p);
+        if(fn==beam_shader_desc || fn==beam_thing_shader_desc)rays::caster(p,exact);
         if(additive){
             auto& b=p.colors[0].blend;
             b.enabled=true; b.src_factor_rgb=SG_BLENDFACTOR_ONE; b.dst_factor_rgb=fn==restore_bloom_shader_desc?SG_BLENDFACTOR_SRC_ALPHA:
                 // Panes and beads hide some of what is behind them. Light in the air has no cover.
-                fn==city_shader_desc || fn==rain_shader_desc || fn==spray_shader_desc || fn==flare_shader_desc ||
+                fn==city_shader_desc || fn==rain_shader_desc || fn==splash_shader_desc || fn==spray_shader_desc || fn==flare_shader_desc ||
                 fn==shard_shader_desc || fn==spill_shader_desc?SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA:SG_BLENDFACTOR_ONE;
         }
         if(geometry==Geometry::mesh){
@@ -348,12 +371,22 @@ struct State {
                 p.layout.attrs[i].format=SG_VERTEXFORMAT_FLOAT4;
                 p.layout.attrs[i].offset=i*16;
             }
+        } else if(geometry==Geometry::hits){
+            static_assert(sizeof(Atmosphere::Hit)==16);
+            p.primitive_type=SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+            p.layout.buffers[0].stride=16;
+            p.layout.buffers[0].step_func=SG_VERTEXSTEP_PER_INSTANCE;
+            p.layout.attrs[0].format=SG_VERTEXFORMAT_FLOAT4;
         } else if(geometry==Geometry::particles) p.primitive_type=SG_PRIMITIVETYPE_TRIANGLE_STRIP;
         auto result=sg_make_pipeline(p);
         require(sg_query_pipeline_state(result)==SG_RESOURCESTATE_VALID,"Pipeline creation failed");
         pipelines.push_back(result);
         return result;
     }
+    // The finished picture when it is smaller than the screen, and as large as it (enlarge.hpp).
+    sg_pixel_format output{};
+    sg_pipeline put{};
+    struct { Target graded; Texture color; int wide=0,high=0; void clear(){graded.clear();color.clear();wide=high=0;} } large;
     void resize(int width, int height){
         // Bound both edges and pixel count on tablets and large Retina displays.
         float limit=mobile ? (ultra?2880.f:1560.f):(ultra?3840.f:2440.f);
@@ -363,13 +396,22 @@ struct State {
         // Only the iPhone and the browser set a mode. At its fullest on a computer nothing is held back.
         bool managed=governor.mode>=0 && (mobile || governor.tier>0);
         if(managed)ratio=std::min(ratio,governor.effort().scale);
-        int w=std::max(64,int(width*ratio)), h=std::max(64,int(height*ratio));
+        int w=std::max(64,int(width*ratio)&~1), h=std::max(64,int(height*ratio)&~1);
         int rw=w*(ultra?2:1)/(ultra?3:2),rh=h*(ultra?2:1)/(ultra?3:2);
         if(managed){
             rw=int(w*governor.effort().mirror);
             rh=int(h*governor.effort().mirror);
         }
-        if(scene.w==w && scene.h==h && reflection.w==rw && reflection.h==rh) return;
+        if(scene.w==w && scene.h==h && reflection.w==rw && reflection.h==rh && large.wide==width && large.high==height) return;
+        large.clear();large.wide=width;large.high=height;
+        if(w<width*.99f){
+            large.color.image=enlarge::make(w,h,width,height,output);
+            if(large.color.image.id){
+                sg_view_desc v{};v.texture.image=large.color.image;
+                large.color.view=sg_make_view(v);
+                large.graded.create(w,h,output,false);
+            }
+        }
         scene.clear(); reflection.clear(); smaller.clear(); softReflection.clear(); pastReflection.clear();
         for(auto& t:glow)t.clear();
         scene.create(w,h,hdr,true,samples);
@@ -391,7 +433,7 @@ sg_sampler makeSampler(bool wrap, bool mips) {
     sg_sampler_desc d{};
     d.min_filter=d.mag_filter=SG_FILTER_LINEAR;
     d.mipmap_filter=mips ? SG_FILTER_LINEAR:SG_FILTER_NEAREST;
-    d.max_anisotropy=mips ? 4:1;
+    d.max_anisotropy=!mips ? 1:wrap ? 8:4; // as in Common.h: materials, then baked light
     d.wrap_u=d.wrap_v=d.wrap_w=wrap ? SG_WRAP_REPEAT:SG_WRAP_CLAMP_TO_EDGE;
     return sg_make_sampler(d);
 }
@@ -451,16 +493,11 @@ void setup(sg_pixel_format output,bool mobile){
     };
     if(!good(s.hdr)) s.hdr=SG_PIXELFORMAT_RGBA16F;
     require(good(s.hdr),"Need filterable floating point color targets");
-    // 4x is widely supported on Apple tile GPUs. Keep the same sample count
-    // for both world passes so they share compiled pipelines.
-    s.samples=sg_query_pixelformat(s.hdr).msaa && sg_query_pixelformat(SG_PIXELFORMAT_DEPTH).msaa
-               ? (mobile ? 2:4):1;
-#if defined(__APPLE__) && TARGET_OS_SIMULATOR
-    if(s.samples==2)s.samples=4; // the simulator has no two-sample targets
-#endif
-#if defined(__EMSCRIPTEN__)
-    if(s.samples==2)s.samples=4; // WebGL promises four, not two
-#elif defined(SOKOL_GLES3)
+    // Four, as in the Swift game: hair needs them. On Apple's chips they never leave
+    // the tile memory and take none of the phone's (sokol_gfx.h, "memoryless"). Keep
+    // the same count for both world passes so they share compiled pipelines.
+    s.samples=sg_query_pixelformat(s.hdr).msaa && sg_query_pixelformat(SG_PIXELFORMAT_DEPTH).msaa ? 4:1;
+#if defined(SOKOL_GLES3) && !defined(__EMSCRIPTEN__)
     s.samples=1;
 #endif
     std::printf("Marlow: backend %d, HDR %d, samples %d\n",int(sg_query_backend()),int(s.hdr),s.samples);
@@ -476,8 +513,10 @@ void setup(sg_pixel_format output,bool mobile){
     s.sea=s.pipeline(sea_shader_desc,Geometry::mesh,Depth::write,s.hdr,false,s.samples);
     s.flare=s.pipeline(flare_shader_desc,Geometry::flare,Depth::read,s.hdr,true,s.samples);
     s.rain=s.pipeline(rain_shader_desc,Geometry::particles,Depth::read,s.hdr,true,s.samples);
+    s.splash=s.pipeline(splash_shader_desc,Geometry::hits,Depth::read,s.hdr,true,s.samples);
     s.spray=s.pipeline(spray_shader_desc,Geometry::spray,Depth::read,s.hdr,true,s.samples);
     s.shade.tiles=s.pipeline(beam_shader_desc,Geometry::bare,Depth::write,SG_PIXELFORMAT_NONE);
+    s.shade.lid=s.pipeline(beam_shader_desc,Geometry::bare,Depth::write,SG_PIXELFORMAT_NONE,false,1,true);
     s.shade.hero=s.pipeline(beam_shader_desc,Geometry::hull,Depth::write,SG_PIXELFORMAT_NONE);
     s.shade.things=s.pipeline(beam_thing_shader_desc,Geometry::bare,Depth::write,SG_PIXELFORMAT_NONE);
     sg_buffer_desc buffer{};
@@ -486,10 +525,30 @@ void setup(sg_pixel_format output,bool mobile){
     s.instances=sg_make_buffer(buffer);
     buffer.size=sizeof(State::Flare)*State::flareLimit;
     s.flares=sg_make_buffer(buffer);
-    s.ripple=s.pipeline(rings_shader_desc,Geometry::particles,Depth::none,SG_PIXELFORMAT_RGBA16F,true);
+    buffer.size=sizeof(Atmosphere::Hit)*Atmosphere::hitLimit;
+    s.hits=sg_make_buffer(buffer);
+    for(int i=0;i<2;i++){
+        auto& k=s.cover;
+        sg_image_desc img{};
+        img.width=img.height=i && mobile?512:1024;
+        img.pixel_format=SG_PIXELFORMAT_DEPTH;
+        img.usage.depth_stencil_attachment=true;
+        img.label=i?"what moves in the rain":"what stands in the rain";
+        k.image[i]=sg_make_image(img);
+        sg_view_desc v{};v.texture.image=k.image[i];k.view[i]=sg_make_view(v);
+        v={};v.depth_stencil_attachment.image=k.image[i];k.target[i]=sg_make_view(v);
+        require(sg_query_view_state(k.view[i])==SG_RESOURCESTATE_VALID && sg_query_view_state(k.target[i])==SG_RESOURCESTATE_VALID,"No room for the rain");
+    }
+    sg_sampler_desc exact{};
+    exact.min_filter=exact.mag_filter=exact.mipmap_filter=SG_FILTER_NEAREST;
+    exact.wrap_u=exact.wrap_v=SG_WRAP_CLAMP_TO_EDGE;
+    s.cover.exact=sg_make_sampler(exact);
+    s.ripple=s.pipeline(rings_shader_desc,Geometry::hits,Depth::none,SG_PIXELFORMAT_RGBA16F,true);
     s.blur=s.pipeline(down_shader_desc,Geometry::screen,Depth::none,s.hdr);
     s.reconstruct=s.pipeline(restore_bloom_shader_desc,Geometry::screen,Depth::none,s.hdr,true);
     s.grade=s.pipeline(film_shader_desc,Geometry::screen,Depth::none,output);
+    s.put=s.pipeline(enlarged_shader_desc,Geometry::screen,Depth::none,output);
+    s.output=output;
     int ringSize=mobile?768:1024;
     s.waves.create(ringSize,ringSize,SG_PIXELFORMAT_RGBA16F,false);
     loadMirrors();
@@ -499,10 +558,14 @@ void setup(sg_pixel_format output,bool mobile){
         const std::string name(part.name);
         if(name=="name" || name=="trim" || name=="bulb" || name=="pane" || name=="ground") continue;
         require(name.find_first_not_of("abcdefghijklmnopqrstuvwxyz_")==std::string::npos,"Invalid plate name");
-        s.plates.back().load((name+".tex").c_str(),mobile?2048:4096);
+        s.plates.back().loadLight(name+".tex",mobile?2048:4096);
     }
     const char* files[]={"ground.tex","water.tex","tar-color.tex","tar-shape.tex","slab-color.tex","slab-shape.tex"};
-    for(int i=0;i<6;i++) s.ground[i].load(files[i],mobile?1024:2048);
+    for(int i=0;i<6;i++){
+        const auto bytes=readAsset(files[i]);
+        if(i==1)s.air.puddles(bytes);
+        s.ground[i].take(bytes,files[i],mobile?1024:2048);
+    }
     auto map=readAsset("weather.bin");
     auto w=read<uint32_t>(map,0),h=read<uint32_t>(map,4);
     require(w==1408 && h==1040 && map.size()==8+8*w*h,"Invalid rain field");
@@ -517,7 +580,7 @@ void setup(sg_pixel_format output,bool mobile){
     pond::load(mobile);
     glass::load(mobile);
     vehicles::load(s.hdr,s.samples);
-    s.sky.load("sky.tex"); s.film.loadFilm();
+    s.sky.loadLight("sky.tex"); s.film.loadFilm();
 }
 
 vertex_frame_t camera(const Walk& p,float time,const Target& target,bool mirrored) {
@@ -541,8 +604,9 @@ bool inView(const vertex_frame_t& cam,const blocks::Surface& part){
         float delta=x-std::clamp(x,part.lo[i],part.hi[i]);
         dist2+=delta*delta;
     }
-    if(part.info[3]>0){
-        float reach=part.info[3]*(mirrored?.43f:(s.mobile?.85f:1.f));
+    if(part.info[3]!=0){
+        // Grass ends where it ends in the native game. The rest is joined in wider bands.
+        const float reach=part.reach()*(part.thins()?(mirrored?.4f:1.f)*s.grass:mirrored?.43f:s.mobile?.85f:1.f);
         if(dist2>reach*reach)return false;
     }
     for(auto axis:{cam.camRight,cam.camUp})for(float dir:{-1.f,1.f}){
@@ -719,7 +783,7 @@ void dim(const Drive& d,float pavement){
                         far+=off*off;
                     }
                     if((sign>0?part.hi[axis]-(&l.at.x)[axis]:(&l.at.x)[axis]-part.lo[axis])<.07f)continue;
-                    const float reach=part.info[3]>0?std::min(45.f,part.info[3]*.8f):45.f;
+                    const float reach=part.reach()>0?std::min(45.f,part.reach()*.8f):45.f;
                     if(far>reach*reach)continue;
                     felled::spans(own,tile->index,i,part.first,part.count,[](uint32_t first,uint32_t count){sg_draw(int(first),int(count),1);});
                     // The thin bars round the flame throw no shadow anybody could see.
@@ -799,7 +863,7 @@ void cast(const Drive& d,const Roads& roads){
         for(size_t i=0;i<tile->parts.size();++i){
             const auto& part=tile->parts[i];
             if(part.kind()!=0 || !tile->inSight(i))continue; // grass, twigs and wire are cards with holes in them: they would throw the shadow of the whole card
-            if(!lit(part.lo,part.hi,part.info[3]>0?std::min(90.f,part.info[3]*.7f):90.f))continue;
+            if(!lit(part.lo,part.hi,part.reach()>0?std::min(90.f,part.reach()*.7f):90.f))continue;
             if(!bound){
                 bound=true;
                 sg_bindings bind{};
@@ -834,6 +898,73 @@ void cast(const Drive& d,const Roads& roads){
     sg_end_pass();
 }
 
+// What the rain meets first: Rain.swift, look(). ahead: the way the lens looks, level.
+void cover(const Roads& roads,const Walk& p,float time){
+    auto& k=s.cover;
+    const float x=p.x+std::sin(p.yaw)*9,y=p.y+std::cos(p.yaw)*9,half=k.width/2;
+    std::vector<int> tiles;
+    for(const auto* t:blocks::close())tiles.push_back(t->index);
+    const bool renew=std::hypot(x-k.x,y-k.y)>4 || std::abs(p.z-k.z)>1.5f || tiles!=k.tiles || time-k.since>6 || time<k.since;
+    if(renew){
+        // Whole cells of the picture, or edges would crawl.
+        constexpr float cell=k.width/1024;
+        k.x=std::round(x/cell)*cell;k.y=std::round(y/cell)*cell;k.z=p.z;k.since=time;k.tiles=std::move(tiles);
+    }
+    const vehicles::Lamplight above{{k.x,k.y,k.z+k.deep/2,s.orientation},{0,0,k.deep,half}};
+    headlamp_view_t view{};
+    std::copy_n(above.at,4,view.lampAt);std::copy_n(above.way,4,view.lampWay);
+    sg_pass pass{};
+    pass.action.depth={SG_LOADACTION_CLEAR,SG_STOREACTION_STORE,1};
+    if(renew){
+        pass.attachments.depth_stencil=k.target[0];
+        pass.label="what stands in the rain";
+        sg_begin_pass(pass);
+        sg_apply_pipeline(s.shade.lid);
+        uniforms(UB_headlamp_view,view);
+        for(const auto* tile:blocks::close()){
+            const auto b=blocks::box(tile->index);
+            if(std::max({b.x0-k.x,k.x-b.x1,b.y0-k.y,k.y-b.y1})>half+20)continue; // eaves and trees hang over
+            bool bound=false;
+            for(size_t i=0;i<tile->parts.size();++i){
+                const auto& part=tile->parts[i];
+                if(part.kind()==3 || part.kind()==4)continue; // light, and rooms behind the panes
+                float far=0;
+                const float eye[3]={p.x,p.y,p.z};
+                for(int a=0;a<3;a++){const float off=eye[a]-std::clamp(eye[a],part.lo[a],part.hi[a]);far+=off*off;}
+                const float reach=part.reach()*.8f*(part.thins()?s.grass:1.f);
+                if((reach>0 && far>reach*reach) || part.lo[0]>k.x+half || part.hi[0]<k.x-half || part.lo[1]>k.y+half || part.hi[1]<k.y-half)continue;
+                if(!bound){
+                    bound=true;
+                    sg_bindings bind{};
+                    bind.vertex_buffers[0]=tile->verts;bind.index_buffer=tile->indices;
+                    sg_apply_bindings(bind);
+                }
+                felled::spans(felled::gone,tile->index,i,part.first,part.count,[](uint32_t first,uint32_t count){sg_draw(int(first),int(count),1);});
+            }
+        }
+        sg_end_pass();
+    }
+    static std::vector<vehicles::Car> own(1);
+    own[0]=s.driver;
+    const bool any=vehicles::inLamplight(above,s.driver.x,s.driver.y,s.driver.z,3,0) || !roads.people.empty() ||
+        std::any_of(roads.visible.begin(),roads.visible.end(),[&](const auto& c){return vehicles::inLamplight(above,c.x,c.y,c.z,6,0);});
+    if(any || !k.clear){
+        k.clear=!any;
+        pass.attachments.depth_stencil=k.target[1];
+        pass.label="what moves in the rain";
+        sg_begin_pass(pass);
+        if(any){
+            vehicles::cast(above,roads.visible);
+            vehicles::cast(above,own);
+            characters::cast(above);
+        }
+        sg_end_pass();
+    }
+    auto& u=s.storm;
+    u.lid[0]=k.x-half;u.lid[1]=k.y-half;u.lid[2]=1/k.width;u.lid[3]=above.at[2];
+    u.lidDeep[0]=k.deep;u.lidDeep[1]=s.level;
+}
+
 // Posts out of their blocks, their stumps, bits of cars.
 void drawThings(const vertex_frame_t& cam,bool glass){
     if(felled::things().empty())return;
@@ -848,7 +979,6 @@ void drawThings(const vertex_frame_t& cam,bool glass){
         if(!inView(cam,box))continue;
         thing_material_t u{};
         std::copy_n(cam.eyeTime,4,u.thingEye);
-        if(sign<0)u.thingEye[2]=2*s.mirrorZ-u.thingEye[2];
         u.flags[2]=sign;u.flags[3]=s.mirrorZ;
         float near[3];
         rays::nearest(t.home.x,t.home.y,t.home.z,near);
@@ -984,16 +1114,16 @@ void drawTiles(const vertex_frame_t& cam,bool glass){
             bind.views[VIEW_albedo]=part.color ? blocks::material(part.color):tile->light;
             bind.views[VIEW_normals]=part.shape ? blocks::material(part.shape):tile->light;
             bind.views[VIEW_way]=tile->way;
+            bind.views[VIEW_age]=tile->age;
             sg_apply_bindings(bind);
             block_material_t u{};
             std::copy_n(cam.eyeTime,4,u.blockEye);
-            if(sign<0)u.blockEye[2]=2*s.mirrorZ-u.blockEye[2];
             std::copy_n(part.tint,4,u.tint);
             std::copy_n(part.rough,4,u.roughness);
             std::copy_n(part.info,4,u.info);
             u.flags[0]=float(part.color);u.flags[1]=float(part.shape);
             u.flags[2]=sign;u.flags[3]=s.mirrorZ;
-            u.capture[0]=rays::first(tile->index);
+            u.capture[0]=rays::first(tile->index);u.capture[1]=s.sky.coded?1.f:0.f;
             uniforms(UB_block_material,u);
             felled::spans(felled::gone,tile->detailed?tile->index:-1,i,part.first,part.count,[](uint32_t first,uint32_t count){sg_draw(int(first),int(count),1);});
         }
@@ -1060,6 +1190,8 @@ void kindle(const Drive& d,const Roads& roads,float time){
         add(&l.x,.05f,tall?1.3f:1.f,tall?.65f:.36f,tall?.221f:.085f,tall?1.7f:1.15f);
     }
     for(const auto& k:crash::scene.sparks)add(&k.at.x,k.size,k.color.x,k.color.y,k.color.z,.35f);
+    vehicles::burning.clear();
+    for(const auto& l:list)if(l.length==0)vehicles::burning.push_back({{l.x,l.y,l.z},l.hot,{l.r,l.g,l.b},l.halo});
     if(list.empty())return;
     sg_write_buffer_desc write{};
     write.src.data={list.data(),list.size()*sizeof(State::Flare)};
@@ -1067,6 +1199,10 @@ void kindle(const Drive& d,const Roads& roads,float time){
     sg_write_buffer_transient(write);
 }
 // What one mirror of the car sees.
+// Of the rain in the air, and of the drops that land near you. Engine/Renderer.swift, Effort.
+static int dropsWanted(){
+    return performance::governor.mode>=0?performance::governor.effort().drops:s.mobile?11000:14000;
+}
 void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target,bool mirrored,const Behind* rear=nullptr) {
     const auto& p=rear?rear->eye:(rooms::active()?d.camera:d.lens());
     target.begin();
@@ -1097,7 +1233,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         bind.samplers[SMP_linearSampler]=s.clamp;
         if(dimmed)darkness(bind);
         sg_apply_bindings(bind);
-        uniforms(UB_material,material_t{{p.x,p.y,(p.z-s.mirrorZ)*sign+s.mirrorZ,time},{type,power,sign,s.mirrorZ}});
+        uniforms(UB_material,material_t{{p.x,p.y,p.z,time},{type,power,sign,s.mirrorZ}});
         sg_draw(int(part.start),int(part.count),1);
     };
     if(theatre){
@@ -1108,7 +1244,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     if(dimmed)uniforms(UB_dark_lamps,s.dark.light);
     for(size_t i=0;i<s.mesh.parts.size();++i){
         const auto& part=s.mesh.parts[i];
-        if(s.plates[i].view.id) drawPart(part,s.plates[i].view,0,0);
+        if(s.plates[i].view.id) drawPart(part,s.plates[i].view,s.plates[i].coded?-1:0,0);
         if(!std::strcmp(part.name,"trim")) drawPart(part,s.sky.view,1,6);
         if(!std::strcmp(part.name,"name")) drawPart(part,s.sky.view,1,9);
         if(!std::strcmp(part.name,"bulb")) drawPart(part,s.sky.view,2,0);
@@ -1130,7 +1266,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         road_frame_t frame{{p.x,p.y,p.z,time},
             {cam.camRight[0],cam.camRight[1],0,cam.camRight[3]},
             {-cam.camRight[1],cam.camRight[0],0,cam.camFront[3]},
-            {cam.extent[2],cam.extent[3],s.orientation,1-s.level},{rear?1.f:0.f,0,0,0},
+            {cam.extent[2],cam.extent[3],s.orientation,1-s.level},{rear?1.f:0.f,0,s.sky.coded?1.f:0.f,0},
             {},{0,s.mirrorZ,s.ultra&&!rear?1.f:0.f,rear?0.f:s.storm.impacts[1]},{},{}};
         std::memcpy(frame.roadLamps,s.storm.passing,sizeof frame.roadLamps);
         std::memcpy(frame.roadAxes,s.storm.axes,sizeof frame.roadAxes);
@@ -1184,6 +1320,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     std::copy_n(cam.camFront,4,c.skyFront);
     std::copy_n(cam.camUp,4,c.skyUp);
     if(rear)c=rear->sky;
+    c.skyEye[3]=s.sky.coded?1.f:0.f;
     uniforms(UB_sky_camera,c);
     sg_draw(0,3,1);
     if(!mirrored) {
@@ -1193,18 +1330,18 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         sg_apply_pipeline(s.panes);
         uniforms(UB_headlights,s.beams);
         uniforms(UB_vertex_frame,cam);
-        if(theatre)for(const auto& part:s.mesh.parts) if(!std::strcmp(part.name,"pane"))drawPart(part,s.sky.view,3,0);
+        if(theatre)for(const auto& part:s.mesh.parts) if(!std::strcmp(part.name,"pane"))drawPart(part,s.sky.view,s.sky.coded?4:3,0);
     }
     if((!rear && rooms::active()) || (theatre && seesDoors(cam))){
         float aspect=float(target.w)/target.h;
         if(mirrored)rooms::mirror(p,time,aspect,s.mirrorZ);
         else{
             const rooms::Sight other{cam.eyeTime,cam.camRight,cam.camFront,cam.camUp};
-            rooms::draw(p,time,aspect,!rear && s.mirrorZ==.16f?s.reflection.color.view:sg_view{},rear?&other:nullptr);
+            rooms::draw(p,time,aspect,!rear && s.mirrorZ==.16f?s.reflection.color.view:sg_view{},rear?&other:nullptr,rear?0:target.h);
         }
     }
     characters::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.mirrorZ,rear!=nullptr);
-    vehicles::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.driver,roads.visible,s.mirrorZ,mirrored||rear ? sg_view{}:s.glow[0].color.view,rear!=nullptr,s.ultra);
+    vehicles::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.driver,roads.visible,s.mirrorZ,mirrored||rear ? sg_view{}:s.glow[0].color.view,rear!=nullptr,s.ultra,s.glow[5].color.view);
     if(!s.burning.empty()){
         sg_apply_pipeline(s.flare);
         sg_bindings lamps{};
@@ -1219,18 +1356,29 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         rain.views[VIEW_rainMap]=s.weather.view;
         rain.views[VIEW_steamNoise]=s.wind.view;
         rain.views[VIEW_sheets]=s.wind.view;
-        rain.views[VIEW_reflectedLight]=s.pastReflection.color.view;
         rain.views[VIEW_airSheet]=airView();
-        rain.views[VIEW_impactWater]=s.ground[1].view;
+        rain.views[VIEW_lidStill]=s.cover.view[0];
+        rain.views[VIEW_lidMoving]=s.cover.view[1];
+        rain.samplers[SMP_lidExact]=s.cover.exact;
         rain.samplers[SMP_rainSample]=s.smooth;
         rain.samplers[SMP_airRepeat]=s.tiled;
         rain.samplers[SMP_cloudRepeat]=s.tiled;
         sg_apply_bindings(rain);
         uniforms(UB_storm,s.storm);
         uniforms(UB_vertex_frame,cam);
-        int drops=s.mobile?11000:s.ultra?16000:12000;
-        if(performance::governor.mode>=0 && (s.mobile || performance::governor.tier>0))drops=performance::governor.effort().drops;
-        sg_draw(0,4,225+int(s.storm.impacts[0])+drops);
+        sg_draw(0,4,225+dropsWanted());
+        if(const int flying=int(s.air.hits.size())-s.air.rings;flying>0){
+            sg_apply_pipeline(s.splash);
+            rain.views[VIEW_sheets]={};
+            rain.views[VIEW_reflectedLight]=s.pastReflection.color.view;
+            rain.vertex_buffers[0]=s.hits;
+            rain.vertex_buffer_offsets[0]=s.air.rings*int(sizeof(Atmosphere::Hit));
+            sg_apply_bindings(rain);
+            uniforms(UB_storm,s.storm);
+            uniforms(UB_vertex_frame,cam);
+            sg_draw(0,4,flying);
+            rain.vertex_buffer_offsets[0]=0;
+        }
         if(!s.air.instances.empty()){
             sg_apply_pipeline(s.spray);
             rain.views[VIEW_sheets]={};rain.views[VIEW_reflectedLight]={};
@@ -1363,9 +1511,9 @@ void load(sg_pixel_format outputFormat, bool mobile, int part) {
 static int wrecksHeld(){
 #if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
     const auto left=os_proc_available_memory();
-    static const auto first=left;
     if(left<350000000u+12000000u)return 0;
-    return first>4200000000u?4:first>2500000000u?2:1;
+    const auto size=means::size(true);
+    return size==means::large?4:size==means::middle?2:1;
 #else
     return s.mobile?2:4;
 #endif
@@ -1379,6 +1527,7 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     bool faces=performance::governor.mode>=0 ? !performance::governor.lighter:s.ultra;
     characters::quality(faces,s.scene.h);
     crash::wrecks=std::min(performance::governor.mode>=0?performance::governor.effort().wrecks:4,wrecksHeld());
+    s.grass=performance::governor.mode>=0?performance::governor.effort().grass:1.f;
     float pavement=d.ground.rise(p.x,p.y);
     float approach=std::clamp((p.y+4.f)/2.5f,0.f,1.f)*std::clamp((7.f-std::abs(p.x))/3.f,0.f,1.f);
     if(rooms::active())approach=1;
@@ -1401,7 +1550,7 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     if(rooms::active())rooms::prepare(p,time,aspect);
     // Keep nearby blocks resident and complete pending uploads even when
     // the player starts from a checkpoint facing away from the street.
-    blocks::stream(d,wait);
+    blocks::stream(d,wait,rooms::inside() && p.z>=4.f);
     if(rooms::inside() && (p.z>=4.f ||
           (!seesDoors(mainView) && !seesDoors(camera(p,time,s.reflection,true))))){
         // Reuse the street mirror only when neither view can see outside.
@@ -1414,7 +1563,7 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
         }
         s.scene.begin();
         auto cam=camera(p,time,s.scene,false);
-        rooms::draw(p,time,aspect,floor);
+        rooms::draw(p,time,aspect,floor,nullptr,s.scene.h);
         characters::draw(cam.eyeTime,cam.camRight,cam.camFront,cam.camUp);
         sg_end_pass();
     }else{
@@ -1425,10 +1574,7 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     auto& u=s.storm;
     u={};
     u.car[0]=car.x; u.car[1]=car.y; u.car[2]=car.z; u.car[3]=std::abs(car.speed);
-    // Keep the same landing grid and puddle ripples. Secondary splash
-    // particles cost another two full grids, even on dry ground.
-    bool secondary=s.ultra && (performance::governor.mode<0 || performance::governor.tier==0);
-    u.impacts[0]=float(9216*(secondary?11:5));
+    u.impacts[0]=prefs::on(PrefSteady);
     u.impacts[2]=pavement;
     std::copy_n(s.airGrid,4,u.airGrid);
     std::copy_n(s.airSpan,4,u.airSpan);
@@ -1474,7 +1620,8 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     }else if(step>(p.fast?.93f:.68f)){
         s.lastX=p.x;s.lastY=p.y;s.lastStep=time;
     }
-    s.air.update(d,roads,time,s.lastX,s.lastY,s.lastStep,s.ultra);
+    const auto lens=camera(p,time,s.scene,false);
+    s.air.update(d,roads,time,s.lastX,s.lastY,s.lastStep,s.ultra,{lens.eyeTime,lens.camRight,lens.camFront,lens.camUp},dropsWanted());
     std::copy_n(s.air.gust,4,u.gust);
     if(!s.air.instances.empty()){
         sg_write_buffer_desc write{};
@@ -1482,18 +1629,30 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
         write.dst.buffer=s.instances;
         sg_write_buffer_transient(write);
     }
+    if(!s.air.hits.empty()){
+        sg_write_buffer_desc write{};
+        write.src.data={s.air.hits.data(),s.air.hits.size()*sizeof(Atmosphere::Hit)};
+        write.dst.buffer=s.hits;
+        sg_write_buffer_transient(write);
+    }
     gather(d);
     float rain=s.air.rainAt(car.x+sx*.85f,car.y+sy*.85f);
     glass::update(d,s.driver,time,rain,s.air.gust[2],s.air.gust[3]);
     vehicles::fold();
     cast(d,roads);
+    cover(roads,p,time);
     pond::update(d,roads,time,s.ground[1].view,s.weather.view,s.lastX,s.lastY,s.lastStep);
     s.waves.begin();
-    sg_apply_pipeline(s.ripple);
-    auto waveCamera=camera(p,time,s.scene,false);
-    waveCamera.motion[3]=s.orientation;
-    uniforms(UB_vertex_frame,waveCamera);
-    sg_draw(0,4,9216);
+    if(s.air.rings>0){
+        sg_apply_pipeline(s.ripple);
+        sg_bindings hits{};
+        hits.vertex_buffers[0]=s.hits;
+        sg_apply_bindings(hits);
+        auto waveCamera=lens;
+        waveCamera.motion[3]=s.orientation;
+        uniforms(UB_vertex_frame,waveCamera);
+        sg_draw(0,4,s.air.rings);
+    }
     sg_end_pass();
     if(s.level>0){
     drawWorld(d,roads,time,s.reflection,true);
@@ -1562,7 +1721,9 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
     }
     const auto& p=rooms::active()?d.camera:d.lens();
     output.action.colors[0].load_action=SG_LOADACTION_DONTCARE;
-    sg_begin_pass(output);
+    const bool larger=s.large.color.view.id;
+    if(larger)s.large.graded.begin();
+    else sg_begin_pass(output);
     sg_apply_pipeline(s.grade);
     sg_bindings b{};
     b.views[VIEW_sheet]=s.scene.color.view;
@@ -1572,24 +1733,40 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
     sg_apply_bindings(b);
     auto phone=characters::glass(float(width)/height);
     lens_frame_t lens{{time,-s.orientation,float(width),float(height)},
-             {p.stickActive ? p.stickX:-1.f,p.stickY,p.knobX,p.knobY},{phone.x,phone.y,phone.w,phone.h},{prefs::get(PrefBrightness),paused?1.f:0.f,s.mobile?1.f:0.f,0},{}};
+             {p.stickActive && !larger ? p.stickX:-1.f,p.stickY,p.knobX,p.knobY},{phone.x,phone.y,phone.w,phone.h},{prefs::get(PrefBrightness),paused?1.f:0.f,s.mobile?1.f:0.f,0},{}};
     for(int i=0;i<9;i++)lens.stock[i/3][i%3]=rooms::response()[i];
     uniforms(UB_lens_frame,lens);
     sg_draw(0,3,1);
+    if(larger){ // the thumb's ring and the overlay stay as fine as the screen
+        sg_end_pass();
+        enlarge::draw(s.large.graded.color.image,s.large.color.image);
+        sg_begin_pass(output);
+        sg_apply_pipeline(s.put);
+        b={};
+        b.views[VIEW_sheet]=s.large.color.view;
+        b.samplers[SMP_linearSampler]=s.smooth;
+        sg_apply_bindings(b);
+        enlarged_frame_t put{{-s.orientation,float(width),float(height),0},{p.stickActive ? p.stickX:-1.f,p.stickY,p.knobX,p.knobY}};
+        uniforms(UB_enlarged_frame,put);
+        sg_draw(0,3,1);
+    }
     if(overlay)overlay();
     sg_end_pass();
+    if(!larger)enlarge::draw({},{});
 }
 int renderWidth() { return s.scene.w; }
 void release() {
     vehicles::rearView({});
-    s.scene.clear(); s.reflection.clear(); s.waves.clear();
+    s.scene.clear(); s.reflection.clear(); s.waves.clear(); s.large.clear();
     if(s.glasses.sheet.id){
         s.glasses.rear.clear();sg_destroy_view(s.glasses.view);
         for(auto v:s.glasses.slices)sg_destroy_view(v);
         sg_destroy_image(s.glasses.sheet);
     }
     s.smaller.clear();s.softReflection.clear();s.pastReflection.clear();s.wind.clear();s.airLight.clear();
-    sg_destroy_buffer(s.instances);sg_destroy_buffer(s.flares);
+    sg_destroy_buffer(s.instances);sg_destroy_buffer(s.flares);sg_destroy_buffer(s.hits);
+    for(int i=0;i<2;i++){sg_destroy_view(s.cover.view[i]);sg_destroy_view(s.cover.target[i]);sg_destroy_image(s.cover.image[i]);}
+    sg_destroy_sampler(s.cover.exact);
     s.airLeft.clear();
     if(s.lying.solid.id){sg_destroy_buffer(s.lying.marks);sg_destroy_buffer(s.lying.clouds);}
     if(s.dark.image.id){

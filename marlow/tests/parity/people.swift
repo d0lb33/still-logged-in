@@ -28,13 +28,18 @@ import simd
         city.jules!.call(); _ = city.jules!.stranger(0)
         for _ in 0..<6000 where !city.ready || !city.jules!.friendly || city.beside == nil || city.jules!.face == nil || city.jules!.stranger(0) == nil { roam.update(0.0001); usleep(4000); RunLoop.main.run(until: Date()) }
         let sam = city.beside!
+        // The hands and the phone, with the same page on it as in tests/bodies.mm.
+        let hands = try HandModel(folder: folder.appendingPathComponent("things/hands_jules"), device: device, queue: renderer.queue, library: renderer.library)
+        hands.goods = false; hands.wet = 0.4; hands.shadeOf = renderer
+        let phones = try HeldScreen(file: URL(fileURLWithPath: a[1]).appendingPathComponent("phone/held.bin"), device: device, library: renderer.library, color: renderer.hdr, samples: renderer.samples)
+        let chart = Self.chart(device, renderer.queue)
         // He listens, and looks at whoever looks at him, as in the game.
         let lips = try Lips(contentsOf: folder.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Slice/lips.json"))
         var acted: Float = -10
         guard city.jules!.friendly else { fatalError("Sam's body") }
         for _ in 0..<150 { roam.update(0.0001); usleep(4000); RunLoop.main.run(until: Date()) }          // the strangers, whole
         var name = "", frame = 0, numbers = "", times = [Double]()
-        struct Frame { var n = [Float](), folk = [Folk](), poses = [Int: Jules.Pose]() }
+        struct Frame { var n = [Float](), h = [Float](), folk = [Folk](), poses = [Int: Jules.Pose]() }
         var now: Frame?, started = false
         func draw(_ q: Frame) -> Double {
             let n = q.n, matrix = Self.car(V3(n[1], n[2], n[3]), n[4], n[5], n[6]), rides = n[10] > 0.5, wheel = n[11] > 0.5, driving = rides || wheel
@@ -45,10 +50,25 @@ import simd
             roam.door = n[8]; roam.farDoor = n[9]; roam.clock = n[0]; roam.dress(0)
             var shot = roam.shot(); shot.black = 0; shot.time = n[0]
             shot.eye = V3(n[12], n[13], n[14]); shot.yaw = n[15]; shot.pitch = n[16]; shot.roll = 0; shot.fov = n[17]
-            let glow: Float = max(n[8], n[9]) > 0.05 ? 0.05 * max(n[8], n[9]) : driving && rides ? 0.13 : 0.004
+            let inside = driving && simd_distance((matrix.inverse * V4(shot.eye, 1)).xyz, V3(0, 0, 0.9)) < 0.9     // the eye is in the car: Roam.glowing
+            let glow: Float = inside ? 0.022 : max(n[8], n[9]) > 0.05 ? 0.05 * max(n[8], n[9]) : driving && rides ? 0.13 : 0.004
             for i in city.bodies.indices where city.bodies[i].thing == Roam.me || city.bodies[i].thing == Roam.seat { city.bodies[i].m = matrix; city.bodies[i].inner = glow }
             if wheel { city.jules!.drive(at: matrix, steering: 0, clock: n[0], inner: glow) }
-            city.folk = q.folk; city.jules!.poses = q.poses; city.jules!.headless = false; city.inCar = false
+            renderer.hands = nil; renderer.phones = nil; renderer.soft.much = V4(); let within = inside && !q.h.isEmpty
+            if !q.h.isEmpty {
+                let g = q.h, holds = g[0] > 0.5; var near = shot; near.yaw += g[1]; near.pitch += g[2]
+                func eye(_ s: Shot) -> float4x4 { var m = float4x4(simd_quatf(angle: -s.yaw, axis: V3(0, 0, 1)) * simd_quatf(angle: s.pitch, axis: V3(1, 0, 0))); m.columns.3 = V4(s.eye, 1); return m }
+                near.eye += eye(near).columns.1.xyz * g[4]
+                if holds, hands.playing != "phone_hold" { hands.play("phone_hold", then: "phone_hold", ease: 0.001) } else if !holds, hands.playing == "phone_hold" { hands.stop() }
+                hands.closer = g[5]; hands.fore = holds && within; hands.shaded = g[12]; hands.touch = holds ? HandTouch(at: SIMD2(1.12, 0.62), down: 0) : nil
+                hands.tick(near, 1 / 30, car: within ? matrix : nil, steering: n[7])
+                func seenBy(_ m: float4x4) -> float4x4 { let l = hands.lens, k = float3x3(l.columns.0.xyz, l.columns.1.xyz, l.columns.2.xyz); var o = float4x4(V4(k * m.columns.0.xyz, 0), V4(k * m.columns.1.xyz, 0), V4(k * m.columns.2.xyz, 0), V4()); o.columns.3 = V4(near.eye + k * (m.columns.3.xyz - near.eye), 1); return o }
+                phones.items = holds ? hands.held.map { [.init(kind: .jules, m: seenBy($0), close: true, screen: chart, bright: g[6], wet: g[7])] } ?? [] : []
+                phones.cradle = nil; hands.glow = holds ? V3(g[8], g[9], g[10]) * 2 * g[6] * 0.7 : V3()
+                if holds { renderer.soft.a = V4(g[13], g[14], g[15], g[16]); renderer.soft.b = V4(g[17], g[18], g[19], g[20]) }; renderer.soft.much = V4(g[11], roam.aspect, 0, 0)
+                renderer.hands = hands; renderer.phones = phones
+            }
+            city.folk = q.folk; city.jules!.poses = q.poses; city.jules!.headless = false; city.inCar = within
             sam.take(lips.face(nil, now: Double(n[0])), channels: lips.channels, toward: shot.eye, dt: min(max(n[0] - acted, 0), 0.1)); acted = n[0]
             city.ground = roam.ground.height(SIMD2<Float>(n[12], n[13])); city.wind = SIMD4(0, 0, 0, 1)
             renderer.slots.wait()
@@ -61,7 +81,7 @@ import simd
             guard let q = now, only.isEmpty || only.contains(name) else { return }
             times.append(draw(q))
             if name.hasPrefix("coats") { if frame == 0 { for _ in 0..<60 { _ = draw(q); usleep(30000); RunLoop.main.run(until: Date()) } }; usleep(20000); RunLoop.main.run(until: Date()) }          // strangers near by are read whole
-            if frame % 15 == 14 || last { numbers += "frame \(frame)\n" + city.jules!.told() + sam.told() }
+            if frame % 15 == 14 || last { numbers += "frame \(frame)\n" + city.jules!.told() + sam.told() + (renderer.hands.map { h in "hand even \(h.even) air \(h.airMap?.power ?? 0)\n" + h.lamps.map { "hand lamp \($0.at.x) \($0.at.y) \($0.at.z) \($0.size)  \($0.color.x) \($0.color.y) \($0.color.z)\n" }.joined() } ?? "") }
             frame += 1
         }
         for line in try String(contentsOfFile: a[4], encoding: .utf8).split(separator: "\n") {
@@ -88,6 +108,7 @@ import simd
                     p.rooted = num() > 0
                     now!.poses[who] = p
                 }
+            case "H": now!.h = f.dropFirst().map { Float($0)! }
             case "P": now!.folk.append(Folk(figure: city.jules!.stranger(Int(f[1])!)!, at: v(2), yaw: Float(f[5])!, walked: Float(f[6])!, still: Float(f[7])!, time: Float(f[8])!))
             case "E":
                 finish(true)
@@ -104,6 +125,13 @@ import simd
     static func car(_ at: V3, _ yaw: Float, _ pitch: Float, _ roll: Float) -> float4x4 {
         func t(_ a: Float, _ x: V3) -> float4x4 { float4x4(simd_quatf(angle: a, axis: x)) }
         var m = t(.pi - yaw, V3(0, 0, 1)) * t(-pitch, V3(1, 0, 0)) * t(-roll, V3(0, 1, 0)); m.columns.3 = V4(at, 1); return m
+    }
+    static func chart(_ device: MTLDevice, _ queue: MTLCommandQueue) -> MTLTexture {
+        let w = 768, h = 1664, d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: w, height: h, mipmapped: true); d.usage = [.shaderRead, .renderTarget]; d.mipmapLevelCount = 4
+        func dot(_ x: Int, _ y: Int, _ k: Int) -> Int { y > 1100 ? ((x / 4 + y / 4) % 2 != 0 ? 230 : 30) : y > 700 ? (k == x / 256 ? 200 : 40) : (x / 96 + y / 100 * 8) * 255 / 63 }
+        var px = [UInt8](repeating: 255, count: w * h * 4); for y in 0..<h { for x in 0..<w { for k in 0..<3 { px[(y * w + x) * 4 + 2 - k] = UInt8(dot(x, y, k)) } } }
+        let t = device.makeTexture(descriptor: d)!; t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: px, bytesPerRow: w * 4)
+        let c = queue.makeCommandBuffer()!, b = c.makeBlitCommandEncoder()!; b.generateMipmaps(for: t); b.endEncoding(); c.commit(); c.waitUntilCompleted(); return t
     }
     static func save(_ t: MTLTexture, _ w: Int, _ h: Int, _ path: String) {
         var px = [UInt8](repeating: 0, count: w * h * 4)

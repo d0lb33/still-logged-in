@@ -1,3 +1,11 @@
+// tools/cook_cars.py, tagged(): what a face is, which lamp it is, its picture and
+// what of the cabin it is. How worn a point is lies between them.
+@block car_tags
+vec4 tagsOf(vec4 tags){
+    vec2 t=round(tags.xz*255.);
+    return vec4(mod(t.x,8.),floor(t.x/8.),floor(t.y/4.),mod(t.y,4.));
+}
+@end
 @include bent_noise.glsl
 // What every pixel of a car that has been in a crash asks for: bent.glsl
 // writes the sheets, vehicles.glsl uses this. Bent.h and City.metal.
@@ -157,6 +165,7 @@ vec3 roomy(vec3 at,vec3 gone,vec3 e){
 // remembers where it was when the car was new: its lamps, its rain and its
 // scratches are kept there.
 @vs car_bent_vs
+@include_block car_tags
 @include_block bent_place
 layout(location=0) in vec3 position;
 layout(location=1) in vec4 axisJoint;
@@ -176,6 +185,7 @@ out vec2 uv;
 out vec4 paint;
 out vec4 surface;
 flat out vec4 material;
+out vec2 wear;
 out vec3 made;
 void main(){
     int i=int(127.0*axisJoint.w+0.5)*3,soft=int(grain.w*255.+.5);
@@ -184,7 +194,7 @@ void main(){
     vec4 p=vec4(position+roomy(position,goneTo(soft),e),1);
     // From the seat a folded bonnet may be seen, but never hides the road: what
     // stands up higher than that is pressed down, for this eye only. Not the cabin.
-    if(tags.w==0. && p.y<-.62 && abs(e.x)<.7 && e.y>-.80 && e.y<1.2 && e.z>.95 && e.z<1.36){
+    if(tagsOf(tags).w==0. && p.y<-.62 && abs(e.x)<.7 && e.y>-.80 && e.y<1.2 && e.z>.95 && e.z<1.36){
         float most=e.z-.045-.135*(e.y-p.y)-.035*smoothstep(0.,.5,e.y-p.y);
         if(p.z>most)p.z=most+(p.z-most)*.10;
     }
@@ -197,7 +207,8 @@ void main(){
     fiber=grain.xyz;
     paint=tint;
     surface=finish;
-    material=round(tags*255.0);
+    material=tagsOf(tags);
+    wear=tags.yw;
     vec3 rel=world-bentEye.xyz;
     rel.z=(world.z-bentPlane.x)*bentUp.w+bentPlane.x-bentEye.z;
     float z=dot(rel,bentFront.xyz);

@@ -38,17 +38,22 @@ static_assert(sizeof(Point)==28 && sizeof(Paint)==56 && sizeof(Piece)==12);
 
 // ---- where each post is in its block
 struct Place {uint32_t tile,run,runs,count;};
-struct Stretch {uint32_t part,first,count;};
+struct Stretch {uint32_t part,first,count,worn;}; // worn: where its corners begin in `years`
 std::vector<Place> places;
 std::vector<Stretch> stretches;
+std::vector<uint8_t> years; // how light each corner has stayed
 void loadPlaces(){
     if(!places.empty())return;
     const auto b=readAsset("posts.bin");
-    check(b.size()>16 && !std::memcmp(b.data(),"PST1",4),"No posts.bin. Run tools/cook_felled.py");
+    check(b.size()>16 && !std::memcmp(b.data(),"PST2",4),"No posts.bin. Run tools/cook_felled.py");
     Reader f{b,4};
-    const auto n=f.number(),r=f.number();f.number();
+    const auto n=f.number(),r=f.number(),lamps=f.number();
     f.read(places,n);f.read(stretches,r);
     for(const auto& p:places)check(p.run+p.runs<=r,"Damaged posts.bin");
+    const size_t from=16+n*sizeof(Place)+r*sizeof(Stretch)+lamps*32u;
+    check(from<=b.size(),"Damaged posts.bin");
+    years.assign(b.begin()+from,b.end());
+    for(const auto& s:stretches)check(size_t(s.worn)+s.count<=years.size(),"Damaged posts.bin");
 }
 
 // ---- lifting and cutting, on the side
@@ -137,15 +142,11 @@ void cut(Made& m,const Break& how){
 Made lift(std::string name,std::vector<Stretch> runs,V3 foot){
     Made m;
     try{
-        const auto geo=readAsset(("t_"+name+".bin").c_str()),way=readAsset(("w_"+name+".tex").c_str());
-        uint32_t h[3];
+        const auto geo=readAsset(("t_"+name+".bin").c_str());
         check(geo.size()>12,"The block of a post is gone");
-        std::memcpy(h,geo.data(),12);
-        const size_t base=12+h[2]*sizeof(blocks::Surface),list=base+h[0]*28u;
-        check(geo.size()==list+h[1]*4u,"The block of a post is damaged");
-        uint32_t w=0,l=0;
-        if(way.size()>12){std::memcpy(&w,way.data(),4);std::memcpy(&l,way.data()+4,4);}
-        if(way.size()<12+size_t(w)*l*4)w=0;
+        const auto all=blocks::extent(geo,false);
+        const uint32_t h[3]={all.vertices,all.indices,all.parts};
+        const size_t base=all.points,list=all.list;
         std::map<uint32_t,uint32_t> worn; // part of the block, paint of ours
         for(const auto& r:runs){
             check(r.part<h[2] && r.first+r.count<=h[1],"posts.bin belongs to another city");
@@ -164,12 +165,7 @@ Made lift(std::string name,std::vector<Stretch> runs,V3 foot){
                 check(i<h[0],"The block of a post is damaged");
                 Point c;std::memcpy(&c,geo.data()+base+i*28u,28);
                 c.p-=foot;
-                float age=.34f;
-                if(w){
-                    const auto x=std::min(w-1,uint32_t(c.open/65536.f*w)),y=std::min(l-1,uint32_t(c.age/65536.f*l));
-                    age=way[12+(size_t(y)*w+x)*4+3]/255.f;
-                }
-                c.open=65535;c.age=uint16_t(age*65535);c.n[3]=64;
+                c.open=65535;c.age=uint16_t(years[r.worn+k]*257);c.n[3]=64;
                 soup.push_back(c);
             }
         }
@@ -235,15 +231,15 @@ void picture(int slot,const Bytes& b,bool layers,bool astc){
     Reader f{b};
     sg_image_desc d{};
     d.width=int(f.number());d.height=int(f.number());uint32_t levels=f.number();
-    const bool small=pixels::squeezed(levels);
+    const auto form=pixels::squeezed(levels);
     d.num_mipmaps=int(levels);
     check(d.width>0 && d.width<=4096 && d.height>0 && d.height<=4096 && d.num_mipmaps>0 && d.num_mipmaps<=13,"Damaged picture of the wreckage");
     if(layers){d.type=SG_IMAGETYPE_ARRAY;d.num_slices=int(f.number());check(d.num_slices==3,"Damaged picture of the road");}
-    d.pixel_format=astc?SG_PIXELFORMAT_ASTC_6x6_RGBA:pixels::format(small);
+    d.pixel_format=astc?SG_PIXELFORMAT_ASTC_6x6_RGBA:pixels::format(form);
     size_t n=0;
     for(int i=0;i<d.num_mipmaps;i++){
         const size_t w=size_t(std::max(1,d.width>>i)),h=size_t(std::max(1,d.height>>i));
-        n+=(astc?(w+5)/6*((h+5)/6)*16:pixels::bytes(uint32_t(w),uint32_t(h),small))*(layers?3:1);
+        n+=(astc?(w+5)/6*((h+5)/6)*16:pixels::bytes(uint32_t(w),uint32_t(h),form))*(layers?3:1);
     }
     check(b.size()==f.at+n,"Damaged picture of the wreckage");
     d.data={b.data()+f.at,n};
@@ -502,5 +498,5 @@ const std::vector<Thing>& things(){return shown;}
 const std::vector<Mark>& marks(){return spots;}
 sg_view texture(int32_t id){return id>0?blocks::material(unsigned(id)):id<0?wreck.view[-id-1]:sg_view{};}
 sg_view spill(){return wreck.view[3];}
-void release(){forget();shown.clear();spots.clear();places.clear();stretches.clear();idle=0;}
+void release(){forget();shown.clear();spots.clear();places.clear();stretches.clear();years.clear();idle=0;}
 }

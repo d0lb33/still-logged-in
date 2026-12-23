@@ -11,6 +11,8 @@ for f in Ground CityGround Car Crush Smash Posts Shards Wreck Pileup Din Rig Rou
 sed -i '' 's/private(set) var clock: Float = 40/var clock: Float = 40/' "$work/src/Roam.swift"
 sed -i '' 's/private(set) var farDoor/var farDoor/' "$work/src/Roam.swift"
 sed -i '' 's/private(set) var look = V2()/var look = V2()/' "$work/src/Rig.swift"
+sed -i '' 's/private var carried = /var carried = /' "$work/src/Rain.swift"
+sed -i '' 's/private var blade: Float = 0, stroke/var blade: Float = 0, stroke/' "$work/src/Roam.swift"
 ln -sfn "$game/people_export" "$work/people_export"
 cd "$work"
 if [ ! -f mac.metallib ] || [ -n "$(find "$game/Engine" -name '*.metal' -newer mac.metallib)" ]; then

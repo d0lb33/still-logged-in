@@ -207,7 +207,7 @@ struct Table {
     struct Contact {uintptr_t id;P p,start;bool panel;};
     std::vector<Contact> contacts;
     struct Button {float x,y,w,h;int what,place;};
-    enum {row,back,guide,stop,go,shut};
+    enum {row,back,guide,stop,go,shut,spot};
     std::vector<Button> buttons;
     bool open=false,dragged=false;
     int shown=-1,looked=-1;
@@ -217,6 +217,10 @@ struct Table {
     P at{};                               // the point of the sheet in the middle of the window
     struct Glide {P at;float zoom=1,left=0;} from,to;
     float scroll=0,limit=0,speed=0,cardShows=1,sinceTap=9;
+    P moved{},pan{};                      // how far the finger went since the last frame, and how fast the sheet goes on without it
+    float grown=1;                        // how much of a new way is drawn
+    int downWhat=-1,downPlace=0;          // what is under the finger, and how far it is down
+    float down=0;
     float listed=0;                       // how far down the list was
     P lastTap{};
     float mw=0,mh=0,px=0,py=0,pw=0,ph=0;  // the window for the map, and the panel
@@ -255,17 +259,22 @@ struct Table {
     }
     void begin(const Roads& roads){
         spots=&roads.spots();
-        open=true;scroll=speed=listed=0;to.left=0;sinceTap=9;cardShows=1;
+        open=true;scroll=speed=listed=down=0;moved=pan={};to.left=0;sinceTap=9;cardShows=1;
         shown=roads.navigating?roads.guide.goal.place:-1;
         find(roads);
         layout();
         zoom=std::max(least(),.82f);at=paper(me);hold();
         frame(false);
+        grown=1;
     }
     void find(const Roads& roads){
         const int n=shown>=0?shown:roads.navigating?roads.guide.goal.place:-1;
+        const auto old=std::move(way.points);
         way=n>=0?roads.wayTo(n,me,yaw):roads.navigating?roads.guide.route:places::Way{};
         looked=shown;
+        // A new way is drawn from where you are to where it ends.
+        const bool same=old.size()==way.points.size() && std::equal(old.begin(),old.end(),way.points.begin(),[](auto a,auto b){return a.x==b.x && a.y==b.y;});
+        if(!same)grown=settled || calm?1:0;
     }
     void show(int n){
         if(n>=0 && shown<0)listed=scroll;
@@ -283,12 +292,30 @@ struct Table {
             at={from.at.x+(to.at.x-from.at.x)*k,from.at.y+(to.at.y-from.at.y)*k};
             hold();
         }
-        if(contacts.empty() && speed!=0){
-            scroll+=speed*dt;speed*=std::exp(-dt*3.5f);
-            if(std::abs(speed)<4)speed=0;
+        grown=std::min(1.f,grown+dt/.55f);
+        down+=((contacts.size()==1 && !dragged && downWhat>=0?1.f:0.f)-down)*(1-std::exp(-dt*25));
+        if(!contacts.empty()){
+            // How fast it goes when it is let go of. A finger that rests leaves it lying.
+            const float k=dt>0?1-std::exp(-dt*25):0,f=dt>0?1/dt:0;
+            pan.x+=(moved.x*f-pan.x)*k;pan.y+=(moved.y*f-pan.y)*k;
+            speed=std::clamp(contacts[0].panel?-pan.y:0.f,-2500.f,2500.f);
+            moved={};
+        }else{
+            // The list slows down like any list, the sheet a good deal sooner: .998 and .994 of it are left after each millisecond.
+            if(speed!=0){
+                scroll+=speed*dt;speed*=std::exp(-dt*2.002f);
+                if(std::abs(speed)<4)speed=0;
+            }else if(pan.x!=0 || pan.y!=0){
+                at.x-=pan.x*dt/zoom;at.y-=pan.y*dt/zoom;hold();
+                const float k=std::exp(-dt*6.018f);
+                pan={pan.x*k,pan.y*k};
+                if(std::hypot(pan.x,pan.y)<4)pan={};
+            }
         }
         scroll=std::clamp(scroll,0.f,limit);
     }
+    // What a finger lies on is fainter.
+    float under(int what,int place) const {return what==downWhat && place==downPlace?1-.4f*down:1;}
     bool onPanel(P p) const {return p.x>=px && p.y>=py;}
     void nearer(float by,P p){            // the point under p stays under it
         to.left=0;
@@ -302,8 +329,11 @@ struct Table {
     }
     void contact(uintptr_t id,int phase,P p){
         if(!phase){
-            dragged=!contacts.empty();speed=0;to.left=0;
+            dragged=!contacts.empty();speed=0;to.left=0;moved=pan={};
             contacts.push_back({id,p,p,onPanel(p)});
+            downWhat=-1;
+            if(const int b=buttonAt(p,onPanel(p));b>=0){downWhat=buttons[size_t(b)].what;downPlace=buttons[size_t(b)].place;}
+            else if(!onPanel(p))if(const int n=spotAt(p);n>=0){downWhat=spot;downPlace=n;}
             return;
         }
         auto it=std::find_if(contacts.begin(),contacts.end(),[id](auto& c){return c.id==id;});
@@ -312,25 +342,47 @@ struct Table {
         if(phase==1){
             const float dx=p.x-it->p.x,dy=p.y-it->p.y;
             if(it->panel){
-                if(dragged){scroll=std::clamp(scroll-dy,0.f,limit);speed=std::clamp(-dy*60,-2500.f,2500.f);}
+                if(dragged){scroll=std::clamp(scroll-dy,0.f,limit);moved.y+=dy;}
             }else if(contacts.size()==2 && !contacts[it==contacts.begin()?1:0].panel){
                 const P q=contacts[it==contacts.begin()?1:0].p;
                 const float old=std::max(4.f,std::hypot(it->p.x-q.x,it->p.y-q.y)),now=std::max(4.f,std::hypot(p.x-q.x,p.y-q.y));
                 nearer(now/old,q);
-            }else if(dragged){at.x-=dx/zoom;at.y-=dy/zoom;hold();}
+                moved=pan={};
+            }else if(dragged){at.x-=dx/zoom;at.y-=dy/zoom;moved.x+=dx;moved.y+=dy;hold();}
             it->p=p;
             return;
         }
         const bool panel=it->panel;
         contacts.erase(it);
-        if(phase!=2 || dragged || !contacts.empty())return;
-        speed=0;
+        if(phase!=2 || dragged || !contacts.empty()){
+            if(phase!=2 || !contacts.empty()){speed=0;pan={};}
+            else if(!panel)speed=0;
+            else pan={};
+            return;
+        }
+        speed=0;pan={};
         press(p,panel);
     }
-    void press(P p,bool panel){
+    int buttonAt(P p,bool panel) const {
         for(size_t i=0;i<buttons.size();i++){
-            const Button b=buttons[i];
-            if((b.what!=shut && !panel) || p.x<b.x || p.x>=b.x+b.w || p.y<b.y || p.y>=b.y+b.h)continue;
+            const Button& b=buttons[i];
+            if((b.what==shut || panel) && p.x>=b.x && p.x<b.x+b.w && p.y>=b.y && p.y<b.y+b.h)return int(i);
+        }
+        return -1;
+    }
+    int spotAt(P p) const {
+        int best=-1;
+        float close=26;
+        if(spots)for(size_t i=0;i<spots->size();i++)if(int(i)!=shown){
+            const P q=screen({(*spots)[i].at.x,(*spots)[i].at.y});
+            const float l=std::hypot(q.x-p.x,q.y-p.y);
+            if(l<close){close=l;best=int(i);}
+        }
+        return best;
+    }
+    void press(P p,bool panel){
+        if(const int i=buttonAt(p,panel);i>=0){
+            const Button b=buttons[size_t(i)];
             switch(b.what){
                 case row:show(b.place);break;
                 case back:show(-1);break;
@@ -342,14 +394,7 @@ struct Table {
             return;
         }
         if(panel || !spots)return;
-        int best=-1;
-        float close=26;
-        for(size_t i=0;i<spots->size();i++)if(int(i)!=shown){
-            const P q=screen({(*spots)[i].at.x,(*spots)[i].at.y});
-            const float l=std::hypot(q.x-p.x,q.y-p.y);
-            if(l<close){close=l;best=int(i);}
-        }
-        if(best>=0){show(best);sinceTap=9;return;}
+        if(const int best=spotAt(p);best>=0){show(best);sinceTap=9;return;}
         if(sinceTap<.35f && std::hypot(p.x-lastTap.x,p.y-lastTap.y)<30){
             const float z=zoom>1.1f?.6f:1.4f;
             glide({at.x+(p.x-mw/2)/zoom,at.y+(p.y-mh/2)/zoom},z,true);
@@ -365,7 +410,16 @@ void sheetOf(const Roads& roads){
     auto edge=[&](P p,float u,float v){const P q=t.screen(p);return Vertex{q.x,q.y,2+u,v,0xffffffff};};
     quad(edge({-380,462},0,0),edge({380,462},1,0),edge({380,-150},1,1),edge({-380,-150},0,1));
     std::vector<P> line;
-    for(auto q:t.way.points)line.push_back(t.screen({q.x,q.y}));
+    float left=t.way.empty()?0:t.way.length()*(1-(1-t.grown)*(1-t.grown));
+    for(auto q:t.way.points){
+        const P next{q.x,q.y};
+        if(line.empty()){line.push_back(next);continue;}
+        const P last=line.back();
+        const float l=std::hypot(next.x-last.x,next.y-last.y);
+        if(t.grown<1 && l>=left){line.push_back({last.x+(next.x-last.x)*left/std::max(l,.001f),last.y+(next.y-last.y)*left/std::max(l,.001f)});break;}
+        left-=l;line.push_back(next);
+    }
+    for(auto& q:line)q=t.screen(q);
     path(line,8,faded(night,.85f));
     path(line,4.5f,amber);
     if(t.shown>=0 && !t.way.empty()){
@@ -382,9 +436,10 @@ void sheetOf(const Roads& roads){
     for(size_t i=0;i<t.spots->size();i++)if(int(i)!=t.shown){
         const P q=t.screen({(*t.spots)[i].at.x,(*t.spots)[i].at.y});
         const bool been=roads.visited[i];
-        draw(glow,q.x,q.y,26*scale,ink(0,.8f));
-        disk(q.x,q.y,7.7f*scale,been?night:cream);
-        disk(q.x,q.y,5.3f*scale,been?cream:night);
+        const float a=1-(1-t.under(Table::spot,int(i)))*1.25f;
+        draw(glow,q.x,q.y,26*scale,ink(0,.8f*a));
+        disk(q.x,q.y,7.7f*scale,faded(been?night:cream,a));
+        disk(q.x,q.y,5.3f*scale,faded(been?cream:night,a));
     }
     const P me=t.screen(t.me);
     disk(me.x,me.y,23,faded(cream,.16f));
@@ -406,13 +461,13 @@ void listOf(const Roads& roads,float top,float edge,bool miles){
         const auto lines=wrap(p.line,room,13,plain);
         const float tall=29+lines.size()*15.6f,h=std::max(58.f,18+tall);
         if(y+h>t.py && y<t.py+t.ph){
-            const float mid=y+h/2;
-            draw(signOf(p),x+17,mid,24,faded(to?amber:cream,(roads.visited[i] || to?1:.62f)*t.cardShows));
+            const float mid=y+h/2,shows=t.cardShows*t.under(Table::row,int(i));
+            draw(signOf(p),x+17,mid,24,faded(to?amber:cream,(roads.visited[i] || to?1:.62f)*shows));
             float ty=mid-tall/2;
-            words(x+48,ty+21.5f,p.name,22,faded(to?amber:cream,t.cardShows),serif);
+            words(x+48,ty+21.5f,p.name,22,faded(to?amber:cream,shows),serif);
             ty+=29;
-            for(auto& l:lines){words(x+48,ty+12.3f,l,13,faded(soft,t.cardShows));ty+=15.6f;}
-            words(right-ow,mid+4.6f,off,13,faded(soft,t.cardShows));
+            for(auto& l:lines){words(x+48,ty+12.3f,l,13,faded(soft,shows));ty+=15.6f;}
+            words(right-ow,mid+4.6f,off,13,faded(soft,shows));
             t.buttons.push_back({t.px,y,t.pw,h,Table::row,int(i)});
             if(i+1<t.spots->size())rect(t.px+68,y+h,t.pw-68,1,faded(rule,.7f*t.cardShows));
         }
@@ -425,8 +480,9 @@ void cardOf(const Roads& roads,float top,float edge,bool miles,bool canGo){
     const auto& p=(*t.spots)[size_t(t.shown)];
     const float x=t.px+20,w=std::min(560.f,t.pw)-20-edge,a=t.cardShows;
     float y=top+2-t.scroll;
-    draw(back,x+4.5f,y+22,15,faded(amber,a));
-    words(x+17,y+28,"Places",17,faded(amber,a));
+    const float home=a*t.under(Table::back,0);
+    draw(back,x+4.5f,y+22,15,faded(amber,home));
+    words(x+17,y+28,"Places",17,faded(amber,home));
     t.buttons.push_back({x-10,y,110,44,Table::back,0});
     y+=44;
     const auto name=wrap(p.name,w-40,33,serif);
@@ -454,9 +510,9 @@ void cardOf(const Roads& roads,float top,float edge,bool miles,bool canGo){
         for(auto& b:all)fits&=measure(b.words,17,strong)+20<=each;
         float bx=x;
         for(auto& b:all){
-            const float bw=fits?each:w;
-            round(bx,y,bw,52,14,faded(b.bright?cream:raised,a));
-            words(bx+bw/2-measure(b.words,17,strong)/2,y+32,b.words,17,faded(b.bright?night:cream,a),strong);
+            const float bw=fits?each:w,shows=a*t.under(b.what,t.shown);
+            round(bx,y,bw,52,14,faded(b.bright?cream:raised,shows));
+            words(bx+bw/2-measure(b.words,17,strong)/2,y+32,b.words,17,faded(b.bright?night:cream,shows),strong);
             t.buttons.push_back({bx,y,bw,52,b.what,t.shown});
             if(fits)bx+=bw+10;else y+=62;
         }
@@ -483,8 +539,9 @@ void bigMap(const Drive& d,const Roads& roads,const MarlowState& state){
     edges.clear();
     // Fold the map away.
     const float x=wide?(small?miniX-radius+25:43):width-43,y=wide?41:miniY-radius+30;
-    disk(x,y,25,ink(0,.5f));
-    draw(close,x,y,17,faded(cream,.92f));
+    const float shows=t.under(Table::shut,0);
+    disk(x,y,25,ink(0,.5f*shows));
+    draw(close,x,y,17,faded(cream,.92f*shows));
     t.buttons.push_back({x-28,y-28,56,56,Table::shut,0});
 }
 

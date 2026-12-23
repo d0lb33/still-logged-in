@@ -184,7 +184,7 @@ def near_skin(shape):
     return test
 
 
-def record(m, i, part, mat, joint, textures, shade, wreck):
+def record(m, i, part, mat, joint, textures, shade, worn, wreck):
     """One of the pack's points as vehicles.cpp wants it, 48 bytes: see cook_cars.py. The last byte is which way it gives."""
     x, y, z, nx, ny, nz, _, u, v, lx, ly = cars.RAW.unpack_from(m.raw, 8 + 28 * i)
     color, layer, emit = mat.get('color', [1, 1, 1]), mat.get('layer'), 0
@@ -207,7 +207,7 @@ def record(m, i, part, mat, joint, textures, shade, wreck):
     if part['node'] == 'winder.fl' and rough <= 127 and .750 < x < .796 and -.377 < y < -.263 and .540 < z < .630:
         joint = 22
     return cars.VERT.pack(x, y, z, nx, ny, nz, joint, u, 1 - v, *color, emit, rough, metal, coat, shade,
-                          role, layer, tex, int(mat.get('mirror', 0)), lx, 65535 - ly,
+                          *cars.tagged(role, layer, tex, int(mat.get('mirror', 0)), worn), lx, 65535 - ly,
                           round(255 * lo), round(255 * hi), round(127 * grain), m.soft[i])
 
 
@@ -300,7 +300,7 @@ def cook(name, textures, shape):
                 lists.setdefault(key, []).extend((at, i) for i in t)
 
     # The pack's points come first, one for each material that uses it.
-    old, new, soft, number, shades = bytearray(), [], bytearray(), {}, {}
+    old, new, soft, number, shades, wear = bytearray(), [], bytearray(), {}, {}, {}
     wide, high, _ = struct.unpack_from('<3I', light)
     for corners in lists.values():
         for at, i in corners:
@@ -320,8 +320,9 @@ def cook(name, textures, shape):
                 own = m.indices[part['first']:part['first'] + part['count']].tolist()
                 shades[at] = cars.shades(m.raw, own, light, wide, high,
                                          cars.signs(m.raw, m.obj) if part['mat'] in cars.PAINTED and not wreck else None)
+                wear[at] = cars.worn_at(m.raw, own, name)
             number[at, i] = len(old) // 48
-            old.extend(record(m, i, part, m.obj['mats'][part['mat']], joint, textures, shades[at][i], wreck))
+            old.extend(record(m, i, part, m.obj['mats'][part['mat']], joint, textures, shades[at][i], wear[at][i], wreck))
 
     def place(at, i):
         """The others are found again from the two they lie between, which always come before them."""
@@ -342,7 +343,7 @@ def cook(name, textures, shape):
     pivots = [struct.pack('<3f', *joints[n]['pivot']) for n in (BLOCKS if wreck else BOLTED) if n in joints]
     names = [n.encode().ljust(24, b'\0') for n in nodes] if wreck else []
     soft.extend(bytes(-len(soft) % 4))
-    head = struct.pack('<4s6I', b'BEN1', len(old) // 48, len(new), len(indices), len(ranges), len(pivots), len(names))
+    head = struct.pack('<4s6I', b'BEN2', len(old) // 48, len(new), len(indices), len(ranges), len(pivots), len(names))
     blob = b''.join((head, *ranges, *pivots, *names, old, np.array(new, '<u4').tobytes(), soft, np.array(indices, '<u4').tobytes()))
     store(f'bent-{name}.bin', blob)
     print(f'{name}: {len(old) // 48:,} -> {len(old) // 48 + len(new):,} points, '
@@ -397,6 +398,7 @@ def scuffs():
 
 def art():
     plan = [(CITY / 'things/haldenbay/light.ktx', 'haldenbay', 1024, 1, 'linear'),
+            (CITY / 'things/haldenbay/vary.ktx', 'haldenbay-worn', 512, 1, 'linear'),
             (CITY / 'pictures/windscreen_crack.ktx', 'windscreen_crack', 2048, 7, 'wide'),
             (CITY / 'pictures/side_crumbs.ktx', 'side_crumbs', 1024, 7, 'wide'),
             (CITY / 'materials/wreck-c.ktx', 'wreck-c', 1024, 10, 'linear'),

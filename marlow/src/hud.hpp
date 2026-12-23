@@ -18,5 +18,7 @@ bool overMinimap(float nx,float ny);
 inline bool heldAction(MarlowAction a){return a==MarlowHorn || a==MarlowRun || a==MarlowHandbrake;}
 bool overControl(float nx,float ny,MarlowAction action);
 bool pointer(float nx,float ny,bool down,bool open, MarlowAction* pressed=nullptr);
+// The buttons with a finger on them light up until it lets go: a bit for each action.
+void press(unsigned actions);
 void toast(const std::string& text, float time);
 }

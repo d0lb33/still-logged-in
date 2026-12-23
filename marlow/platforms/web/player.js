@@ -149,7 +149,8 @@
         const gl = document.createElement("canvas").getContext("webgl2", {antialias:false, depth:false});
         const hdr = gl && (gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
         const blocks = gl?.getExtension("WEBGL_compressed_texture_astc");
-        reads = {astc: !!blocks, hdr: !coarse && !!blocks?.getSupportedProfiles().includes("hdr"), touch: coarse};
+        const glow = !!blocks?.getSupportedProfiles().includes("hdr");
+        reads = {astc: !!blocks, hdr: !coarse && glow, glow, touch: coarse};
         gl?.getExtension("WEBGL_lose_context")?.loseContext();
         if (!hdr) throw Error("Marlow needs WebGL 2 and floating-point color buffers. Enable hardware acceleration or try a different browser.");
 

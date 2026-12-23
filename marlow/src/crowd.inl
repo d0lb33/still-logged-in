@@ -726,7 +726,11 @@ struct Crowd {
         }
         return s;
     }
+    // A hair picks its own samples; in GL its opacity picks them (hair_samples in characters.glsl).
+    static bool masks(){const auto b=sg_query_backend();return b!=SG_BACKEND_GLCORE && b!=SG_BACKEND_GLES3;}
+    int dots=1;
     void setup(sg_pixel_format hdr,int samples){
+        dots=samples;
         sg_sampler_desc sd{};
         sd.min_filter=sd.mag_filter=sd.mipmap_filter=SG_FILTER_LINEAR;
         sd.wrap_u=sd.wrap_v=SG_WRAP_CLAMP_TO_EDGE;sd.max_anisotropy=6;
@@ -762,7 +766,7 @@ struct Crowd {
                 a[0].format=a[1].format=SG_VERTEXFORMAT_SHORT4N;
                 a[2].format=a[3].format=a[4].format=SG_VERTEXFORMAT_BYTE4N;
                 p.layout.buffers[0].stride=28;
-                p.alpha_to_coverage_enabled=!shade && samples>1;
+                p.alpha_to_coverage_enabled=!shade && samples>1 && !masks();
             }else{
                 a[0].format=a[2].format=SG_VERTEXFORMAT_FLOAT3;a[1].format=SG_VERTEXFORMAT_FLOAT4;
             }
@@ -1055,7 +1059,7 @@ struct Crowd {
             put(h.hSkull,v.model->skull,1/std::sqrt(std::max(.001f,share)));
             h.hLook[0]=l.r[0]*thin;h.hLook[1]=l.r[1]*thin;h.hLook[2]=l.grey;h.hLook[3]=l.even;
             std::copy_n(l.colour,3,h.hDye);h.hDye[3]=float(head);
-            h.hPixel[0]=pixel;
+            h.hPixel[0]=pixel;h.hPixel[1]=float(dots);
             for(int j=0;j<4;j++)put(h.hPosts[j],{v.lamps[j].x,v.lamps[j].y,v.lamps[j].z},v.lamps[j].tall);
             const bool coarse=shade || v.dist>1.6f;
             auto found=strips.find(coarse && l.points%2==1?-int(l.points):int(l.points));

@@ -28,6 +28,10 @@ targetTemplates:
       - sdk: AudioToolbox.framework
       - sdk: CoreFoundation.framework
       - sdk: CoreGraphics.framework
+    settings:
+      base: # the simulator has no MetalFX
+        "OTHER_LDFLAGS[sdk=iphoneos*]": ["$(inherited)", "-framework", "MetalFX"]
+        "OTHER_LDFLAGS[sdk=macosx*]": ["$(inherited)", "-framework", "MetalFX"]
 targets:
   MarlowMac:
     templates: [Street]
@@ -35,7 +39,7 @@ targets:
     dependencies:
       - sdk: AppKit.framework
     sources:
-      - path: build/content
+      - path: build/macos/content
         type: folder
         buildPhase: resources
       - path: build/Marlow.icns

@@ -38,7 +38,7 @@ struct Payload {
 Payload fetch(const std::string& kind) {
     Payload out;
     const Bytes file=readAsset(("bent-"+kind+".bin").c_str());
-    check(file.size()>=28 && !std::memcmp(file.data(),"BEN1",4),"Incorrect bent car. Run tools/cook_bent.py");
+    check(file.size()>=28 && !std::memcmp(file.data(),"BEN2",4),"Incorrect bent car. Run tools/cook_bent.py");
     std::uint32_t n[6];
     std::memcpy(n,file.data()+4,sizeof n);
     const std::size_t old=n[0],fresh=n[1],indices=n[2],parts=n[3],pivots=n[4],names=n[5],soft=(fresh+3)&~std::size_t(3);
@@ -78,7 +78,7 @@ Payload fetch(const std::string& kind) {
         }
         for(int j:{0,4,8,16,20}) {const float f=(get<float>(x+j)+get<float>(y+j))*.5f;std::memcpy(to+j,&f,4);}
         face(space::unit(way(x)+way(y)+V3(0,0,1e-4f)));
-        to[35]=static_cast<unsigned char>((x[35]+y[35])/2);
+        for(int j:{35,37,39})to[j]=static_cast<unsigned char>((x[j]+y[j])/2);
         for(int j:{40,42}) {const auto l=std::uint16_t((unsigned(get<std::uint16_t>(x+j))+get<std::uint16_t>(y+j))/2);std::memcpy(to+j,&l,2);}
     }
     p+=fresh*8+soft;

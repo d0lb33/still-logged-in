@@ -9,11 +9,14 @@ struct Surface {
     uint32_t first,count,color,shape;
     float tint[4],rough[4],info[4],lo[3],hi[3];
     int kind() const {return int(tint[3]);}
+    // To how far off it is drawn, 0: always. Grass has it below zero: it ends sooner on a warm phone.
+    float reach() const {return info[3]<0?-info[3]:info[3];}
+    bool thins() const {return info[3]<0;}
 };
 struct Tile {
     sg_buffer verts{},indices{};
-    sg_image image{},lean{};
-    sg_view light{},way{}; // baked light, and the direction it comes from
+    sg_image image{},lean{},worn{};
+    sg_view light{},way{},age{}; // baked light, the direction it comes from, and what years have done: .r shade, .g shine
     std::vector<Surface> parts;
     float distance=0;
     bool detailed=false;
@@ -25,7 +28,8 @@ struct Tile {
     }
 };
 void load(bool mobile);
-void stream(const Drive& drive, bool wait);
+// deep: far inside a house, where none of the street can be seen.
+void stream(const Drive& drive, bool wait, bool deep=false);
 // Before each picture: leave out what can be seen from neither place.
 void look(float ax,float ay,float bx,float by);
 const std::vector<const Tile*>& visible();
@@ -37,4 +41,8 @@ struct Box {float x0,y0,x1,y1;};
 Box box(int index);
 void release();
 int resident();
+// How much of a block's file this phone reads. A few end with how much is
+// enough for a small one: grass that is only there to be thick stands last.
+struct Extent {uint32_t vertices,indices,parts;size_t points,list;}; // of the file: where the points and the corners begin
+Extent extent(const std::vector<unsigned char>& geo,bool small);
 }

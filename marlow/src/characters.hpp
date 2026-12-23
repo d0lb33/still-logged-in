@@ -64,6 +64,8 @@ using ReflectionBinder=void (*)(sg_bindings&);
 void load(sg_pixel_format hdr,int samples,bool mobile,ReflectionBinder reflections=nullptr);
 // Set after the render target has been resized, before update().
 void quality(bool ultra,int sceneHeight);
+// The native harness has no hands on the wheel: tests/parity.mm turns ours off for the comparison.
+inline bool wheelHands=true;
 // Once a frame, before the first render pass.
 struct SceneView {
     const float *right=nullptr,*front=nullptr,*up=nullptr;

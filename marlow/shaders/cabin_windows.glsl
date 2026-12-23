@@ -14,7 +14,7 @@ vec4 throughPane(vec3 p,vec3 dir,float blur,vec2 doors){
     if(t>50.)return vec4(p,0.);
     vec3 h=a+b*max(0.,t);
     float edge;
-    if(t==ts){
+    if(t==ts || t<0.){ // what lies outside a pane, the foot of the windscreen, looks out of none: Cabin.h
         float y=h.y,z=h.z;
         float nearEdge=min(min(y-mix(-.475,-.165,sat((z-.945)/.36)),.228-y),min(z-.942,1.306-z));
         float farEdge=min(min(y-.315,mix(1.015,.86,sat((z-.95)/.36))-y),min(z-.95,1.306-z));

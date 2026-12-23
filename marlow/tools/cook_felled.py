@@ -2,7 +2,8 @@
 
 posts.bin says where each post of uproot.json stands in the index list of its
 t_<tile>.bin, as runs: the renderer leaves those out and draws the post itself.
-Behind them, where every street lamp burns and which way it points.
+Behind them, where every street lamp burns and which way it points, and how
+light each corner in those runs has stayed (red of the block's a_<tile>.tex).
 wreck.bin holds the broken ends of the posts (things/stubs) and what falls off a
 car (things/debris). wreck-*.tex are their materials, spill.astc and spill.tex
 the pictures of crumbs, coolant and broken paving.
@@ -17,7 +18,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cook_city import BUILD, CONTENT, DEFAULT, KINDS, MARLOW, PART, STEP, VTX, load_mesh, plan
+from cook_city import BUILD, CONTENT, DEFAULT, MARLOW, PART, STEP, VTX, batches, load_mesh, plan
+import originals
 
 city = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
 posts = json.loads((city/'uproot.json').read_bytes())
@@ -43,17 +45,11 @@ class put:
 def places(tile):
     """Which draw each triangle of the pack went to in cook_city.py, and where in it."""
     room = json.loads((city/'tiles'/tile/'room.json').read_bytes())
-    groups = {}
-    for i, p in enumerate(room['parts']):
-        reach = p.get('reach', 0)
-        band = 0 if reach == 0 else 45 if reach <= 45 else 90 if reach <= 90 else 200 if reach <= 200 else reach
-        cluster = (tuple(int((a+b)//68) for a, b in zip(p['lo'][:2], p['hi'][:2]))
-                   if band or p['count'] >= 480 else (0, 0))
-        groups.setdefault((KINDS.index(room['mats'][p['mat']]['kind']), p['mat'], band, cluster), []).append(p)
     total = sum(p['count'] for p in room['parts'])//3
     draw, at = np.zeros(total, '<u4'), np.zeros(total, '<u4')
     offset, sizes = 0, []
-    for n, (_, group) in enumerate(sorted(groups.items())):
+    for n, (_, _, group) in enumerate(batches(room)):
+        group = [room['parts'][i] for i in group]
         sizes.append(sum(p['count'] for p in group))
         for p in group:
             a, k = p['first']//3, p['count']//3
@@ -70,23 +66,29 @@ def places(tile):
     _, old = load_mesh(city/'tiles'/tile/'room.mesh', VTX)
     if not np.array_equal(new[at], old.reshape(-1, 3)):
         raise ValueError(f'{tile}: the triangles of t_{tile}.bin stand elsewhere')
-    return draw, at
+    size, _, levels = struct.unpack('<3I', (CONTENT/f'a_{tile}.tex').open('rb').read(12))
+    if levels >> 20 != 1 << 4:
+        raise ValueError(f'a_{tile}.tex is not a picture of age')
+    age = np.fromfile(CONTENT/f'a_{tile}.tex', 'u1', size*size*2, offset=12).reshape(size, size, 2)[..., 0]
+    points = np.frombuffer(mesh, VTX, nv, 12+step*count)['lm'][new.ravel()].astype('u4')
+    return draw, at, age[points[:, 1]*size >> 16, points[:, 0]*size >> 16]
 
 
 def uprooted():
-    known, runs, records = {}, [], []
+    known, runs, records, years = {}, [], [], []
     for p in posts:
         tile = p['block']
         if tile not in known:
             known[tile] = places(tile)
-        draw, at = known[tile]
+        draw, at, age = known[tile]
         t = np.sort(at[listed[p['first']:p['first']+p['count']]])
         d = np.empty(len(draw), '<u4')
         d[at] = draw                             # by its new place
         cuts = np.flatnonzero((np.diff(t) != 1) | (np.diff(d[t]) != 0))+1
         first = len(runs)
         for part in np.split(t, cuts):
-            runs.append((d[part[0]], part[0]*3, len(part)*3))
+            runs.append((d[part[0]], part[0]*3, len(part)*3, sum(map(len, years))))
+            years.append(age[part[0]*3:(part[-1]+1)*3])
         records.append(struct.pack('<4i', info['tiles'].index(tile), first, len(runs)-first, len(t)*3))
     lamps = []
     for p in info['posts']:
@@ -96,8 +98,8 @@ def uprooted():
         way = np.array([f[0]*.9, f[1]*.9, -7.35])
         lamps.append([*at, float(tall), *(way/np.linalg.norm(way)), p['at'][2]])
     with put('posts.bin') as f:
-        f.write(struct.pack('<4s3I', b'PST1', len(posts), len(runs), len(lamps)))
-        f.write(b''.join(records)+np.array(runs, '<u4').tobytes()+np.array(lamps, '<f4').tobytes())
+        f.write(struct.pack('<4s3I', b'PST2', len(posts), len(runs), len(lamps)))
+        f.write(b''.join(records)+np.array(runs, '<u4').tobytes()+np.array(lamps, '<f4').tobytes()+np.concatenate(years).tobytes())
     print(f'{len(posts)} posts in {len(runs)} runs, {len(lamps)} lamps')
 
 
@@ -142,6 +144,7 @@ def wreckage(ids):
     if not tool.is_file() or source.stat().st_mtime > tool.stat().st_mtime:
         subprocess.run(['swiftc', '-module-cache-path', BUILD/'swift-modules', source, '-o', tool], check=True)
     subprocess.run([tool, jobs], check=True)
+    originals.keep({f'wreck-{k}.tex': city/f'materials/wreck-{k}.ktx' for k in 'cs'})
 
     def picture(path):
         raw = path.read_bytes()

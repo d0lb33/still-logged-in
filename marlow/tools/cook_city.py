@@ -11,6 +11,8 @@ import subprocess
 
 import numpy as np
 
+import originals
+
 MARLOW = Path(__file__).resolve().parents[1]
 DEFAULT = MARLOW / 'build/input/game3d/packs/city'
 BUILD = MARLOW / 'build'
@@ -61,7 +63,9 @@ def cook_textures(city, rooms, ids):
         jobs.append((city / path, CONTENT / f'c_{i}.tex', material_limit(path), 'material'))
     for tile in rooms:
         folder = city / 'tiles' / tile
-        jobs.append((folder / 'light.ktx', CONTENT / f't_{tile}.tex', 2048, 'light'))
+        jobs.append((folder / 'light.ktx', CONTENT / f't_{tile}.tex', 2048, 'sheet'))
+        jobs.append((folder / 'vary.ktx', CONTENT / f'a_{tile}.tex', 1024, 'age'))
+        jobs.append((folder / 'light.ktx', STEP / f'{tile}-road.tex', 2048, 'light'))
         jobs.append((folder / 'far.ktx', STEP / f'{tile}.tex', 512, 'radiance'))
     jobs_file = STEP / 'jobs.tsv'
     jobs_file.write_text(''.join('\t'.join(map(str,job))+'\n' for job in jobs))
@@ -70,6 +74,14 @@ def cook_textures(city, rooms, ids):
     if not tool.is_file() or source.stat().st_mtime > tool.stat().st_mtime:
         subprocess.run(['swiftc', '-module-cache-path', BUILD/'swift-modules', source, '-o',tool], check=True)
     subprocess.run([tool, jobs_file], check=True)
+    for tile in rooms:          # far_texture reads no more of it
+        road = STEP / f'{tile}-road.tex'
+        small = tex_level(road, 256)
+        road.write_bytes(struct.pack('<III', 256, 256, 1) + small.tobytes())
+    originals.keep({f'c_{i}.tex': city / path for path, i in ids.items()}, 'c_')
+    # Light of any strength in the native game's own blocks, for chips that read it: src/blocks.cpp.
+    originals.keep({f'h_{tile}.tex': city / 'tiles' / tile / 'light.ktx' for tile in rooms}, 'h_')
+    originals.keep({f'a_{tile}.tex': city / 'tiles' / tile / 'vary.ktx' for tile in rooms}, 'a_')
 
 
 def load_mesh(path, attributes):
@@ -85,7 +97,27 @@ def load_mesh(path, attributes):
     return v,index
 
 
-def emit(path, vertices, index, parts):
+def batches(room):
+    """Which parts of a block (their numbers) are drawn together, in the order of t_<tile>.bin.
+    Group by material and distance band so the nearby block costs tens
+    of draw calls, rather than a draw for each fire escape and window."""
+    kept=room['less']['parts'] if 'less' in room else len(room['parts'])
+    groups={}
+    for i,p in enumerate(room['parts']):
+        m=room['mats'][p['mat']]
+        reach=p.get('reach',0)
+        band=0 if reach==0 else 45 if reach<=45 else 90 if reach<=90 else 200 if reach<=200 else reach
+        # Keep low-poly batches together. Split the richer surfaces spatially.
+        cluster=(tuple(int((a+b)//68) for a,b in zip(p['lo'][:2],p['hi'][:2]))
+                 if band or p['count']>=480 else (0,0))
+        if m.get('thins'):      # grass is sown in layers that end one after another: joined, all of it would be drawn to 45 m
+            band,cluster=reach,(i,0)
+        # What a small phone leaves out stands last here too.
+        groups.setdefault((i>=kept,KINDS.index(m['kind']),p['mat'],band,cluster),[]).append(i)
+    return [(key[2],key[3],group) for key,group in sorted(groups.items())]
+
+
+def emit(path, vertices, index, parts, less=()):
     if len(vertices)==0 or len(index)==0 or int(index.max())>=len(vertices):
         raise ValueError(f'Bad mesh after conversion: {path}')
     # Bake tight bounds for each material cluster so the renderer can cull
@@ -100,6 +132,7 @@ def emit(path, vertices, index, parts):
         out.writelines(bounded)
         out.write(vertices.astype(VTX,copy=False).tobytes())
         out.write(index.astype('<u4',copy=False).tobytes())
+        out.write(struct.pack(f'<{len(less)}I',*less))
 
 
 def make_part(first,count,m,ids,reach):
@@ -113,7 +146,7 @@ def make_part(first,count,m,ids,reach):
     style=STYLES.index(m.get('style','tar'))
     return PART.pack(first,count,ids.get(m.get('c'),0),ids.get(m.get('s'),0),
                      *rgb,kind,*rough,m.get('metal',0),m.get('normal',1),
-                     emission[0],style,coat,reach)
+                     emission[0],style,coat,-reach if m.get('thins') else reach)     # below zero: it ends sooner on a warm phone
 
 
 def make_near(tile,folder,room,ids):
@@ -121,7 +154,6 @@ def make_near(tile,folder,room,ids):
     v=raw.copy()
     v['uv'][:,1]=1-v['uv'][:,1]
     v['lm'][:,1]=65535-v['lm'][:,1]
-    groups={}
     road={}
     coverage=np.zeros(len(index),dtype=np.bool_)
     for p in room['parts']:
@@ -133,14 +165,6 @@ def make_near(tile,folder,room,ids):
             raise ValueError(f'Bad batch {p} in tile {tile}')
         coverage[first:end]=True
         indices=index[first:end]
-        # Group by material and distance band so the nearby block costs tens
-        # of draw calls, rather than a draw for each fire escape and window.
-        reach=p.get('reach',0)
-        band=0 if reach==0 else 45 if reach<=45 else 90 if reach<=90 else 200 if reach<=200 else reach
-        # Keep low-poly batches together. Split the richer surfaces spatially.
-        cluster=(tuple(int((a+b)//68) for a,b in zip(p['lo'][:2],p['hi'][:2]))
-                 if band or end-first>=480 else (0,0))
-        groups.setdefault((KINDS.index(m['kind']),key,band,cluster),[]).append(indices)
         if m['kind']=='road' or key=='Granite kerb':
             road.setdefault(m.get('style','slab'),[]).append(indices)
 
@@ -149,12 +173,20 @@ def make_near(tile,folder,room,ids):
     order=[]
     parts=[]
     offset=0
-    for (_,key,reach,_),group in sorted(groups.items()):
-        count=sum(len(g) for g in group)
+    # How much a small phone reads: so many draws, corners and points. Swift's own three numbers.
+    less=room.get('less')
+    small=None
+    for key,reach,group in batches(room):
+        if less and small is None and group[0]>=less['parts']:
+            small=[len(parts),offset,less['vertices']]
+        count=sum(room['parts'][i]['count'] for i in group)
         parts.append(make_part(offset,count,room['mats'][key],ids,reach))
-        order.extend(group)
+        order.extend(index[p['first']:p['first']+p['count']] for p in (room['parts'][i] for i in group))
         offset+=count
-    emit(CONTENT/f't_{tile}.bin',v,np.concatenate(order),parts)
+    order=np.concatenate(order)
+    if small and (small[1]!=less['indices'] or small[2]>len(v) or order[:small[1]].max()>=small[2]):
+        raise ValueError(f'What a small phone reads of {tile} does not stand by itself')
+    emit(CONTENT/f't_{tile}.bin',v,order,parts,small or ())
     return v,road,len(index)//3,len(parts)
 
 
@@ -186,7 +218,7 @@ REGIONS={
 def far_texture(tile):
     atlas=np.empty((768,512,4),np.uint8)
     atlas[:512]=tex_level(STEP/f'{tile}.tex',512)
-    light=tex_level(CONTENT/f't_{tile}.tex',256)
+    light=tex_level(STEP/f'{tile}-road.tex',256)
     rgb=np.exp2(light[:,:,:3].astype('f')*(16/255))-1
     small=rgb.reshape((128,2,128,2,3)).mean((1,3))
     for x,y,size,tint in REGIONS.values():

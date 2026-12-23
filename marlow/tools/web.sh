@@ -11,7 +11,7 @@ if ! command -v emcmake >/dev/null; then
     EMSDK_QUIET=1 source "$sdk/emsdk_env.sh" >/dev/null
 fi
 set -u
-if [[ ! -s build/content/street.bin || ! -s build/content/rays.bin || ! -s build/content/v-cabin.array ]]; then
+if [[ ! -s build/content/street.bin || ! -s build/content/rays.bin || ! -s build/content/v-cabin.array || ! -s build/content/a_quay.tex || ! -s build/original/h_quay.tex ]]; then
     tools/prepare.sh
 else
     tools/episode.sh

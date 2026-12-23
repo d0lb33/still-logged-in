@@ -1,6 +1,6 @@
 # Web, Windows and Android
 
-Run these commands from `marlow/` with CMake 3.22 or newer. First cook the assets on the Mac. If building on another machine, copy `build/content/` and the entire `build/generated/` folder into the same paths there. The generated headers contain both HLSL 5 and GLSL ES 3 shaders.
+Run these commands from `marlow/` with CMake 3.22 or newer. First cook the assets on the Mac. If building on another machine, copy `build/content/`, `build/original/` and the entire `build/generated/` folder into the same paths there. The generated headers contain both HLSL 5 and GLSL ES 3 shaders.
 
 ## Web
 
@@ -18,7 +18,7 @@ Open [the local player](http://127.0.0.1:8058/). Use a browser with WebGL 2, flo
 
 To host the game, deploy only the files inside `build/web/`. Keep the four manifests under `assets/`. Serve `.wasm` as `application/wasm`. The player decodes the gzip payload of each `.pak` itself, so serve those bytes as ordinary binary files without a gzip Content-Encoding header. Pack filenames are content hashes and can be cached long term. Revalidate the player scripts, Wasm and manifests after updates. The client uses no virtual filesystem or shared memory.
 
-`tools/pack_web.py` writes four manifests over shared packs. Computers read `manifest.json` (Highest) or `mobile.json` (Standard and Light), with plain pictures. Touchscreens with ASTC read `phone-full.json` or `phone.json`: `tools/squeeze_web.py` turns the pictures into 4x4 ASTC blocks, which take a quarter of the graphics memory. On computers whose browser samples HDR ASTC, the interiors use the original Metal light maps. iPhone Safari does not offer it.
+`tools/pack_web.py` writes four manifests over shared packs. Computers read `manifest.json` (Highest) or `mobile.json` (Standard and Light), with plain pictures. Touchscreens with ASTC read `phone-full.json` or `phone.json`: `tools/squeeze_web.py` turns the pictures into 4x4 ASTC blocks, which take a quarter of the graphics memory. On computers whose browser samples HDR ASTC, the interiors use the original Metal light maps. The city's baked light comes as light in blocks to every browser that samples those, touchscreens too, and plainly as RGB9E5 to the others (`street+` and `t_*+` in the manifests). Android reads the same blocks where it reports `GL_KHR_texture_compression_astc_hdr`; Windows always gets RGB9E5.
 
 A phone closes a tab that needs too much memory, without an error. So the page never unpacks everything:
 

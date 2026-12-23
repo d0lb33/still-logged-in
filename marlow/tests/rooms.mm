@@ -408,6 +408,21 @@ static void hour() {
     rooms::end();
 }
 
+// Nobody runs in here, and nobody is slower going backwards (Game.step).
+static void pace() {
+    for (float way:{1.f,-1.f}) {
+        eye.yaw=0; rooms::begin(eye,Spawn::entrance);
+        if (way<0) { walk(0,3.4f); eye.yaw=0; }
+        Controls c{}; c.forward=way; c.sprint=c.analogWalk=true;
+        auto go=[&](int n) { const float was=eye.y; for (int i=0;i<n;i++) rooms::tick(eye,1.f/60,c,true,false,false,1,0,.5f); return std::abs(eye.y-was)/n*60; };
+        go(40);
+        const float v=go(20);
+        std::printf("full stick %+.0f: %.2f m/s\n",way,v);
+        assert(std::abs(v-1.75f)<.06f);
+        c.forward=0; go(30);
+        assert(go(10)<.001f);
+    }
+}
 int main() {
     @autoreleasepool {
         setvbuf(stdout,nullptr,_IONBF,0);
@@ -425,6 +440,7 @@ int main() {
         investigate();
         doors();
         hour();
+        pace();
         rooms::release();
         sg_shutdown();
         std::puts("Theatre route passed.");

@@ -4,6 +4,7 @@ import struct
 
 CHUNK = struct.Struct('<4sII')
 MAP = struct.Struct('<III')
+LIGHT, PAIR = 1 << 25, 1 << 24      # src/pixels.hpp: four bytes a dot, and two
 
 
 def validate_chunks(paths):
@@ -29,9 +30,11 @@ def validate_chunks(paths):
                 if count >= expected or len(record) != MAP.size:
                     raise ValueError(f'Unexpected room map data in {path} at {offset}')
                 w, h, n = MAP.unpack(record)
+                dot = 2 if n & PAIR else 4
+                n &= ~(LIGHT | PAIR)
                 if not (0 < w <= 4096 and 0 < h <= 4096 and 0 < n <= max(w, h).bit_length()):
                     raise ValueError(f'Invalid room map dimensions in {path} at {offset}')
-                length = sum(4 * max(1, w >> i) * max(1, h >> i) for i in range(n))
+                length = sum(dot * max(1, w >> i) * max(1, h >> i) for i in range(n))
                 if stream.seek(length, os.SEEK_CUR) > size:
                     raise ValueError(f'Truncated room map {count + 1} in {path}')
                 count += 1

@@ -89,9 +89,9 @@ void tour(id<MTLDevice> device,bool mobile,bool save,bool full) {
     roads.load(); // Lamps and signal positions. Traffic intentionally excluded from this route.
     Drive game;
     expect(game.load(),"city ground");
-    const int limit=mobile ? 8:12;
+    const int limit=16; // City.swift counts none, only metres; the densest place has 13 within them
     int frames=0,peak=0,retired=0,missing=0,missingRun=0,portraitFrames=0,highestTick=0;
-    double maxMetal=0,maxFootprint=0;
+    double maxMetal=0,maxFootprint=0,sumMetal=0,sumFootprint=0;
     std::set<unsigned> active;
     std::set<const blocks::Tile*> encountered;
     std::set<int> cameras;
@@ -131,10 +131,11 @@ void tour(id<MTLDevice> device,bool mobile,bool save,bool full) {
             }
             target.readback(frames,save);
             maxMetal=std::max(maxMetal,double(device.currentAllocatedSize)/MiB);
+            sumMetal+=double(device.currentAllocatedSize)/MiB;
             task_vm_info_data_t vm{};
             mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
             if (task_info(mach_task_self(),TASK_VM_INFO,reinterpret_cast<task_info_t>(&vm),&n)==KERN_SUCCESS)
-                maxFootprint=std::max(maxFootprint,double(vm.phys_footprint)/MiB);
+                maxFootprint=std::max(maxFootprint,double(vm.phys_footprint)/MiB),sumFootprint+=double(vm.phys_footprint)/MiB;
             if (++frames%90==0 || frames==1) {
                 std::printf("%ds: %.1f,%.1f | %d detail blocks | %d retired | %.1f MiB Metal | %.1f MiB footprint | %.1f MiB resident\n",
                     tick/hz,drive.camera.x,drive.camera.y,count,retired,device.currentAllocatedSize/MiB,
@@ -153,6 +154,7 @@ void tour(id<MTLDevice> device,bool mobile,bool save,bool full) {
         encountered.size(),peak,retired,missing);
     std::printf("Mac peak RSS %.1f MiB, sampled peak process footprint %.1f MiB, sampled peak Metal allocation %.1f MiB\n",
         usage.ru_maxrss/MiB,maxFootprint,maxMetal);
+    std::printf("On average %.1f MiB footprint, %.1f MiB Metal\n",sumFootprint/std::max(1,frames),sumMetal/std::max(1,frames));
     expect(retired>0 && int(encountered.size())>peak,"no streaming turnover");
     expect(cameras.size()==3 && portraitFrames && portraitFrames<frames,"camera coverage");
     expect(frames>450,"tour stopped early");

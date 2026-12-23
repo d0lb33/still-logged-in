@@ -825,11 +825,9 @@ struct Story::Script {
             advise("Drag along the recording. Something happens in it.");
         });
         scene.until([this] { return s.heard.count("fall") != 0; });
-        if (!s.said.count("j.slip")) {
-            scene.then([this] { pauseTape(); });
-            scene.wait(.5);
-            scene.once("j.slip");
-        }
+        scene.then([this] { pauseTape(); });
+        scene.wait(.5);
+        scene.once("j.slip");
         scene.then([this] { advise("It goes on after that. Keep going along it."); });
         scene.until([this] {
             return s.heard.count("speakers") && (s.heard.count("back") || v.t > 830 || v.screen != Screen::maya);
@@ -1724,7 +1722,8 @@ struct Story::Script {
             v.torch = !v.torch;
             return true;
         case Action::horn:
-            if(aside.busy() || exchanging || soundBusy() || v.line!=Line::idle || v.black || v.incoming || v.choices)return false;
+            if(aside.busy() || exchanging || soundBusy() || v.line!=Line::idle || v.black || v.incoming || v.choices ||
+               v.playing || v.knowing || v.screen==Screen::maya)return false;
             if(s.beat==Beat::car && !s.said.count("x.horn")){
                 aside.wait(.5);aside.once("x.horn");return true;
             }
@@ -1733,15 +1732,20 @@ struct Story::Script {
                 remark("s.horn");return true;
             }
             return false;
-        case Action::doorStuck:
+        case Action::doorStuck: {
+            // The door takes the place of whatever else is said by the way, and ends a call; a line of the scene is let finish.
+            if (s.beat == Beat::after) return false;
+            const bool news = !s.said.count("j.lift");
+            fresh().once("j.lift");
+            return news;
+        }
         case Action::fire:
         case Action::marks:
         case Action::seats: {
-            if (s.beat == Beat::after || v.line != Line::idle ||
-                (action != Action::doorStuck && (aside.busy() || exchanging || soundBusy()))) return false;
+            if (s.beat == Beat::after || v.line != Line::idle || aside.busy() || exchanging || soundBusy()) return false;
             if (action == Action::seats) aside.say("j.seats");
             else {
-                auto id = action == Action::doorStuck ? "j.lift" : action == Action::fire ? "j.fire" : "j.marks";
+                auto id = action == Action::fire ? "j.fire" : "j.marks";
                 if (s.said.count(id)) return false;
                 fresh().once(id);
             }
@@ -1773,7 +1777,13 @@ struct Story::Script {
             if (s.beat == Beat::street) {
                 s.down = true;
                 keep();
-                if (!across) { scene.stop(); street(); }
+                if (!across) {
+                    // Left somewhere else in the city, it waits where the two of them come out.
+                    const auto c = road().car().at;
+                    if (std::hypot(c.x, c.y + 4.5f) > 30) road().park({6, -4.5f});
+                    scene.stop();
+                    street();
+                }
             }
             return true;
         case Action::pickup:

@@ -2745,10 +2745,13 @@ typedef enum sg_pixel_format {
 
     SG_PIXELFORMAT_ASTC_4x4_RGBA,
     SG_PIXELFORMAT_ASTC_4x4_SRGBA,
-    // Marlow: native 6x6 theater materials and HDR bakes on Metal.
+    // Marlow: native 5x5 and 6x6 materials, and HDR bakes on Metal.
+    SG_PIXELFORMAT_ASTC_5x5_RGBA,
+    SG_PIXELFORMAT_ASTC_5x5_SRGBA,
     SG_PIXELFORMAT_ASTC_6x6_RGBA,
     SG_PIXELFORMAT_ASTC_6x6_SRGBA,
     SG_PIXELFORMAT_ASTC_6x6_HDR,
+    SG_PIXELFORMAT_ASTC_4x4_HDR,
 
     _SG_PIXELFORMAT_NUM,
     _SG_PIXELFORMAT_FORCE_U32 = 0x7FFFFFFF
@@ -6589,6 +6592,8 @@ SOKOL_GFX_API_DECL const void* sg_mtl_render_command_encoder(void);
 SOKOL_GFX_API_DECL const void* sg_mtl_compute_command_encoder(void);
 // Metal: return __bridge-casted MTLCommandQueue
 SOKOL_GFX_API_DECL const void* sg_mtl_command_queue(void);
+// Marlow: this frame's __bridge-casted MTLCommandBuffer between passes, for MetalFX (zero before the first pass). Never commit it.
+SOKOL_GFX_API_DECL const void* sg_mtl_command_buffer(void);
 // Metal: get internal __bridge-casted buffer resource objects
 SOKOL_GFX_API_DECL sg_mtl_buffer_info sg_mtl_query_buffer_info(sg_buffer buf);
 // Metal: get internal __bridge-casted image resource objects
@@ -9985,9 +9990,12 @@ _SOKOL_PRIVATE bool _sg_is_compressed_pixel_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_EAC_RG11SN:
         case SG_PIXELFORMAT_ASTC_4x4_RGBA:
         case SG_PIXELFORMAT_ASTC_4x4_SRGBA:
+        case SG_PIXELFORMAT_ASTC_5x5_RGBA:
+        case SG_PIXELFORMAT_ASTC_5x5_SRGBA:
         case SG_PIXELFORMAT_ASTC_6x6_RGBA:
         case SG_PIXELFORMAT_ASTC_6x6_SRGBA:
         case SG_PIXELFORMAT_ASTC_6x6_HDR:
+        case SG_PIXELFORMAT_ASTC_4x4_HDR:
             return true;
         default:
             return false;
@@ -10212,6 +10220,7 @@ _SOKOL_PRIVATE int _sg_pixelformat_bytesize(sg_pixel_format fmt) {
 
 // return the texture block width/height of an image format
 _SOKOL_PRIVATE int _sg_block_dim(sg_pixel_format fmt) {
+    if (fmt == SG_PIXELFORMAT_ASTC_5x5_RGBA || fmt == SG_PIXELFORMAT_ASTC_5x5_SRGBA) return 5;
     if (fmt == SG_PIXELFORMAT_ASTC_6x6_RGBA || fmt == SG_PIXELFORMAT_ASTC_6x6_SRGBA || fmt == SG_PIXELFORMAT_ASTC_6x6_HDR) return 6;
     if (_sg_is_compressed_pixel_format(fmt)) {
         return 4;
@@ -10247,9 +10256,12 @@ _SOKOL_PRIVATE int _sg_block_bytesize(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_EAC_RG11SN:
         case SG_PIXELFORMAT_ASTC_4x4_RGBA:
         case SG_PIXELFORMAT_ASTC_4x4_SRGBA:
+        case SG_PIXELFORMAT_ASTC_5x5_RGBA:
+        case SG_PIXELFORMAT_ASTC_5x5_SRGBA:
         case SG_PIXELFORMAT_ASTC_6x6_RGBA:
         case SG_PIXELFORMAT_ASTC_6x6_SRGBA:
         case SG_PIXELFORMAT_ASTC_6x6_HDR:
+        case SG_PIXELFORMAT_ASTC_4x4_HDR:
             return 16;
         default:
             return _sg_pixelformat_bytesize(fmt);
@@ -11296,10 +11308,15 @@ _SOKOL_PRIVATE GLenum _sg_gl_teximage_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_EAC_RG11SN:
             return GL_COMPRESSED_SIGNED_RG11_EAC;
         case SG_PIXELFORMAT_ASTC_4x4_RGBA:
+        case SG_PIXELFORMAT_ASTC_4x4_HDR:
             return GL_COMPRESSED_RGBA_ASTC_4x4_KHR;
         case SG_PIXELFORMAT_ASTC_4x4_SRGBA:
             return GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR;
-        // Marlow: 6x6 as on Metal.
+        // Marlow: 5x5 and 6x6 as on Metal.
+        case SG_PIXELFORMAT_ASTC_5x5_RGBA:
+            return 0x93B2;
+        case SG_PIXELFORMAT_ASTC_5x5_SRGBA:
+            return 0x93D2;
         case SG_PIXELFORMAT_ASTC_6x6_RGBA:
         case SG_PIXELFORMAT_ASTC_6x6_HDR:
             return 0x93B4;
@@ -11385,9 +11402,12 @@ _SOKOL_PRIVATE GLenum _sg_gl_teximage_internal_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_EAC_RG11SN:         return GL_COMPRESSED_SIGNED_RG11_EAC;
         case SG_PIXELFORMAT_ASTC_4x4_RGBA:      return GL_COMPRESSED_RGBA_ASTC_4x4_KHR;
         case SG_PIXELFORMAT_ASTC_4x4_SRGBA:     return GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR;
+        case SG_PIXELFORMAT_ASTC_5x5_RGBA:      return 0x93B2;
+        case SG_PIXELFORMAT_ASTC_5x5_SRGBA:     return 0x93D2;
         case SG_PIXELFORMAT_ASTC_6x6_RGBA:      return 0x93B4;
         case SG_PIXELFORMAT_ASTC_6x6_SRGBA:     return 0x93D4;
         case SG_PIXELFORMAT_ASTC_6x6_HDR:       return 0x93B4;
+        case SG_PIXELFORMAT_ASTC_4x4_HDR:       return GL_COMPRESSED_RGBA_ASTC_4x4_KHR;
         default: SOKOL_UNREACHABLE; return 0;
     }
 }
@@ -11545,6 +11565,8 @@ EM_JS(int, _sg_marlow_astc_hdr, (void), {
 _SOKOL_PRIVATE void _sg_gl_init_pixelformats_astc(void) {
      _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_RGBA]);
      _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_SRGBA]);
+     _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_5x5_RGBA]);
+     _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_5x5_SRGBA]);
      _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_RGBA]);
      _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_SRGBA]);
 }
@@ -11796,6 +11818,7 @@ _SOKOL_PRIVATE void _sg_gl_init_caps_gles3(void) {
         bool has_etc2 = true;
     #endif
     bool has_astc = false;
+    bool has_astc_hdr = false;
     bool has_colorbuffer_float = false;
     bool has_colorbuffer_half_float = false;
     bool has_texture_float_linear = false;
@@ -11815,8 +11838,10 @@ _SOKOL_PRIVATE void _sg_gl_init_caps_gles3(void) {
                 has_bptc = true;
             } else if (strstr(ext, "_compressed_texture_etc")) {
                 has_etc2 = true;
-            } else if (strstr(ext, "_compressed_texture_astc")) {
+            } else if (strstr(ext, "_compressed_texture_astc") || strstr(ext, "_texture_compression_astc_ldr")) {
                 has_astc = true;
+            } else if (strstr(ext, "_texture_compression_astc_hdr")) { // Marlow: Android's names for the same
+                has_astc = has_astc_hdr = true;
             } else if (strstr(ext, "_color_buffer_float")) {
                 has_colorbuffer_float = true;
             } else if (strstr(ext, "_color_buffer_half_float")) {
@@ -11862,12 +11887,14 @@ _SOKOL_PRIVATE void _sg_gl_init_caps_gles3(void) {
     }
     if (has_astc) {
         _sg_gl_init_pixelformats_astc();
+        // Marlow: some chips read light of any strength from the same blocks, Apple's among them.
         #if defined(__EMSCRIPTEN__)
-        // Marlow: Apple's chips read light of any strength from the same blocks.
-        if (_sg_marlow_astc_hdr()) {
-            _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_HDR]);
-        }
+        has_astc_hdr = _sg_marlow_astc_hdr();
         #endif
+        if (has_astc_hdr) {
+            _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_HDR]);
+            _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_HDR]);
+        }
     }
     if (_sg.features.compute) {
         // see https://registry.khronos.org/OpenGL-Refpages/es3.1/html/glBindImageTexture.xhtml
@@ -17252,9 +17279,12 @@ _SOKOL_PRIVATE MTLPixelFormat _sg_mtl_pixel_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_ASTC_4x4_RGBA:          return MTLPixelFormatASTC_4x4_LDR;
         case SG_PIXELFORMAT_ASTC_4x4_SRGBA:         return MTLPixelFormatASTC_4x4_sRGB;
         #endif
+        case SG_PIXELFORMAT_ASTC_5x5_RGBA:          return MTLPixelFormatASTC_5x5_LDR;
+        case SG_PIXELFORMAT_ASTC_5x5_SRGBA:         return MTLPixelFormatASTC_5x5_sRGB;
         case SG_PIXELFORMAT_ASTC_6x6_RGBA:          return MTLPixelFormatASTC_6x6_LDR;
         case SG_PIXELFORMAT_ASTC_6x6_SRGBA:         return MTLPixelFormatASTC_6x6_sRGB;
         case SG_PIXELFORMAT_ASTC_6x6_HDR:           return MTLPixelFormatASTC_6x6_HDR;
+        case SG_PIXELFORMAT_ASTC_4x4_HDR:           return MTLPixelFormatASTC_4x4_HDR;
         default: return MTLPixelFormatInvalid;
     }
 }
@@ -17737,6 +17767,8 @@ _SOKOL_PRIVATE void _sg_mtl_init_caps(void) {
             if ([_sg.mtl.device supportsFamily:MTLGPUFamilyApple1]) {
                 _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_RGBA]);
                 _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_SRGBA]);
+                _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_5x5_RGBA]);
+                _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_5x5_SRGBA]);
             }
         }
     #else
@@ -17752,6 +17784,8 @@ _SOKOL_PRIVATE void _sg_mtl_init_caps(void) {
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_RGBA]);
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_SRGBA]);
         // Marlow: every iPhone, and the simulator, reads these too. Only the HDR ones below need a newer chip.
+        _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_5x5_RGBA]);
+        _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_5x5_SRGBA]);
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_RGBA]);
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_SRGBA]);
     #endif
@@ -17760,6 +17794,7 @@ _SOKOL_PRIVATE void _sg_mtl_init_caps(void) {
             _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_RGBA]);
             _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_SRGBA]);
             _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_HDR]);
+            _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_HDR]);
         }
     }
 
@@ -18119,6 +18154,18 @@ _SOKOL_PRIVATE bool _sg_mtl_init_texdesc(MTLTextureDescriptor* mtl_desc, _sg_ima
     } else {
         mtl_res_options |= _sg_mtl_resource_options_storage_mode_managed_or_shared();
     }
+    // Marlow: many samples to a dot are resolved and thrown away by the pass that
+    // draws them (Target in renderer.cpp), so a tile GPU need not keep them: memoryless.
+    #if !(defined(TARGET_OS_SIMULATOR) && TARGET_OS_SIMULATOR)
+    if (img->cmn.sample_count > 1 && (usg->color_attachment || usg->depth_stencil_attachment)) {
+        if (@available(macOS 11.0, iOS 13.0, *)) {
+            if ([_sg.mtl.device supportsFamily:MTLGPUFamilyApple1]) {
+                mtl_desc.usage = MTLTextureUsageRenderTarget;
+                mtl_res_options = MTLResourceStorageModeMemoryless;
+            }
+        }
+    }
+    #endif
     mtl_desc.resourceOptions = mtl_res_options;
     return true;
 }
@@ -30983,6 +31030,18 @@ SOKOL_API_IMPL const void* sg_mtl_compute_command_encoder(void) {
         } else {
             return 0;
         }
+    #else
+        return 0;
+    #endif
+}
+
+// Marlow: for MetalFX, which writes its own commands between two passes.
+SOKOL_API_IMPL const void* sg_mtl_command_buffer(void) {
+    #if defined(SOKOL_METAL)
+        SOKOL_ASSERT(nil == _sg.mtl.render_cmd_encoder);
+        // uploads of this frame come first, and only one encoder may be open
+        _sg_mtl_finish_blit_cmd_encoder();
+        return (__bridge const void*) _sg.mtl.cmd_buffer;
     #else
         return 0;
     #endif

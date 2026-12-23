@@ -26,7 +26,8 @@ void prepare(const Walk& eye, float time, float aspect);
 void mirror(const Walk& eye, float time, float aspect, float plane);
 // Another eye than the walker's: a mirror of the car. As the street's cameras are.
 struct Sight {const float *eye,*right,*front,*up;};
-void draw(const Walk& eye, float time, float aspect, sg_view reflection={}, const Sight* other=nullptr);
+void draw(const Walk& eye, float time, float aspect, sg_view reflection={}, const Sight* other=nullptr,
+          int height=0); // how many pixels high the picture is: for the dust in the air, which needs it
 
 // 'approach' retains the street pose. All others place the player inside.
 // Forward look/touch to Walk as usual. Call end() to return to street.

@@ -68,7 +68,7 @@ if [[ "${1:-}" == --refresh || tools/cook_laptop.swift -nt build/content/laptop.
 fi
 
 walkers="$STORY_ROOT/packs/people/walkers"
-if [[ "${1:-}" == --refresh ]] || missing_files build/content/{crowd.dat,actor_crowd_maps.bin,actor_jules_body.bin,actor_sam_body.bin} build/content/actor_p{01,02,03,04,05,06,07,08,09,10}_{far,near}.bin ||
+if [[ "${1:-}" == --refresh ]] || missing_files build/content/{crowd.dat,actor_crowd_maps.bin,actor_jules_body.bin,actor_sam_body.bin,actor_wear_seat_light.astc,actor_worn_seat_light.bin} build/content/actor_p{01,02,03,04,05,06,07,08,09,10}_{far,near}.bin ||
     { [[ -d "$walkers" ]] && [[ tools/cook_crowd.py -nt build/content/crowd.dat || -n "$(find "$walkers" "$walkers/../riders" -type f -newer build/content/crowd.dat -print -quit)" ]]; }; then
     "$python" tools/cook_crowd.py "$walkers"
 fi

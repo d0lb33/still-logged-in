@@ -15,7 +15,7 @@ if [[ -e "$phone/embedded.mobileprovision" ]] || codesign -d "$phone" 2>/dev/nul
 fi
 python3 tests/cast_quality.py
 diff -rq build/phone/content "$phone/content"
-diff -rq build/content "$mac/Contents/Resources/content"
+diff -rq build/macos/content "$mac/Contents/Resources/content"
 
 python3 - "$mac" "$phone" "$@" <<'PY'
 from concurrent.futures import ThreadPoolExecutor

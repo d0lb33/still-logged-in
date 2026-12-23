@@ -120,7 +120,7 @@ globalThis.MarlowAssets = (() => {
         for (const [name, bytes] of targets) files.set(name, bytes);
     }
 
-    async function start(onProgress, detail, astc, hdr, touch, controller) {
+    async function start(onProgress, detail, astc, hdr, glow, touch, controller) {
         if (typeof DecompressionStream !== "function")
             throw new Error("This browser needs support for gzip DecompressionStream.");
         const {signal} = controller;
@@ -135,10 +135,10 @@ globalThis.MarlowAssets = (() => {
         const manifest = await response.json();
         if (manifest.version !== 3) throw new Error("Unsupported city pack");
         bundles = manifest.bundles;
-        kinds = ["-" + (astc ? "astc" : "plain"), "~" + (hdr ? "hdr" : "ldr")];
-        parts = manifest.parts.map(keys => keys.flatMap(key => every(key.replace(/[-~]$/, ""))).filter((key, i, all) => all.indexOf(key) === i));
+        kinds = ["-" + (astc ? "astc" : "plain"), "~" + (hdr ? "hdr" : "ldr"), "+" + (glow ? "glow" : "dim")];
+        parts = manifest.parts.map(keys => keys.flatMap(key => every(key.replace(/[-~+]$/, ""))).filter((key, i, all) => all.indexOf(key) === i));
         level = detail;
-        const later = manifest.later.filter(key => !/[-~](astc|plain|hdr|ldr)$/.test(key) || kinds.some(kind => key.endsWith(kind)));
+        const later = manifest.later.filter(key => !/[-~+](astc|plain|hdr|ldr|glow|dim)$/.test(key) || kinds.some(kind => key.endsWith(kind)));
         const chunks = [...parts.flat(), ...later].flatMap(key => bundles[key]);
         lengths(chunks);
         const total = chunks.reduce((sum, chunk) => sum + chunk.bytes, 0);
@@ -220,12 +220,12 @@ globalThis.MarlowAssets = (() => {
 
     return {
         // Another detail stops the download of the one before. What both share is kept.
-        load(onProgress = () => {}, detail = everything, {astc = false, hdr = false, touch = false} = {}) {
+        load(onProgress = () => {}, detail = everything, {astc = false, hdr = false, glow = false, touch = false} = {}) {
             running?.abort();
             files.clear();
             groundReads = 0;
             running = new AbortController();
-            return start(onProgress, detail, astc, hdr, touch, running);
+            return start(onProgress, detail, astc, hdr, glow, touch, running);
         },
         part,
         blockReady,
@@ -233,7 +233,7 @@ globalThis.MarlowAssets = (() => {
         read(name, heap, ptr, size) {
             const bytes = files.get(name);
             if (!bytes) {
-                if (!/^(actor_.*\.astc|spill\.astc)$/.test(name)) console.warn("Marlow: no " + name);
+                if (!/^(actor_.*\.astc|spill\.astc|h_.*)$/.test(name)) console.warn("Marlow: no " + name);
                 return 0;
             }
             if (!size) return bytes.byteLength;

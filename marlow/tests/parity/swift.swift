@@ -25,9 +25,10 @@ import simd
             let f = line.split(separator: " ").map(String.init), n = f.map { Float($0) ?? 0 }
             guard f.count == 13, only.isEmpty || only.contains(f[0]) else { continue }
             let w = Int(f[10])!, h = Int(f[11])!, flags = f[12], mobile = flags.contains("mobile"), run = flags.contains("run"), rad = Float.pi / 180
-            let effort = mobile ? Effort(scale: 0.85, mirror: 0.5, drops: 11000, fps: 60) : Effort()
+            // tier=4: a warm phone, tier=0: a cool one that can do more, App/Governor.swift
+            let effort = flags.contains("tier=4") ? Effort(scale: 0.55, mirror: 0.4, drops: 7000, fps: 60, wrecks: 2, grass: 0.4) : flags.contains("tier=2") ? Effort(scale: 0.74, mirror: 0.45, drops: 11000, fps: 60, grass: 0.75) : flags.contains("tier=3") ? Effort(scale: 0.64, mirror: 0.42, drops: 9000, fps: 60, wrecks: 3, grass: 0.5) : flags.contains("tier=0") ? Effort(drops: 12000) : mobile ? Effort(scale: 0.85, mirror: 0.5, drops: 11000, fps: 60) : Effort()
             roam.aspect = Float(w) / Float(h)
-            roam.traffic.most = flags.contains("traffic") ? 14 : 0; roam.traffic.people = flags.contains("traffic") ? 16 : 0
+            roam.traffic.most = flags.contains("traffic") ? 14 : 0; roam.traffic.people = flags.contains("traffic") && f[1] != "chase" && f[1] != "cabin" ? 16 : 0
             let warm: Float = 4, dt: Float = 1 / 60
             roam.clock = n[9] - warm
             let hall = indoors.contains(f[1]), high = ["landing", "booth", "stairs"].contains(f[1])
@@ -81,7 +82,7 @@ import simd
                         o.columns.3 = V4(d.hinge, 1); b.columns.3 = V4(-d.hinge, 1)
                         up!.set("booth", o * float4x4(simd_quatf(angle: (f[1] == "booth" ? 1 : f[1] == "landing" ? 0.55 : 0) * d.open * rad, axis: V3(0, 0, 1))) * b)
                     }
-                    let set: [String: Float] = ["night": 1, "booth": 1, "lit": flags.contains("lit") ? 1 : 0, "beam": 0]
+                    let set: [String: Float] = ["night": 1, "booth": 1, "lit": flags.contains("lit") ? 1 : 0, "beam": flags.contains("beam") ? 1 : 0]
                     for r in [lobby, up].compactMap({ $0 }) { r.levels = r.file.meta.layers.map { set[$0] ?? 1 } }
                     renderer.rooms = f[1] == "stairs" ? [up!, lobby] : [here]
                     shot.eye = SIMD3(n[2], n[3], n[5]); shot.yaw = yaw; shot.pitch = n[7] * rad; shot.roll = 0; shot.fov = n[8]; shot.time = roam.clock
@@ -90,6 +91,10 @@ import simd
                         shot.film = here.film; shot.next = here.film; shot.mix = 0; shot.dust = true; shot.gain = (high ? 1 : flags.contains("lit") ? 1.6 : 1.7) * (Float(ProcessInfo.processInfo.environment["GAIN"] ?? "1")!)
                     }
                     shot.torch = nil; shot.bounce = .zero; shot.drive = nil; shot.beam = nil
+                    if flags.contains("beam") {       // the projector, as pack.json has it
+                        let k = Float(0.94 + 0.06 * sin(roam.clock * 31) * sin(roam.clock * 7.3)), up: [V4] = [V4(-0.239, 12.758, 8.692, 1), V4(0.239, 12.758, 8.692, 1), V4(-0.239, 12.758, 8.466, 1), V4(0.239, 12.758, 8.466, 1)]
+                        shot.beam = Beam(at: V4(0, 11.655, 8.792, 1), a: up[0], b: up[1], c: up[2], d: up[3], color: V4(5 * k, 5.6 * k, 6.2 * k, 0))
+                    }
                     if flags.contains("torch") {
                         let t = shot.pitch, d = V3(sin(yaw) * cos(t), cos(yaw) * cos(t), sin(t)), r = V3(cos(yaw), -sin(yaw), 0)
                         let from = shot.eye + r * 0.17 - V3(0, 0, 0.24) + d * 0.08, to = simd_normalize(d * 3.2 - r * 0.14 + V3(0, 0, 0.18))
@@ -107,6 +112,9 @@ import simd
                 return (c.gpuEndTime - c.gpuStartTime) * 1000
             }
             roam.clock = n[9] - warm
+            city.rain.carried = .zero                       // the squalls start where ours do
+            roam.blade = 0; roam.stroke = 0; roam.rested = 0; roam.brisk = .slow      // and so do the wipers
+            var trail = ""                                  // the car as it went, for ours to be the same: tests/parity.mm
             for i in 0..<Int(warm * 60) {
                 var hands = Roam.Hands()
                 if run { hands.throttle = i > 75 ? 1 : 0 }
@@ -114,9 +122,21 @@ import simd
                 roam.hands = hands
                 roam.update(dt)
                 _ = draw(); RunLoop.main.run(until: Date())
+                if !foot {
+                    let c = roam.car
+                    let v: [Float] = [c.position.x, c.position.y, c.position.z, c.yaw, c.velocity.x, c.velocity.y, c.speed, c.rpm, Float(c.gear), c.load, c.steering, c.braking ? 1 : 0, asin(c.forward.z), -asin(c.right.z)]
+                        + [shot.eye.x, shot.eye.y, shot.eye.z, shot.yaw, shot.pitch, shot.roll, shot.fov] + c.wheels.flatMap { [$0.ground.x, $0.ground.y, $0.ground.z, $0.spray, $0.steer, $0.turned, $0.travel] } + [c.ahead, c.aside]
+                    trail += v.map { String($0) }.joined(separator: " ") + " \(roam.traffic.autos.count)"
+                    for a in roam.traffic.autos {           // and who else is on the road
+                        let q: [Float] = [a.at.x, a.at.y, a.z, a.yaw, asin(-a.body.columns.1.z), -asin(-a.body.columns.0.z), a.speed, a.steer, a.wheel, Float(a.lamps.rawValue), a.paint.x, a.paint.y, a.paint.z]
+                        trail += " \(a.kind) \(a.id) " + q.map { String($0) }.joined(separator: " ")
+                    }
+                    trail += "\n"
+                }
             }
             for _ in 0..<repeats { roam.update(dt); times.append(draw()); usleep(9000) }
             save(target, w, h, "\(a[5])/\(f[0]).png")
+            if !foot { try trail.write(toFile: "\(a[5])/\(f[0]).trail", atomically: true, encoding: .utf8) }
             let c = roam.car
             func t(_ v: [Float]) -> String { v.map { String($0) }.joined(separator: " ") }
             state += "\(f[0]) \(t([shot.eye.x, shot.eye.y, shot.eye.z, shot.yaw, shot.pitch, shot.roll, shot.fov, shot.time])) \(t([c.position.x, c.position.y, c.position.z, c.yaw, c.speed]))\n"

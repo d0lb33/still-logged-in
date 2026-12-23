@@ -3,11 +3,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 platform="${1:-both}"
 [[ "$platform" == mac || "$platform" == ios || "$platform" == both ]] || exit 2
-[[ -s build/content/ground.tex && -s build/content/street.bin && -s build/content/tiles.bin && -s build/content/sounds.bank && -s build/content/plan.dat && -s build/content/loose.bin && -s build/content/city.font && -s build/content/airlight.bin && -s build/content/roads.dat && -s build/content/runoff.bin && -s build/content/wind.tex && -s build/content/shelter.bin && -s build/content/rays.bin && -s build/content/v-cabin.array ]] || tools/prepare.sh
+[[ -s build/content/ground.tex && -s build/content/street.bin && -s build/content/tiles.bin && -s build/content/sounds.bank && -s build/content/plan.dat && -s build/content/loose.bin && -s build/content/city.font && -s build/content/airlight.bin && -s build/content/roads.dat && -s build/content/runoff.bin && -s build/content/wind.tex && -s build/content/shelter.bin && -s build/content/rays.bin && -s build/content/cabin-seen.bin && -s build/content/v-cabin.array && -s build/original/c_1.tex && -s build/original/h_quay.tex && -s build/content/a_quay.tex && -s build/original/wreck-c.tex && -s build/original/tar-color.tex && -s build/original/v-traffic_sheet.tex ]] || tools/prepare.sh
 tools/episode.sh
 tools/shaders.sh
 python3 tools/stage_mobile.py
 python3 tools/stage_phone.py
+python3 tools/stage_phone.py --mac
 src=../benchmark/App/Media.xcassets/AppIcon.appiconset/icon.png
 if [[ ! -e build/Marlow.icns || "$src" -nt build/Marlow.icns ]]; then
     mkdir -p build/Marlow.iconset

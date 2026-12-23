@@ -26,12 +26,18 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace prefs { bool calm() { return false; } }
 void MarlowInput(MarlowAction,float) {}
 void MarlowDestination(float,float) {}
 void MarlowTravel(int) {}
 using space::V2;using space::V3;
+static int chartDot(int x,int y,int k){
+    if(y>1100)return (x/4+y/4)%2?230:30;
+    if(y>700)return k==(x/256)?200:40;
+    return (x/96+y/100*8)*255/63;
+}
 static Drive game;
 static Roads roads;
 static std::string folder;
@@ -58,6 +64,11 @@ void faceSeen(const float* sky,const float* at,const float* color,int lamps,floa
     for(int i=0;i<9;i++)std::fprintf(numbers,"sky %.5f %.5f %.5f\n",sky[i*4],sky[i*4+1],sky[i*4+2]);
     for(int i=0;i<lamps;i++)std::fprintf(numbers,"lamp %.3f %.3f %.3f %.3f  %.4f %.4f %.4f %.1f\n",at[i*4],at[i*4+1],at[i*4+2],at[i*4+3],color[i*4],color[i*4+1],color[i*4+2],color[i*4+3]);
 }
+void handSeen(const float* sky,const float* at,const float* color,int lamps){
+    if(!tells)return;
+    for(int i=0;i<4;i++)std::fprintf(numbers,"hand sky %.5f %.5f %.5f\n",sky[i*4],sky[i*4+1],sky[i*4+2]);
+    for(int i=0;i<lamps;i++)std::fprintf(numbers,"hand lamp %.3f %.3f %.3f %.3f  %.4f %.4f %.4f %.1f\n",at[i*4],at[i*4+1],at[i*4+2],at[i*4+3],color[i*4],color[i*4+1],color[i*4+2],color[i*4+3]);
+}
 static void tell(int who,const body::Stand& b){
     const auto& f=b.folk;const auto& p=b.pose;
     std::fprintf(script,"B %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d %d",who,f.at.x,f.at.y,f.at.z,f.yaw,f.walked,f.still,f.time,int(b.posed),int(b.headless));
@@ -72,6 +83,42 @@ static void tell(int who,const body::Stand& b){
         std::fprintf(script," %d",int(p.rooted));
     }
     std::fprintf(script,"\n");
+}
+void phoneSeen(const float* aim,float closer,float bright,float wet,const float* mean,float focus,const float* glass,bool held,float shaded){
+    std::fprintf(script,"H %d %.6f %.6f %.6f %.6f %.6f %.4f %.5f %.5f %.5f %.5f %.5f %.4f",int(held),aim[0],aim[1],aim[2],aim[3],closer,bright,wet,mean[0],mean[1],mean[2],focus,shaded);
+    for(int i=0;i<8;i++)std::fprintf(script," %.6f",glass[i]);
+    std::fprintf(script,"\n");
+}
+// What is on the phone, in both games: greys, colours, and lines as fine as letters.
+static sg_view chart(bool,int,float,float* mean){
+    static sg_view view{};
+    static float sum[3]{};
+    if(!view.id){
+        const int cw=768,ch=1664;
+        std::vector<unsigned char> px(size_t(cw)*ch*4);
+        double all[3]{};
+        for(int y=0;y<ch;y++)for(int x=0;x<cw;x++)for(int k=0;k<4;k++){
+            const int v=k==3?255:chartDot(x,y,k);
+            px[(size_t(y)*cw+x)*4+k]=(unsigned char)v;
+            if(k<3)all[k]+=v/255.*v/255.;
+        }
+        for(int k=0;k<3;k++)sum[k]=float(all[k]/cw/ch);
+        size_t at=0;int levels=1;
+        for(int a=cw,b=ch;levels<4;levels++,a/=2,b/=2){
+            const size_t to=px.size();
+            px.resize(to+size_t(a/2)*(b/2)*4);
+            for(int y=0;y<b/2;y++)for(int x=0;x<a/2;x++)for(int k=0;k<4;k++){
+                auto c=[&](int i,int j){return int(px[at+(size_t(y*2+j)*a+x*2+i)*4+k]);};
+                auto light=[&](int i,int j){return std::pow(c(i,j)/255.,2.2);};
+                px[to+(size_t(y)*(a/2)+x)*4+k]=(unsigned char)(std::pow((light(0,0)+light(1,0)+light(0,1)+light(1,1))/4,1/2.2)*255+.5);
+            }
+            at=to;
+        }
+        sg_image_desc d{};d.width=cw;d.height=ch;d.num_mipmaps=levels;d.pixel_format=SG_PIXELFORMAT_RGBA8;d.data={px.data(),px.size()};
+        sg_view_desc v{};v.texture.image=sg_make_image(d);view=sg_make_view(v);
+    }
+    std::copy_n(sum,3,mean);
+    return view;
 }
 static float clock_=100;
 static constexpr int w=1200,h=700;
@@ -248,12 +295,23 @@ int main(int argc,char** argv){
         const V3 wind=by(0,-.6f);
         scene("seated",40,[&](int){idle();game.view=0;look({wind.x,wind.y,wind.z+1.15f},1.5708f+.45f,3,.35f,40);});
         scene("seated-side",20,[&](int){idle();game.view=0;look({wind.x,wind.y,wind.z+1.15f},1.5708f+1.2f,2.2f,.2f,40);});
+        // And from Jules's own place, half a metre from him: how the street falls on his face and his jacket.
+        scene("beside",30,[&](int){idle();game.view=1;lens=game.camera;const auto& c=game.car;const V3 e=by(.12f,-.25f);
+            lens.x=e.x;lens.y=e.y;lens.z=c.z+1.17f;const V3 h=by(-.36f,.16f);lens.yaw=std::atan2(h.x-e.x,h.y-e.y);lens.pitch=-.30f;lens.roll=0;lens.fov=60;});
+        // Jules's hands on the wheel, and with the phone up; then the same phone out in the rain.
+        auto within=[&]{game.view=1;lens=game.camera;pose.cabin=true;pose.still=true;pose.box[0]=w;pose.box[1]=h;pose.dots=1;pose.page=chart;};
+        scene("hands-wheel",12,[&](int){idle();within();});
+        scene("phone-car",75,[&](int){idle();within();pose.phone=characters::Phone::hand;});
+        pose.phone=characters::Phone::away;pose.cabin=false;
         // Jules gets out again.
         game.toggleCar();
         for(int i=0;i<20;i++)idle();
         scene("jules-out",24,[&](int){idle();mine(3);});
         for(int i=0;i<200 && (game.driving || game.blend()<1);i++)idle();
         pose.sam=characters::Sam::absent;
+        scene("phone-street",75,[&](int){idle();body::jules={};lens=game.camera;pose.phone=characters::Phone::hand;});
+        pose=characters::Pose{};
+        for(int i=0;i<3;i++){clock_+=dt;picture(false);}
         // Then he does, on his own, and off he goes.
         game.spawn(-40,-16,1.5708f,false);
         game.stand(j.x,j.y,1.5708f);

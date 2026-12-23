@@ -1,0 +1,13 @@
+# The hill's grass, near and far, as good as it gets and on a warm phone (tier=4). Columns as in views.txt.
+hill_foot foot 162 258 40 1.62 0 3 58 70 1280 720 -
+hill_bend foot 177 296 350 1.62 -30 2 58 71 1280 720 -
+hill_road foot 59.6 345.6 265 1.62 0 -4 58 72 1280 720 -
+hill_drive chase 23.5 342.4 285 0 0 0 0 73 1280 720 -
+lookout foot -86 362.5 166.6 1.62 0 -4 58 79 1280 720 -
+lookout_grass foot -95.9 389.3 170 1.62 0 -9 58 80 1280 720 -
+hill_feet foot -88 280 23 1.62 0 -20 58 80 1280 720 -
+hill_far foot 20 157.5 350 1.62 0 4 40 81 1280 720 -
+warm_road foot 59.6 345.6 265 1.62 0 -4 58 72 1280 720 tier=4
+warm_grass foot -95.9 389.3 170 1.62 0 -9 58 80 1280 720 tier=4
+warm_feet foot -88 280 23 1.62 0 -20 58 80 1280 720 tier=4
+phone_grass foot -88 280 23 1.62 0 -20 58 80 2622 1206 mobile

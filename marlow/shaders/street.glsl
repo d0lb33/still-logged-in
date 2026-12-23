@@ -45,8 +45,9 @@ vec3 cityGlow(vec3 ray,vec3 eye){
     float over=mix(.55+.45*facing,1.,clamp(1.-dist/260.,0.,1.));
     return (vec3(.030,.0165,.0085)*exp(-max(ray.z,0.)*4.2)+vec3(.0042,.0036,.0036))*over;
 }
-vec3 skyTone(vec3 t) {
-    vec3 c=radiance(t);
+// Light as it is, or, squeezed for a chip that reads no light in blocks, its logarithm: src/renderer.cpp, Texture::coded.
+vec3 lightOf(vec3 t,bool coded) {return coded?radiance(t):t;}
+vec3 skyTone(vec3 c) {
     return c/(1.0+7.0*dot(c,vec3(.3,.5,.2)));
 }
 @end
@@ -155,7 +156,7 @@ void main(){
 @block building_fs_1
 layout(binding=1) uniform material {
     vec4 observer;
-    vec4 mode; // type, tube power, mirror sign
+    vec4 mode; // type (0 and 3: -1 and 4 where the picture is a logarithm), tube power, mirror sign
 };
 layout(binding=0) uniform texture2D sheet;
 layout(binding=0) uniform sampler linearSampler;
@@ -174,7 +175,7 @@ void main(){
     float facing=clamp(abs(dot(n,v)),0.0,1.0);
     vec3 c;
     if(mode.x<0.5){
-        c=radiance(texture(sampler2D(sheet,linearSampler),coord).rgb);
+        c=lightOf(texture(sampler2D(sheet,linearSampler),coord).rgb,mode.x<-.5);
 #ifdef DARK
         // The plate has light and stone in one: both go down in proportion.
         vec3 there=coarse(world,n);
@@ -195,7 +196,7 @@ void main(){
         vec3 refl=reflect(-v,n);
         vec3 ray=normalize(vec3(refl.xy,abs(refl.z)+.05));
         float signLight=max(dot(refl,normalize(vec3(0,-3.6,5.2)-world)),0.0);
-        c=1.6*skyTone(textureLod(sampler2D(sheet,linearSampler),skyUV(ray),0.0).rgb)
+        c=1.6*skyTone(lightOf(textureLod(sampler2D(sheet,linearSampler),skyUV(ray),0.0).rgb,mode.x>3.5))
           +(warm*1.4+red*1.2)*pow(signLight,60.0);
         if(forwardCar.w>.5 && mode.z>0.0 && distance(world,observer.xyz)<34.0){
             vec3 street=localReflection(world,refl,.055,c);
@@ -243,7 +244,7 @@ void main(){
 @fs sky_fs
 @include_block sky_light
 layout(binding=1) uniform sky_camera {
-    vec4 skyEye;
+    vec4 skyEye; // w: the picture is a logarithm
     vec4 skyRight;
     vec4 skyFront;
     vec4 skyUp;
@@ -255,11 +256,9 @@ out vec4 color;
 void main(){
     vec3 ray=normalize(skyFront.xyz+skyRight.xyz*(screen.x/skyRight.w)+skyUp.xyz*(screen.y/skyFront.w));
     ray.z=max(ray.z*skyUp.w,.004);
-    vec3 night=radiance(textureLod(sampler2D(sheet,linearSampler),skyUV(normalize(ray)),0.).rgb);
+    vec3 night=lightOf(textureLod(sampler2D(sheet,linearSampler),skyUV(normalize(ray)),0.).rgb,skyEye.w>.5);
     float cloud=dot(night,vec3(.3,.5,.2));
     vec3 c=night/(1.+7.*cloud)+cityGlow(ray,skyEye.xyz)*(.7+.6*smoothstep(.004,.05,cloud));
-    vec2 d=(vec2(atan(ray.x,ray.y),ray.z)-vec2(atan(-skyEye.x,-3.0-skyEye.y),.33))*vec2(2.2,2.6);
-    c+=(warm*.0035+red*.0045)*exp(-dot(d,d));
     color=vec4(c,1);
 }
 @end
@@ -279,45 +278,32 @@ float noise1(uint n) {
 vec3 noise3(uint n) { return vec3(noise1(n),noise1(n+57131u),noise1(n+91711u)); }
 @end
 
-// A cell emits a falling drop, a crown or a stone burst, flying beads, then
-// a train of capillary waves. Both passes use the same ID and contact time.
-@block hit_grid
-vec2 poolOrigin(vec2 eye,vec2 ahead){
-    return floor((eye+ahead*3.5)*8.0)/8.0-vec2(6.0);
-}
-// Tier 0 is the grid whose drops also leave rings. Tier 1 fills in the ground
-// at your feet and tier 2 the street ahead: small hits that are over at once.
-vec2 tierOrigin(int tier,vec2 eye,vec2 ahead){
-    float n=tier==1?16.0:4.0,span=96.0/n;
-    return tier==0?poolOrigin(eye,ahead):floor((eye+ahead*(tier==1?2.3:10.5))*n)/n-vec2(span*.5);
-}
-vec4 landing(int i,vec2 origin,int tier){
-    float n=tier==0?8.0:tier==1?16.0:4.0;
-    vec2 cell=floor(origin*n+.5)+vec2(i%96,i/96);
-    uvec2 ij=uvec2(ivec2(cell));
-    uint hash=ij.x*7349u+ij.y*9151u+uint(tier)*50021u;
-    float rate=(tier==0?.68:2.1)+(tier==0?.36:.8)*noise1(hash+1297u);
-    float phase=eyeTime.w*rate+noise1(hash);
-    vec3 spill=noise3(hash*3571u+uint(floor(phase))*751u);
-    return vec4((cell+.05+spill.xy*.90)/n,(fract(phase)-(tier==0?.26:.42))/rate,.45+.92*spill.z*spill.z);
+// Every drop that lands near you is followed by src/atmosphere.cpp from its fall
+// to its last ring, as Rain.metal does on the chip. What there is to draw of
+// it comes as xy, seconds since it landed, and a number: below 0 where water
+// stands, seed, size and what of it this is.
+@block struck
+layout(location=0) in vec4 hit;
+struct Struck { vec2 at; float age; float big; bool wet; int shape; uint seed; };
+Struck struck(){
+    uint n=uint(abs(hit.w))-1u; // whole numbers below 2^24, so exact
+    return Struck(hit.xy,hit.z,.5+float((n>>4)&255u)*(1.5/255.0),hit.w<0.0,int(n&15u),n>>12);
 }
 @end
 
 @vs ring_vs
 @include_block vertex_frame
-@include_block randoms
-@include_block hit_grid
+@include_block struck
 out vec2 dropDelta;
 out vec2 dropAge;
 void main(){
-    vec2 origin=poolOrigin(eyeTime.xy,vec2(-camRight.y,camRight.x));
-    vec4 hit=landing(gl_InstanceIndex,origin,0);
-    gl_Position=vec4(2,2,2,1);dropDelta=vec2(0);dropAge=vec2(0);
-    if(hit.z<0.0 || hit.z>.82 || hit.w<.63)return;
+    Struck d=struck();
+    vec2 origin=floor((eyeTime.xy+vec2(-camRight.y,camRight.x)*3.5)*8.0)/8.0-vec2(6.0);
+    float age=max(d.age,.004);
     vec2 corner=vec2((gl_VertexIndex&1)==1?1.0:-1.0,(gl_VertexIndex&2)==2?1.0:-1.0);
-    dropDelta=corner*(.022+.40*hit.z*(.8+.2*hit.w));
-    dropAge=vec2(max(.004,hit.z),hit.w);
-    vec2 uv=(hit.xy-origin+dropDelta)/12.0;
+    dropDelta=corner*(.022+.40*age*(.8+.2*d.big));
+    dropAge=vec2(age,d.big);
+    vec2 uv=(d.at-origin+dropDelta)/12.0;
     gl_Position=vec4((uv*2.0-1.0)*vec2(1,-motion.w),0,1);
 }
 @end
@@ -333,7 +319,7 @@ void main(){
     s*=exp(-age*2.4)*smoothstep(0.0,.05,age);
     float dent=r/.012;
     s+=.9*dent*exp(-dent*dent*.7-age*26.0);
-    s*=.30*pow(dropAge.y,4.0)*(1.0-smoothstep(.57,.82,age));
+    s*=.30*pow(dropAge.y,4.0)*(1.0-smoothstep(.665,.95,age));
     color=vec4(dropDelta/r*s,0,0);
 }
 @end
@@ -363,7 +349,7 @@ layout(binding=1) uniform road_frame {
     vec4 roadRight;
     vec4 roadAhead;
     vec4 viewport; // reciprocal dimensions, Y orientation, 1 = no live mirror (rear camera, up on the hill)
-    vec4 calm;     // x: 1 = rear camera, y: the block's first capture
+    vec4 calm;     // x: 1 = rear camera, y: the block's first capture, z: the sky is a logarithm
     vec4 roadWind;
     vec4 pavement; // material, mirror height, quality, active passing cars
     vec4 roadLamps[2];
@@ -426,7 +412,7 @@ void main(){
     float fresnel=.02+.98*pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
     vec3 d=reflect(-v,n);
     vec3 up=normalize(vec3(d.xy,max(d.z,.01)));
-    vec3 image=skyTone(textureLod(sampler2D(horizon,linearSampler),skyUV(up),2.0).rgb)*.9
+    vec3 image=skyTone(lightOf(textureLod(sampler2D(horizon,linearSampler),skyUV(up),2.0).rgb,calm.z>.5))*.9
               +cityGlow(normalize(vec3(d.xy,abs(d.z))),roadEye.xyz)*.8;
     if(viewport.w<1.0){
         vec2 push=vec2(dot(n.xy,roadRight.xy)*roadRight.w,dot(n.xy,roadAhead.xy)*roadAhead.w)*.55;
@@ -492,7 +478,7 @@ vec3 pouring(vec2 p,vec2 drift,float time,float span,float lod){
     lod=max(0.0,lod-log2(span));
     vec3 n=mix(textureLod(sampler2D(windField,repeatSampler),(p-drift*((k.x-.5)/.9))/span,lod).rgb,
                textureLod(sampler2D(windField,repeatSampler),(p-drift*((k.y-.5)/.9))/span+.37,lod).rgb,abs(1.0-2.0*k.x));
-    return vec3(n.xy*2.0-1.0,n.z-.067);
+    return vec3(n.xy*2.0-1.0,n.z);
 }
 #endif
 float bank(vec2 uv){
@@ -611,14 +597,11 @@ void main(){
     if(paint)dry=mix(style==1?vec3(.42,.41,.38):vec3(.46,.24,.025),dry,smoothstep(.30,.62,shape.b+.70*(w.g-.5))*.75);
     vec3 c=mix(dry,dry*vec3(.22,.22,.25),mix(.45,.93,damp)*(paint?.5:1.0));
     if(!slab&&!setts&&!paint)c=mix(c,vec3(.004),w.b*.6);
-    vec4 bake=texture(sampler2D(sheet,linearSampler),coord);
-    vec4 leaning=texture(sampler2D(way,linearSampler),coord);
-    // The block's light has its walls' age in it. A road does not want that.
-    vec3 glow=radiance(bake.rgb)*.5/max(leaning.a,.15);
+    vec3 glow=texture(sampler2D(sheet,linearSampler),coord).rgb;
 #ifdef DARK
     glow=without(glow,world,ng);
 #endif
-    vec3 lean=leaning.rgb*2.0-1.0;
+    vec3 lean=texture(sampler2D(way,linearSampler),coord).rgb*2.0-1.0;
     c*=glow*max(.15,1.0+1.6*dot(stone,lean.xy)*(1.0-pool));
     float flatN=clamp(dot(v,ng),0.0,1.0);
     float graze=pow(1.0-flatN,3.0);
@@ -643,8 +626,8 @@ void main(){
     }
     if(level>0.0){
         // Small waves crowd many lamps into one pixel. Take their mean, or it crawls.
-        vec2 footprint=fwidth(uv+push)*vec2(textureSize(sampler2D(mirrored,linearSampler),0));
-        float soft=clamp(log2(max(max(footprint.x,footprint.y),1.0))+min(length(wave)*14.0,1.6),0.0,5.0);
+        vec2 many=vec2(textureSize(sampler2D(mirrored,linearSampler),0)),bx=dFdx(uv+push)*many,by=dFdy(uv+push)*many;
+        float soft=clamp(.5*log2(max(max(dot(bx,bx),dot(by,by)),1.0))+min(length(wave)*14.0,1.6),0.0,5.0);
         vec3 live;
         if(pool>.98 && beaten<.002)live=mirrorAt(uv+push,soft);
         else{
@@ -733,11 +716,13 @@ layout(binding=3) uniform storm {
     vec4 car;
     vec4 axle;
     vec4 gust; // world displacement, wind velocity
-    vec4 impacts; // contact and splash instance count, active passing cars, ground under the lens, lamps
+    vec4 impacts; // 1: nothing that jumps, active passing cars, ground under the lens, lamps
     vec4 airGrid; // where it starts, 1 / its step
     vec4 passing[2];
     vec4 axes[2];
     vec4 airSpan; // texels in x and y
+    vec4 lid;     // the picture of the streets from straight above: its corner, 1 / its width, its top
+    vec4 lidDeep; // how deep it goes, how much of the live mirror there is
 };
 layout(binding=10) uniform texture2D rainMap;
 // What hangs in the air every 6 m, six ways and at two heights: twelve small
@@ -801,10 +786,32 @@ vec3 airLight(vec3 p) {
     }
     return c;
 }
-bool inside(vec3 p) {
-    vec3 q=p-car.xyz;
-    return motion.w==1.0 && abs(dot(q.xy,axle.xy))<2.35 &&
-        abs(dot(q.xy,vec2(axle.y,-axle.x)))<1.0 && q.z<1.68;
+// The highest thing over a place, which is what the rain meets first: walls,
+// steps, cars and shoulders from the picture, roofs further off from the map.
+@image_sample_type lidStill unfilterable_float
+layout(binding=18) uniform texture2D lidStill;
+@image_sample_type lidMoving unfilterable_float
+layout(binding=19) uniform texture2D lidMoving;
+@sampler_type lidExact nonfiltering
+layout(binding=6) uniform sampler lidExact;
+bool canopy(vec2 p){
+    if(abs(p.x)>5.05 || p.y< -3.76 || p.y>.8)return false;
+    return length(max(vec2(abs(p.x)-3.8,-2.51-p.y),vec2(0.0)))<1.25;
+}
+float roofAt(vec2 p){
+    ivec2 at=ivec2((p+vec2(352,80))*2.0);
+    return texelFetch(sampler2D(rainMap,rainSample),clamp(at,ivec2(0),ivec2(1407,1039)),0).y;
+}
+float lidAt(vec2 p){
+    vec2 uv=(p-lid.xy)*lid.z;
+    if(min(uv.x,uv.y)<.002 || max(uv.x,uv.y)>.998)return roofAt(p);
+    uv.y=1.0-uv.y;
+    float d=min(texelFetch(sampler2D(lidStill,lidExact),ivec2(uv*vec2(textureSize(sampler2D(lidStill,lidExact),0))),0).r,
+                texelFetch(sampler2D(lidMoving,lidExact),ivec2(uv*vec2(textureSize(sampler2D(lidMoving,lidExact),0))),0).r);
+    float z=d<1.0?lid.w-d*lidDeep.x:-100.0;
+    // The Marlow's own front is not part of any block.
+    if(abs(p.x)<9.5 && p.y> -4.0 && p.y<45.0)z=max(z,canopy(p)?5.7:p.y> -.8?roofAt(p):-100.0);
+    return z;
 }
 vec2 quadCorner() {
     return vec2((gl_VertexIndex&1)==1 ? 1.0:-1.0,(gl_VertexIndex&2)==2 ? 1.0:-1.0);
@@ -822,25 +829,13 @@ void stroke(vec3 p,vec3 velocity,float width,float exposure,vec3 light){
     gl_Position=vec4(at*extent.zw*2.0*c.w,c.zw);
     lighting=light*min(1.0,radius/drawn)*mix(1.0,2.0*drawn/(len+2.0*drawn),.72);
 }
-bool dry(vec3 p,vec3 velocity,float exposure){
-    return inside(p)||inside(p-(velocity-vec3(motion.yz,0))*exposure);
-}
 @end
 @vs rain_vs
 @include_block air
-@include_block pond_common
-@include_block hit_grid
-layout(binding=13) uniform texture2D impactWater;
 layout(binding=11) uniform texture2D sheets;
-layout(binding=12) uniform texture2D reflectedLight;
 layout(binding=3) uniform sampler airRepeat;
 out vec2 fogUV;
 out vec2 curtain;
-// Low over the road a drop shows about what the water under it shows.
-vec3 lowMirror(vec4 c){
-    vec2 uv=clamp(c.xy/c.w*vec2(.5,-.5*axle.z)+.5,vec2(.02),vec2(.98));
-    return min(textureLod(sampler2D(reflectedLight,rainSample),vec2(.75,0)+uv*vec2(.25,.333333),0.0).rgb,vec3(3));
-}
 void main(){
     int k=gl_InstanceIndex;
     vec2 corner=quadCorner();
@@ -862,8 +857,7 @@ void main(){
         vec4 f=field(xy);
         if(f.y>f.x+.45)return;
         vec3 p=vec3(xy,f.x+.10);
-        if(inside(p))return;
-        vec4 c=project(p);
+        if(motion.w==1.0 && dist<3.5 && p.z<lidAt(xy)-.1)return;
         float size=.52+.2*seed.y,rise=corner.y*size;
         vec3 q=vec3(xy+camRight.xy*corner.x*3.2*size,p.z+rise);
         gl_Position=project(q);
@@ -873,96 +867,6 @@ void main(){
                 *.10*(.35+.65*surge)*(1.0-smoothstep(15.0,24.0,dist))*smoothstep(.35,2.2,dist)*exp(-dist*.018);
         fogUV=vec2(1.0+fract((seed.x*5.0+seed.y)/6.0)*.999,eyeTime.w);
         curtain=vec2(rise+.10,0);        // height over the ground
-        return;
-    }
-    if(k<225+int(impacts.x)){
-        // Groups in order of worth: the hits of the three tiers, then the
-        // beads they throw, then the jets that stand up out of puddles.
-        int id=(k-225)%9216,group=(k-225)/9216;
-        int tier=group<3?group:group<6?0:group<8?1:0;
-        int bead=group<3?0:group<6?group-2:group<8?group-5:group>8?group-5:0;
-        bool jet=group==8;
-        vec4 drop=landing(id,tierOrigin(tier,eyeTime.xy,ahead),tier);
-        float age=drop.z,big=drop.w-.45;
-        big=.55+.95*pow(big*1.087,1.5);
-        if(group>2 && (age<0.0 || big<.70))return;
-        // As many fall near you as further off, so they stand closer together at your feet, and closest when you look down.
-        if(tier==1){
-            float many=mix(60.0,250.0,smoothstep(.45,.65,-camFront.z))/max(.4,distance(drop.xy,eyeTime.xy));
-            if(noise1(uint(id)*271u+uint(int(floor(drop.x*977.0)))*13u)>(many-12.0)/103.0)return;
-        }
-        if(age<-.16 || age>.34)return;
-        vec4 f=field(drop.xy);
-        if(f.y>f.x+.50)return;
-        vec3 at=vec3(drop.xy,f.x+.004);
-        vec4 c=project(at);
-        if(c.w<.30 || abs(c.x)>c.w*1.12+.3 || abs(c.y)>c.w*1.12+1.5 || inside(at))return;
-        float dist=length(eyeTime.xyz-at),fade=exp(-dist*.03);
-        if(age<0.0){
-            vec3 go=vec3(gust.zw,-8.6);
-            if(dry(at+go*age,go,1.0/55.0))return;
-            stroke(at+go*age,go,.0008*big,1.0/55.0,airLight(at)*4.0*fade);
-            return;
-        }
-        if(tier==2)return;
-        Puddles poolUV=puddles(at.xy);
-        float low=mix(textureLod(sampler2D(impactWater,airRepeat),poolUV.a,0.0).r,
-                      textureLod(sampler2D(impactWater,airRepeat),poolUV.b,0.0).r,poolUV.mix_);
-        // Water leaves a hill, and a kerbstone stands proud of it.
-        vec2 tilt=vec2(field(at.xy+vec2(.7,0)).x-field(at.xy-vec2(.7,0)).x,field(at.xy+vec2(0,.7)).x-field(at.xy-vec2(0,.7)).x)/1.4;
-        float slope=clamp(dot(tilt,tilt)*20.0,0.0,1.0);
-        bool pool=(f.z<=0.0 || f.z>=.36) && f.x>-1.0 &&
-                  poolLevel(low,.42,f.z>.35,false,slope)+gutterAt(f.z)+eavesAt(at.xy)*2.2>0.0;
-        vec3 v=(eyeTime.xyz-at)/dist;
-        uint key=uint(id)*3911u+uint(tier)*16453u+uint(int(floor(drop.x*977.0)))*7u;
-        float seed=noise1(key);
-        if(bead>0){
-            // A big drop throws a few beads you can follow.
-            float few=(dist<5.0?5.0:3.0)*smoothstep(.55,1.0,big)+noise1(key+5u)*.9;
-            if(float(bead)>few || age>.24)return;
-            h=noise3(key*3u+uint(bead));
-            h2=noise3(key*53u+uint(bead));
-            float angle=6.283185*((float(bead)+.8*h.x)/5.0+seed);
-            vec3 go=vec3(vec2(cos(angle),sin(angle))*(pool?.18+.55*h.z:.35+1.15*h.z),
-                         pool?.75+1.15*h.y:.30+.95*h.y*h.y)*sqrt(big);
-            float t=age-(pool?.012:0.0);
-            vec3 travel=go*t-vec3(0,0,4.905*t*t);
-            if(t<0.0 || travel.z<-.002)return;
-            go.z-=9.81*t;
-            stroke(at+travel,go,.0007+.0011*h2.x*h2.x*big,1.0/240.0,vec3(1));
-            float seen=lighting.r*(1.0-smoothstep(.16,.24,age));
-            lighting=(1.5*airLight(at+travel)+.30*lowMirror(c))*(.5+1.6*h2.y)*seen*fade;
-            fogUV=vec2(-1.0,seen);
-            return;
-        }
-        float px=camRight.w*extent.x*.5/c.w;
-        if(!pool && !jet){
-            // On stone there is no wall of water. It bursts flat, a ragged star gone in a blink.
-            float t=age/.06;
-            if(t>=1.0 || dist>8.0 || big<.62)return;
-            float wide=(.004+.016*sqrt(t))*min(big,1.25);
-            float high=max(.18,abs(v.z));
-            c.xy+=corner*wide*vec2(camRight.w,camFront.w*high);
-            gl_Position=c;
-            fogUV=vec2(-4.0-.9*t,seed*255.0);
-            lighting=(airLight(at)+.2*lowMirror(c))*2.0
-                    *(.3+.9*noise1(key+9u))*(1.0-t)*fade*smoothstep(.8,2.5,wide*px);
-            return;
-        }
-        if(!pool || dist>9.0 || (jet && (age<.045 || big<1.05)))return;
-        float t=jet?(age-.045)/.195:age/.10;
-        if(t>=1.0 || (!jet && dist>8.0))return;
-        float wide=jet?.0022*big:(.005+.011*sqrt(t))*min(big*big,1.9);
-        float tall=(jet?.026*(.35+.85*noise1(key+5u))*sin(3.14159*t):.014*sin(3.14159*min(1.0,.18+.82*t)))*big;
-        float high=clamp(v.z,0.0,1.0),level=sqrt(max(0.0,1.0-high*high));
-        float lift=jet?(.5+.5*corner.y)*tall*level:corner.y>0.0?tall*level+wide*high:-wide*high;
-        c.xy+=vec2(corner.x*max(wide,.7/px),lift)*vec2(camRight.w,camFront.w);
-        c.z-=.045*wide/c.w;
-        gl_Position=c;
-        float whole=tall*level+2.0*wide*high;
-        fogUV=vec2(jet?-3.0:-2.0-.9*clamp(wide*high/max(whole,1e-5),.04,.5),seed*255.0);
-        lighting=(airLight(at)+.35*lowMirror(c))
-                *(jet?1.3:3.0*(.3+1.5*noise1(key+9u)*noise1(key+11u))*(1.0-t)*(1.0-t))*fade*min(1.0,wide*px/.7);
         return;
     }
     // One close by, nine in the street, six down the road, each of those many
@@ -977,19 +881,125 @@ void main(){
     float z=mid+(fract(h.z-(eyeTime.w*speed+mid)/tall)-.5)*tall;
     vec3 p=vec3(xy,z);
     float n=textureLod(sampler2D(sheets,airRepeat),(xy-gust.xy*1.7)*.019,0.0).b;
-    if(h2.y>.30+.70*smoothstep(.30,.66,n+.10*(h2.z-.5)))return;
+    if(h2.y>.30+.70*mix(smoothstep(.30,.66,n+.10*(h2.z-.5)),.6,impacts.x*.7))return;
     float dist=length(p-eyeTime.xyz);
-    if(dist<(motion.w==1.0?1.0:.45))return;
+    bool riding=motion.w==1.0;
+    if(dist<(riding?1.0:.45))return;
     vec4 clip=project(p);
     if(clip.w<.22 || abs(clip.x)>clip.w+.65 || abs(clip.y)>clip.w+.72)return;
-    vec4 base=field(xy);
     if(abs(xy.x)<8.4 && xy.y>.65 && xy.y<13.0 && z<11.5)return;
-    if(z<max(base.y,base.x))return;
+    if(z<lidAt(xy))return;
     vec3 go=vec3(gust.zw*(.8+.4*h2.x),-speed);
-    float exposure=nearDrop?1.0/70.0:1.0/42.0;
-    if(dry(p,go,exposure))return;
+    if(riding && dist<4.0){ // none of its stroke may cross into the car you sit in
+        vec3 way=(go-vec3(motion.yz,0))/42.0;
+        for(int i=1;i<4;++i){vec3 a=p-way*(float(i)/3.0);if(a.z<lidAt(a.xy)+.04)return;}
+        for(int i=0;i<4;++i)if(z<lidAt(xy+vec2((i&1)==1?.16:-.16,(i&2)==2?.16:-.16))-.02)return;
+    }
     float fade=(nearDrop?smoothstep(.45,1.6,dist):farDrop?smoothstep(7.0,16.0,dist):smoothstep(1.2,4.0,dist))*exp(-dist*.022);
-    stroke(p,go,(.0006+.0006*h2.x*h2.x)*(farDrop?1.9:1.0),exposure,airLight(p)*((nearDrop?.55:farDrop?2.6:1.0)*4.4*fade));
+    stroke(p,go,(.0006+.0006*h2.x*h2.x)*(farDrop?1.9:1.0),nearDrop?1.0/70.0:1.0/42.0,
+           airLight(p)*((nearDrop?.55:farDrop?2.6:1.0)*4.4*fade*mix(1.0,.6,impacts.x)));
+}
+@end
+
+// One that lands near you: its last metre, then what it throws up from
+// whatever it met. Rain.metal, sparkVertex.
+@vs splash_vs
+@include_block air
+@include_block struck
+layout(binding=12) uniform texture2D reflectedLight;
+out vec2 fogUV;
+out vec2 curtain;
+// Low over the road a drop shows about what the water under it shows.
+vec3 lowMirror(vec3 p){
+    vec4 c=project(p);
+    float k=clamp(1.4-abs(p.z-motion.x)*3.0,0.0,1.0)*lidDeep.y;
+    if(k<=0.0 || c.w<.2)return vec3(0);
+    vec2 uv=clamp(c.xy/c.w*vec2(.5,-.5*axle.z)+.5,vec2(.02),vec2(.98));
+    return k*min(textureLod(sampler2D(reflectedLight,rainSample),vec2(.75,0)+uv*vec2(.25,.333333),0.0).rgb,vec3(3));
+}
+void main(){
+    vec2 corner=quadCorner();
+    across=corner;
+    fogUV=vec2(0);
+    curtain=vec2(0);
+    lighting=vec3(0);
+    gl_Position=vec4(2,2,2,1);
+    Struck d=struck();
+    float age=d.age,big=d.big,seed=noise1(d.seed);
+    vec4 f=field(d.at);
+    float g=f.w+(f.z>.01?.16:0.0),z=lidAt(d.at);
+    if(z<-50.0)z=g;
+    if(z>eyeTime.z+.3)return;               // over your head
+    int kind=2;                             // 0 damp stone, 1 standing water, 2 a thing, 3 the sea
+    vec2 lean=vec2(0);
+    if(z<-1.0 && g<.5){kind=3;z=-1.7;}
+    else if(abs(z-g)<.07)kind=d.wet?1:0;
+    vec3 at=vec3(d.at,z);
+    float dist=length(eyeTime.xyz-at),fade=exp(-dist*.03);
+    if(age<0.0){                            // still falling
+        vec3 go=vec3(gust.zw,-8.6);
+        stroke(at+go*age,go,.0008*big,1.0/55.0,airLight(at)*4.0*fade);
+        return;
+    }
+    if(kind==2){
+        const float c=.056;
+        lean=clamp(vec2(lidAt(d.at-vec2(c,0))-lidAt(d.at+vec2(c,0)),lidAt(d.at-vec2(0,c))-lidAt(d.at+vec2(0,c)))/(2.0*c),vec2(-1.6),vec2(1.6));
+    }
+    bool pool=kind==1 || kind==3;
+    vec3 v=(eyeTime.xyz-at)/dist,n=normalize(vec3(lean,1));
+    if(d.shape>=3){
+        // A big drop throws a few beads you can follow.
+        if(age>(kind==1?.34:.22))return;
+        uint key=d.seed*16u+uint(d.shape);
+        vec3 h=noise3(key),h2=noise3(key+40009u);
+        float angle=6.283185*((float(d.shape-3)+.8*h.x)/5.0+seed);
+        float up=pool?.75+1.15*h.y:kind==2?.45+1.25*h.y*h.y:.30+.95*h.y*h.y,wide=pool?.18+.55*h.z:.35+1.15*h.z;
+        vec3 x=normalize(cross(n,vec3(.3,1,.1))),y=cross(n,x);
+        vec3 go=(n*up+(x*cos(angle)+y*sin(angle))*wide)*sqrt(big);
+        float t=age-(kind==1?.012:0.0);
+        vec3 travel=go*t-vec3(0,0,4.905*t*t);
+        if(t<0.0 || dot(travel,n)<-.002)return;
+        go.z-=9.81*t;
+        stroke(at+travel,go,.0007+.0011*h2.x*h2.x*big,1.0/240.0,vec3(1));
+        float seen=lighting.r*(1.0-smoothstep(.16,.24,age));
+        // About the mean of the street behind it, so it is dark before a bright reflection and bright before a dark one.
+        lighting=(1.5*airLight(at+travel)+.30*lowMirror(at+travel))*(.5+1.6*h2.y)*seen*fade;
+        fogUV=vec2(-1.0,seen);
+        return;
+    }
+    float px=camRight.w*extent.x*.5;
+    vec3 side=normalize(cross(n,v));
+    if(d.shape==1 && !pool){
+        // On stone there is no wall of water. It bursts flat, a ragged star gone in a blink.
+        float t=age/.06;
+        if(t>=1.0 || big<.85)return;
+        float wide=(.004+.016*sqrt(t))*min(big,1.25);
+        vec4 c=project(at+(side*corner.x+normalize(cross(n,side))*corner.y)*wide+n*.004);
+        if(c.w<.22)return;
+        gl_Position=c;
+        fogUV=vec2(-4.0-.9*t,float(d.seed&255u));
+        lighting=(airLight(at+n*.02)+.2*lowMirror(at))*2.0
+                *(.3+.9*noise1(d.seed+9u))*(1.0-t)*fade*smoothstep(.8,2.5,wide*px/c.w);
+        return;
+    }
+    // The crown and the jet stand on the water and face the eye.
+    bool jet=d.shape==2;
+    if(jet && !pool)return;
+    float t=jet?(age-.045)/.195:age/.10;
+    if(t<0.0 || t>=1.0)return;
+    float wide=jet?.0022*big:kind==1?(.005+.011*sqrt(t))*min(big*big,1.9):(.005+.013*sqrt(t))*min(big*big,1.1);
+    float tall=(jet?.026*(.35+.85*noise1(d.seed+5u))*sin(3.14159*t):(kind==1?.014:.004)*sin(3.14159*min(1.0,.18+.82*t)))*big;
+    float high=clamp(v.z,0.0,1.0),rise=tall*sqrt(max(0.0,1.0-high*high)); // how much from above it is seen: the lip opens into an oval
+    vec3 p=at+n*.002;
+    if(jet)p+=n*((.5+.5*corner.y)*tall);
+    else p+=normalize(cross(v,side))*(corner.y>0.0?rise+wide*high:-wide*high)+v*wide;
+    float w=project(p).w;
+    if(w<.22)return;
+    float thin=wide*px/w;
+    gl_Position=project(p+side*(corner.x*wide*max(1.0,.7/thin)));
+    fogUV=vec2(jet?-3.0:-2.0-.9*clamp(wide*high/max(rise+2.0*wide*high,1e-5),.04,.5),float(d.seed&255u));
+    lighting=(airLight(at+n*.02)+.35*lowMirror(at))
+            *(jet?1.3:(kind==1?3.0:1.0)*(.3+1.5*noise1(d.seed+9u)*noise1(d.seed+11u))*(1.0-t)*(1.0-t))*fade*min(1.0,thin/.7);
 }
 @end
 
@@ -1023,7 +1033,7 @@ void main(){
             p+=goFloor.xyz*(1.0-exp(-2.2*age))/2.2+vec3(gust.zw*.5*age,-.35*age*age);
             size=.09+1.10*sqrt(k);
         }
-        if(inside(p))return;
+        if(motion.w==1.0 && dist<3.5 && p.z<lidAt(p.xy)-.1)return;
         vec4 c=project(p);
         if(c.w<.45)return;
         float angle=seed*6.28+k*.8;
@@ -1077,6 +1087,7 @@ void main(){
     float drag=exp(-1.4*age);
     p+=go*(1.0-drag)/1.4-vec3(0,0,4.905*age*age*(1.0-.3*age));
     if(p.z<goFloor.w-.02)return;
+    if(motion.w==1.0 && dist<3.5 && p.z<lidAt(p.xy)-.1)return; // not through the floor of the car you sit in
     go=go*drag-vec3(0,0,9.81*age);
     float big=foot?.9+1.3*h.z*h.z:pool>.5&&h.x<.72?1.0+1.5*h.z*h.z:.6+.6*h.z;
     float wide=(.0007+.0011*h.y)*big;
@@ -1138,10 +1149,11 @@ void main(){
         k*=smoothstep(0.0,low?.34:.22,curtain.x);
         if(low)k*=1.6*exp(-curtain.x*3.5);
         color=vec4(lighting*k,0);
-    }else color=vec4(lighting*(1.0-across.x*across.x)*(1.0-smoothstep(.55,1.0,abs(across.y))),0);
+    }else color=vec4(lighting*max(0.0,1.0-across.x*across.x)*(1.0-smoothstep(.55,1.0,abs(across.y))),0); // at an edge the middle of the pixel lies outside the stroke: never less than no light
 }
 @end
 @program rain rain_vs rain_fs
+@program splash splash_vs rain_fs
 @program spray spray_vs rain_fs
 
 // Lamps: a hot middle and a halo in wet air. The lighthouse is drawn here too,
@@ -1256,8 +1268,37 @@ void main(){
 @end
 @program restore_bloom fullscreen restore_fs
 
+// The ring under the thumb and the dot it moves.
+@block thumb
+vec3 thumb(vec3 below,vec2 screen,vec4 pad,vec2 size){
+    if(pad.x<0.0)return below;
+    vec2 measure=size/min(size.x,size.y);
+    vec2 top=vec2(screen.x,-screen.y)*.5+.5;
+    float r=length((top-pad.xy)*measure);
+    float k=length((top-pad.zw)*measure);
+    float edge=1.0-smoothstep(.0006,.0026,abs(r-.14));
+    below*=1.0-.2*(1.0-smoothstep(.135,.14,r));
+    return mix(below,vec3(.98,.92,.83),.36*edge+.48*(1.0-smoothstep(.041,.044,k)));
+}
+@end
+// The finished picture, already as large as the screen.
+@fs enlarged_fs
+@include_block thumb
+layout(binding=0) uniform texture2D sheet;
+layout(binding=0) uniform sampler linearSampler;
+layout(binding=1) uniform enlarged_frame { vec4 large; vec4 stick; }; // its orientation, width, height; as pad below
+in vec2 screen;
+out vec4 color;
+void main(){
+    vec3 c=textureLod(sampler2D(sheet,linearSampler),vec2(screen.x,screen.y*large.x)*.5+.5,0.).rgb;
+    color=vec4(thumb(c,screen,stick,large.yz),1);
+}
+@end
+@program enlarged fullscreen enlarged_fs
+
 @fs film_fs
 @include_block randoms
+@include_block thumb
 layout(binding=0) uniform texture2D sheet;
 layout(binding=1) uniform texture2D glow1;
 layout(binding=2) uniform texture3D response;
@@ -1312,16 +1353,7 @@ void main(){
     e=clamp(e,0.0,1.0)*(47.0/48.0)+.5/48.0;
     vec3 result=texture(sampler3D(response,linearSampler),e).rgb;
     result+=(noise1(px.x*7u+px.y*5003u)-.5)/255.0;
-    if(pad.x>=0.0){
-        vec2 measure=lens.zw/min(lens.z,lens.w);
-        vec2 top=vec2(screen.x,-screen.y)*.5+.5;
-        float r=length((top-pad.xy)*measure);
-        float k=length((top-pad.zw)*measure);
-        float edge=1.0-smoothstep(.0006,.0026,abs(r-.14));
-        result*=1.0-.2*(1.0-smoothstep(.135,.14,r));
-        result=mix(result,vec3(.98,.92,.83),.36*edge+.48*(1.0-smoothstep(.041,.044,k)));
-    }
-    color=vec4(result,1);
+    color=vec4(thumb(result,screen,pad,lens.zw),1);
 }
 @end
 @program film fullscreen film_fs
@@ -1376,13 +1408,14 @@ layout(binding=1) uniform block_material {
     vec4 roughness;
     vec4 info;
     vec4 flags;
-    vec4 capture; // x: the block's first
+    vec4 capture; // x: the block's first, y: the sky is a logarithm
 };
 layout(binding=0) uniform texture2D sheet;
 layout(binding=1) uniform texture2D albedo;
 layout(binding=2) uniform texture2D normals;
 layout(binding=4) uniform texture2D horizon;
 layout(binding=8) uniform texture2D way;
+layout(binding=10) uniform texture2D age;
 layout(binding=0) uniform sampler linearSampler;
 layout(binding=1) uniform sampler repeatSampler;
 @end
@@ -1420,11 +1453,8 @@ void main(){
 #ifdef CUT
     if(flags.z<0.0 && world.z<flags.w+.005)discard;
     if(world.x> -4.4 && world.x<7.8 && world.y>.70 && world.y<6.0 && abs(world.z-.16)<.04)discard;
-    // From below the pavement one would look into kerbs and steps from inside.
-    if(flags.z<0.0 && tint.w<.5 && dot(surface,blockEye.xyz-world)<0.0)discard;
 #endif
-    vec4 lm=texture(sampler2D(sheet,linearSampler),lightCoord);
-    vec3 lit=radiance(lm.rgb);
+    vec3 lit=texture(sampler2D(sheet,linearSampler),lightCoord).rgb;
     float veil=1.0;
     int kind=int(tint.w+.5);
     vec3 n=normalize(surface+vec3(.00001));
@@ -1436,7 +1466,7 @@ void main(){
     if(flags.y<.5)shape=vec4(.5,.5,.52,1);
     float nv=clamp(abs(dot(v,n)),0.0,1.0);
     vec3 c;
-    if(kind==6)c=lit;
+    if(kind==6)c=radiance(lit);      // theirs alone is a small picture of the logarithm
     else if(kind==4)c=windowLight(n,-v);
     else if(kind==3)c=(flags.x>.5 && info.x>0.0)?tex.rgb*info.x:tint.rgb*(.55+.45*sqrt(nv));
     else if(kind==5){
@@ -1470,7 +1500,7 @@ void main(){
                     +.35*sin(q.x*5.1+2.0*sin(q.y*3.3))*sin(q.y*4.7+sin(q.x*2.1))));
         float fr=.04+.96*pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
         vec3 r=normalize(reflect(-v,n)+n.yzx*tilt.x*.3+vec3(0,0,tilt.y*.3));
-        vec3 sky=skyTone(textureLod(sampler2D(horizon,linearSampler),skyUV(r),1.0).rgb)*.9;
+        vec3 sky=skyTone(lightOf(textureLod(sampler2D(horizon,linearSampler),skyUV(r),1.0).rgb,capture.y>.5))*.9;
         if(flags.z>0.0){
             c=boxReflection(world,r,capture.x+taken,.03);
         }else c=sky;
@@ -1486,43 +1516,32 @@ void main(){
         if(kind==1 && tex.a<.5)discard;
 #endif
         vec3 ng=dot(n,v)<-.02?-n:n;
-        vec3 base=tex.rgb*tint.rgb;
+        vec2 years=texture(sampler2D(age,linearSampler),lightCoord).rg;
+        vec3 base=tex.rgb*tint.rgb*years.r*2.0;
         float metal=roughness.z*(flags.y<.5?1.0:shape.a);
-        float rough=clamp(mix(roughness.x,roughness.y,shape.b)+lm.a-.5,.03,1.0);
+        float rough=clamp(mix(roughness.x,roughness.y,shape.b)+years.g-.5,.03,1.0);
         vec2 bump=(shape.rg*2.0-1.0)*roughness.w;
         n=flags.y<.5?ng:bend(ng,bump,world,coord);
         // Bumps too small to see blur the shine instead of sparkling.
         vec3 dn=fwidth(n);
         rough=sqrt(min(1.0,rough*rough+min(.18,.4*dot(dn,dn))));
         nv=clamp(abs(dot(n,v)),0.0,1.0)+.0001;
-        vec4 leaning=texture(sampler2D(way,linearSampler),lightCoord);
-        vec3 lean=leaning.rgb*2.0-1.0;
+        vec3 lean=texture(sampler2D(way,linearSampler),lightCoord).rgb*2.0-1.0;
         vec3 e=lit*max(0.0,1.0+dot(n-ng,lean));
 #ifdef DARK
-        // The walls' age is in the block's light, and was not in the lamp's.
-        float age=2.0*max(leaning.a,.15);
-        e=without(e/age,world,n)*age;
+        e=without(e,world,n);
 #endif
         vec3 f0=mix(vec3(.04),base,metal);
         c=base*(1.0-metal)*e+base*info.x;
-        vec3 sky=vec3(.012,.019,.026);
         vec3 ray=reflect(-v,n);
-        float under=dot(ray,ng);        // a bump cannot send it into the wall
-        if(under<0.0)ray-=1.05*under*ng;
         vec3 env=envelope(f0,rough,nv);
-        vec3 image,whole;                // whole: before a dark corner takes its share, for the varnish
-        float shown=1.0;
-        if(flags.z<0.0)whole=image=e*.8;        // the mirror's own picture does without
-        else{
-            vec3 mean=boxReflection(world,ng,capture.x+taken,1.0);
-            // A corner that gets little light must not reflect a bright room.
-            float seen=clamp(dot(e,vec3(.3,.59,.11))/max(dot(mean,vec3(.3,.59,.11)),1e-4)*1.25,0.0,1.0);
-            seen=mix(1.0,seen,.35+.65*rough);
-            image=boxReflection(world,ray,capture.x+taken,rough);
-            whole=image;
-            image*=seen;
-            shown=mix(seen,1.0,.3);
-        }
+        vec3 mean=boxReflection(world,ng,capture.x+taken,1.0);
+        // A corner that gets little light must not reflect a bright room.
+        float seen=clamp(dot(e,vec3(.3,.59,.11))/max(dot(mean,vec3(.3,.59,.11)),1e-4)*1.25,0.0,1.0);
+        seen=mix(1.0,seen,.35+.65*rough);
+        vec3 image=boxReflection(world,ray,capture.x+taken,rough),whole=image; // whole: before a dark corner takes its share, for the varnish
+        image*=seen;
+        float shown=mix(seen,1.0,.3);
         c+=image*env;
         // The strongest direction of the baked light still catches on bumps and edges.
         float much=length(lean);
@@ -1534,7 +1553,7 @@ void main(){
         if(info.z>0.0){     // varnish
             float cv=clamp(abs(dot(ng,v)),0.0,1.0)+.0001;
             float fr=(.04+.96*pow(1.0-cv,5.0))*info.z;
-            c=c*(1.0-fr)+(rough<.2||flags.z<0.0?whole:boxReflection(world,reflect(-v,normalize(mix(ng,n,.3))),capture.x+taken,.09))*fr*shown;
+            c=c*(1.0-fr)+(rough<.2?whole:boxReflection(world,reflect(-v,normalize(mix(ng,n,.3))),capture.x+taken,.09))*fr*shown;
         }
         float torch=beamPower(world);
         if(torch>0.0){
@@ -1542,6 +1561,7 @@ void main(){
             float nl=clamp(dot(n,l),0.0,1.0);
             float fr=pow(1.0-clamp(dot(h,v),0.0,1.0),5.0);
             vec3 spec=(f0+(1.0-f0)*fr)*ggx(clamp(dot(n,h),0.0,1.0),nv,nl+.001,max(rough,.08))*3.14159265;
+            if(info.z>0.0)spec+=info.z*.05*ggx(clamp(dot(ng,h),0.0,1.0),nv,nl+.001,.14)*3.14159265;
             c+=TORCH*torch*nl*(base*(1.0-metal)+spec);
         }
     }
@@ -1906,7 +1926,6 @@ void main(){
     float k;
     if(rope){                           // ropes and drops, sharp where a cloud is soft
         float edge=1.0-abs(across.x),rag=cloudMore.y;       // the older, the more torn
-        a-=.067;b-=.067;d-=.067;        // the native game's noise lies a little lower than wind.tex
         float sheet=smoothstep(.42+.20*rag,.62+.20*rag,a*.45+b*.35+d*.20+.16*edge);
         float drops=smoothstep(.62,.74,d*.7+b*.3)*rag;
         k=(sheet*(1.0-.6*rag)+drops*1.3)*smoothstep(0.0,.45,edge)*(1.0-smoothstep(.45,1.0,abs(across.y)))*smoothstep(0.0,.10,high);

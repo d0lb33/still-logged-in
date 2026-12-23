@@ -197,6 +197,11 @@ struct Run {
         until("doors", [&] { return game.hint.find("doors") != std::string::npos; });
         tick(5);
         CHECK(heard("j.who") && !heard("j.key") && heard("score_car") && game.screen == Screen::none);
+        // The horn gets a word out of Jules, but not with her phone before their eyes.
+        until("quiet", [&] { return game.voice.empty() && !game.speaking; });
+        for (bool* busy : {&game.playing, &game.knowing}) { *busy = true; CHECK(!game.act(Action::horn)); *busy = false; }
+        game.screen = Screen::maya; CHECK(!game.act(Action::horn)); game.screen = Screen::none;
+        if (reload) { act(Action::horn); CHECK(!game.act(Action::horn)); tick(4); CHECK(heard("x.horn")); }
         world.driving = false;
         until("key", [&] { return heard("keys_1"); });
         CHECK(game.caption == "[Keys.]");
@@ -205,6 +210,15 @@ struct Run {
         tick(6);
         CHECK(heard("j.lift"));
         CHECK(!game.act(Action::doorStuck));
+    }
+    // The door is tried while she rings: that ends the call, and Jules says it all the same.
+    void tried() {
+        act(Action::phone); act(Action::call); tick(2);
+        CHECK(game.line == Line::calling);
+        act(Action::doorStuck);
+        CHECK(game.line == Line::idle);
+        tick(6);
+        CHECK(heard("j.lift") && game.canCall());
     }
     void rooms(bool reload) {
         world = {0, 1.5f, 1.6f};
@@ -659,6 +673,30 @@ int main() {
         Run away;
         away.opening(false); away.rooms(false); away.walksOut(locked);
         away.street(false); away.early();
+    }
+    {
+        Run door;
+        door.opening(false);
+        door.game.s.said.erase("j.lift");
+        door.tried();
+    }
+    {
+        // The recording stops where something happened in it, also when Jules has nothing new to say to that.
+        Run again;
+        again.opening(false); again.rooms(false);
+        again.game.s.said.insert("j.slip");
+        again.pass(false);
+        again.hear("fall", 474);
+        again.tick(.2);
+        CHECK(!again.game.playing);
+    }
+    // A car left at the other end of the city waits at the kerb when they come out; one close by stays where it is.
+    for (float x : {6.f, 120.f}) {
+        Run left;
+        left.opening(false); left.rooms(false);
+        left.town.place.at.x = x;
+        left.walksOut(true);
+        CHECK(left.town.put == (x > 30 ? 1 : 0));
     }
     std::cout << saves << " checkpoints restored, optional exhibits and interruption recovery passed.\n";
 }

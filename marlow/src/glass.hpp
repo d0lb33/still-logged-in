@@ -11,6 +11,7 @@ void load(bool mobile);
 void update(const Drive& drive, const vehicles::Car& car, float seconds, float rain, float windX, float windY);
 void release();
 sg_view waterSheet();
+sg_view grime();                // hands and dust on the inside of the glass
 sg_view waterSmaller();         // the same in a half, a quarter ... a sixteenth of the size
 void blade(int k, float* endpoints);
 }

@@ -6,6 +6,7 @@
 // Rigid parts share a palette. A complete car, cockpit included, costs two
 // draws regardless of the number of moving parts and paint materials.
 @vs car_body_vs
+@include_block car_tags
 layout(binding=0) uniform car_transform {
     vec4 eyeTime;
     vec4 camRight;
@@ -32,6 +33,7 @@ out vec2 uv;
 out vec4 paint;
 out vec4 surface;
 flat out vec4 material;
+out vec2 wear;
 void main() {
     int i = int(127.0*axisJoint.w+0.5)*3;
     vec4 a=joints[i], b=joints[i+1], c=joints[i+2];
@@ -44,7 +46,8 @@ void main() {
     fiber=grain.xyz;
     paint=tint;
     surface=finish;
-    material=round(tags*255.0);
+    material=tagsOf(tags);
+    wear=tags.yw;
     vec3 rel=world-eyeTime.xyz;
     rel.z=(world.z-plane.x)*camUp.w+plane.x-eyeTime.z;
     float z=dot(rel,camFront.xyz);
@@ -81,12 +84,8 @@ layout(binding=0) uniform sampler wrapped;
 vec3 boxSample(vec3 p,vec3 d,float lod,int k){
     vec3 inv=1./(d+sign(d)*.00001+.000001);
     vec3 hit=max((probeHigh[k].xyz+.05-p)*inv,(probeLow[k].xyz-.05-p)*inv);
-    float t=min(hit.x,min(hit.y,hit.z));
-    vec3 ray=d;
-    if(t>.05){
-        ray=normalize(p+d*t-probeAt[k].xyz);
-        if(t<1.25)ray=normalize(mix(d,ray,smoothstep(.05,1.25,t)));
-    }
+    float t=max(.05,min(hit.x,min(hit.y,hit.z)));
+    vec3 ray=normalize(p+d*t-probeAt[k].xyz);
     vec2 q=vec2(.5+atan(ray.x,ray.y)/6.283185,.5-asin(clamp(ray.z,-1.,1.))/3.141593);
     float edge=exp2(ceil(lod))/256.;     // the sampler repeats: not over the pole into the ground
     q.y=clamp(q.y,edge,1.-edge);
@@ -110,6 +109,19 @@ vec3 hash3(vec2 p){
 
 @block wet_glass
 layout(binding=6) uniform texture2D waterSheet;
+layout(binding=10) uniform texture2D waterSmaller;
+// The water at a place on the sheets, at one of the sizes it is there in: src/glass.cpp.
+vec4 waterAt(vec2 at,float level){
+    if(level<.5)return textureLod(sampler2D(waterSheet,wrapped),at/vec2(3760.,1152.),0.);
+    vec2 from=level<1.5?vec2(0.):vec2(1880.-3760.*exp2(1.-level),576.);
+    return textureLod(sampler2D(waterSmaller,wrapped),(from+at*exp2(-level))/vec2(1880.,864.),0.);
+}
+vec4 waterAcross(vec2 at,float level){
+    level=clamp(level,0.,4.);
+    float low=floor(level);
+    vec4 w=waterAt(at,low);
+    return level>low?mix(w,waterAt(at,low+1.),level-low):w;
+}
 // The same millimetre projection as glass_water.hpp. On the A-pillars the
 // front and side windows overlap in Y, so test the front's tapered edge.
 int glassPlane(vec3 h) {
@@ -129,9 +141,8 @@ vec2 glassOffset(int k) {
 vec2 glassExtent(int k) {
     return k==0?vec2(1480,620):k==1?vec2(1440,540):vec2(1580,440);
 }
-vec4 glassAt(vec2 p,int k) {
-    vec2 coord=glassOffset(k)+clamp(p,vec2(1.),glassExtent(k)-1.);
-    return textureLod(sampler2D(waterSheet,wrapped),coord/vec2(3760.,1152.),0.);
+vec4 glassAt(vec2 p,int k,float level) {
+    return waterAcross(glassOffset(k)+clamp(p,vec2(1.),glassExtent(k)-1.),level);
 }
 float bladeGap(vec2 mm,int k){
     vec2 to=mm-blade[k].xy,ab=blade[k].zw-blade[k].xy;
@@ -144,8 +155,8 @@ float cabinDrops(vec3 h,float farM) {
     // Water leaves a dark centre and a bright rim under each refracted
     // streetlight on the dash. The blade casts its own soft shadow.
     vec2 up=vec2(0.,soft*.55);
-    float a=glassAt(mm+up,k).a,b=glassAt(mm-up,k).a;
-    float c=max(.14,1.+(1.25*b-1.75*a)/(1.+.075*soft));
+    float level=log2(soft),a=glassAt(mm+up,k,level).a,b=glassAt(mm-up,k,level).a;
+    float c=max(.10,1.-1.75*a+1.25*b);
     if(k==0){
         float gap=min(bladeGap(mm,0),bladeGap(mm,1));
         c*=mix(1.,smoothstep(0.,9.+soft,gap+2.),9./(9.+soft*.35));
@@ -159,6 +170,7 @@ float cabinDrops(vec3 h,float farM) {
 layout(binding=7) uniform texture2DArray cabins;
 layout(binding=8) uniform texture2DArray trimNormals;
 layout(binding=9) uniform texture2DArray rearStreet;
+layout(binding=1) uniform sampler sheeted; // what lies on a shape once, without repeating
 in vec2 atlasUV;
 flat in vec3 fiber;
 layout(binding=1) uniform texture2D coach;
@@ -173,7 +185,10 @@ in vec2 uv;
 in vec4 paint;
 in vec4 surface;
 flat in vec4 material;
+in vec2 wear;
 out vec4 frag;
+@end
+@block car_shine
 // Port of the native cabin lighting model. Cabin coordinates are metres:
 // +X toward the driver, +Y toward the trunk, +Z toward the headliner.
 vec3 localAxis(vec3 v) {
@@ -191,6 +206,9 @@ vec3 softly(vec3 p,vec3 ray,float rough){
 vec3 bend(vec3 n,vec2 slope) {
     vec3 a=cross(dFdy(world),n),b=cross(n,dFdx(world));
     vec2 dx=dFdx(uv),dy=dFdy(uv);
+#if SOKOL_GLSL
+    dy=-dy;dx=-dx; // rows are counted from below
+#endif
     vec3 x=a*dx.x+b*dy.x,y=a*dx.y+b*dy.y;
     float k=inversesqrt(max(max(dot(x,x),dot(y,y)),1e-20));
     return normalize((x*slope.x-y*slope.y)*k+n*sqrt(max(.05,1.-dot(slope,slope))));
@@ -205,9 +223,8 @@ float ggx(float nh,float nv,float nl,float rough){
     float d=nh*nh*(a2-1.)+1.,k=a*.5;
     return a2*.07957747/(d*d*(nv*(1.-k)+k)*(nl*(1.-k)+k));
 }
-
 @end
-@block car_paint_fs_2
+@block car_beams
 vec4 throughPane(vec3 p,vec3 dir,float blur){
     return throughPane(p,dir,blur,vec2(cabinState.z,probeHigh[0].w));
 }
@@ -228,7 +245,8 @@ float transmission(vec3 p,vec3 d){
     }
     return s<.002?0.:s*cabinDrops(pane.xyz,length(pane.xyz-p));
 }
-
+@end
+@block car_paint_fs_2
 vec2 mirrorHash(vec2 p){
     vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
     q+=dot(q,q.yzx+33.33);
@@ -273,13 +291,15 @@ vec3 mirrorGlass(vec3 v,vec3 n,float dist){
     return c*mix(.25,1.,smoothstep(0.,.035,edge));
 }
 
-vec3 cabin(vec3 v,vec3 ng,vec3 n,vec3 base,float metal,float rough,float coat){
+// own: its colour before any wear, for what shines. worn: 1 where nothing is.
+vec3 cabin(vec3 v,vec3 ng,vec3 n,vec3 own,float worn,float metal,float rough,float coat){
+    vec3 base=own*worn;
     const vec3 dome=vec3(10.,6.2,3.);
     const vec3 dial=vec3(1.,.66,.34);
     vec3 p=localAxis(world-vec3(glassX.w,glassY.w,glassZ.w));
     vec3 cn=localAxis(n),cg=localAxis(ng);
-    vec3 a=texture(sampler2DArray(cabins,wrapped),vec3(atlasUV,0.)).rgb;
-    vec3 b=texture(sampler2DArray(cabins,wrapped),vec3(atlasUV,1.)).rgb;
+    vec3 a=texture(sampler2DArray(cabins,sheeted),vec3(atlasUV,0.)).rgb;
+    vec3 b=texture(sampler2DArray(cabins,sheeted),vec3(atlasUV,1.)).rgb;
     vec4 sees=vec4(a,b.x);
     vec3 e=dome*cabinState.x*b.y+dial*cabinState.y*b.z*7.;
     e*=1.+.5*(cn.z-cg.z);
@@ -326,9 +346,9 @@ vec3 cabin(vec3 v,vec3 ng,vec3 n,vec3 base,float metal,float rough,float coat){
         float visible=throughPane(p,localAxis(g),.02).w;
         c=mix(c,visible>.01?mix(dim,softly(world,g,.05),visible*.85):dim,fr);
     }
-    if(material.w==3.)c+=dome*cabinState.x*(.42+.40*pow(sat(1.-length((p.xy-vec2(-.012,.22))*vec2(16.,30.))),2.));
-    if(material.y==1.)c+=base*paint.w*vec3(.50,.41,.29)*cabinState.y;
-    if(material.y==3. && lamp.y!=0.)c+=base*paint.w;
+    if(material.w==3.)c+=dome*cabinState.x*(.42+.40*pow(sat(1.-length((p.xy-vec2(-.012,.22))*vec2(16.,30.))),2.))*worn;
+    if(material.y==1.)c+=own*paint.w*vec3(.50,.41,.29)*cabinState.y;
+    if(material.y==3. && lamp.y!=0.)c+=own*paint.w;
     return c;
 }
 
@@ -397,16 +417,17 @@ void main(){
         frag=vec4(mirrorGlass(v,ng,dist),1.);
         return;
     }
-    vec2 age=weather.y>.5?texture(sampler2DArray(cabins,wrapped),vec3(atlasUV,2.)).rg:vec2(.5);
+    // How worn it is and, in the car everybody looks at, the shade at this very spot rather than between corners.
+    vec3 age=weather.y>.5?vec3(texture(sampler2DArray(cabins,sheeted),vec3(atlasUV,2.)).rg,texture(sampler2DArray(cabins,sheeted),vec3(atlasUV,3.)).g):vec3(wear,surface.w);
     vec3 base=(material.x==1. && colorBrake.r>=0.?colorBrake.rgb:paint.rgb*map.rgb)*age.x*2.;
     vec3 n=ng;
     if(fiber.z>0.)n=bend(ng,(shape.rg*2.-1.)*fiber.z*2.);
     float rough=clamp(mix(fiber.x,fiber.y,shape.z)+age.y-.5,.04,1.);
     vec3 dn=fwidth(n);
     rough=sqrt(min(1.,rough*rough+min(.18,.4*dot(dn,dn))));
-    float metal=surface.y,coat=surface.z,ao=surface.w;
+    float metal=surface.y,coat=surface.z,ao=age.z;
     if(material.w>.5 && weather.y>.5){
-        frag=vec4(cabin(v,ng,n,base,metal,rough,coat),1.);
+        frag=vec4(cabin(v,ng,n,paint.rgb*map.rgb,age.x*2.,metal,rough,coat),1.);
         return;
     }
 #ifdef BENT
@@ -489,7 +510,9 @@ void main(){
 @include_block car_light
 @include_block wet_glass
 @include_block car_paint_fs_1
+@include_block car_shine
 @include_block cabin_windows
+@include_block car_beams
 @include_block car_paint_fs_2
 @end
 // A shader that may discard cannot be sorted behind what hides it, so only what
@@ -501,7 +524,9 @@ void main(){
 @include_block car_light
 @include_block wet_glass
 @include_block car_paint_fs_1
+@include_block car_shine
 @include_block cabin_windows
+@include_block car_beams
 @include_block car_paint_fs_2
 @end
 
@@ -514,7 +539,9 @@ void main(){
 @include_block car_light
 @include_block wet_glass
 @include_block car_paint_fs_1
+@include_block car_shine
 @include_block cabin_windows
+@include_block car_beams
 @include_block bent_harm
 @include_block bent_paint
 @include_block car_paint_fs_2
@@ -524,7 +551,8 @@ void main(){
 @include_block car_light
 @include_block wet_glass
 layout(binding=5) uniform texture2D lastScene;
-layout(binding=10) uniform texture2D waterSmaller;
+layout(binding=11) uniform texture2D grime;
+layout(binding=12) uniform texture2D broadScene;
 in vec2 atlasUV;
 flat in vec3 fiber;
 in vec4 projected;
@@ -535,22 +563,11 @@ in vec2 uv;
 in vec4 paint;
 in vec4 surface;
 flat in vec4 material;
+in vec2 wear;
 out vec4 frag;
 @end
 
 @block car_windows_2
-// The water at a place on the sheets, at one of the sizes it is there in: src/glass.cpp.
-vec4 waterAt(vec2 at,float level){
-    if(level<.5)return textureLod(sampler2D(waterSheet,wrapped),at/vec2(3760.,1152.),0.);
-    vec2 from=level<1.5?vec2(0.):vec2(1880.-3760.*exp2(1.-level),576.);
-    return textureLod(sampler2D(waterSmaller,wrapped),(from+at*exp2(-level))/vec2(1880.,864.),0.);
-}
-vec4 waterAcross(vec2 at,float level){
-    level=clamp(level,0.,4.);
-    float low=floor(level);
-    vec4 w=waterAt(at,low);
-    return level>low?mix(w,waterAt(at,low+1.),level-low):w;
-}
 // Fold refraction back onto the previous resolved scene. Outside the image
 // and after a camera cut, use the reflection probes rather than edge streaks.
 vec2 projectGlass(vec3 d) {
@@ -583,8 +600,8 @@ void main(){
     bool mine=weather.y>.5, seated=mine && lamp.z==1.;
     bool glass=material.x==2.;
     float nv=sat(dot(n,v)),fr=.04+.96*pow(1.-nv,5.);
-    float alpha=(seated && glass?.032:glass?(mine?.117:.279):.045)+fr*.6; // (1-green)*.9 of each glass: hers is the clearest
-    vec3 color=sceneAt(world,reflect(-v,n),.87)*fr*(seated?.18:1.4*sat(surface.w*1.8)); // a pane deep in its frame sees less of the street
+    float alpha=(glass?(mine?.117:.279):.045)+fr*.6; // (1-green)*.9 of each glass: hers is the clearest
+    vec3 color=sceneAt(world,reflect(-v,n),.87)*fr*1.4*sat(surface.w*1.8); // a pane deep in its frame sees less of the street
     // Our own car from outside, with somebody in it: the panes give back less, and one sees who sits there.
     float seen=mine && !seated && glass && dist>1.8?smoothstep(.06,.12,probeLow[0].w):0.;
     color*=1.-.6*seen;
@@ -608,7 +625,7 @@ void main(){
         if(mine){
             // The eye looks at the road: a little soft.
             float px=max(length(dFdx(home)),length(dFdy(home)))*1000.;
-            w=waterAcross(glassOffset(k)+clamp(mm,vec2(1.),glassExtent(k)-1.),log2(max(px,.001))+.85);
+            w=glassAt(mm,k,log2(max(px,.001))+.85);
         }else{
             // All of them have the one endless pane, 600 mm of it on 512 texels.
             vec2 at=mm/600.,a=dFdx(mm)*.8533,b=dFdy(mm)*.8533;
@@ -680,8 +697,6 @@ void main(){
         float border=min(e.x*(k==0?.55:1.),k==0?extent.y-mm.y:e.y);
         border+=26.*sin(mm.x*.021+1.3*sin(mm.y*.017))*sin(mm.y*.026+.7);
         float mist=.45*(1.-smoothstep(0.,105.,border));
-        color+=vec3(.021,.025,.029)*mist;
-        alpha+=mist*.42*(1.-alpha);
         if(film>.02 && k==0 && probes.w!=0.) { // it is grooved: lamps smear along the blade
             float a=bladeGap(mm,0),b=bladeGap(mm,1);
             vec2 along=normalize(mm-(a<b?blade[0].xy:blade[1].xy)+vec2(.001));
@@ -697,6 +712,12 @@ void main(){
             color=mix(color,smear/all*1.06,strength);
             alpha=mix(alpha,1.,strength);
         }
+        // All the light of the street hangs in the dirt, and in the breath where the heater does not reach.
+        vec3 haze=probes.w!=0.?textureLod(sampler2D(broadScene,wrapped),clamp(projectGlass(-v),.002,.998),0.).rgb:sceneAt(world,-v,5.)*.3;
+        vec2 dirt=texture(sampler2D(grime,wrapped),mm*vec2(.001,-.002)).rg;
+        color+=haze*(dirt.r*.05+dirt.g*.07);
+        color=mix(color,color*.6+haze*.75+vec3(.0012,.0014,.0017),mist*.55);
+        alpha+=mist*.42*(1.-alpha);
     }
 #ifdef BENT
     broken(home,v,color,alpha);
@@ -715,6 +736,115 @@ void main(){
 @include_block bent_glass
 @include_block car_windows_2
 @end
+
+// Whoever sits beside the driver: the native cabin shader's figure in a seat. He
+// has no painted light, so what each window sends to him is worked out on the spot.
+@vs car_rider_vs
+layout(binding=0) uniform rider_pose {
+    vec4 eyeTime;
+    vec4 camRight;
+    vec4 camFront;
+    vec4 camUp;
+    vec4 seatX,seatY,seatZ; // the car
+    vec4 posture;           // breath, sway to his left and backward, shiver
+    vec4 plane;
+};
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 axis;
+layout(location=2) in vec2 texcoord;
+layout(location=3) in vec2 lightCoord;
+out vec3 world;
+out vec3 normal;
+out vec2 uv;
+out vec2 atlasUV;
+void main(){
+    vec3 p=position,chest=(p-vec3(-.36,.33,.88))/vec3(.2,.2,.17);
+    // The belt's upper end stays in its guide.
+    float up=smoothstep(.58,1.04,p.z)*smoothstep(.02,.24,distance(p,vec3(-.654,.285,1.207)));
+    float b=exp(-dot(chest,chest))*(1.-smoothstep(.27,.43,p.y));
+    p+=vec3((posture.y+posture.w)*up,posture.z*up-.0055*posture.x*b,posture.x*(.002*up+.0022*b));
+    world=vec3(dot(p,seatX.xyz)+seatX.w,dot(p,seatY.xyz)+seatY.w,dot(p,seatZ.xyz)+seatZ.w);
+    normal=vec3(dot(axis,seatX.xyz),dot(axis,seatY.xyz),dot(axis,seatZ.xyz));
+    uv=texcoord;atlasUV=lightCoord;
+    vec3 rel=world-eyeTime.xyz;
+    rel.z=(world.z-plane.x)*camUp.w+plane.x-eyeTime.z;
+    float z=dot(rel,camFront.xyz);
+    gl_Position=vec4(dot(rel,camRight.xyz)*camRight.w,dot(rel,camUp.xyz)*camFront.w,z-0.045,z);
+}
+@end
+@fs car_rider_fs
+@include_block car_light
+@include_block wet_glass
+layout(binding=1) uniform texture2D wornColor;
+layout(binding=2) uniform texture2D wornShape;
+layout(binding=3) uniform texture2D wornFolds;
+layout(binding=1) uniform sampler sheeted;
+in vec3 world;
+in vec3 normal;
+in vec2 uv;
+in vec2 atlasUV;
+out vec4 frag;
+layout(binding=2) uniform rider_look { vec4 wornKind; }; // 1: some of it is metal
+@include_block car_shine
+@include_block cabin_windows
+@include_block car_beams
+void main(){
+    vec4 tex=texture(sampler2D(wornColor,wrapped),uv),s=texture(sampler2D(wornShape,wrapped),uv);
+    float deep=sat(texture(sampler2D(wornFolds,sheeted),atlasUV).g*1.15); // how far down in a fold of their clothes
+    vec3 v=normalize(viewTime.xyz-world),ng=normalize(normal);
+    if(dot(ng,v)<-.02)ng=-ng;
+    vec3 n=bend(ng,s.rg*2.-1.),dn=fwidth(n);
+    if(tex.a<.5)discard;
+    vec3 base=tex.rgb;
+    float metal=wornKind.x*s.a,rough=clamp(s.b,.05,1.);
+    rough=sqrt(min(1.,rough*rough+min(.18,.4*dot(dn,dn))));
+    const vec3 dome=vec3(10.,6.2,3.),dial=vec3(1.,.66,.34);
+    vec3 p=localAxis(world-vec3(glassX.w,glassY.w,glassZ.w)),cn=normalize(localAxis(n));
+    float nv=sat(abs(dot(n,v)))+.0001;
+    // The four openings, by how much of each this spot sees.
+    vec4 sees;
+    for(int i=0;i<4;i++){
+        vec3 d=(i==0?vec3(0.,-.45,1.14):i==1?vec3(.71,.05,1.13):i==2?vec3(-.71,.05,1.13):vec3(0.,1.36,1.15))-p;
+        float r2=dot(d,d);
+        sees[i]=(i==0?.62:i==3?.42:.36)*sat(dot(cn,d)*inversesqrt(r2)*.7+.3)/(3.14*(r2+.22));
+    }
+    sees*=deep;
+    // The lamp in the roof, the dials, and what the dash throws on his front.
+    vec3 a=vec3(0.,.22,1.355)-p,b=vec3(.33,-.43,.90)-p,c=vec3(-.02,-.44,.83)-p,to=vec3(-.02,-.44,.86)-p;
+    float ra=dot(a,a),rb=dot(b,b),rc=dot(c,c),rt=dot(to,to);
+    a*=inversesqrt(ra);b*=inversesqrt(rb);c*=inversesqrt(rc);
+    vec3 e=dome*cabinState.x*(.115*sat(dot(cn,a)*.85+.15)*sat(a.z)/(ra+.05)+.055*(.6-.4*cn.z));
+    e+=dial*cabinState.y*(.0042*sat(dot(cn,b)*.8+.2)*sat(-b.y)/(rb+.03)+.0014*sat(dot(cn,c)*.8+.2)*sat(-c.y)/(rc+.03));
+    e+=dial*cabinState.y*.22*sat(dot(cn,to)*inversesqrt(rt)*.65+.35)/(rt+.10);
+    e*=deep;
+    vec3 soft=bounce[0].rgb*sees.x+bounce[1].rgb*sees.y+bounce[2].rgb*sees.z+bounce[3].rgb*sees.w;
+    soft=mix(vec3(dot(soft,vec3(.30,.59,.11))),soft,.72)*11.; // as cabin() has it
+    soft*=1.+.4*(1.-smoothstep(.72,.98,p.z))*max(smoothstep(.58,.68,abs(p.x)),1.-smoothstep(-.25,-.05,p.y));
+    e+=soft;
+    vec3 f0=mix(vec3(.04),base,metal),spec=vec3(0.);
+    for(int i=0;i<8;i++){
+        vec4 lampAt=i<4?bulbs[i&3]:headlamp[i&3];
+        if(i>=4 && lampAt.w<=0.)continue;
+        vec3 l=lampAt.xyz-world;
+        float r2=max(.01,dot(l,l));
+        if(r2>900.)continue;
+        l*=inversesqrt(r2);
+        float nl=dot(n,l);
+        if(nl<.01)continue;
+        float pass=transmission(p,localAxis(l));
+        if(pass<.003)continue;
+        vec3 source=i<4?lampColor(lampAt.w):vec3(1.,.86,.66)*lampAt.w,h=normalize(l+v);
+        vec3 energy=source*(1.-smoothstep(500.,900.,r2))/(r2+1.)*pass*nl;
+        e+=energy*.55;
+        spec+=energy*mix(f0,vec3(1.),pow(1.-sat(dot(h,v)),5.))*ggx(sat(dot(n,h)),nv,nl,max(rough,.12));
+    }
+    vec3 seen=e*.1+dome*cabinState.x*.006,d=reflect(-v,n);
+    float aperture=throughPane(p,localAxis(d),.02+rough*.30).w;
+    if(aperture>.01)seen=mix(seen,softly(world,d,max(rough,.18)),aperture*(.85-.35*rough));
+    frag=vec4(base*(1.-metal)*e+spec+seen*envelope(f0,rough,nv)*.8*sat(deep*1.6),1.);
+}
+@end
+@program auto_rider car_rider_vs car_rider_fs
 
 @program auto_paint car_body_vs car_paint_fs
 @program auto_paint_cut car_body_vs car_paint_cut_fs

@@ -20,11 +20,21 @@ rooms and the city are both in memory, which the walk through the doors without 
 - No picture changes. Check: `MTLDevice.currentAllocatedSize` in the lobby with the street loaded, before and after.
 - Not measured: how much of the 66 MB is loaded at one moment. It is at most that.
 
-### 2. Answers under the phone button
+### 2. Things a player can meet
 
-On narrow upright phones the answers in the car can lie under the phone and door buttons (`Slice/SliceViews.swift`,
-the answers). In C++ they are now kept clear of both: see `answers()` and `raised()` in `marlow/src/story_ui.cpp`.
-This is not about memory, but a player can meet it.
+Seen while both engines were compared line by line and picture by picture. All of them are in the Swift game too.
+
+- **Answers in the car** can lie under the phone and door buttons on narrow upright phones (`Slice/SliceViews.swift`).
+  C++ keeps them clear of both: `answers()` and `raised()` in `marlow/src/story_ui.cpp`.
+- **The caption about the ringing phone** overlaps "Window" on the same phones once a line pushes it up.
+- **Jules's jeans** come through the skirt of the coat after about five seconds of standing with hands in pockets
+  (seen at the lookout). It is in the model or the pose, so C++ has it as well.
+
+### 3. A habit worth copying: compare light term by term
+
+Six faults in C++ had passed every test and many looks at pictures. They were found by drawing one part of the light at a
+time (baked light alone, reflection alone, relief alone). If something in Swift looks "a little off", output
+`lit.e`, `image * env` or `n` alone from `roomFragment` and look at that.
 
 ## Already as good or better in Swift: leave it
 

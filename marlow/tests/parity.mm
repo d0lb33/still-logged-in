@@ -14,14 +14,18 @@
 #include "sokol_audio.h"
 #undef SOKOL_GFX_IMPL
 #include "renderer.hpp"
+#include "enlarge.hpp"
 #include "rooms.hpp"
 #include "blocks.hpp"
 #include "governor.hpp"
+#include "means.hpp"
 #include "assets.hpp"
 #include "crash.hpp"
+#include "characters.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
@@ -41,7 +45,13 @@ struct State { float eye[8],car[5]; };
 Drive game;
 Roads roads;
 std::vector<vehicles::Car> guests; // one of the town's cars, for its own picture
+bool followed=false;               // guests are all the traffic there was in the native game
 
+// Paths of the command line are meant from where we were started (lay() below goes elsewhere).
+std::string from(const std::string& path){
+    static const auto here=std::filesystem::current_path();
+    return (here/path).string();
+}
 struct Target {
     int w,h;
     sg_image image;
@@ -56,7 +66,8 @@ struct Target {
         pass.attachments.colors[0]=sg_make_view(v);
     }
     ~Target(){sg_destroy_view(pass.attachments.colors[0]);sg_destroy_image(image);}
-    void save(const std::string& path){
+    void save(const std::string& name){
+        const auto path=from(name);
         auto info=sg_mtl_query_image_info(image);
         id<MTLTexture> from=(__bridge id<MTLTexture>)info.tex[info.active_slot];
         id<MTLCommandQueue> queue=(__bridge id<MTLCommandQueue>)sg_mtl_command_queue();
@@ -98,7 +109,7 @@ id begin(id self,SEL name,MTLRenderPassDescriptor* d){
     return reinterpret_cast<id(*)(id,SEL,id)>(begins)(self,name,d);
 }
 void watchPasses(id<MTLDevice> device){
-    if(!std::getenv("PASSES"))return;
+    if(stamps || !std::getenv("PASSES"))return; // once: a second time it would call itself for ever
     auto d=[MTLCounterSampleBufferDescriptor new];
     for(id<MTLCounterSet> set in device.counterSets)if([set.name isEqualToString:MTLCommonCounterSetTimestamp])d.counterSet=set;
     d.storageMode=MTLStorageModeShared;d.sampleCount=240;
@@ -120,7 +131,8 @@ void showPasses(){
 double frame(Target& target,float time,bool traffic){
     stamped=0;passNames.clear();
     roads.update(game,0,time);
-    if(!traffic){
+    if(followed){roads.visible.clear();roads.people.clear();}
+    else if(!traffic){
         roads.visible.erase(std::remove_if(roads.visible.begin(),roads.visible.end(),
             [](const vehicles::Car& c){return c.driverId!=0 || std::hypot(c.x-game.car.x,c.y-game.car.y)>.5f;}),roads.visible.end());
         roads.people.clear();
@@ -134,16 +146,31 @@ double frame(Target& target,float time,bool traffic){
     return (commands.GPUEndTime-commands.GPUStartTime)*1000;
 }
 
+// The pictures the app itself has, as tools/apple.sh laid them for the phone and for the Mac: the
+// native game's own. build/content holds smaller plain copies for Windows; CONTENT=plain takes those.
+void lay(bool mobile){
+    static const std::filesystem::path build=from("");
+    const char* wish=std::getenv("CONTENT");
+    const auto app=build/(mobile?"phone":"macos");
+    const auto cooked=build/"content/vehicles.bin",laid=app/"content/vehicles.bin";
+    if((wish && std::string(wish)=="plain") || !std::filesystem::exists(laid)){std::filesystem::current_path(build);return;}
+    if(std::filesystem::exists(cooked) && std::filesystem::last_write_time(cooked)>std::filesystem::last_write_time(laid))
+        std::printf("STALE: %s is older than build/content, run tools/apple.sh\n",app.c_str());
+    std::filesystem::current_path(app);
+}
 void start(id<MTLDevice> device,bool mobile){
+    lay(mobile);
     sg_desc d{};
     d.environment.metal.device=(__bridge const void*)device;
     d.environment.defaults={SG_PIXELFORMAT_RGBA8,SG_PIXELFORMAT_NONE,1};
     d.logger.func=slog_func;
     street::configure(d);
     sg_setup(d);
+    if(std::getenv("SMALL"))means::pretend=means::small;
     street::load(SG_PIXELFORMAT_RGBA8,mobile);
     performance::governor={};
     watchPasses(device);
+    enlarge::wanted=!std::getenv("PLAIN"); // PLAIN=1: only stretched, as where there is no MetalFX
     if(mobile)performance::governor.review(0,0,false);          // Automatic on a cool phone, as in the native picture
     street::setUltra(true);
 }
@@ -257,6 +284,7 @@ void stand(const View& v,Walk& eye){
         for(int i=0;i<4000 && rooms::frontOpening()<open-.002f;i++)rooms::tick(eye,.001f,still,torch,false,false);
     }else rooms::begin(eye,v.mode=="lobby"?Spawn::entrance:v.mode=="stairs"?Spawn::stairs:v.mode=="landing"?Spawn::landing:Spawn::booth);
     eye=to;
+    rooms::house(v.flags.find("lit")!=std::string::npos); // up there they take their time to come on, and eyes to get used to them
     for(int i=0;i<60 && v.mode!="front";i++){
         eye.yaw=to.yaw;eye.pitch=to.pitch;
         rooms::tick(eye,.05f,Controls{},torch,v.mode=="landing",false);
@@ -307,10 +335,13 @@ int main(int argc,char** argv){
             for(auto& v:views)if((v.flags.find("mobile")!=std::string::npos)==mobile)@autoreleasepool {
                 const State& to=states[v.name];
                 const bool hall=v.mode=="front" || v.mode=="lobby" || v.mode=="stairs" || v.mode=="landing" || v.mode=="booth";
+                performance::governor={}; // tier=4: a warm phone, tier=0: a cool one that can do more, as in swift.swift
+                if(auto at=v.flags.find("tier=");at!=std::string::npos){performance::governor.mode=0;performance::governor.tier=v.flags[at+5]-'0';}
+                else if(mobile)performance::governor.review(0,0,false);
                 const bool foot=v.mode=="foot" || hall,traffic=v.flags.find("traffic")!=std::string::npos;
                 game.setAspect(float(v.w)/v.h);
                 game.farDoor=v.flags.find("fardoor")!=std::string::npos;
-                guests.clear();
+                guests.clear();followed=false;
                 if(auto at=v.flags.find("car=");at!=std::string::npos){
                     vehicles::Car c;
                     const float yaw=v.n[2]*.0174532925f;
@@ -329,15 +360,45 @@ int main(int argc,char** argv){
                 Target target(v.w,v.h);
                 rooms::end();
                 if(hall)stand(v,e);
+                else for(int i=0;i<30;i++)rooms::settleDoors(.1f); // the film of the last room is gone from the lens, as in the game
                 rooms::house(!hall || v.flags.find("lit")!=std::string::npos); // free roam has the lobby lights on, as episode.cpp does
                 const float time=to.eye[7],warm=4;
                 std::vector<double> times; // paced like a game, or the chip changes its clock between frames
                 // The same seconds of rain on the glass and in the puddles before the picture is taken.
                 const bool run=v.flags.find("run")!=std::string::npos;
                 const struct { Car car; decltype(game.camera) camera; } there{game.car,game.camera};
+                // The car and the eye as they went in the native game, picture by picture.
+                std::ifstream trail(from(argv[2]).substr(0,from(argv[2]).find_last_of('/')+1)+v.name+".trail");
+                characters::wheelHands=false;
                 for(int i=0;i<int(warm*60);i++){
                     // The car comes the last seconds of the way, so that its spray hangs where it would.
-                    if(run){
+                    float n[51];int got=0;
+                    // (Not >> for the numbers: it stops at one too small for a float.)
+                    std::string row,word;std::getline(trail,row);std::istringstream words(row);
+                    while(got<51 && words>>word)n[got++]=std::strtof(word.c_str(),nullptr);
+                    if(got==51){
+                        auto& c=game.car;
+                        c.x=n[0];c.y=n[1];c.z=n[2];c.yaw=n[3];c.vx=n[4];c.vy=n[5];c.speed=n[6];c.rpm=n[7];c.gear=int(n[8]);c.load=n[9];
+                        c.steer=n[10]/15;c.braking=n[11]>0;c.pitch=n[12];c.roll=n[13];
+                        e.x=n[14];e.y=n[15];e.z=n[16];e.yaw=n[17];e.pitch=n[18];e.roll=n[19];e.fov=n[20];
+                        for(int k=0;k<4;k++){
+                            const float* w=n+21+k*7;auto& to=c.wheels[k];
+                            to.x=w[0];to.y=w[1];to.z=w[2];to.spray=w[3];to.steer=w[4];to.turned=w[5];to.travel=w[6];
+                        }
+                        c.spin=c.wheels[0].turned;c.ahead=n[49];c.aside=n[50];
+                        int cars=0;words>>cars;
+                        guests.clear();followed=true;
+                        for(int k=0;k<cars;k++){
+                            vehicles::Car o;float q[13];
+                            words>>o.model>>o.driverId;
+                            for(float& x:q){words>>word;x=std::strtof(word.c_str(),nullptr);}
+                            o.x=q[0];o.y=q[1];o.z=q[2];o.yaw=q[3];o.pitch=q[4];o.roll=q[5];o.speed=q[6];o.steer=-q[7];o.spin=q[8];
+                            const int on=int(q[9]);
+                            o.lights=on&1;o.brake=on>>1&1;o.blink=(on&12)==12?2:on&8?1:on&4?-1:0;
+                            std::copy_n(q+10,3,o.paint);
+                            guests.push_back(o);
+                        }
+                    }else if(run){
                         float left=std::min(1.6f,warm-(i+1)/60.f),dx=there.car.vx*left,dy=there.car.vy*left;
                         game.car.x=there.car.x-dx;game.car.y=there.car.y-dy;
                         e.x=there.camera.x-dx;e.y=there.camera.y-dy;

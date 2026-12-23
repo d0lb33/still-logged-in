@@ -11,6 +11,10 @@
 #undef SOKOL_GFX_IMPL
 #include "renderer.hpp"
 #include "assets.hpp"
+#include "blocks.hpp"
+#include "governor.hpp"
+#include "means.hpp"
+#include <cstring>
 #include "hud.hpp"
 #include <cstdio>
 #include <stdexcept>
@@ -71,6 +75,36 @@ static void picture(const Walk& p,int w,int h,float time,const char* name) {
     std::printf("%s at %.2f %.2f %.2f\n",name,p.x,p.y,p.z);
     sg_destroy_view(pass.attachments.colors[0]); sg_destroy_image(output);
 }
+// The hill's grass: every layer ends where it was sown to, and what a small phone reads of the block stands by itself.
+static void grassTest(){
+    auto need=[](bool ok,const char* what){if(!ok)throw std::runtime_error(what);};
+    const auto geo=readAsset("t_hill.bin");
+    need(!geo.empty(),"No hill");
+    const auto all=blocks::extent(geo,false),few=blocks::extent(geo,true);
+    need(few.parts<all.parts && few.indices<all.indices && few.vertices<all.vertices,"A small phone reads all of the hill. Run tools/cook_city.py");
+    uint32_t end=0,most=0,thins[2]={};
+    for(uint32_t i=0;i<all.parts;i++){
+        blocks::Surface p;
+        std::memcpy(&p,geo.data()+12+i*sizeof p,sizeof p);
+        need(p.first==end,"The draws of the hill do not follow each other");
+        end+=p.count;
+        if(i+1==few.parts)need(end==few.indices,"What a small phone reads ends inside a draw");
+        if(p.thins()){
+            ++thins[i>=few.parts];
+            need(p.reach()>=5 && p.reach()<=60 && p.hi[0]-p.lo[0]<20 && p.hi[1]-p.lo[1]<20,"Layers of grass were joined");
+        }else need(i<few.parts,"A small phone goes without more than grass");
+    }
+    need(thins[0] && thins[1] && end==all.indices,"The hill has no grass");
+    for(uint32_t i=0;i<few.indices;i++){
+        uint32_t k;std::memcpy(&k,geo.data()+all.list+i*4u,4);
+        most=std::max(most,k);
+    }
+    need(most<few.vertices,"What a small phone reads points past its end");
+    const float want[]={1,1,.75f,.5f,.4f,.4f};
+    for(int i=0;i<6;i++)need(performance::tiers[i].grass==want[i],"Grass of another build of the native game");
+    std::printf("grass: %u and %u draws, a small phone reads %.1f of %.1f MB\n",thins[0],thins[1],
+        (few.vertices*28.+few.indices*4.)/1e6,(all.vertices*28.+all.indices*4.)/1e6);
+}
 int main(int argc,char** argv) {
     @autoreleasepool {
         id<MTLDevice> device=MTLCreateSystemDefaultDevice();
@@ -125,6 +159,45 @@ int main(int argc,char** argv) {
         p.x=-95.9;p.y=389.3;p.z=game.ground.height(p.x,p.y)+1.62f;
         p.pitch=-.15;p.yaw=2.96;
         picture(p,1440,864,10,"lookout.png");
+        // Fewer draws on a warm phone, and fewer again on a small one.
+        grassTest();
+        auto draws=[&](const char* name){
+            picture(p,1440,864,10,name);picture(p,1440,864,10,name); // the first has every pass in it
+            return int(sg_query_stats().prev_frame.num_draw);
+        };
+        sg_enable_stats();
+        p.x=-88;p.y=280;p.z=game.ground.height(p.x,p.y)+1.62f;p.pitch=-.35f;p.yaw=.4f;
+        performance::governor.mode=0;performance::governor.tier=1;
+        const int cool=draws("grass.png");
+        performance::governor.tier=4;
+        const int warm=draws("grass-warm.png");
+        performance::governor.tier=1;
+        means::pretend=means::small;
+        blocks::release();blocks::load(argc>1);
+        const int few=draws("grass-small.png");
+        means::pretend=-1;
+        blocks::release();blocks::load(argc>1);
+        performance::governor={};
+        // What Swift lets go of deep inside, and once the memory has run short: City.swift, thin() and lighten().
+        auto kept=[&](means::Size size,bool deep,bool tight){
+            means::pretend=size;means::pinch=tight;
+            blocks::release();blocks::load(true);
+            Drive there;there.ground=game.ground;there.driving=false;there.camera=p;
+            there.camera.x=0;there.camera.y=9;
+            blocks::stream(there,true);
+            for(int i=0;i<61;i++)blocks::stream(there,false,deep);
+            float far=0;
+            for(auto* t:blocks::close())far=std::max(far,t->distance);
+            std::printf("blocks: size %d%s%s, %d here, the farthest %.0f m\n",int(size),deep?", deep inside":"",tight?", tight":"",blocks::resident(),far);
+            return far;
+        };
+        const bool thinned=kept(means::small,true,false)<=46 && kept(means::middle,true,false)<=70 && kept(means::small,false,true)<=60 && kept(means::small,false,false)<=105;
+        means::pretend=means::pinch=-1;
+        blocks::release();blocks::load(argc>1);
+        if(!thinned)throw std::runtime_error("A small phone keeps too many blocks");
+        sg_disable_stats();
+        std::printf("grass: %d draws, warm %d, small phone %d\n",cool,warm,few);
+        if(!(warm<cool && few<cool))throw std::runtime_error("The grass does not thin");
         game.reset();
         p.x=-17.3f;p.y=-3.25f;p.z=1.72f;p.yaw=1.39f;p.pitch=-.23f;
         picture(p,1440,864,10.5f,"walker.png");

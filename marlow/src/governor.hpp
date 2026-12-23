@@ -4,10 +4,11 @@
 namespace performance {
 // Same frame budgets and hysteresis as App/Governor.swift. UI is always
 // composited at drawable resolution, independent of the world and mirror.
-struct Effort { float scale,mirror; int drops,fps,wrecks=4; }; // wrecks: how many cars besides the player's may be bent
+// wrecks: how many cars besides the player's may be bent. grass: of the distance to which it is drawn.
+struct Effort { float scale,mirror; int drops,fps,wrecks=4; float grass=1; };
 inline constexpr Effort tiers[]={
-    {1.f,.50f,12000,60},{.85f,.50f,11000,60},{.74f,.45f,11000,60},
-    {.64f,.42f,9000,60,3},{.55f,.40f,7000,60,2},{.64f,.40f,7000,30,1}
+    {1.f,.50f,12000,60},{.85f,.50f,11000,60},{.74f,.45f,11000,60,4,.75f},
+    {.64f,.42f,9000,60,3,.5f},{.55f,.40f,7000,60,2,.4f},{.64f,.40f,7000,30,1,.4f}
 };
 struct Governor {
     int mode=-1,tier=1,calm=0,hot=0,wait=0,patience=8;

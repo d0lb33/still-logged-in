@@ -489,7 +489,7 @@ void opening() {
         Controls push{};push.forward=1;
         for(int n=0;n<100 && game.camera.y<-.98f;n++)tick(push);
         check(game.camera.y>=-.98f && !rooms::active(),"pavement approach");
-        capture("entry-before");
+        picture("entry-before"); // without standing still: they walk on
         for(int n=0;n<10 && game.camera.y<-.89f;n++){
             float y=game.camera.y;
             tick(push);

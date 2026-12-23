@@ -25,6 +25,7 @@ def main():
 
     for name in NAMES:
         job(CITY/'things'/name/'light.ktx', TMP/f'{name}.tex', 256, 1)
+        job(CITY/'things'/name/'vary.ktx', TMP/f'{name}-worn.tex', 256, 1)
     sheet = job(CITY/'materials'/f'{SHEET}-c.ktx', TMP/'loose-sheet.tex', 1024, 11)
     colors = [job(CITY/'materials'/f'{s}-c.ktx', TMP/f'loose-{s}.tex', 256, 9) for s in SCANS]
     plain = TMP/'loose-plain.tex'                                   # leaves have no relief of their own
@@ -62,7 +63,7 @@ def main():
         records += cars.vertices_for(name, names, vertices, indices)[:28]
     parts = [array(colors), array(shapes), sheet.read_bytes()]
     with (TMP/'loose.bin').open('wb') as f:
-        f.write(struct.pack('<4s3I', b'LOO1', len(NAMES), len(vertices)//cars.VERT.size, len(indices)//4))
+        f.write(struct.pack('<4s3I', b'LOO2', len(NAMES), len(vertices)//cars.VERT.size, len(indices)//4))
         f.write(records + vertices + indices)
         for blob in parts:
             f.write(struct.pack('<I', len(blob)) + blob)

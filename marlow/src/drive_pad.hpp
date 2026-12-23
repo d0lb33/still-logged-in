@@ -90,7 +90,8 @@ struct DrivePad {
         };
         bool buttons=prefs::on(PrefSteering);
         float rate=buttons?(steer*aim<0?6.f:2.6f):9;
-        toward(steer,steering?(buttons?aim:.42f*aim+.58f*aim*aim*aim):0,steering?rate*prefs::get(PrefFeel):9);
+        const float feel=prefs::get(PrefFeel),x=std::clamp(aim*(.7f+.3f*feel),-1.f,1.f); // fine in the middle, full at the end
+        toward(steer,steering?(buttons?aim:.42f*x+.58f*x*x*x):0,steering?rate*feel:9);
         toward(gas,pressing && onGas?pressure:0,7);
         toward(brake,pressing && !onGas?pressure:0,8);
         if(steering)quiet[0]=0;

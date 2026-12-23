@@ -9,12 +9,14 @@ const build = new URL('../build/', import.meta.url)
 const root = new URL('web/', build)
 const script = new URL('assets.js', root)
 const loader = await readFile(script, 'utf8')
-const all = ['web-voices/', 'content/']
+const all = ['web-voices/', 'content/', 'original/']
+// A phone that reads no light in blocks gets the plain one, at the size for phones.
 const profiles = {
-    manifest: { from: all, detail: 2, reads: { astc: true, hdr: true } },
-    mobile: { from: ['mobile/content/', ...all], detail: 1, reads: {} },
-    'phone-full': { from: ['web-astc/full/', ...all], detail: 2, reads: { astc: true, touch: true } },
-    phone: { from: ['web-astc/small/', 'mobile/content/', ...all], detail: 1, reads: { astc: true, touch: true } }
+    manifest: { from: all, detail: 2, reads: { astc: true, hdr: true, glow: true } },
+    mobile: { from: ['light/web/', 'mobile/content/', ...all], detail: 1, reads: {} },
+    'phone-full': { from: ['web-astc/full/', ...all], detail: 2, reads: { astc: true, glow: true, touch: true } },
+    'phone-full, dim': { file: 'phone-full', dim: 'mobile/content/', from: ['web-astc/full/', ...all], detail: 2, reads: { astc: true, touch: true } },
+    phone: { from: ['web-astc/small/', 'mobile/content/', ...all], detail: 1, reads: { astc: true, glow: true, touch: true } }
 }
 
 // The browser's own store, as far as the page uses it.
@@ -29,8 +31,8 @@ function storage() {
     }), keys: async () => [], delete: async () => true }
 }
 
-async function test(title, { from, detail, reads }) {
-    const manifest = JSON.parse(await readFile(new URL(`assets/${title}.json`, root)))
+async function test(title, { from, detail, reads, file = title, dim }) {
+    const manifest = JSON.parse(await readFile(new URL(`assets/${file}.json`, root)))
     const names = key => new Set(manifest.bundles[key].flatMap(c => c.parts.map(p => p[0])))
     let truncated, recovered = false, requests = 0, failed
     // One profile without a store: a private window.
@@ -65,7 +67,7 @@ async function test(title, { from, detail, reads }) {
 
     async function consume(name) {
         let bytes
-        for (const folder of from) {
+        for (const folder of dim && /^t_.*\.tex$/.test(name) ? [dim] : from) {
             const path = new URL(folder + name, build)
             if (await access(path).then(() => true, () => false)) { bytes = await readFile(path); break }
         }
@@ -83,19 +85,19 @@ async function test(title, { from, detail, reads }) {
             await delay(5)
         }
     }
-    const kinds = ['-' + (reads.astc ? 'astc' : 'plain'), '~' + (reads.hdr ? 'hdr' : 'ldr')]
+    const kinds = ['-' + (reads.astc ? 'astc' : 'plain'), '~' + (reads.hdr ? 'hdr' : 'ldr'), '+' + (reads.glow ? 'glow' : 'dim')]
     const every = name => [name, ...kinds.map(k => name + k)].filter(key => manifest.bundles[key])
     const consumeAll = async name => { for (const key of every(name)) for (const file of names(key)) await consume(file) }
     let largest = 0
     for (const [i, step] of manifest.parts.entries()) {
         await until(() => assets.part(i), 'step ' + i)
         largest = Math.max(largest, assets.held().reduce((sum, f) => sum + f[1], 0))
-        for (const name of new Set(step.map(key => key.replace(/[-~]$/, '')))) await consumeAll(name)
+        for (const name of new Set(step.map(key => key.replace(/[-~+]$/, '')))) await consumeAll(name)
         if (i === 0) await consume('ground.bin') // Collision and water share this resource.
     }
     // All that waits packed, once: people, clothes, crashes, long sounds, every voice and street, and one again.
-    const asked = [...new Set(Object.keys(manifest.bundles).map(key => key.replace(/[-~](astc|plain|hdr|ldr)$/, '')))]
-        .filter(name => !manifest.parts.flat().some(key => key.replace(/[-~]$/, '') === name))
+    const asked = [...new Set(Object.keys(manifest.bundles).map(key => key.replace(/[-~+](astc|plain|hdr|ldr|glow|dim)$/, '')))]
+        .filter(name => !manifest.parts.flat().some(key => key.replace(/[-~+]$/, '') === name))
     const before = requests
     for (const name of [...asked, 'jules', 't_marlow', 'v_000']) {
         assert(every(name).length, name)

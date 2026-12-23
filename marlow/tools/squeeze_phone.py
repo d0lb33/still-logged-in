@@ -1,5 +1,7 @@
 """Pictures for the iPhone and Android apps: 4x4 ASTC at the best quality, and only where nobody can see it.
 
+Those whose original blocks the native game has are not squeezed again: tools/originals.py.
+
 Every picture is unpacked again and compared with the original dot by dot. One which
 loses more than the limits below stays as it was. The results lie in build/phone-astc,
 the figures of all of them in build/phone-astc.json. Needs a Mac, like squeeze_web.py.
@@ -15,6 +17,7 @@ import tempfile
 
 import numpy as np
 
+import originals
 import squeeze_web as web
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,7 +105,8 @@ def build(source, target):
     target.mkdir(parents=True, exist_ok=True)
     book = target.with_suffix(".json")
     known = json.loads(book.read_text()) if book.exists() else {}
-    jobs = [(p, layered, target / p.name, known.get(p.name)) for p, layered in web.candidates(source)]
+    better = set(originals.names(source))
+    jobs = [(p, layered, target / p.name, known.get(p.name)) for p, layered in web.candidates(source) if p.name not in better]
     with ThreadPoolExecutor(max_workers=4) as workers:
         done = list(workers.map(squeeze, jobs))
     names = {name for name, found, _ in done if good(found)}

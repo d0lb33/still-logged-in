@@ -14,7 +14,7 @@ for pass in street vehicles pond glass characters rooms; do
     fi
 done
 rm -f "$work/failed"; n=0
-for f in tests/bent.mm src/{walk,assets,renderer,felled,dark,rooms,characters,roads,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays,narration,ambience,din}.cpp; do
+for f in tests/bent.mm src/{walk,assets,renderer,felled,dark,rooms,characters,roads,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays,narration,ambience,din}.cpp src/enlarge.mm; do
     o="$work/obj/$(basename "$f").o"
     if [ ! -f "$o" ] || [ "$f" -nt "$o" ] || [ -n "$(find src "$work/shaders" -maxdepth 1 \( -name '*.hpp' -o -name '*.h' -o -name '*.inl' \) -newer "$o")" ]; then
         (clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -Ithird_party/sokol "-I$work/shaders" -Ibuild/generated -Isrc -c "$f" -o "$o.new" && mv "$o.new" "$o" || touch "$work/failed") &
@@ -23,7 +23,7 @@ for f in tests/bent.mm src/{walk,assets,renderer,felled,dark,rooms,characters,ro
 done
 wait
 [ ! -e "$work/failed" ]
-clang++ "$work"/obj/*.o -framework AppKit -framework Metal -framework QuartzCore -o "$work/bent"
+clang++ "$work"/obj/*.o -framework AppKit -framework Metal -framework MetalFX -framework QuartzCore -o "$work/bent"
 [ $# -gt 0 ] || exit 0
 cd build
 exec "$work/bent" "$@"

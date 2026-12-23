@@ -40,9 +40,14 @@ float beamThrough(vec3 p,vec4 from,vec3 toward,vec2 left){
 @block headlamp_caster
 layout(binding=7) uniform headlamp_view {
     vec4 lampAt;      // w: -1 where the first row of a picture is its lowest
-    vec4 lampWay;
+    vec4 lampWay;     // w: half the width of what is seen from straight above, for the rain (src/renderer.cpp, cover()); 0: the headlamps
 };
 vec4 beamClip(vec3 p){
+    if(lampWay.w>0.0){ // z: how deep that picture goes. What stands higher lies flat on its lid
+        vec2 q=(p.xy-lampAt.xy)/lampWay.w;
+        float deep=clamp((lampAt.z-p.z)/lampWay.z,0.0,1.0);
+        return vec4(q.x,q.y*lampAt.w,lampAt.w<0.0?deep*2.0-1.0:deep,1);
+    }
     vec3 side=normalize(vec3(lampWay.y,-lampWay.x,0)),top=cross(side,lampWay.xyz),d=p-lampAt.xyz;
     float reach=dot(d,lampWay.xyz);
     vec4 p4=vec4(dot(d,side)/.965689,dot(d,top)/.965689*lampAt.w,(reach-.3)*(90.0/89.7),reach);

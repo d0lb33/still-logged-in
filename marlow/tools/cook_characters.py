@@ -153,7 +153,7 @@ def face(out, source):
         # The tear meniscus uses a separate transparent pass in Metal.
         if k != 'tear':
             mat[ids[start:start+count]] = {'skin': 0, 'neck': 2, 'mouth': 16, 'socket': 16,
-                                           'gum': 17, 'tongue': 17, 'teeth': 18}[k]
+                                           'gum': 17, 'tongue': 23, 'teeth': 18}[k]
     mesh = Mesh()
     sky = np.clip(fixed['sh'][:, 0].astype(float) / .282095, .14, 1.)
     sky *= 1. - .9 * np.clip(fixed['hand'][:, 0] / 127., 0., 1.)
@@ -305,7 +305,9 @@ def body(out, pose, layer):
         i = part['first']
         mat[indices[i:i+part['count']]] = layer + ['Sam jacket','Sam trousers','Sam bits','Sam hands'].index(part['mat'])
     mesh = Mesh()
-    mesh.part(v['p'], v['n'][:,:3]/127., v['uv'] * [1,-1] + [0,1], mat, indices)
+    # In the car the last two say where on the picture of its folds a spot lies.
+    folds = v['light'] / 65535. * [1,-1] + [0,1] if pose == 'seat' else np.tile([1.,0.], (nv,1))
+    mesh.part(v['p'], v['n'][:,:3]/127., v['uv'] * [1,-1] + [0,1], mat, indices, sky=folds[:,0], more=folds[:,1])
     if pose != 'seat':
         hand(mesh, 'sam', 'ear_talk' if pose == 'stand' else 'phone_read')
     mesh.write(out)

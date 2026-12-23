@@ -29,7 +29,7 @@ for file in "$build"/content/{phone.bin,phone.art,jules_hands.bin,episode.ui}; d
     if [[ ! -s "$file" ]]; then echo "Missing $file" >&2; exit 1; fi
 done
 flags=(-std=c++17 -O1 -Wall -Wextra -Wno-missing-field-initializers -DSOKOL_METAL -DSOKOL_DEBUG -Ithird_party/sokol -I"$generated" -Ibuild/generated -Isrc)
-kits=(-framework AppKit -framework Metal -framework QuartzCore -framework CoreText)
+kits=(-framework AppKit -framework Metal -framework MetalFX -framework QuartzCore -framework CoreText)
 clang++ -std=c++17 -O1 -Isrc tests/shell.cpp -o "$out/shell"
 "$out/shell" tests/shell-swift.txt
 clang++ "${flags[@]}" -fobjc-arc tests/phone_pages.mm src/{story,story_ui,assets,companion,boarding}.cpp "${kits[@]}" -o "$out/pages/test"
@@ -37,7 +37,7 @@ clang++ "${flags[@]}" -fobjc-arc tests/phone_pages.mm src/{story,story_ui,assets
 names=(walk assets renderer felled dark rooms characters roads vehicles bent drive boarding seating companion crash blocks atmosphere pond glass rays hud story story_ui narration ambience din)
 printf '%s\n' "${names[@]}" | xargs -P 8 -I{} clang++ "${flags[@]}" -c src/{}.cpp -o "$out/obj/{}.o"
 objects=("${names[@]/%/.o}")
-clang++ "${flags[@]}" -fobjc-arc tests/handset.mm "${objects[@]/#/$out/obj/}" "${kits[@]}" -o "$out/test"
+clang++ "${flags[@]}" -fobjc-arc tests/handset.mm src/enlarge.mm "${objects[@]/#/$out/obj/}" "${kits[@]}" -o "$out/test"
 one() {
     local at="$2/$3-$4"
     mkdir -p "$at/saves"; rm -f "$at/saves"/*

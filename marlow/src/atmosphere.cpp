@@ -2,6 +2,7 @@
 #include "assets.hpp"
 #include "body.hpp"
 #include "crash.hpp"
+#include "settings.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -29,6 +30,18 @@ void Atmosphere::load(){
     roof=readAsset("shelter.bin");
     if(roof.size()!=1408*1040/8)throw std::runtime_error("Invalid shelter mask");
     instances.reserve(capacity);
+    hits.reserve(hitLimit);flying.reserve(hitLimit);
+    drops.resize(most);
+}
+void Atmosphere::puddles(const std::vector<unsigned char>& water){
+    unsigned head[3];
+    if(water.size()<12)throw std::runtime_error("Invalid water.tex");
+    std::memcpy(head,water.data(),12);
+    size_t at=12,n=head[0];
+    for(;n>256;n/=2)at+=n*n*4;
+    if(head[0]!=head[1] || n!=256 || head[2]>13 || water.size()<at+n*n*4)throw std::runtime_error("water.tex has to stay a plain square picture");
+    low.resize(n*n);
+    for(size_t i=0;i<low.size();i++)low[i]=water[at+i*4];
 }
 float Atmosphere::rainAt(float x,float y) const {
     if(std::abs(x)<9.5f && y> -5 && y<-.8f)
@@ -38,11 +51,11 @@ float Atmosphere::rainAt(float x,float y) const {
     int i=u+v*1408;
     return float((roof[i/8]&(1<<(i%8)))==0);
 }
-void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,float stepY,float stepTime,bool ultra){
+void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,float stepY,float stepTime,bool ultra,const Lens& lens,int wanted){
     const auto& p=d.camera;
     float dt=now-previous;
     bool warp=previous<0 || dt<0 || dt>.5f || sq(oldX-p.x)+sq(oldY-p.y)>16*16;
-    if(warp){particles={};dt=1.f/60;}
+    if(warp){particles={};dt=1.f/60;gust[0]=gust[1]=0;}
     if(!warp && dt>0 && !(d.driving && d.blend()<1) && sq(oldX-p.x)+sq(oldY-p.y)<sq((d.driving?90:6)*dt)){
         float response=d.driving?1:1-std::exp(-dt*18); // behind the car the eye swings round it
         velocity[0]+=((p.x-oldX)/dt-velocity[0])*response;
@@ -50,11 +63,11 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
     }else velocity[0]=velocity[1]=0;
     previous=now;oldX=p.x;oldY=p.y;
     float g=.5f+.28f*std::sin(now*.37f)+.22f*std::sin(now*.83f+1.7f)+.12f*std::sin(now*1.9f+.4f);
-    float blow=.35f+1.5f*std::max(0.f,g);
-    float bearing=.32f+.21f*std::sin(.49f*now)+.085f*std::sin(1.1f*now);
-    gust[2]=-std::cos(bearing)*blow;gust[3]=-std::sin(bearing)*blow;
+    float blow=prefs::on(PrefSteady)?.6f:.35f+1.5f*std::max(0.f,g);
+    gust[2]=-.93f*blow;gust[3]=-.30f*blow;
     gust[0]+=gust[2]*dt;gust[1]+=gust[3]*dt;
     instances.clear();
+    land(d,roads,lens,now,dt,warp,wanted);
     auto add=[&](Instance e){if(instances.size()<capacity)instances.push_back(e);};
     float fx=std::sin(p.yaw),fy=std::cos(p.yaw);
     // A new burst only on the footfall, never tied to the render rate.
@@ -108,10 +121,10 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
         for(int j=0;j<n;j++){
             float cycle=now/1.5f+(j+.6f*hash(id+j*61))/n,k=fract(cycle),t=k*1.5f;
             float rnd=hash(id+j*29+unsigned(cycle)*13);
-            float dist=2.34f+(1-std::exp(-2.6f*t))*(.30f+.45f*gas);
+            float dist=2.37f+(1-std::exp(-2.6f*t))*(.30f+.45f*gas);
             float u=x-sx*dist+sy*.43f+gust[2]*t*t*.16f+(rnd-.5f)*.10f*t;
             float v=y-sy*dist-sx*.43f+gust[3]*t*t*.16f;
-            add({u,v,z+.21f+.05f*t+.10f*t*t,1,k,(.19f+.16f*gas)*(.65f+.35f*rnd),.035f+.34f*k,rnd,0,0,0,z});
+            add({u,v,z+.246f+.05f*t+.10f*t*t,1,k,(.19f+.16f*gas)*(.65f+.35f*rnd),.035f+.34f*k,rnd,0,0,0,z});
         }
     };
     if(d.driving)vehicle(d.car.x,d.car.y,d.car.z,d.car.yaw,d.car.speed,d.car.load,nullptr,1);
@@ -173,7 +186,12 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
                     add({s.x,s.y,s.z,2,age,s.rate,0,hash(i+unsigned(phase-j)*13),0,0,0,z});
                 }
                 add({s.x,s.y,s.z,2,-1,s.rate,fract(phase),hash(i),0,0,0,z});
-            }else if(s.rate==-2 || i%2==0){
+                // The last one to reach the ground, where they have worn themselves a puddle.
+                const float fall=std::sqrt(std::max(s.z-z,.05f)/4.905f),nth=std::floor(phase-fall*s.rate);
+                const float landed=(phase-nth)/s.rate-fall,r=hash(i+unsigned(nth)*13),kerb=d.ground.edge(s.x,s.y);
+                show(lens,s.x+(r-.5f+gust[2]*.11f)*fall,s.y+(.3f*r-.15f+gust[3]*.11f)*fall,z,landed,1.25f+.5f*r,
+                     i*97+unsigned(nth)*31,kerb>0 && kerb<.36f?0:1,wanted>=10000?1:wanted>=8000?.75f:.5f);
+            }else if(const unsigned i=unsigned(s.z);s.rate==-2 || i%2==0){ // its place in the native game's list, which has every other drain steam
                 int count=s.rate==-2?12:6;
                 for(int j=0;j<count;j++){
                     float cycle=now/3.4f+(j+hash(i*97+j))/count,k=fract(cycle),t=k*3.4f;
@@ -187,6 +205,117 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
         }
     }
     burst(p,now);
+    rings=int(hits.size());
+    hits.insert(hits.end(),flying.begin(),flying.end());
+}
+// Does water stand here? Rain.metal, poolAt(), and pond_common.glsl.
+bool Atmosphere::wet(const CityGround& ground,float x,float y) const {
+    const int s=ground.surface(x,y);
+    if(s>=4)return false;
+    const float kerb=ground.edge(x,y);
+    if(kerb>0 && kerb<.36f)return false; // the kerbstone stands proud and drains
+    auto ease=[](float a,float b,float v){v=std::clamp((v-a)/(b-a),0.f,1.f);return v*v*(3-2*v);};
+    float u=(x+20)/44,v=-(y+24)/44;
+    const float away=ease(0,22,std::max(std::abs(x-2)-16,0.f)+std::max(std::abs(y+8)-12,0.f));
+    v+=away*(.055f*std::sin(x*.093f+.8f)+.040f*std::sin(x*.231f+y*.05f)+.022f*std::sin(x*.61f+2));
+    u+=away*.045f*std::sin(y*.17f+1.3f);
+    auto fold=[](float a){return std::abs(fract(a*.5f)*2-1);};
+    auto read=[&](float a,float b){return low[size_t(std::min(int(b*256),255))*256+size_t(std::min(int(a*256),255))]/255.f;};
+    const float m=.45f+.17f*away;
+    const float deep=read(1-fold(u),fold(v))*(1-m)+read(1-fold(v*.37f+.31f),1-fold(u*.37f+.31f))*m;
+    const float gx=(ground.rise(x+.7f,y)-ground.rise(x-.7f,y))/1.4f,gy=(ground.rise(x,y+.7f)-ground.rise(x,y-.7f))/1.4f;
+    const float slope=std::min(1.f,(gx*gx+gy*gy)*20),g=kerb<.03f && s<2?ease(-.52f,-.06f,kerb):0;
+    return (s==3?5.865f:s==2?6.6f:7.55f)-deep*10-.42f*(s==3?1.6f:s==2?2.6f:4.2f)-slope*3+g*g*2.3f>0;
+}
+static bool inView(const Atmosphere::Lens& l,float x,float y,float z,float more){
+    const float a=x-l.eye[0],b=y-l.eye[1],c=z-l.eye[2],w=a*l.front[0]+b*l.front[1]+c*l.front[2];
+    return w>.25f && std::abs(a*l.right[0]+b*l.right[1]+c*l.right[2])*l.right[3]<w*more+.12f &&
+           std::abs(a*l.up[0]+b*l.up[1]+c*l.up[2])*l.front[3]<w*more+.12f;
+}
+// The same of a place on the ground. Paving and steps lie up to this much over the coarse map it
+// comes from, and where exactly only the graphics chip knows: near your feet that decides.
+static bool groundInView(const Atmosphere::Lens& l,float x,float y,float z,float more){
+    return inView(l,x,y,z,more) || inView(l,x,y,z+.35f,more);
+}
+constexpr float falls=.16f,stands=.95f,dries=.24f; // seconds in sight before it lands; after it, in water and on stone
+// The drops that land near you live on, each until its last ring is gone. Rain.metal, rainLand().
+void Atmosphere::land(const Drive& d,const Roads& roads,const Lens& l,float now,float dt,bool cut,int wanted){
+    hits.clear();flying.clear();
+    ++picture;
+    const int count=std::min(most,wanted);
+    if(!count)return;
+    const float flat=std::max(.01f,std::hypot(l.right[0],l.right[1])),fx=-l.right[1]/flat,fy=l.right[0]/flat;
+    const bool level=l.front[2]>-.55f;
+    const float fine=prefs::on(PrefSteady)?-1:wanted>=10000?1.f:wanted>=8000?.75f:.5f;
+    // Cars near by, whose metal keeps it off the road.
+    struct Shell {float x,y,sx,sy,wide,ahead,back,high;};
+    Shell shells[12];int cars=0;
+    auto shell=[&](float x,float y,float z,float yaw,const std::string& model){
+        if(cars==12 || sq(x-l.eye[0])+sq(y-l.eye[1])>24*24)return;
+        const bool bus=model=="bus",lorry=model=="lorry",mine=model=="halden";
+        shells[cars++]={x,y,std::sin(yaw),std::cos(yaw),bus?1.25f:lorry?1.1f:.89f,bus?5.4f:lorry?3.5f:2.3f,bus?5.4f:lorry?3.4f:2.3f,
+                        z+(bus?3.f:lorry?2.8f:mine?1.42f:1.4f)};
+    };
+    shell(d.car.x,d.car.y,d.car.z,d.car.yaw,"halden");
+    for(const auto& c:roads.visible)shell(c.x,c.y,c.z,c.yaw,c.model);
+    // When the lens is torn round, all of them are to be thrown anew. Not in one picture.
+    int patience=cut?count*5:6000;
+    for(int n=0;n<count;n++){
+        const unsigned k=(first+unsigned(n))%unsigned(count);
+        auto& a=drops[k];
+        const bool lost=a.kind==7 || !groundInView(l,a.x,a.y,a.z,1.3f);
+        const float past=now-a.when;
+        if(cut || lost || past>(a.kind==1?stands:dries) || past<-.5f){
+            if(patience<=0){a.kind=7;continue;}
+            const unsigned seed=k*1664525u+picture*22695477u;
+            for(unsigned i=0;i<5;i++){
+                --patience;
+                const float h=hash(seed+i*7919),r=level?.4f+16*h:6*h,t=(hash(seed+i*7919+57131)*2-1)*(level?1.15f:3.14159265f);
+                const float c=std::cos(t),s=std::sin(t);
+                a.x=l.eye[0]+r*(fx*c+fy*s)+velocity[0]*.12f;a.y=l.eye[1]+r*(fy*c-fx*s)+velocity[1]*.12f;
+                a.z=d.ground.height(a.x,a.y);
+                if(inView(l,a.x,a.y,a.z,1.25f))break;
+            }
+            const float h=hash(seed+104729);
+            a.big=.55f+.95f*h*h*h;a.seed=seed>>3;
+            a.kind=-1;
+            for(int i=0;i<cars && a.kind<0;i++){
+                const auto& c=shells[i];
+                const float dx=a.x-c.x,dy=a.y-c.y,along=dx*c.sx+dy*c.sy;
+                if(std::abs(dx*c.sy-dy*c.sx)>c.wide || along>c.ahead || along<-c.back)continue;
+                a.kind=2;
+                const bool cabin=c.ahead>3 || (along<.75f && along>-1.5f); // not its bonnet or its boot
+                a.z=cabin?c.high:c.high-.45f;
+            }
+            if(a.kind<0)a.kind=rainAt(a.x,a.y)<.5f?7:a.z<-1?3:wet(d.ground,a.x,a.y)?1:0;
+            if(a.kind==3)a.z=-1.7f;
+            // One thrown away because the lens turned comes back in the middle of its life, or the ground would fall quiet.
+            const float late=hash(seed+104729+57131);
+            a.when=now+falls-(cut || lost || dt>.1f?late*(falls+(a.kind==1?stands:dries)):.03f*late);
+        }
+        show(l,a.x,a.y,a.z,now-a.when,a.big,a.seed,a.kind,fine);
+    }
+    first=(first+7919)%unsigned(count);
+}
+void Atmosphere::show(const Lens& l,float x,float y,float z,float age,float big,unsigned seed,int kind,float fine){
+    if(kind==7 || age<=-falls || age>stands || !groundInView(l,x,y,z,1.12f))return;
+    seed&=4095;
+    const auto put=[&](std::vector<Hit>& to,int shape){
+        if(to.size()>=hitLimit/2)return;
+        const float n=float(1+shape+(int(std::clamp((big-.5f)*170,0.f,255.f))<<4)+int(seed<<12));
+        to.push_back({x,y,age,kind==1?-n:n});
+    };
+    if(age<0){put(flying,0);return;}
+    const bool pool=kind==1 || kind==3;
+    const float far=std::sqrt(sq(x-l.eye[0])+sq(y-l.eye[1])+sq(z-l.eye[2]));
+    if(age<.10f && far<8 && big>(kind==1?.62f:.85f))put(flying,1);
+    // A big drop throws a few beads you can follow. Most are too small to throw anything you would see.
+    if(age<(kind==1?.34f:.22f) && fine>0){
+        const float k=std::clamp((big-.55f)/.45f,0.f,1.f);
+        for(int i=0,few=int((far<5?5:3)*fine*k*k*(3-2*k)+hash(seed)*.9f);i<few;i++)put(flying,3+i);
+    }
+    if(pool && age>.045f && age<.24f && far<9 && big>1.05f)put(flying,2);
+    if(kind==1 && big>.66f)put(hits,1);
 }
 void Atmosphere::burst(const Walk& eye,float now){
     clouds.clear();

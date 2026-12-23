@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG \
     -Ithird_party/sokol -Ibuild/generated -Isrc tests/tour.mm \
-    src/{walk,assets,renderer,felled,dark,rooms,characters,roads,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays}.cpp \
-    -framework AppKit -framework Metal -framework QuartzCore -o build/tour
+    src/{walk,assets,renderer,felled,dark,rooms,characters,roads,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays}.cpp src/enlarge.mm \
+    -framework AppKit -framework Metal -framework MetalFX -framework QuartzCore -o build/tour
 cd build
 exec ./tour "$@"

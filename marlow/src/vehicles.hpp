@@ -25,6 +25,7 @@ struct Car {
     bool individual=false;
     struct Tire { float steer=0, spin=0, travel=0; } tires[4];
     bool wrecked=false;       // it does not go any more: its motor is silent
+    float contact[4][3]{};    // where the player's wheels stand on the road
 };
 // Something loose in the street, by its number in loose::makes. Roads says
 // what is near; draw() finds it here.
@@ -35,6 +36,16 @@ struct Prop {
     bool grounded;
 };
 inline std::vector<Prop> props;
+// What he wears, in the car's own space: characters::draw puts it here for the
+// draw() that follows, which has the light of the windows.
+struct Rider {
+    sg_buffer vertices{},indices{};         // 48 bytes a point: place, normal, picture, two of no use here, folds
+    struct Piece {int first=0,count=0;sg_view color{},shape{};bool metal=false;} pieces[4];
+    sg_view folds{};
+    float posture[4]{};
+    bool there=false;
+};
+inline Rider rider;
 inline bool company=false; // somebody sits beside Jules: written by characters::set
 Car player(const Drive& drive, float time);
 // Native controls animate the handbrake, radio knobs and tuner.
@@ -55,14 +66,18 @@ void halos(const Car& car, float viewerX, float viewerY, float (&out)[2][4]);
 // they are in wet air: heads, tails, brakes and indicators.
 struct Glow {float at[3],size,color[3],halo;};
 void flares(const Car& car,float x,float y,float z,std::vector<Glow>& out);
+// Everything that burns in this picture, of cars and of the city: the renderer says.
+inline std::vector<Glow> burning;
 // The player's headlamps: from between them, which way, and what is left of
 // each. Behind a folded nose their light starts further back.
 struct Beams {float at[3],way[3],left=1,right=1;};
 Beams beams(const Car& player);
 // What the headlamps see, for what stands in their way: headlamps.glsl.
+// Or what the rain sees from straight above, with half its width in the last place.
 struct Lamplight {float at[4],way[4];};     // w: 1, or -1 where a picture's first row is its lowest; _
 inline bool inLamplight(const Lamplight& l,float x,float y,float z,float radius,float reach){
     const float dx=x-l.at[0],dy=y-l.at[1],dz=z-l.at[2],wide=std::max(.2f,std::hypot(l.way[0],l.way[1]));
+    if(l.way[3]>0)return std::max(std::abs(dx),std::abs(dy))<l.way[3]+radius;
     const float along=dx*l.way[0]+dy*l.way[1]+dz*l.way[2];
     // Forty-four degrees to each side, up and down.
     const float across=std::abs(dx*l.way[1]-dy*l.way[0])/wide,over=std::abs(dz-along*l.way[2])/wide;
@@ -77,5 +92,6 @@ void load(sg_pixel_format hdr, int samples);
 void release();
 // Call after opaque scenery. In the pictures for the mirrors (rearPass) the mirrors themselves stay dark.
 void draw(const float* eyeTime, const float* camRight, const float* camFront, const float* camUp,
-          const Car& player, const std::vector<Car>& others, float mirrorZ=0, sg_view previousScene={}, bool rearPass=false, bool ultra=false);
+          const Car& player, const std::vector<Car>& others, float mirrorZ=0, sg_view previousScene={}, bool rearPass=false, bool ultra=false,
+          sg_view previousBroad={}); // the last picture, and a very soft one of it
 }

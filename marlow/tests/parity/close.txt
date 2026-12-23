@@ -1,0 +1,17 @@
+# Close by: name | mode | x y turn(degrees) | eye height, yaw offset (with car=: metres away), pitch, fov (for a car: look right, look up) | time | width height | flags
+# Paint, trim, dash, seats and looking-glasses near enough to show the grain of each surface. Compare: VIEWS=close.txt tests/parity/rooms.py WORK
+flank_mine foot 44.5 -2 0 1.1 1.9 -12 50 61 1280 720 car=mine
+flank_halden foot 44.5 -2 0 1.1 1.9 -12 50 61 1280 720 car=halden
+flank_sedan foot 44.5 -2 0 1.1 1.9 -12 50 61 1280 720 car=sedan
+flank_pickup foot 44.5 -2 0 1.1 1.9 -12 50 61 1280 720 car=pickup
+flank_bus foot 44.5 -2 0 1.5 2.4 -8 58 61 1280 720 car=bus
+wheel_mine foot 46.0 -2 0 0.6 1.8 -8 50 61 1280 720 car=mine
+nose_sedan foot 42.6 -2 0 0.9 1.9 -10 50 61 1280 720 car=sedan
+dash cabin -20 -18.8 90 0 14 -24 0 88 1280 720 -
+wheel cabin -20 -18.8 90 0 0 -34 0 88 1280 720 -
+seats cabin -20 -18.8 90 0 62 -42 0 88 1280 720 -
+door_card cabin -20 -18.8 90 0 -70 -34 0 88 1280 720 -
+liner cabin -20 -18.8 90 0 20 30 0 88 1280 720 -
+glasses cabin -20 -18.8 90 0 28 6 0 88 1280 720 -
+glass_left cabin -20 -18.8 90 0 -48 -6 0 88 1280 720 -
+seats_behind cabin -20 -18.8 90 0 115 -24 0 88 1280 720 -

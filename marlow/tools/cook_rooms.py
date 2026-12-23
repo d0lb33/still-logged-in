@@ -1,4 +1,4 @@
-"""Translate the baked Marlow interiors into portable geometry and RGBA8 textures.
+"""Translate the baked Marlow interiors into portable geometry and plain textures.
 
 Run after compiling cook_city.swift. Preserve the native pack's 28-byte vertices,
 triangle lists, probe volumes and signed-distance walking fields without resampling.
@@ -22,7 +22,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 TMP.mkdir(parents=True, exist_ok=True)
 # Keep room geometry and the portable RGBA fallback inside the 2 GiB APK
 # limit together with the cast, audio and streets. The Apple pack is separate.
-ROOM_BUDGET = 448 * 1024**2
+ROOM_BUDGET = 480 * 1024**2
 CHUNK_LIMIT = 48 * 1024**2
 jobs = {}
 names = ['lobby', 'upstairs']
@@ -43,19 +43,19 @@ def texture(path, limit=512, mode='material'):
 panoramas = []
 
 
-def panorama(base, i, always, lit):
-    """What the metal and the varnish show, in one map: what always shines above, the house lights below."""
+def panorama(base, i, always, apart):
+    """What the metal and the varnish show, in one map: what always shines on top, below it each light that goes on and off."""
     index = texture(base / f'probe-{i}-night.ktx', 1024, 'radiance')
     file = jobs[PACK / base / f'probe-{i}-night.ktx'][1]
-    parts = [file] + [TMP / f'pan_{index}_{n}.tex' for n in range(len(always) + 1)]
-    panoramas.append((parts, [PACK / base / f'probe-{i}-{layer}.ktx' for layer in [*always, lit]]))
+    parts = [file] + [TMP / f'pan_{index}_{n}.tex' for n in range(len(always) + len(apart))]
+    panoramas.append((parts, [PACK / base / f'probe-{i}-{layer}.ktx' for layer in [*always, *apart]], len(always)))
     return index
 
 
-def stack(files):
-    """The logarithm of hdr() in rooms.glsl. Each half keeps its own mips."""
+def stack(files, always):
+    """The logarithm of hdr() in rooms.glsl. Each band keeps its own mips."""
     # The lobby's night has a still picture of the street in it, and most of that gives way to the live one.
-    night = .4 if len(files) > 2 else 1
+    night = .4 if always else 1
     raw = [f.read_bytes() for f in files]
     w, h, _ = struct.unpack_from('<3I', raw[0])
     assert all(r[:12] == raw[0][:12] for r in raw)
@@ -63,14 +63,14 @@ def stack(files):
     while h >= 1:
         maps = [np.frombuffer(r, np.uint8, w * h * 4, at).reshape(h, w, 4)[..., :3] / 255. for r in raw]
         light = [(np.exp2(m * 16) - 1) / 256 for m in maps]
-        both = np.log2(1 + 256 * np.concatenate([sum(light[1:-1], night * light[0]), light[-1]])) / 16
-        out = np.full((2 * h, w, 4), 255, np.uint8)
-        out[..., :3] = np.round(np.clip(both, 0, 1) * 255)
+        bands = np.log2(1 + 256 * np.concatenate([sum(light[1:1 + always], night * light[0]), *light[1 + always:]])) / 16
+        out = np.full((len(bands), w, 4), 255, np.uint8)
+        out[..., :3] = np.round(np.clip(bands, 0, 1) * 255)
         levels.append(out.tobytes())
         at += w * h * 4
         w, h = w // 2, h // 2
     w, h = struct.unpack_from('<2I', raw[0])
-    files[0].write_bytes(struct.pack('<3I', w, 2 * h, len(levels)) + b''.join(levels))
+    files[0].write_bytes(struct.pack('<3I', w, (len(files) - always) * h, len(levels)) + b''.join(levels))
 
 
 def material(name, mat):
@@ -83,8 +83,10 @@ def material(name, mat):
     power, layer = mat.get('emit') or [0, '']
     # Below zero: it burns with the house lights only.
     emit = {'night': power, 'booth': power, 'lit': -power}.get(layer, 0)
+    metalmap = mat.get('metalmap', 0)
     if kind == 3:
-        emit = {'night': 1., 'booth': 1., 'lit': -1.}.get(mat['layer'], 0.)
+        emit = -1. if mat['layer'] == 'lit' else 1.
+        metalmap = float(mat['layer'] == 'beam') # it burns with the projector
     if name == 'Phone screen':
         kind = 4
     if name == 'Television':
@@ -93,7 +95,7 @@ def material(name, mat):
     top = (mat.get('dirt') or 0, float(mat.get('rain') is True)) if kind == 2 else (mat.get('coat', 0), mat.get('sheen', 0))
     return struct.pack('<II12f', diffuse, shape, *mat['color'], kind,
                        *mat.get('rough', [.5, .5]), mat.get('metal', 0), mat.get('normal', 1),
-                       *top, mat.get('metalmap', 0), emit)
+                       *top, metalmap, emit)
 
 
 def room(place):
@@ -103,13 +105,15 @@ def room(place):
     meta = data['meta']
     probes = meta['probes']
     assert len(probes) == 4
-    # Night, booth and vary maps are native 2048. For the 4096 lit maps use
-    # the matching 2048 mip. Direction maps are already native at 1024.
-    images = [texture(base / 'light-night.ktx', 2048, 'light'),
+    # Night and booth maps are native 2048. For the 4096 lit maps use the
+    # matching 2048 mip. Direction maps are already native at 1024.
+    images = [texture(base / 'light-night.ktx', 2048, 'bright'),
               texture(base / 'way-night.ktx', 1024),
-              texture(base / 'light-lit.ktx', 2048, 'light'),
-              texture(base / 'light-booth.ktx', 2048, 'light') if place == 'lobby' else 0]
-    images.extend(panorama(base, i, ['booth'] if place == 'lobby' else [], 'lit') for i in range(4))
+              texture(base / 'light-lit.ktx', 2048, 'bright'),
+              texture(base / f"light-{'booth' if place == 'lobby' else 'beam'}.ktx", 2048, 'bright')]
+    # Of the four places upstairs only the booth sees the projector.
+    images.extend(panorama(base, i, ['booth'] if place == 'lobby' else [],
+                           ['lit', 'beam'] if place == 'upstairs' and i == 2 else ['lit']) for i in range(4))
     mats, parts, nav, doors = data['mats'], data['parts'], data['nav'], meta['doors']
     uses = list(meta['uses'])
     for d in doors:
@@ -129,10 +133,12 @@ def room(place):
     for name, mat in mats.items():
         out += material(name, mat)
     door_indices = {d['name']: i+1 for i, d in enumerate(doors)}
+    turning = [name for name, node in meta['nodes'].items() if 'rpm' in node]
+    held = {'booth.phone': 255, 'booth.loupe': 254, 'booth.recorder': 253} | {name: 252 - i for i, name in enumerate(turning)}
     for p in parts:
         assert p['first'] + p['count'] <= ni
         out += struct.pack('<4I6f', p['first'], p['count'], list(mats).index(p['mat']),
-                           {'booth.phone':255, 'booth.loupe':254, 'booth.recorder':253}.get(p['node'], door_indices.get(p['node'], 0)),
+                           held.get(p['node'], door_indices.get(p['node'], 0)),
                            *p['lo'], *p['hi'])
     for d in doors:
         out += struct.pack('<24s6f', d['name'].encode(), *d['hinge'], *d['width'], d['open'])
@@ -144,27 +150,34 @@ def room(place):
                            sheet['cell'], sheet['reach'], *sheet['plane'])
     out += mesh[8:]
     out += walk
+    for name in turning:
+        node = meta['nodes'][name]
+        out += struct.pack('<7f', *node['pivot'], *node['axis'], node['rpm'])
     (TMP / f'room_{place}.bin').write_bytes(out)
     print(f'{place}: {nv:,} vertices, {ni // 3:,} triangles, {len(nav)} navigation fields')
 
 
 for name in names:
     room(name)
+# How worn everything is comes after all that the rooms count: the metal folder has its own.
+ages = {PACK / 'rooms' / place / 'vary.ktx': TMP / f'age_{place}.tex' for place in names}
 plan = TMP / 'materials.tsv'
 plan.write_text(''.join(f'{path}\t{file}\t{edge}\t{mode}\n'
                         for path, (_, file, edge, mode) in jobs.items()) +
                 ''.join(f'{source}\t{file}\t1024\tradiance\n'
-                        for files, sources in panoramas for file, source in zip(files[1:], sources)))
+                        for files, sources, _ in panoramas for file, source in zip(files[1:], sources)) +
+                ''.join(f'{source}\t{file}\t1024\twear\n' for source, file in ages.items()))
 decoder = ROOT / 'build/cook_city'
-if not decoder.is_file():
-    subprocess.run(['swiftc', '-O', ROOT / 'tools/cook_city.swift', '-o', decoder], check=True)
+recipe = ROOT / 'tools/cook_city.swift'
+if not decoder.is_file() or recipe.stat().st_mtime > decoder.stat().st_mtime:
+    subprocess.run(['swiftc', '-O', recipe, '-o', decoder], check=True)
 subprocess.run([decoder, plan], check=True)
-for files, _ in panoramas:
-    stack(files)
+for files, _, always in panoramas:
+    stack(files, always)
 # Keep whole textures in map ID order without buffering all chunks in RAM.
 chunks = [[]]
 size = CHUNK.size
-for _, file, _, _ in jobs.values():
+for file in [*(file for _, file, _, _ in jobs.values()), *ages.values()]:
     length = file.stat().st_size
     if CHUNK.size + length > CHUNK_LIMIT:
         raise ValueError(f'Room texture exceeds chunk limit: {file}')
@@ -182,7 +195,7 @@ if total > ROOM_BUDGET:
     raise ValueError(f'Rooms need {total:,} bytes, exceeding the {ROOM_BUDGET:,}-byte Android budget')
 for dest, chunk in zip(maps, chunks):
     with dest.open('wb') as output:
-        output.write(CHUNK.pack(b'MTX1', len(chunks), len(jobs)))
+        output.write(CHUNK.pack(b'MTX1', len(chunks), len(jobs) + len(ages)))
         for file in chunk:
             output.write(file.read_bytes())
     print(f'{dest.name}: {dest.stat().st_size / 1024**2:.1f} MiB')

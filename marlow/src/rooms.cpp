@@ -22,7 +22,7 @@ namespace rooms {
 namespace {
 using U = std::uint32_t;
 using Bytes = std::vector<unsigned char>;
-constexpr float radius = .21f;
+constexpr float radius = .21f, walking = 1.75f;
 constexpr float eyeHeight = 1.60f;
 constexpr float rad = .01745329252f;
 
@@ -43,8 +43,9 @@ struct Door {
 };
 struct Point { char name[24]; float x,y,z,reach,size[3]; };
 struct Sheet { U w,h,offset; float x,y,cell,reach,a,b,c; };
+struct Wheel { float pivot[3],axis[3],rpm; };   // what turns while the projector runs: nodes 252 and down
 static_assert(sizeof(Header)==68 && sizeof(Probe)==36 && sizeof(Material)==56 &&
-    sizeof(Part)==40 && sizeof(Door)==48 && sizeof(Point)==52 && sizeof(Sheet)==40);
+    sizeof(Part)==40 && sizeof(Door)==48 && sizeof(Point)==52 && sizeof(Sheet)==40 && sizeof(Wheel)==28);
 
 struct Reader {
     Bytes data;
@@ -79,6 +80,7 @@ struct Scene {
     std::vector<Door> doors;
     std::vector<Point> uses;
     std::vector<Sheet> sheets;
+    std::vector<Wheel> wheels;
     Bytes nav;
     sg_buffer vertices{}, indices{};
 };
@@ -130,7 +132,7 @@ struct Play:Doors {
     bool playing=false, entered=false, picked=false;
     float swing=0;
     float x=0,y=0,z=.16f;
-    float glow=0, lamp=0, power=1, house=0, mains=-1, ear=0, lampYaw=0, lampPitch=0, clock=0, pace=0;
+    float glow=0, lamp=0, power=1, house=0, mains=-1, projector=-1, ear=0, lampYaw=0, lampPitch=0, clock=0, pace=0, going=0;
     bool phone=false;
     Event offer=Event::none;
     const props::Thing *item=nullptr,*used=nullptr;
@@ -206,6 +208,8 @@ struct Theatre {
     sg_sampler clamp{}, tile{};
     sg_shader shader{}, cutShader{};
     sg_pipeline opaque{}, cut{}, glass{}; // cut: what has holes in it
+    sg_shader hazeShader[2]{};
+    sg_pipeline haze[2]{};      // the projector's beam, and dust
     U age[2]{};
     bool ready=false;
 } theatre;
@@ -234,13 +238,13 @@ bool nativeMap(const char* name) {
         case 0x93b4: d.pixel_format=SG_PIXELFORMAT_ASTC_6x6_RGBA; break;
         case 0x93d4: d.pixel_format=SG_PIXELFORMAT_ASTC_6x6_SRGBA; break;
         case 0x193b4: d.pixel_format=SG_PIXELFORMAT_ASTC_6x6_HDR; break;
-        case 0x8c43: d.pixel_format=SG_PIXELFORMAT_SRGB8A8; break; // small cloths
+        case 0x93d2: d.pixel_format=SG_PIXELFORMAT_ASTC_5x5_SRGBA; break; // small cloths
         default: return false;
     }
     size_t bytes=0;
+    const U side=kind==0x93d2?5:6;
     for (U i=0;i<n;++i)
-        bytes+=kind==0x8c43 ? 4*std::max(1u,w>>i)*std::max(1u,h>>i) :
-            16*((std::max(1u,w>>i)+5)/6)*((std::max(1u,h>>i)+5)/6);
+        bytes+=16*((std::max(1u,w>>i)+side-1)/side)*((std::max(1u,h>>i)+side-1)/side);
     if (bytes!=r.left()) return false;
     d.label=name;
     d.width=int(w); d.height=int(h); d.num_mipmaps=int(n);
@@ -251,15 +255,15 @@ bool nativeMap(const char* name) {
 bool portableMap(Reader& reader) {
     U w,h,n;
     if (!reader.read(w) || !reader.read(h) || !reader.read(n)) return false;
-    const bool small=pixels::squeezed(n);
+    const auto form=pixels::squeezed(n);
     if (!w || !h || w>4096 || h>4096 || !n || n>13 || !(std::max(w,h)>>(n-1))) return false;
     size_t bytes=0;
-    for (U i=0;i<n;++i) bytes+=pixels::bytes(std::max(1u,w>>i),std::max(1u,h>>i),small);
+    for (U i=0;i<n;++i) bytes+=pixels::bytes(std::max(1u,w>>i),std::max(1u,h>>i),form);
     const auto* p=reader.take(bytes);
     if (!p) return false;
     sg_image_desc d{};
     d.width=int(w); d.height=int(h); d.num_mipmaps=int(n);
-    d.pixel_format=pixels::format(small);
+    d.pixel_format=pixels::format(form);
     d.data={p,bytes};
     return upload(d);
 }
@@ -306,7 +310,9 @@ bool readMaps() {
         } else if (total!=chunks || expected!=count) return false;
         while (reader.left()) if (theatre.maps.size()>expected || !portableMap(reader)) return false;
     }
-    return expected && theatre.maps.size()==expected+1;
+    theatre.age[0]=expected-1; // the last two, as they are above
+    theatre.age[1]=expected;
+    return expected>2 && theatre.maps.size()==expected+1;
 }
 
 bool readScene(Scene& room,const char* filename) {
@@ -322,7 +328,7 @@ bool readScene(Scene& room,const char* filename) {
         if (m.diffuse>=theatre.maps.size() || m.shape>=theatre.maps.size()) return false;
     for (const auto& p:room.parts)
         if (p.material>=h.materials || p.first>h.indices || p.count>h.indices-p.first ||
-            (p.node>h.doors && (p.node<253 || p.node>255))) return false;
+            (p.node>h.doors && (p.node<250 || p.node>255))) return false;
     for (const auto& q:room.sheets)
         if (q.offset>h.bytes || !q.w || !q.h || q.w>(h.bytes-q.offset)/q.h || !(q.cell>0)) return false;
     for (auto& d:room.doors) d.name[23]=0;
@@ -331,7 +337,9 @@ bool readScene(Scene& room,const char* filename) {
     v.data={reader.take(h.vertices*28),size_t(h.vertices)*28};
     i.usage.index_buffer=true;
     i.data={reader.take(h.indices*4),size_t(h.indices)*4};
-    if (!v.data.ptr || !i.data.ptr || !reader.array(room.nav,h.bytes) || reader.left()) return false;
+    if (!v.data.ptr || !i.data.ptr || !reader.array(room.nav,h.bytes) ||
+        !reader.array(room.wheels,U(reader.left()/sizeof(Wheel))) || reader.left()) return false;
+    for (const auto& p:room.parts) if (p.node>h.doors && p.node<253 && 252-p.node>=room.wheels.size()) return false;
     room.vertices=sg_make_buffer(v); room.indices=sg_make_buffer(i);
     return sg_query_buffer_state(room.vertices)==SG_RESOURCESTATE_VALID &&
            sg_query_buffer_state(room.indices)==SG_RESOURCESTATE_VALID;
@@ -354,8 +362,10 @@ bool makePipelines(sg_pixel_format hdr,int samples) {
     sg_sampler_desc s{};
     s.min_filter=s.mag_filter=s.mipmap_filter=SG_FILTER_LINEAR;
     s.wrap_u=s.wrap_v=SG_WRAP_CLAMP_TO_EDGE;
+    s.max_anisotropy=4; // both as the native game has them
     theatre.clamp=sg_make_sampler(s);
     s.wrap_u=s.wrap_v=SG_WRAP_REPEAT;
+    s.max_anisotropy=8;
     theatre.tile=sg_make_sampler(s);
     theatre.shader=sg_make_shader(interior_shader_desc(sg_query_backend()));
     if (sg_query_shader_state(theatre.shader)!=SG_RESOURCESTATE_VALID) return false;
@@ -383,6 +393,16 @@ bool makePipelines(sg_pixel_format hdr,int samples) {
     blend.src_factor_rgb=SG_BLENDFACTOR_ONE; // what shines in a pane comes on top of what is behind it
     blend.dst_factor_rgb=SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     theatre.glass=sg_make_pipeline(d);
+    blend.dst_factor_rgb=SG_BLENDFACTOR_ONE;
+    d.index_type=SG_INDEXTYPE_NONE;
+    d.primitive_type=SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+    d.layout={};
+    int n=0;
+    for (auto desc:{beam_shader_desc,mote_shader_desc}) {
+        d.shader=theatre.hazeShader[n]=sg_make_shader(desc(sg_query_backend()));
+        theatre.haze[n]=sg_make_pipeline(d);
+        if (sg_query_pipeline_state(theatre.haze[n++])!=SG_RESOURCESTATE_VALID) return false;
+    }
     return sg_query_pipeline_state(theatre.opaque)==SG_RESOURCESTATE_VALID &&
            sg_query_pipeline_state(theatre.cut)==SG_RESOURCESTATE_VALID &&
            sg_query_pipeline_state(theatre.glass)==SG_RESOURCESTATE_VALID;
@@ -475,7 +495,20 @@ void nodePose(const Scene& r,U node,room_camera_t& cam) {
         }
         cam.rotation[3]=1-t+t*std::abs(player.turn[3]);
     }
-    if (node && node<253) {
+    if (node<253 && 252-node<r.wheels.size()) {
+        // Machinery turns for as long as the lamp behind it burns.
+        if (player.projector>.05f && upstairs() && !prefs::calm()) {
+            const auto& q=r.wheels[252-node];
+            // Faster than a film camera can follow, so it is shown the way one would catch it.
+            const float turn=std::abs(q.rpm)>600?std::floor(player.clock*24)*.7f:player.clock*q.rpm/60*6.2831853f;
+            const float a=std::remainder(turn,12.5663706f)*.5f,n=std::hypot(q.axis[0],q.axis[1],q.axis[2]);
+            for(int i=0;i<3;i++){cam.lift[i]=cam.destination[i]=q.pivot[i];cam.rotation[i]=std::sin(a)*q.axis[i]/n;}
+            cam.rotation[3]=std::cos(a);
+            cam.lift[3]=.001f; // turned, not held
+        }
+        cam.hinge[0]=cam.hinge[1]=cam.hinge[3]=0;
+        cam.hinge[2]=1;
+    } else if (node && node<253) {
         const auto& d=r.doors[node-1];
         float a=angle(d);
         cam.hinge[0]=d.x; cam.hinge[1]=d.y;
@@ -551,6 +584,57 @@ void thrownBack(const room_camera_t& lamp,float power,float* back){
     }
 }
 
+// A picture of what shines round about holds two lights, or three, one below the other.
+float bands(U map){
+    const auto d=sg_query_image_desc(theatre.maps[map?map:1].image);
+    return d.height>d.width?3.f:2.f;
+}
+
+// Light comes as light, but for the browser on a phone that reads no such blocks:
+// there it is its logarithm (tools/squeeze_web.py).
+bool linear(U map){
+    const auto f=sg_query_image_desc(theatre.maps[map?map:1].image).pixel_format;
+    return f==SG_PIXELFORMAT_RGB9E5 || f==SG_PIXELFORMAT_ASTC_6x6_HDR;
+}
+
+// The projector's beam through the smoke, and what floats in the air. Pack.beam, Shot.dust.
+void drawHaze(const room_camera_t& cam,const room_camera_t& lamp,float yaw,float height){
+    const bool upper=upstairs();
+    const float level=upper?std::max(0.f,player.projector):0;
+    room_haze_t u{};
+    if(level>.01f){
+        constexpr float lens[3]={0,11.655f,8.792f},colour[3]={5,5.6f,6.2f};
+        constexpr float to[4][3]={{-.239f,12.758f,8.692f},{.239f,12.758f,8.692f},{-.239f,12.758f,8.466f},{.239f,12.758f,8.466f}};
+        const float k=level*(prefs::calm()?1:.94f+.06f*std::sin(player.clock*31)*std::sin(player.clock*7.3f));
+        for(int i=0;i<3;i++){u.lens[i]=lens[i];u.glow[i]=colour[i]*k;for(int j=0;j<4;j++)u.corner[j][i]=to[j][i];}
+        beam_light_t light{};
+        std::copy_n(cam.roomEye,4,light.eyeTime);std::copy_n(u.lens,3,light.source);std::copy_n(u.glow,3,light.bright);
+        sg_apply_pipeline(theatre.haze[0]);
+        uniforms(UB_room_camera,cam);uniforms(UB_room_haze,u);uniforms(UB_beam_light,light);
+        sg_draw(0,4,40);
+    }
+    constexpr float air[2][3]={{.012f,.009f,.007f},{.010f,.012f,.015f}};
+    const float caught=.5f*(upper?.3f+std::max(0.f,player.mains)+.4f*level:.7f+player.house);
+    for(int i=0;i<3;i++)u.still[i]=air[upper][i]*caught;
+    u.still[3]=cam.roomForward[3]/cam.roomRight[3];
+    u.middle[0]=cam.roomEye[0]+2.6f*std::sin(yaw);u.middle[1]=cam.roomEye[1]+2.6f*std::cos(yaw);
+    u.middle[2]=cam.roomEye[2];u.middle[3]=height;
+    float power=0;
+    lampCamera(cam,&power);
+    std::copy_n(lamp.roomEye,3,u.from);u.from[3]=theatre.lamp.valid?1.f:0.f;
+    std::copy_n(lamp.roomForward,3,u.way);u.way[3]=power;
+    std::copy_n(lamp.roomRight,4,u.across);
+    std::copy_n(lamp.roomUp,3,u.upward);u.upward[3]=lamp.roomForward[3];
+    u.rows[0]=sg_query_features().origin_top_left?-1.f:1.f;
+    sg_bindings b{};
+    b.views[VIEW_dustOccluders]=theatre.lamp.valid?theatre.lamp.view:theatre.maps[1].view;
+    b.samplers[SMP_dustClamp]=theatre.clamp;
+    sg_apply_pipeline(theatre.haze[1]);
+    sg_apply_bindings(b);
+    uniforms(UB_room_camera,cam);uniforms(UB_room_haze,u);
+    sg_draw(0,4,900);
+}
+
 void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
               const room_camera_t& lamp,bool mirrorPass,sg_view reflection) {
     sg_bindings b{};
@@ -565,7 +649,7 @@ void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
     b.views[VIEW_roomOccluders]=theatre.lamp.valid?theatre.lamp.view:image(1);
     b.views[VIEW_roomFloor]=reflection.id?reflection:image(1);
     room_light_t light{};
-    light.encoding[0]=theatre.age[upper]?1.f:0.f;
+    light.encoding[0]=linear(r.header.maps[0])?1.f:0.f;
     light.encoding[1]=mirrorPass?-1.f:reflection.id?1.f:0.f;
     light.encoding[2]=theatre.plane;
     light.encoding[3]=sg_query_features().origin_top_left?-1.f:1.f;
@@ -583,11 +667,13 @@ void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
     light.state[1]=player.glow;
     // Tried while the power is off, the switches light the way up for a moment.
     light.state[2]=upper?std::max(0.f,player.mains):player.house;
+    light.state[3]=upper?std::max(0.f,player.projector):0;
     thrownBack(lamp,power,light.bounce);
     if(!upper)street(light);
     for (int i=0;i<4;++i) {
         std::copy_n(r.probes[i].at,3,light.origin[i]);
         std::copy_n(r.probes[i].lo,3,light.lower[i]);
+        light.lower[i][3]=bands(r.header.maps[4+i]);
         std::copy_n(r.probes[i].hi,3,light.upper[i]);
     }
     sg_apply_pipeline(glass?theatre.glass:theatre.opaque);
@@ -793,6 +879,8 @@ void release() {
     if (theatre.cut.id) sg_destroy_pipeline(theatre.cut);
     if (theatre.cutShader.id) sg_destroy_shader(theatre.cutShader);
     if (theatre.shader.id) sg_destroy_shader(theatre.shader);
+    for (auto p:theatre.haze) if (p.id) sg_destroy_pipeline(p);
+    for (auto q:theatre.hazeShader) if (q.id) sg_destroy_shader(q);
     if (theatre.tile.id) sg_destroy_sampler(theatre.tile);
     if (theatre.clamp.id) sg_destroy_sampler(theatre.clamp);
     for (auto& m:theatre.maps) {
@@ -842,7 +930,7 @@ void mirror(const Walk& w,float time,float aspect,float plane) {
     }
 }
 
-void draw(const Walk& w,float time,float aspect,sg_view reflection,const Sight* other) {
+void draw(const Walk& w,float time,float aspect,sg_view reflection,const Sight* other,int height) {
     if (!theatre.ready) return;
     auto c=camera(w,time,aspect);
     if(other){
@@ -856,6 +944,7 @@ void draw(const Walk& w,float time,float aspect,sg_view reflection,const Sight* 
         if (lobby) drawHall(theatre.halls[0],false,glass,c,lamp,false,reflection);
         if (stair) drawHall(theatre.halls[1],true,glass,c,lamp,false,{});
     }
+    if (height && inside()) drawHaze(c,lamp,w.yaw,float(height));
 }
 
 void begin(Walk& w,Spawn where) {
@@ -886,6 +975,7 @@ void begin(Walk& w,Spawn where) {
         }
     }
     p.x=w.x; p.y=w.y;
+    p.going=std::min(walking,std::hypot(w.paceX,w.paceY)); // somebody who walks in keeps walking
     p.level=w.z;
     if(where!=Spawn::approach){w.z=p.level=p.z+eyeHeight;w.fov=wide();}
     film_.tend(!inside()?0:upstairs()?2:1,9);
@@ -929,7 +1019,7 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
     p.dragged=0;
     p.glow=dark && !picked?std::clamp(glow,0.f,1.f):0;
     p.swing=swing; p.power=power;
-    p.lamp+=((torch?1.f:0.f)-p.lamp)*(1-std::exp(-22*dt));
+    p.lamp+=((torch?1.f:0.f)-p.lamp)*std::min(1.f,dt*24);
     float right=input.right, forward=input.forward;
     if (!right && !forward) { right=w.rightAxis(); forward=w.forwardAxis(); }
     if(p.liftedNode){
@@ -939,31 +1029,27 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
         p.amount=std::clamp(p.amount+dt*(p.lowering?-3.f:3.f),0.f,1.f);
         if(p.lowering && p.amount<=0)p.liftedNode=0;
     }
-    float length=std::hypot(right,forward);
-    // Keep the outdoor stick curve through the entrance. The last 14%
-    // feathers into a run, with no sudden jump on narrow stair landings.
-    bool analog=input.analogWalk || w.stickActive;
-    float edge=std::clamp((length-.86f)/.14f,0.f,1.f);
-    float run=input.sprint?1.f:analog?edge*edge*(3-2*edge):0.f;
-    float walk=1.75f*std::min(1.f,length/(analog?.70f:1.f));
-    float reverse=forward<-.2f*std::max(1.f,length)?.7f:1.f;
-    float speed=length<.05f?0.f:(walk+(4.05f-walk)*run)*reverse/length;
-    w.fast=length>=.05f && run>.5f;
+    // Nobody runs in here, however far the stick goes. The pace comes and goes; the way is the stick's at once.
+    const float length=std::hypot(right,forward),l=std::min(1.f,length);
+    p.going+=((l<.08f?0:l*walking)-p.going)*std::min(1.f,dt*8);
+    const bool goes=p.going>.02f && l>.02f;
+    w.fast=false;
     float c=std::cos(w.yaw),s=std::sin(w.yaw);
+    const float speed=goes?p.going/length:0;
     float vx=(right*c+forward*s)*speed,vy=(forward*c-right*s)*speed;
     hand.step(dt);
     // On the way round a door that stands open, as long as they still want to go through.
     auto& r=around_;
-    const V3 way=length>.05f?space::unit(V3{vx,vy,0}):V3{};
+    const V3 way=goes?space::unit(V3{vx,vy,0}):V3{};
     const float asked=std::hypot(vx,vy)*dt;
     r.tired-=dt;
-    if(length<=.05f)r.on=false,r.held=0;
+    if(!goes)r.on=false,r.held=0;
     const bool rounding=r.on && space::dot(way,r.way.through)>.2f;
     if(!rounding)r.on=false;
     const float fromX=p.x,fromY=p.y;
     float meantX=0,meantY=0;
     int steps=std::max(1,int(std::ceil(dt*120)));
-    float h=dt/steps, ease=1-std::exp(-19*h);
+    float h=dt/steps;
     for (int i=0;i<steps;++i) {
         hinges(h,true);
         float toX=vx,toY=vy;
@@ -975,23 +1061,23 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
                 w.paceX=toX=x/n*v;w.paceY=toY=y/n*v;
             }else r.on=false;
         }
-        w.paceX+=(toX-w.paceX)*ease; w.paceY+=(toY-w.paceY)*ease;
+        w.paceX=toX; w.paceY=toY;
         float dx=w.paceX*h,dy=w.paceY*h;
         meantX+=dx;meantY+=dy;
         const float wasX=p.x,wasY=p.y;
         if (!settle(dx,dy) && dx && dy && !settle(dx,0)) settle(0,dy);
         const float gone=std::hypot(p.x-wasX,p.y-wasY);
-        p.bob+=(std::min(1.f,gone/h/1.4f)-p.bob)*std::min(1.f,h*6);
+        p.bob+=(std::min(1.f,gone/h/1.4f)-p.bob)*std::min(1.f,h*6); // and comes to rest as fast
         p.stride+=gone;
         if(p.stride>.66f){
             p.stride-=.66f;
             p.foot=!p.foot;
             if(p.bob>.4f)feel(.12f);
         }
-        p.level+=(p.z+eyeHeight-p.level)*ease;
+        p.level+=(p.z+eyeHeight-p.level)*(1-std::exp(-14*h));
         w.fov+=(wide()-w.fov)*(1-std::exp(-5*h));
     }
-    if(length>.05f){
+    if(goes){
         const float x=p.x-fromX,y=p.y-fromY;
         if(rounding){
             r.held=std::hypot(x,y)<asked*.3f?r.held+dt:0;
@@ -1022,13 +1108,14 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
     w.x=p.x+std::cos(w.yaw)*side;w.y=p.y-std::sin(w.yaw)*side;
     w.z=p.level-std::abs(std::cos(t))*.03f*sway+(steady?0:std::sin(p.clock*1.25f)*.0035f);
     w.roll+=(std::sin(t)*.0035f*sway-w.roll)*(1-std::exp(-12*dt));
-    p.pace=std::min(1.f,std::hypot(w.paceX,w.paceY)/1.75f);
+    p.pace=std::min(1.f,std::hypot(w.paceX,w.paceY)/walking);
     float follow=std::min(1.f,dt*9);
     p.lampYaw+=std::remainder(w.yaw-p.lampYaw,6.2831853f)*follow;
     p.lampPitch+=(w.pitch-p.lampPitch)*follow;
     p.ear+=((p.phone?1.f:0.f)-p.ear)*std::min(1.f,dt*5);
     float mains=p.house>0 || p.flash>0?1.f:0.f;
     p.mains=p.mains<0?mains:p.mains+std::clamp(mains-p.mains,-.8f*dt,.8f*dt);
+    p.projector=p.projector<0?p.house:p.projector+std::clamp(p.house-p.projector,-.8f*dt,.8f*dt);
     film_.tend(!inside()?0:upstairs()?2:1,dt);
     if(p.hold>0){
         const auto& t=p.target;
@@ -1045,7 +1132,7 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
         }
     }
     p.lastYaw=w.yaw;p.lastPitch=w.pitch;
-    p.lens+=((p.hold>0?p.zoom:p.pinch)-p.lens)*(1-std::exp(-7*dt));
+    p.lens+=((p.hold>0?p.zoom:p.pinch)-p.lens)*(1-std::exp((p.hold>0?-7:-9)*dt));
     if(p.hold<=0 && !p.liftedNode)findOffer(w);else p.offer=Event::none;
     if (!p.entered && p.y>.92f) {
         p.entered=true;

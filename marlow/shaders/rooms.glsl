@@ -79,13 +79,13 @@ void main(){
 layout(binding=1) uniform room_light {
     vec4 viewer;
     vec4 torch;
-    vec4 state;  // upstairs, phone glow, house lights, exposure
-    vec4 encoding; // ASTC HDR, mirror mode, floor height, vertical UV sign
+    vec4 state;  // upstairs, phone glow, house lights, the projector
+    vec4 encoding; // light as it is, not its logarithm, mirror mode, floor height, vertical UV sign
     vec4 handset;  // lamp origin, shadow enabled
     vec4 beamX;    // lamp right and up axes with projection scales
     vec4 beamY;
     vec4 origin[4];
-    vec4 lower[4];
+    vec4 lower[4]; // .w: how many lights its picture holds apart
     vec4 upper[4];
     vec4 bounce;   // what the torch throws back, and how much
     // The street outside, shining in by the doors. The front stands across y.
@@ -149,22 +149,24 @@ vec3 reflection(vec3 ray, float rough){
     vec3 r=normalize(at-origin[volume].xyz+vec3(.00001));
     vec2 uv=vec2(.5+atan(r.x,r.y)/6.283185,.5-asin(clamp(r.z,-1.0,1.0))/3.141593);
     float lod=log2(1.0+300.0*rough*rough); // as wide as the shine of that roughness
-    // What always shines is the upper half of the picture, the house lights the lower: neither may bleed into the other.
-    float edge=exp2(ceil(lod))/1024.0;
-    uv.y=clamp(uv.y,edge,1.0-edge)*.5;
+    // What always shines is the top band of the picture, the house lights the next, the projector the last where it is seen: none may bleed into another.
+    float edge=exp2(ceil(lod))/1024.0,band=1.0/lower[volume].w;
+    uv.y=clamp(uv.y,edge,1.0-edge)*band;
     vec3 c=hdr(panorama(uv,lod));
-    if(state.z>.001)c+=state.z*hdr(panorama(uv+vec2(0,.5),lod));
+    if(state.z>.001)c+=state.z*hdr(panorama(uv+vec2(0,band),lod));
+    if(state.w>.001 && band<.4)c+=state.w*hdr(panorama(uv+vec2(0,2.0*band),lod));
     return c;
 }
 
 // Tangents follow each mesh's texture coordinates, including mirrored labels.
+// Green in the pictures points up, the coordinates run down.
 // The backends disagree which way a picture's rows run: take that out again.
 vec3 perturb(vec3 normal, vec2 bump) {
     vec3 px=dFdx(world),u=cross(dFdy(world),normal),v=cross(normal,px);
     vec2 a=dFdx(st),b=dFdy(st);
     vec3 x=u*a.x+v*b.x,y=u*a.y+v*b.y;
     float scale=inversesqrt(max(1e-18,max(dot(x,x),dot(y,y))))*(dot(px,u)>0.0?-1.0:1.0);
-    return normalize(normal*sqrt(max(.05,1.0-dot(bump,bump)))+scale*(x*bump.x+y*bump.y));
+    return normalize(normal*sqrt(max(.05,1.0-dot(bump,bump)))+scale*(x*bump.x-y*bump.y));
 }
 
 // A small tent of depth comparisons softens moving edges without filtering
@@ -300,7 +302,7 @@ vec2 hash2(vec2 p){
     q+=dot(q,q.yzx+33.33);
     return fract((q.xx+q.yz)*q.zy);
 }
-void develop(vec3 c,float alpha){color=vec4(max(vec3(0),vec3(dot(vec3(.9772,-.1015,-.0181),c),dot(vec3(.0056,1.0713,-.0060),c),dot(vec3(.0086,.0300,1.3711),c))),alpha);} // the lens puts the whole picture on the room's film
+void develop(vec3 c,float alpha){color=vec4(max(vec3(0),c),alpha);} // the lens puts the whole picture on the room's film
 const vec3 warm=vec3(1.02,.92,.74);
 
 void main() {
@@ -308,18 +310,19 @@ void main() {
     vec4 shape=texture(sampler2D(roomShape,linearTile),st);
     vec4 light=texture(sampler2D(roomNight,linearClamp),lm);
     vec3 lean=texture(sampler2D(roomDirection,linearClamp),lm).rgb*2.0-1.0;
-    vec2 age=encoding.x>.5?texture(sampler2D(roomAge,linearClamp),lm).rg:vec2(.5,light.a);
+    vec2 age=texture(sampler2D(roomAge,linearClamp),lm).rg;
     vec3 lamps=irradiance(texture(sampler2D(roomLamps,linearClamp),lm).rgb);
     bool lobby=state.x<.5;
     // A still picture of the street is in the lobby's sheet; most of it gives way to the live one.
     vec3 night=irradiance(light.rgb)*(lobby?.4:1.0);
     vec3 other=lamps*state.z;
-    if(lobby)other+=irradiance(texture(sampler2D(roomBooth,linearClamp),lm).rgb);
+    float fourth=lobby?1.0:state.w; // the photo booth downstairs, the projector up here
+    if(fourth>.001)other+=fourth*irradiance(texture(sampler2D(roomBooth,linearClamp),lm).rgb);
     vec3 toEye=viewer.xyz-world;
     float dist=max(.001,length(toEye));
     vec3 v=toEye/dist,ng=normalize(n),grey=vec3(.3,.59,.11),l;
     float mist=1.0-exp(-dist*(lobby?.004:.012));
-    vec3 air=(lobby?vec3(.012,.009,.007):vec3(.010,.012,.015))*((lobby?.40:.25)+state.z);
+    vec3 air=(lobby?vec3(.012,.009,.007):vec3(.010,.012,.015))*((lobby?.40:.25)+state.z+.3*state.w);
     int kind=int(tint.w+.5);
 
     if(kind==2){
@@ -379,6 +382,7 @@ void main() {
 #endif
     float shine=layers.w<0.0?-layers.w*state.z:layers.w;
     if(kind==3){
+        if(layers.z>.5)shine*=state.w; // it burns with the projector
         vec3 c=tint.rgb*shine*mix(.55,1.0,sqrt(unit(abs(dot(v,ng)))));
         c+=tint.rgb/max(max(tint.r,max(tint.g,tint.b)),.01)*.012; // unlit glass still shows
         develop(mix(c,air,mist),1.0);
@@ -458,3 +462,116 @@ void main() {
 @end
 @program interior room_vs room_fs
 @program interior_cut room_vs room_cut_fs
+
+// ---- dust in a beam: the projector's, and the torch's. After Room.metal.
+@block room_haze_1
+layout(binding=3) uniform room_haze {
+    vec4 lens;      // where the projector's beam leaves it
+    vec4 corner[4]; // and the four corners it comes to
+    vec4 glow;      // its colour; nothing at all is no beam
+    vec4 middle;    // of the dust about the eye, and how many pixels the picture is high
+    vec4 still;     // what the air itself catches, and how many times wider than high the picture is
+    vec4 from;      // the torch: where, whether it has shadows
+    vec4 way;       // which way it looks, how strong
+    vec4 across;    // as beamX and beamY of the rooms
+    vec4 upward;
+    vec4 rows;      // the vertical UV sign
+};
+@end
+
+@vs beam_vs
+@include_block room_lens
+@include_block room_haze_1
+out vec3 there;
+out vec2 st;
+flat out float thick;
+void main(){
+    // Slices through the cone, closer together near the lens, where it is narrow and passes right overhead.
+    float u=(float(gl_InstanceIndex)+.5)/40.0,t=mix(lens.w,1.0,pow(u,1.8));
+    there=mix(lens.xyz,corner[gl_VertexIndex&3].xyz,t);
+    st=vec2(float(gl_VertexIndex&1),float((gl_VertexIndex>>1)&1))*2.0-1.0;
+    thick=1.8*pow(u,.8);
+    gl_Position=projectRoom(there);
+}
+@end
+@fs beam_fs
+layout(binding=2) uniform beam_light {
+    vec4 eyeTime;
+    vec4 source;
+    vec4 bright;
+};
+in vec3 there;
+in vec2 st;
+flat in float thick;
+out vec4 color;
+void main(){
+    vec3 p=there;
+    float d=distance(p,source.xyz),t=eyeTime.w;
+    float smoke=.62+.24*sin(p.x*2.1+t*.21+1.7*sin(p.y*.9-t*.13))+.18*sin(p.z*4.3-t*.17+2.0*sin(p.x*1.3+t*.1));
+    vec2 rim=1.0-smoothstep(vec2(.45),vec2(1),abs(st));
+    vec3 v=normalize(p-eyeTime.xyz),l=normalize(p-source.xyz);
+    float a=dot(v,l),toward=.35+1.6*pow(max(0.0,-a),6.0)+.5*pow(max(0.0,a),4.0);
+    float near=smoothstep(.3,4.5,distance(p,eyeTime.xyz))*thick;
+    color=vec4(bright.rgb*smoke*rim.x*rim.y*1.35*toward*near/(1.0+d*.35)/40.0,1);
+}
+@end
+@program beam beam_vs beam_fs
+
+@vs mote_vs
+@include_block room_lens
+@include_block room_haze_1
+layout(binding=13) uniform texture2D dustOccluders;
+layout(binding=2) uniform sampler dustClamp;
+out vec3 lit;
+out vec2 st;
+float hash1(uint n){
+    n=(n<<13u)^n;
+    n=n*(n*n*15731u+789221u)+1376312589u;
+    return float(n&0x7fffffffu)/2147483647.0;
+}
+vec3 hash3(uint n){return vec3(hash1(n),hash1(n+57131u),hash1(n+91711u));}
+float torchLight(vec3 p){
+    if(way.w<=0.0)return 0.0;
+    vec3 d=p-from.xyz;
+    float r2=max(dot(d,d),1e-6),z=dot(d,way.xyz),a=z*inversesqrt(r2);
+    float cone=smoothstep(.83867,.91127,a);
+    cone=cone*.26+.74*smoothstep(.915,.992,a)*cone;
+    if(cone<=0.0)return 0.0;
+    if(from.w>.5 && z>.06 && z<23.9){
+        vec2 uv=vec2(dot(d,across.xyz)*across.w,dot(d,upward.xyz)*upward.w*rows.x)*(.5/z)+.5;
+        ivec2 size=textureSize(sampler2D(dustOccluders,dustClamp),0);
+        vec2 depth=texelFetch(sampler2D(dustOccluders,dustClamp),clamp(ivec2(uv*vec2(size)),ivec2(0),size-1),0).rg;
+        if(24.0*(depth.x+depth.y/255.0)<z-.004)return 0.0;
+    }
+    float t=way.w*cone/(r2+1.6);
+    return t/(1.0+1.3*t);
+}
+void main(){
+    uint k=uint(gl_InstanceIndex);
+    vec3 h=hash3(k*7u+3u),g=hash3(k*7u+9001u),span=vec3(7,7,3.4),t=roomEye.w*(.02+.03*g),home=middle.xyz;
+    vec3 p=home+(fract((h*span+vec3(t.x,sin(t.y*9.0+h.x*20.0)*.3,t.z*-.6)-home)/span)-.5)*span;
+    vec3 c=vec3(1.02,.92,.74)*torchLight(p)*.9;
+    if(glow.g>0.0){ // inside the projector's pyramid?
+        vec3 q=p-lens.xyz,m=(corner[0].xyz+corner[1].xyz+corner[2].xyz+corner[3].xyz)*.25-lens.xyz;
+        float s=dot(q,m)/dot(m,m);
+        vec3 off=q-m*s,x=(corner[1].xyz-corner[0].xyz)*.5*s,z=(corner[2].xyz-corner[0].xyz)*.5*s;
+        if(s>.02 && s<1.0 && abs(dot(off,x))<dot(x,x) && abs(dot(off,z))<dot(z,z))c+=glow.rgb*2.2;
+    }
+    c+=still.rgb;
+    st=vec2((gl_VertexIndex&1)!=0?1.0:-1.0,(gl_VertexIndex&2)!=0?1.0:-1.0);
+    vec4 at=projectRoom(p);
+    lit=vec3(0);
+    if(at.w<.25 || c.r+c.g+c.b<.002){gl_Position=vec4(2,2,2,1);return;}
+    float px=(.0009+.0012*g.x)*roomForward.w/at.w*middle.w*.5,drawn=max(px,.9);
+    at.xy+=st*drawn*2.0*at.w/(middle.w*vec2(still.w,1));
+    gl_Position=at;
+    lit=max(vec3(0),c*min(1.0,px*px/(drawn*drawn))*.55*(.4+.6*sin(roomEye.w*(.7+g.y)+h.z*30.0))*smoothstep(.25,.8,at.w));
+}
+@end
+@fs mote_fs
+in vec3 lit;
+in vec2 st;
+out vec4 color;
+void main(){color=vec4(lit*max(0.0,1.0-dot(st,st)),1);}
+@end
+@program mote mote_vs mote_fs

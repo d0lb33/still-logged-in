@@ -25,8 +25,8 @@ template<class T> T read(const std::vector<unsigned char>& b,size_t at){
 void load(){
     if(!burners.empty())return;
     const auto b=readAsset("posts.bin");
-    if(b.size()<16 || std::memcmp(b.data(),"PST1",4))throw std::runtime_error("No posts.bin. Run tools/cook_felled.py");
-    size_t at=16+size_t(read<uint32_t>(b,4))*16+size_t(read<uint32_t>(b,8))*12;
+    if(b.size()<16 || std::memcmp(b.data(),"PST2",4))throw std::runtime_error("No posts.bin. Run tools/cook_felled.py");
+    size_t at=16+size_t(read<uint32_t>(b,4))*16+size_t(read<uint32_t>(b,8))*16;
     burners.resize(read<uint32_t>(b,12));
     for(auto& l:burners){
         float v[8];

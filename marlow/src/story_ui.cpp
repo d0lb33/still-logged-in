@@ -311,7 +311,13 @@ void symbol(Icon icon,float cx,float cy,float size,Color color){
     case Icon::down:line(4,8,12,16,3.2f);line(12,16,20,8,3.2f);break;
     case Icon::up:line(5,15,12,8);line(12,8,19,15);break;
     case Icon::check:line(4,12,10,18);line(10,18,20,6);break;
-    case Icon::handset:quad({cx-6.4f*k,cy-10*k,12.8f*k,20*k},color,3*k);quad({cx-4.6f*k,cy-7.6f*k,9.2f*k,15.2f*k},alpha(0x18191dff,.62f*(color&255)/255.f),1.2f*k);break;
+    case Icon::handset:{
+        // The first of its kind: a long glass, a slot over it and a round button under it.
+        const Color glass=alpha(0x18191dff,.7f*(color&255)/255.f);
+        quad({cx-6.75f*k,cy-10.9f*k,13.5f*k,21.8f*k},color,2.4f*k);
+        quad({cx-5*k,cy-7.3f*k,10*k,14.6f*k},glass,.3f*k);
+        quad({cx-2.05f*k,cy-9.55f*k,4.1f*k,.95f*k},glass,.47f*k);
+        quad({cx-.95f*k,cy+7.95f*k,1.9f*k,1.9f*k},glass,.95f*k);break;}
     case Icon::wave:line(3,10,3,14);line(8,5,8,19);line(13,2,13,22);line(18,7,18,17);line(22,10,22,14);break;
     case Icon::torch:quad({cx-6*k,cy-10*k,12*k,3.4f*k},color,1.3f*k);
         for(int i=0;i<5;i++)quad({cx-(5.6f-.62f*i)*k,cy+(-5.4f+i)*k,2*(5.6f-.62f*i)*k,1.15f*k},color,.3f*k);
@@ -686,7 +692,7 @@ void play(const State& st,const Story& s,const MarlowState& info){
         const float y=H-bottom-60-(room || !st.touch?0:wide?150:214);
         // It is worth saying only while it helps to hear her.
         if(s.window && !s.wound && s.s.beat==Beat::car && !s.s.declined){
-            Rect b{left+18,y-(wide?6:66),118,56};
+            Rect b{left+18,y-(wide?14:74),118,56};
             float push=pressure(b);
             symbol(Icon::crank,b.x+17,b.y+29.5f,19,0x0000008c);
             symbol(Icon::crank,b.x+17,b.y+28,19,alpha(cream,1-.4f*push));

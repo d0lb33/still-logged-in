@@ -12,27 +12,19 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cook_city import CONTENT, DEFAULT, KINDS, PART
+from cook_city import CONTENT, DEFAULT, PART, batches
 
 city = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
 total = 0
 for tile in json.loads((city/'city.json').read_bytes())['tiles']:
     folder = city/'tiles'/tile
     room = json.loads((folder/'room.json').read_bytes())
-    # The same grouping as make_near().
-    groups = {}
-    for i, p in enumerate(room['parts']):
-        reach = p.get('reach', 0)
-        band = 0 if reach == 0 else 45 if reach <= 45 else 90 if reach <= 90 else 200 if reach <= 200 else reach
-        cluster = (tuple(int((a+b)//68) for a, b in zip(p['lo'][:2], p['hi'][:2]))
-                   if band or p['count'] >= 480 else (0, 0))
-        groups.setdefault((KINDS.index(room['mats'][p['mat']]['kind']), p['mat'], band, cluster), []).append(i)
-    batches = [g for _, g in sorted(groups.items())]
+    groups = [group for _, _, group in batches(room)]
     mesh = (CONTENT/f't_{tile}.bin').read_bytes()
     count = struct.unpack_from('<I', mesh, 8)[0]
     made = [PART.size+24, count]          # each batch is followed by its bounds
     sizes = [struct.unpack_from('<I', mesh, 12+made[0]*k+4)[0] for k in range(count)]
-    if sizes != [sum(room['parts'][i]['count'] for i in g) for g in batches]:
+    if sizes != [sum(room['parts'][i]['count'] for i in g) for g in groups]:
         raise ValueError(f'{tile}: t_{tile}.bin was not made from this room.json')
 
     raw = np.frombuffer((folder/'see.bin').read_bytes(), '<u4')
@@ -41,7 +33,7 @@ for tile in json.loads((city/'city.json').read_bytes())['tiles']:
         raise ValueError(f'{tile}: see.bin belongs to another mesh')
     place, bits = raw[7:7+w*h], raw[7+w*h:].reshape(-1, (parts+31)//32)
     seen = np.unpackbits(bits.astype('<u4').view('u1').reshape(len(bits), -1), axis=1, bitorder='little')[:, :parts]
-    merged = np.stack([seen[:, g].any(1) for g in batches], 1)
+    merged = np.stack([seen[:, g].any(1) for g in groups], 1)
     # Joined batches make many sets alike. Keep each once.
     rows, which = np.unique(merged, axis=0, return_inverse=True)
     which = which.reshape(-1)

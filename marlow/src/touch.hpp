@@ -47,7 +47,7 @@ private:
                     pad.press(px>layout.split,py,id);
                 }else if(prefs::on(PrefSteering)?layout.direction(px,py)!=0:!pad.steering && layout.slide(px,py)){
                     job=steer;pad.steering=true;pad.aim=0;
-                    pad.center=std::max(px,layout.left+24);pad.y=std::min(py,layout.bottom-18);
+                    pad.center=std::max(px,layout.safe.left+40);pad.y=std::min(py,layout.height-std::max(layout.safe.bottom,10.f)-24);
                 }
             }else if(indoor && rooms::holding())job=spin;
             else if(indoor && !prefs::on(PrefTapDoors) && MarlowGrab(x,y))job=door;

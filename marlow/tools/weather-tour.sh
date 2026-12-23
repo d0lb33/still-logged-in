@@ -13,7 +13,7 @@ for pass in street vehicles pond glass characters rooms; do
 done
 clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG \
     -Ithird_party/sokol -Ibuild/weather-tour-shaders -Ibuild/generated -Isrc tests/weather-tour.mm \
-    src/{walk,assets,renderer,felled,dark,rooms,characters,roads,narration,ambience,din,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays}.cpp \
-    -framework AppKit -framework Metal -framework QuartzCore -o build/weather-tour
+    src/{walk,assets,renderer,felled,dark,rooms,characters,roads,narration,ambience,din,vehicles,bent,drive,boarding,seating,companion,crash,blocks,atmosphere,pond,glass,rays}.cpp src/enlarge.mm \
+    -framework AppKit -framework Metal -framework MetalFX -framework QuartzCore -o build/weather-tour
 cd build
 exec ./weather-tour "$@"

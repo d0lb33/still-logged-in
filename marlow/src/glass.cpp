@@ -29,8 +29,8 @@ struct State {
     sg_sampler crisp{};
     bool fresh=true;
     // How a film breaks up, and the look again in halves, quarters and so on.
-    sg_image pattern{},less{};
-    sg_view patternIn{},lessIn{},lessOut{};
+    sg_image pattern{},less{},grime{};
+    sg_view patternIn{},lessIn{},lessOut{},grimeIn{};
     sg_sampler linear{};
     int turns=0;                            // of the smallest ones. 0: none is there yet
     sg_shader shrinkShader{};
@@ -235,6 +235,39 @@ void loadPattern(){
     sg_view_desc v{};v.texture.image=g.pattern;
     g.patternIn=sg_make_view(v);
 }
+// Twelve winters of hands and dust, on the inside. r: smears and dust, g: fingerprints. Glass.swift, makeGrime().
+void loadGrime(){
+    constexpr int w=1024,h=512;
+    std::vector<std::uint8_t> px(w*h*2);
+    Dice r{4242};
+    for(int i=0;i<w*h;i++)px[i*2]=std::uint8_t(26+26*r.unit());
+    for(int n=0;n<26;n++){          // the arcs of a sleeve
+        const float cx=r.unit()*w,cy=r.unit()*h,far=60+160*r.unit(),way=r.unit()*6.283f,k=.25f+.75f*r.unit();
+        for(int y=std::max(0,int(cy-far-26));y<std::min(h,int(cy+far+26));y++)
+            for(int x=std::max(0,int(cx-far-26));x<std::min(w,int(cx+far+26));x++){
+                const float dx=float(x)-cx,dy=float(y)-cy,l=std::sqrt(dx*dx+dy*dy),ring=std::abs(l-far);
+                if(ring>=26)continue;
+                const float e=std::cos(std::atan2(dy,dx)-way);
+                auto& c=px[size_t(y*w+x)*2];
+                if(e>.55f)c=std::uint8_t(std::min(255.f,c+105*k*(1-ring/26)*(e-.55f)*(.6f+.4f*std::sin(l*1.9f))));
+            }
+    }
+    for(int n=0;n<16;n++){          // whorls, a finger 15 mm wide
+        const float cx=r.unit()*w,cy=r.unit()*h,t=r.unit()*3.14f,k=.35f+.65f*r.unit(),ph=r.unit()*6;
+        for(int j=-14;j<=14;j++)for(int i=-10;i<=10;i++){
+            const float a=float(i),b=float(j),e=a*a/90+b*b/180;
+            const int x=int(cx+a*std::cos(t)-b*std::sin(t)),y=int(cy+a*std::sin(t)+b*std::cos(t));
+            if(x<0 || y<0 || x>=w || y>=h || e>=1)continue;
+            px[size_t(y*w+x)*2+1]=std::uint8_t(255*k*(1-e)*(.5f+.5f*std::sin(std::sqrt(a*a+(b+4)*(b+4)*.6f)*2.3f+ph)));
+        }
+    }
+    sg_image_desc d{};
+    d.width=w;d.height=h;d.pixel_format=SG_PIXELFORMAT_RG8;d.label="Hands and dust on the glass";
+    d.data={px.data(),px.size()};
+    g.grime=sg_make_image(d);
+    sg_view_desc v{};v.texture.image=g.grime;
+    g.grimeIn=sg_make_view(v);
+}
 void load(bool mobile){
     g.mobile=mobile;
     g.width=wide;
@@ -265,6 +298,7 @@ void load(bool mobile){
     v={};v.texture.image=g.less;g.lessIn=sg_make_view(v);
     v={};v.color_attachment.image=g.less;g.lessOut=sg_make_view(v);
     loadPattern();
+    loadGrime();
     sg_sampler_desc linear{};
     linear.min_filter=linear.mag_filter=SG_FILTER_LINEAR;
     linear.wrap_u=linear.wrap_v=SG_WRAP_CLAMP_TO_EDGE;
@@ -394,6 +428,7 @@ void update(const Drive& drive,const vehicles::Car& car,float time,float rain,fl
 }
 sg_view waterSheet(){return g.atlas;}
 sg_view waterSmaller(){return g.lessIn;}
+sg_view grime(){return g.grimeIn;}
 void blade(int k,float* out){
     auto& l=g.panes[0].blades[k].line;
     out[0]=l.heel.x;out[1]=l.heel.y;out[2]=l.tip.x;out[3]=l.tip.y;
@@ -403,6 +438,7 @@ void release(){
     sg_destroy_pipeline(g.copy);sg_destroy_shader(g.copyShader);sg_destroy_sampler(g.crisp);
     sg_destroy_view(g.fineSheet);sg_destroy_view(g.fineTarget);sg_destroy_image(g.fine);
     sg_destroy_pipeline(g.shrink);sg_destroy_shader(g.shrinkShader);sg_destroy_sampler(g.linear);
+    sg_destroy_view(g.grimeIn);sg_destroy_image(g.grime);
     sg_destroy_view(g.patternIn);sg_destroy_image(g.pattern);
     sg_destroy_view(g.lessIn);sg_destroy_view(g.lessOut);sg_destroy_image(g.less);
     sg_destroy_buffer(g.instances);

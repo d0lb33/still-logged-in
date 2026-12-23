@@ -17,7 +17,7 @@ fi
 swiftc -O -suppress-warnings -swift-version 5 -parse-as-library "$work"/src/*.swift tests/city/ride/main.swift -module-name ride -o "$work/ride-swift"
 WORK=$work tests/parity/cpp.sh build
 clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -Ithird_party/sokol "-I$work/shaders" -Ibuild/generated -Isrc -c tests/city/ride.mm -o "$work/ride.o"
-clang++ "$work/ride.o" $(ls "$work"/obj/*.o | grep -v /parity) -framework AppKit -framework Metal -framework QuartzCore -o "$work/ride-cpp"
+clang++ "$work/ride.o" $(ls "$work"/obj/*.o | grep -v /parity) -framework AppKit -framework Metal -framework MetalFX -framework QuartzCore -o "$work/ride-cpp"
 (cd "$work" && ./ride-swift "$packs/marlow" "$packs/city" mac.metallib swift | tee swift.txt)
 (cd "${RUN:-build}" && "$work/ride-cpp" "$work/cpp" | tee "$work/cpp.txt")
 "${PYTHON:-python3}" - "$work" <<'PY'
