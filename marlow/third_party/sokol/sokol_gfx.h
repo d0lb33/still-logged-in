@@ -17727,6 +17727,9 @@ _SOKOL_PRIVATE void _sg_mtl_init_caps(void) {
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_EAC_RG11SN]);
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_RGBA]);
         _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_4x4_SRGBA]);
+        // Marlow: every iPhone, and the simulator, reads these too. Only the HDR ones below need a newer chip.
+        _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_RGBA]);
+        _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_ASTC_6x6_SRGBA]);
     #endif
     if (@available(macOS 11.0, iOS 13.0, *)) {
         if ([_sg.mtl.device supportsFamily:MTLGPUFamilyApple6]) {
