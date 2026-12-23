@@ -108,7 +108,8 @@ void hint(float,float,const std::string&,float,Color);
 void map(const Drive& d,const Roads& roads,bool full){
     P at=d.driving ? P{d.car.x,d.car.y}:P{d.camera.x,d.camera.y};
     float yaw=d.driving?d.car.yaw:d.camera.yaw;
-    float sx=std::sin(yaw),sy=std::cos(yaw);
+    bool fixed=prefs::on(PrefNorth);
+    float sx=fixed?0:std::sin(yaw),sy=fixed?1:std::cos(yaw);
     float scale=radius/(d.driving?100:52);
     auto project=[&](P p){
         if(full)return city(p);
@@ -159,8 +160,8 @@ void map(const Drive& d,const Roads& roads,bool full){
     if(!d.driving)marker({d.car.x,d.car.y},3.5f,0xffefc88a);
     if(roads.navigating && !roads.route.empty())marker(roads.route.back(),5,gold);
     if(!full)text(miniX-sx*(radius-11),miniY-sy*(radius-11),"N",10,ivory,true);
-    arrow(project(at),full?yaw:0,small?9:11,0xff100e0a);
-    arrow(project(at),full?yaw:0,small?7:9,gold);
+    arrow(project(at),(full || fixed)?yaw:0,small?9:11,0xff100e0a);
+    arrow(project(at),(full || fixed)?yaw:0,small?7:9,gold);
     if(full){
         rect(0,0,width,chartTop,0xff180e08);
         rect(0,chartBottom,width,height-chartBottom,0xff180e08);
@@ -313,7 +314,9 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
         };
         label(y-11,roads.street,ivory,small?12:17);
         if(d.driving){
-            char speed[48];std::snprintf(speed,sizeof speed,"%s   %d km/h",int(d.car.gear)<0?"R":"D",int(state.speedKmh+.5f));
+            bool miles=prefs::on(PrefMiles);
+            char speed[48];std::snprintf(speed,sizeof speed,"%s   %d %s",int(d.car.gear)<0?"R":"D",
+                int(state.speedKmh*(miles?.621371f:1.f)+.5f),miles?"mph":"km/h");
             // Keep the numerals legible over bright instrument and glass reflections.
             const float fs=small?13.f:19.f;
             const float sw=measure(speed,fs);
@@ -323,7 +326,10 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
             disk(x+sw,y+9,r,0xa009080a,20);
             label(y+9,speed,gold,fs);
         }else label(y+8,small?"City map":"M   /   City map",gold,small?11:14);
-        if(roads.navigating)label(y+28,std::to_string(int(roads.metres))+" m",ivory,small?11:14);
+        if(roads.navigating){
+            bool miles=prefs::on(PrefMiles);
+            label(y+28,std::to_string(int(roads.metres*(miles?1.09361f:1)))+(miles?" yd":" m"),ivory,small?11:14);
+        }
         if(time<until)hint(width/2,height*(small?.31f:.21f),message,small?12:16,gold);
         if(!small && !state.story){
             if((!d.driving && state.canEnter) || (d.driving && state.canLeave))
@@ -342,8 +348,8 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
             };
             PadLayout p{width,height};
             if(state.canEnter)button(p.right-27,p.bottom-111,MarlowEnterExit);
+            if(!d.driving && (!state.story || prefs::on(PrefSprint)))button(p.right-27,p.bottom-27,MarlowRun);
             if(!d.driving && !state.story){
-                button(p.right-27,p.bottom-27,MarlowRun);
                 button(p.right-93,p.bottom-27,MarlowCamera);
             }
             if(d.driving && !state.parkedIntro){
@@ -354,11 +360,19 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
                 pedal(gas,p.bottom,p.gasWidth,p.gasHeight,pad.gas,0xa057adfc);
                 fadeFrom(start,pad.opacity[1]);start=mesh.size();
                 float cx=pad.steering?pad.center:p.left+96,cy=pad.steering?pad.y:p.bottom-34;
+                if(prefs::on(PrefSteering)){
+                    for(float side:{-1.f,1.f}){
+                        float x=p.buttonX(side),y=p.buttonY();
+                        disk(x,y,34,pad.steering && side*pad.aim>0?0xaa3777ae:0x70000000);
+                        for(float dy:{-9.f,9.f})line({x-side*4,y+dy},{x+side*5,y},2.4f,ivory);
+                    }
+                }else{
                 capsule(cx,cy,192,22,0x62090706);
                 for(float side:{-1.f,1.f})for(float dy:{-5.f,5.f})
                     line({cx+side*75,cy+dy},{cx+side*80,cy},1.5f,0x99e1ecfa);
                 line({cx,cy-9},{cx,cy+9},1.2f,0x99e1ecfa);
                 disk(cx+(pad.steering?pad.aim:pad.steer)*p.reach,cy,17,pad.steering?gold:0x99e1ecfa);
+                }
                 fadeFrom(start,pad.opacity[0]);
                 button(p.left+27,p.bottom-97,MarlowHorn);
                 button(stop,p.bottom-p.brakeHeight-39,MarlowHandbrake);

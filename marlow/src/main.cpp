@@ -9,6 +9,7 @@
 #include "characters.hpp"
 #include "renderer.hpp"
 #include "touch.hpp"
+#include "settings.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -44,7 +45,7 @@ constexpr bool native=false;
 #endif
 Drive game;
 TouchSurface surface;
-float lookX=0,lookY=0,leanX=0,leanY=0;
+float lookX=0,lookY=0,leanX=0,leanY=0,keyboard=0;
 bool draggingDoor=false;
 float downX=0,downY=0,downTime=0,dragDistance=0;
 Roads roads;
@@ -65,7 +66,7 @@ void stopInput(){
     buttons.clear();
     hud::resetMap();
     game.clearInput();
-    game.pad={};
+    game.pad={};keyboard=0;
     surface.clear();
 }
 void clear(){
@@ -117,7 +118,13 @@ void overlay(){
 void frame(){
     int w=sapp_width(),h=sapp_height();
     if(!loaded || suspended || w<1 || h<1)return;
-    float dt=std::clamp(float(sapp_frame_duration()),.001f,.067f);
+    static auto previous=std::chrono::steady_clock::now();
+    auto now=std::chrono::steady_clock::now();
+    float real=std::chrono::duration<float>(now-previous).count();
+    if(!smoke && prefs::get(PrefPicture)==3 && real<.031f)return;
+    previous=now;
+    episode::frame(real,w);
+    float dt=std::clamp(real,.001f,.067f);
     hud::size(w,h);
     game.setAspect(float(w)/h);
     if(smoke){
@@ -158,6 +165,12 @@ void frame(){
         controls.analogWalk=axes[MarlowWalkForward]!=0 || axes[MarlowWalkRight]!=0;
         controls.sprint=held[SAPP_KEYCODE_LEFT_SHIFT]||held[SAPP_KEYCODE_RIGHT_SHIFT]||axes[MarlowRun]>0;
         controls.handbrake=std::max(float(held[SAPP_KEYCODE_SPACE]),axes[MarlowHandbrake]);
+        if(!mobile && game.driving && !game.cold && !episode::modal()){
+            float rate=(keyboard*controls.steer<0?6.f:2.6f)*prefs::get(PrefFeel);
+            if(!controls.steer)rate=9;
+            keyboard+=std::clamp(controls.steer-keyboard,-dt*rate,dt*rate);
+            controls.steer=keyboard;
+        }
         if(mobile && !native && game.driving && !game.cold){
             game.pad.sample(dt);
             controls.steer+=game.pad.steer;
@@ -179,27 +192,19 @@ void frame(){
     if(!mobile && episode::capture() && sapp_mouse_locked())sapp_lock_mouse(false);
 #ifdef __APPLE__
     MarlowRefreshControls(MarlowGetState());
-#if TARGET_OS_IOS
-    // Retain the last Metal frame behind the native sheet. Redraw on rotation.
-    static int pausedW=0,pausedH=0;
-    if(episode::paused()){
-        if(pausedW==w && pausedH==h)return;
-        pausedW=w;pausedH=h;
-    }else pausedW=pausedH=0;
-#endif
 #endif
     sg_pass pass{};
     pass.swapchain=sglue_swapchain();
     if(pass.swapchain.width>0){
         if(mapOpen || episode::covered()){
-            // The map, pause screen and blackout hide the world. Keep the story
+            // The map and blackout hide the world. Keep the story
             // and audio clocks alive without running unseen HDR or rain passes.
             pass.action.colors[0].load_action=SG_LOADACTION_CLEAR;
             pass.action.colors[0].clear_value={.03f,.05f,.09f,1};
             sg_begin_pass(pass);
             overlay();
             sg_end_pass();
-        }else street::draw(game,roads,w,h,clockTime,pass,false,overlay);
+        }else street::draw(game,roads,w,h,clockTime,pass,false,overlay,episode::paused());
     }
 #if defined(__APPLE__) && TARGET_OS_IOS
     MarlowDiagnosticsFrame();
@@ -237,7 +242,7 @@ void event(const sapp_event* e){
                 case SAPP_KEYCODE_M:MarlowInput(MarlowMap,1);break;
 #ifdef __EMSCRIPTEN__
                 case SAPP_KEYCODE_G:
-                    street::setUltra(!street::isUltra());
+                    episode::picture(street::isUltra()?2:1);
                     hud::toast(street::isUltra()?"Graphics   /   Ultra":"Graphics   /   Balanced",clockTime);
                     break;
 #endif
@@ -253,7 +258,7 @@ void event(const sapp_event* e){
             if(mapOpen){hud::mapContact(0,0,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());break;}
             if(episode::contact(0,0,e->mouse_x/sapp_width(),e->mouse_y/sapp_height(),game,roads))break;
             float x=e->mouse_x/std::max(1,sapp_width()),y=e->mouse_y/std::max(1,sapp_height());
-            if(rooms::active() && MarlowGrab(x,y)){
+            if(rooms::active() && !prefs::on(PrefTapDoors) && MarlowGrab(x,y)){
                 draggingDoor=true;downX=x;downY=y;downTime=clockTime;dragDistance=0;break;
             }
             if(rooms::active() && MarlowTap(x,y))break;
@@ -283,7 +288,7 @@ void event(const sapp_event* e){
         }
         if(!mobile && mapOpen)hud::mapContact(0,1,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());
         else if(!mobile && !sapp_mouse_locked())episode::contact(0,1,e->mouse_x/sapp_width(),e->mouse_y/sapp_height(),game,roads);
-        else if(sapp_mouse_locked())MarlowLook(e->mouse_dx,e->mouse_dy);
+        else if(sapp_mouse_locked())MarlowLook(e->mouse_dx*prefs::get(PrefLook),e->mouse_dy*prefs::get(PrefLook)*(prefs::on(PrefInvert)?-1:1));
         break;
     case SAPP_EVENTTYPE_TOUCHES_BEGAN:
     case SAPP_EVENTTYPE_TOUCHES_MOVED:
@@ -391,7 +396,7 @@ void MarlowClearInput(){if(loaded)clear();}
 void MarlowInput(MarlowAction action,float value){
     if(!loaded || unsigned(action)>=axes.size() || !std::isfinite(value))return;
     if(action==MarlowQuality){
-        street::setUltra(value>.5f);
+        episode::picture(value>.5f?1:2);
         return;
     }
     if(episode::modal())return;

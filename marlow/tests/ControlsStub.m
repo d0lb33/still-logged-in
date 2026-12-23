@@ -44,8 +44,6 @@ int MarlowStoryHit(float x, float y) { return 0; }
 int MarlowOverMinimap(float x, float y) { return 0; }
 void MarlowLook(float dx, float dy) {}
 void MarlowDestination(float east, float north) {}
-NSString *MarlowDiagnosticsText(void) { return @"Controls test"; }
-void MarlowDiagnosticsShare(UIView *anchor) {}
 
 static int holding, released, taps;
 static float pull, spin, pinch;

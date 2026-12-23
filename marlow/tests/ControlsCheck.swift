@@ -8,11 +8,40 @@ import UIKit
 struct ControlsCheck {
     static func main() {
         UIView.setAnimationsEnabled(false)
+        checkPreferences()
         checkStick()
         for (w, h) in [(375, 667), (393, 852), (440, 956), (540, 720)] {
             check(CGSize(width: w, height: h))
             check(CGSize(width: h, height: w))
         }
+    }
+
+    private static func checkPreferences() {
+        let suite = "com.marlow.controls-test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func get(_ key: MarlowOption) -> Float {
+            ControlPreferences.read(key, fallback: -1, defaults: defaults)
+        }
+        defaults.set(Data(#"{"look":1.25,"bright":0.75,"steady":true,"sound":false}"#.utf8), forKey: "settings")
+        precondition(get(PrefLook) == 1.25 && get(PrefBrightness) == 0.75 && get(PrefSteady) == 1 && get(PrefSound) == 0)
+        defaults.set("Coolest", forKey: "quality")
+        precondition(get(PrefPicture) == 3)
+        defaults.set(false, forKey: "marlow.ultra")
+        precondition(get(PrefPicture) == 2)
+        let cases: [(MarlowOption, Float)] = [
+            (PrefLook, 1.5), (PrefInvert, 1), (PrefSteady, 0), (PrefTapDoors, 1), (PrefSprint, 1),
+            (PrefFeel, 1.25), (PrefMiles, 0), (PrefNorth, 1), (PrefSound, 1), (PrefCaptions, 0),
+            (PrefHaptics, 1), (PrefBrightness, 1.25), (PrefStats, 1), (PrefPicture, 0),
+            (PrefPicture, 1), (PrefPicture, 2), (PrefPicture, 3), (PrefSteering, 0),
+            (PrefSteering, 1), (PrefSteering, 2)
+        ]
+        for (key, value) in cases {
+            ControlPreferences.write(key, value: value, defaults: defaults)
+            precondition(get(key) == value)
+        }
+        precondition(defaults.string(forKey: "city.steering") == "tilt" && defaults.bool(forKey: "city.north"))
+        print("Native defaults, legacy settings and all shared menu options OK")
     }
 
     private static func checkStick() {
@@ -268,6 +297,10 @@ struct ControlsCheck {
         require(StubPinch() == 0 && StubTaps() == taps + 2, "gesture triggered a tap or zoom stuck")
         button("Pause").sendActions(for: .touchUpInside)
         require(StubChoice() == Int32(MarlowPause.rawValue), "pause unreachable")
+        state.paused = 1
+        update()
+        require(controls.isHidden && controls.hitTest(center, with: nil) == nil, "controls intercepted the shared pause menu")
+        state.paused = 0
         state.indoors = 0
         state.driving = 1
         StubDialogue(2)

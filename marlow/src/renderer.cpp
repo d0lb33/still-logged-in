@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "settings.hpp"
 #include "rooms.hpp"
 #include "characters.hpp"
 #include "blocks.hpp"
@@ -596,7 +597,7 @@ void setUltra(bool enabled){s.ultra=enabled;}
 bool isUltra(){return s.ultra;}
 void load(sg_pixel_format outputFormat, bool mobile) { setup(outputFormat,mobile); }
 
-void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_pass output,bool wait,void (*overlay)()){
+static void renderScene(const Drive& d,const Roads& roads,int width,int height,float time,bool wait){
     const auto& p=rooms::active()?d.camera:d.lens();
     const auto& car=d.car;
     s.resize(width,height);
@@ -765,6 +766,17 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
         sg_draw(0,3,1);
         sg_end_pass();
     }
+}
+
+// The sheet animates over the last resolved scene and glow pyramid. Only
+// a resize needs another world pass while simulation and sound are paused.
+void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_pass output,bool wait,void (*overlay)(),bool paused){
+    static int lastWidth=0,lastHeight=0;
+    if(!paused || !s.scene.w || width!=lastWidth || height!=lastHeight){
+        renderScene(d,roads,width,height,time,wait);
+        lastWidth=width;lastHeight=height;
+    }
+    const auto& p=rooms::active()?d.camera:d.lens();
     output.action.colors[0].load_action=SG_LOADACTION_DONTCARE;
     sg_begin_pass(output);
     sg_apply_pipeline(s.grade);
@@ -776,7 +788,7 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
     sg_apply_bindings(b);
     auto phone=characters::glass(float(width)/height);
     uniforms(UB_lens_frame,lens_frame_t{{time,-s.orientation,float(width),float(height)},
-             {p.stickActive ? p.stickX:-1.f,p.stickY,p.knobX,p.knobY},{phone.x,phone.y,phone.w,phone.h}});
+             {p.stickActive ? p.stickX:-1.f,p.stickY,p.knobX,p.knobY},{phone.x,phone.y,phone.w,phone.h},{prefs::get(PrefBrightness),paused?1.f:0.f,0,0}});
     sg_draw(0,3,1);
     if(overlay)overlay();
     sg_end_pass();

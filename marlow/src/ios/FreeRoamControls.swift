@@ -1,4 +1,3 @@
-import SwiftUI
 import simd
 import UIKit
 
@@ -20,7 +19,7 @@ struct WalkStick {
     }
 }
 
-@objc(MRFreeRoamControls) final class FreeRoamControls: UIView, UIAdaptivePresentationControllerDelegate {
+@objc(MRFreeRoamControls) final class FreeRoamControls: UIView {
     private let dialogue = StoryOverlay(frame: .zero)
     private let street = StreetLabels(frame: .zero)
     private let drive = DriveControls(frame: .zero)
@@ -29,7 +28,6 @@ struct WalkStick {
     private let walkCamera = RoundButton("video", "Change walking camera")
     private let radio = RoundButton("radio", "Radio")
     private let settings = RoundButton("pause", "Pause", small: true)
-    private weak var sheet: UIViewController?
     private var previousSize = CGSize.zero
     private enum Job { case walk, look, door, spin }
     private struct Finger {
@@ -39,18 +37,14 @@ struct WalkStick {
     }
     private var fingers: [ObjectIdentifier: Finger] = [:]
     private var gap: CGFloat = 0
-    private let stats = UILabel(), station = UILabel()
+    private let station = UILabel()
     private let ring = CAShapeLayer(), knob = CAShapeLayer()
     private var walker: ObjectIdentifier?
     private var stick = WalkStick(start: .zero)
     private var state = MarlowState()
     private var needsBegin = true
     private var sprintHeld = false
-    private var statsTime: Float = 0, stationTime: Float = 0
-    private var ultra = (UserDefaults.standard.object(forKey: "marlow.ultra") as? Bool) ?? true
-    private var cooling = false
-    private var showStats = UserDefaults.standard.bool(forKey: "stats")
-
+    private var stationTime: Float = 0
     override init(frame: CGRect) {
         super.init(frame: frame)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -61,13 +55,11 @@ struct WalkStick {
             layer.opacity = 0
             self.layer.addSublayer(layer)
         }
-        for view in [drive, street, enter, sprint, radio, walkCamera, settings, station, stats] { addSubview(view) }
+        for view in [drive, street, enter, sprint, radio, walkCamera, settings, station] { addSubview(view) }
         addSubview(dialogue)
         dialogue.onLeave = { [weak self] in self?.changeSeat(entering: false) }
         settings.go = { MarlowChoose(MarlowPause) }
-        ControlPreferences.refresh()
-        drive.lookSpeed = ControlPreferences.look
-        drive.invert = ControlPreferences.invert
+        reloadPreferences()
         drive.onCamera = { MarlowInput(MarlowCamera, 1) }
         drive.onHorn = { MarlowInput(MarlowHorn, $0 ? 1 : 0) }
         drive.onMap = { MarlowInput(MarlowMap, 1) }
@@ -98,18 +90,6 @@ struct WalkStick {
         sprint.addAction(UIAction { [weak self] _ in self?.setSprint(true) }, for: [.touchDown, .touchDragEnter])
         sprint.addAction(UIAction { [weak self] _ in self?.setSprint(false) },
                          for: [.touchDragExit, .touchUpInside, .touchUpOutside, .touchCancel])
-        stats.textColor = CityInk.cream
-        stats.backgroundColor = UIColor.black.withAlphaComponent(0.64)
-        stats.layer.cornerRadius = 7
-        stats.clipsToBounds = true
-        stats.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        stats.adjustsFontSizeToFitWidth = true
-        stats.minimumScaleFactor = 0.75
-        stats.textAlignment = .center
-        stats.isHidden = !showStats
-        NotificationCenter.default.addObserver(self, selector: #selector(thermalNotice),
-            name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
-        thermalChange()
         NotificationCenter.default.addObserver(self, selector: #selector(resign), name: UIApplication.willResignActiveNotification, object: nil)
     }
 
@@ -130,65 +110,15 @@ struct WalkStick {
         MarlowInput(MarlowRun, down ? 1 : 0)
     }
 
-    @objc private nonisolated func thermalNotice() {
-        DispatchQueue.main.async { [weak self] in self?.thermalChange() }
-    }
+    @objc var tiltAvailable: Bool { drive.supportsTilt }
 
-    private func thermalChange() {
-        // Back off at serious. Wait for nominal before raising the resolution,
-        // so it doesn't oscillate between levels on a long drive.
-        switch ProcessInfo.processInfo.thermalState {
-        case .critical, .serious: cooling = true
-        case .nominal: cooling = false
-        default: break
-        }
-        MarlowInput(MarlowQuality, ultra && !cooling ? 1 : 0)
-    }
-
-    @objc func toggleGraphics() {
-        ultra.toggle()
-        UserDefaults.standard.set(ultra, forKey: "marlow.ultra")
-        thermalChange()
-    }
-
-    private func presentPause() {
-        guard sheet == nil, let presenter = window?.rootViewController, presenter.presentedViewController == nil else { return }
-        let menu = NativePause(story: state.story != 0,
-                               objective: MarlowObjective().map { String(cString: $0) } ?? "",
-                               tilt: drive.supportsTilt) { [weak self] action, input in
-            guard let self, let sheet = self.sheet, !sheet.isBeingDismissed else { return }
-            sheet.dismiss(animated: true) { [weak self] in self?.finishPause(action, input) }
-        } share: { [weak self] in
-            if let anchor = self?.sheet?.view { MarlowDiagnosticsShare(anchor) }
-        }
-        let host = UIHostingController(rootView: menu)
-        host.modalPresentationStyle = .pageSheet
-        host.sheetPresentationController?.detents = [.medium(), .large()]
-        host.presentationController?.delegate = self
-        sheet = host
-        presenter.present(host, animated: true)
-    }
-
-    private func finishPause(_ action: MarlowStoryAction, _ input: MarlowAction?) {
-        sheet = nil
+    @objc func reloadPreferences() {
         ControlPreferences.refresh()
         drive.lookSpeed = ControlPreferences.look
         drive.invert = ControlPreferences.invert
-        let defaults = UserDefaults.standard
-        ultra = defaults.object(forKey: "marlow.ultra") as? Bool ?? true
-        thermalChange()
-        showStats = defaults.bool(forKey: "stats")
-        stats.isHidden = !showStats
-        statsTime = 0
-        if MarlowGetState().paused != 0 {
-            MarlowChoose(action)
-            if let input { MarlowInput(input, 1) }
-        }
-    }
-
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        guard presentationController.presentedViewController === sheet else { return }
-        finishPause(MarlowResume, nil)
+        var choices = CityChoices.now
+        if choices.steering == .tilt && !drive.supportsTilt { choices.steering = .slide }
+        drive.choices = choices
     }
 
     override func layoutSubviews() {
@@ -197,7 +127,7 @@ struct WalkStick {
             if previousSize != .zero { releaseInputs() }
             previousSize = bounds.size
         }
-        let s = safeAreaInsets, wide = bounds.width > bounds.height
+        let s = safeAreaInsets
         let right = bounds.width - s.right - 18
         let top = s.top + 10
         drive.frame = bounds
@@ -214,9 +144,6 @@ struct WalkStick {
         enter.bounds.size = CGSize(width: min(bounds.width * 0.53, max(120, fit.width)), height: max(52, fit.height))
         enter.center = CGPoint(x: right - enter.bounds.width / 2, y: bottom - 64 - enter.bounds.height / 2)
         sprint.center = CGPoint(x: right - 25, y: bottom - 25)
-        let statsWidth = min(293, bounds.width - s.left - s.right - 32)
-        let statsTop = wide ? top + 60 : top + 125
-        stats.frame = CGRect(x: (bounds.width - statsWidth) / 2, y: statsTop, width: statsWidth, height: 24)
     }
 
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
@@ -231,16 +158,14 @@ struct WalkStick {
     }
 
     @objc(refresh:) func refresh(_ next: MarlowState) {
-        let changed = state.driving != next.driving || state.mapOpen != next.mapOpen || state.modal != next.modal || state.parkedIntro != next.parkedIntro || state.indoors != next.indoors || state.story != next.story
+        let changed = state.driving != next.driving || state.mapOpen != next.mapOpen || state.paused != next.paused || state.modal != next.modal || state.parkedIntro != next.parkedIntro || state.indoors != next.indoors || state.story != next.story
         let stationChanged = next.station != state.station || changed
         if next.story != 0 && next.rings > state.rings && ControlPreferences.vibration {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }
         if changed { releaseInputs() }
         state = next
-        if next.paused != 0 { presentPause() }
-        else if let sheet, !sheet.isBeingDismissed { sheet.dismiss(animated: true); self.sheet = nil }
-        let hide = next.mapOpen != 0 || next.modal != 0
+        let hide = next.mapOpen != 0 || next.modal != 0 || next.paused != 0
         if isHidden != hide { isHidden = hide }
         guard !isHidden else { return }
         dialogue.isHidden = next.nativeHUD == 0
@@ -291,10 +216,6 @@ struct WalkStick {
         }
         street.tick(dt)
         dialogue.tick(dt)
-        if showStats {
-            statsTime -= dt
-            if statsTime <= 0 { statsTime = 0.5; stats.text = MarlowDiagnosticsText() }
-        }
         guard !needsBegin, state.mapOpen == 0, state.driving != 0, state.parkedIntro == 0 else { return }
         let wheel = drive.tick(dt, speed: state.speedKmh / 3.6)
         MarlowInput(MarlowSteer, wheel.steer)

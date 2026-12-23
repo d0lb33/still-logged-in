@@ -90,7 +90,7 @@ void capture(const char* name) {
         sg_pass pass{};
         pass.attachments.colors[0]=sg_make_view(view);
         hud::size(width,height);
-        street::draw(game,roads,width,height,frames*dt,pass,true,overlay);
+        street::draw(game,roads,width,height,frames*dt,pass,true,overlay,episode::paused());
         sg_commit();
         auto info=sg_mtl_query_image_info(image);
         id<MTLTexture> texture=(__bridge id<MTLTexture>)info.tex[info.active_slot];
@@ -173,7 +173,67 @@ void continueFromDisk(Beat expected) {
 }
 
 void opening() {
+    // Let the title frame adapt to the drawable, as on a real rotation.
+    episode::aspect=float(width)/height;tick();
     capture("00-home");
+    if(reload){
+        tap(.108f,.86f);
+        check(episode::ui.settings,"open settings from the title");
+        capture("00-settings");
+        auto original=prefs::get(PrefInvert);
+        tap(.46f,.50f);
+        check(original!=prefs::get(PrefInvert),"toggle vertical look");
+        tap(.46f,.50f);
+        check(original==prefs::get(PrefInvert),"restore vertical look");
+        auto prior=prefs::get(PrefLook);
+        tap(.65f,.40f);
+        check(prefs::get(PrefLook)>1.4f,"look slider");
+        run(Cmd::back);
+        check(!episode::ui.settings,"settings back");
+        float changed=prefs::get(PrefLook);
+        prefs::values[PrefLook]=prior;
+        episode::settings::load();
+        check(std::abs(prefs::get(PrefLook)-changed)<.001f,"persistent controls");
+        episode::settings::set(PrefLook,prior);
+        run(Cmd::settings);
+        storyui::scroll(-90);capture("00-settings-end");
+        tap(.47f,.26f);
+        check(episode::ui.picker==PrefPicture,"picture picker");
+        capture("00-picture");
+        tap(.48f,.64f);
+        check(episode::ui.picker<0 && prefs::get(PrefPicture)==3 && !street::isUltra(),"Coolest preset");
+        episode::picture(0);
+        capture("00-settings-restored");
+        tap(.49f,.38f);
+        check(prefs::on(PrefStats),"enable frame measurements");
+        // Synthetic clock at the tour's fixed timestep exercises sampling
+        // without depending on the speed of offline PNG readback.
+        for(int i=0;i<32;i++)episode::frame(dt,width);
+        check(episode::ui.metrics.find("60 fps")!=std::string::npos,"frame strip");
+        capture("00-metrics");
+        tap(.49f,.38f);
+        check(!prefs::on(PrefStats),"disable frame measurements");
+        run(Cmd::credits);capture("00-credits");
+        run(Cmd::back);
+        for(int i=0;i<32;i++)episode::frame(dt,width);
+        run(Cmd::log);
+        check(std::filesystem::file_size(episode::path().parent_path()/"Marlow-frames.csv")>65,"frame log");
+        capture("00-back");
+        storyui::scroll(90);
+        capture("00-top");
+        // Vertical travel beginning on a switch must scroll without toggling.
+        auto drag=[](float from,float to){
+            episode::contact(3,0,.5f,from,game,roads);
+            episode::contact(3,1,.5f,to,game,roads);
+            episode::contact(3,2,.5f,to,game,roads);
+        };
+        drag(.52f,.24f);
+        check(original==prefs::get(PrefInvert) && episode::ui.settings,"swipe over a toggle");
+        storyui::scroll(90);
+        capture("00-return");
+        drag(.12f,.55f);
+        check(!episode::ui.settings && episode::ui.mode==storyui::Mode::title,"dismiss settings to title");
+    }
     run(Cmd::restart);
     check(episode::storyMode() && game.driving && game.cold, "car start");
     check(gap({game.car.x,game.car.y},{3,-6.25f})<.03f,"parking at Marlow");

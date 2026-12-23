@@ -28,12 +28,13 @@ public:
                 if(!game.cold && !pad.pressing && layout.pedal(px,py)){
                     job=pedal;
                     pad.press(px>layout.split,py);
-                }else if(!game.cold && !pad.steering && layout.slide(px,py)){
-                    job=steer;pad.steering=true;pad.aim=0;
+                }else if(!game.cold && !pad.steering && (prefs::on(PrefSteering)?layout.direction(px,py)!=0:layout.slide(px,py))){
+                    job=steer;pad.steering=true;
+                    pad.aim=prefs::on(PrefSteering)?float(layout.direction(px,py)):0;
                     pad.center=std::max(px,layout.left+24);pad.y=std::min(py,layout.bottom-18);
                 }
             }else if(indoor && rooms::holding())job=spin;
-            else if(indoor && MarlowGrab(x,y))job=door;
+            else if(indoor && !prefs::on(PrefTapDoors) && MarlowGrab(x,y))job=door;
             else if(x<.45f && !walking)job=walk;
             fingers[id]={job,x,y,x,y,time};
             if(job==look && indoor)for(auto& entry:fingers){
@@ -69,7 +70,11 @@ public:
             }
             return;
         }
-        if(f.job==steer){pad.slide(px);return;}
+        if(f.job==steer){
+            if(prefs::on(PrefSteering))pad.aim=float(layout.direction(px,py));
+            else pad.slide(px);
+            return;
+        }
         if(f.job==pedal){pad.press(px>layout.split,py);return;}
         if(f.job==spin){rooms::spin(game.camera,dx,dy);return;}
         if(f.job==door){MarlowPull(dx,dy);return;}
@@ -82,6 +87,7 @@ public:
             gap=span;
             return;
         }
-        MarlowLook(dx*sx*2.24f,dy*sy*2.24f);
+        float gain=2.24f*prefs::get(PrefLook);
+        MarlowLook(dx*sx*gain,dy*sy*gain*(prefs::on(PrefInvert)?-1:1));
     }
 };

@@ -1,7 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
+#include "settings.hpp"
 
 // Dimensions are in HUD points. Draw and hit testing must scale together.
 struct PadLayout {
@@ -15,6 +15,12 @@ struct PadLayout {
     float split=right-gasWidth-6,edge=split-6-brakeWidth;
     bool pedal(float x,float y)const {
         return x>edge-14 && y>bottom-(x>split?gasHeight:brakeHeight)-10;
+    }
+    float buttonX(float side)const{return left+42+(side>0?83:0);}
+    float buttonY()const{return bottom-38;}
+    int direction(float x,float y)const{
+        for(int d:{-1,1})if(std::hypot(x-buttonX(d),y-buttonY())<=37)return d;
+        return 0;
     }
     bool slide(float x,float y)const {
         return x<width*(wide?.44f:.52f) && y>height*(wide?.38f:.60f);
@@ -43,7 +49,9 @@ struct DrivePad {
         auto toward=[dt](float& v,float target,float rate){
             v+=std::clamp(target-v,-rate*dt,rate*dt);
         };
-        toward(steer,steering?.42f*aim+.58f*aim*aim*aim:0,9);
+        bool buttons=prefs::on(PrefSteering);
+        float rate=buttons?(steer*aim<0?6.f:2.6f):9;
+        toward(steer,steering?(buttons?aim:.42f*aim+.58f*aim*aim*aim):0,steering?rate*prefs::get(PrefFeel):9);
         toward(gas,pressing && onGas?pressure:0,7);
         toward(brake,pressing && !onGas?pressure:0,8);
         if(steering)quiet[0]=0;

@@ -126,7 +126,10 @@ void run(Device d) {
         std::printf("%s",path.c_str());
         check(d,controls);
     };
-    shot("title",{{"continue",Cmd::play},{"explore",Cmd::explore},{"graphics",Cmd::graphics}});
+    shot("title",{{"continue",Cmd::play},{"explore",Cmd::explore},{"settings",Cmd::settings}});
+    state.settings=true;
+    shot("settings",{{"done",Cmd::dismiss},{"back",Cmd::back},{"invert",Input(Cmd::option,PrefInvert)}});
+    state.settings=false;
     storyui::reset(); // scanning Start over opens the local confirmation
     state.mode=storyui::Mode::story;
     s.begin();
@@ -223,7 +226,7 @@ void run(Device d) {
     s.s.heard={"fall","back","speakers"};
     shot("exhibits",{{"fall",Action::show},{"voicemail",{Action::show,int(Exhibit::voicemail)}},{"cancel",Action::cancel}});
     state.paused=true;
-    shot("pause",{{"resume",Cmd::resume},{"graphics",Cmd::graphics},{"home",Cmd::home}});
+    shot("pause",{{"resume",Cmd::resume},{"settings",Cmd::settings},{"home",Cmd::home}});
 }
 }
 

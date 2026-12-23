@@ -54,5 +54,13 @@ int main(){
     touch(2,3,.79f,.76f);
     d.pad.sample(.2f);
     assert(!d.pad.brake && taps==1);
+    prefs::values[PrefSteering]=1;
+    PadLayout layout{832,416};
+    touch(1,0,layout.buttonX(-1)/832,layout.buttonY()/416);
+    d.pad.sample(.2f);
+    assert(d.pad.steer<-.5f && d.pad.steer>-.6f);
+    touch(1,2,.2f,.8f);
+    d.pad.sample(.2f);
+    assert(!d.pad.steer);
     std::puts("Touch steering, pressure, cancellation, walk, look, taps, doors, spin and pinch passed");
 }

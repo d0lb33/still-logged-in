@@ -5,6 +5,8 @@
 namespace episode {
 void load(sg_pixel_format, bool mobile, bool smoke);
 void save();
+void frame(float dt,int width);
+void picture(int mode);
 void release();
 bool modal();
 bool paused();

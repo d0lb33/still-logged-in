@@ -984,6 +984,7 @@ layout(binding=1) uniform lens_frame {
     vec4 lens; // time, origin, width, height
     vec4 pad;  // normalized thumbstick origin + current position
     vec4 held;
+    vec4 picture;
 };
 in vec2 screen;
 out vec4 color;
@@ -1004,11 +1005,19 @@ void main(){
         }
     }
     vec3 glow=texture(sampler2D(glow1,linearSampler),uv).rgb;
+    if(picture.y>.5){
+        // A stable frosted backdrop from the retained HDR frame.
+        vec2 d=vec2(5.)/lens.zw;
+        c=(texture(sampler2D(glow1,linearSampler),uv-d).rgb+
+           texture(sampler2D(glow1,linearSampler),uv+d).rgb+
+           texture(sampler2D(glow1,linearSampler),uv+d*vec2(1,-1)).rgb+
+           texture(sampler2D(glow1,linearSampler),uv+d*vec2(-1,1)).rgb)*.25;
+    }
     c=mix(c,glow,.085)*(1.0-.125*dot(screen,screen));
     uvec2 px=uvec2(gl_FragCoord.xy);
     float g=noise1(px.x+px.y*4099u+uint(lens.x*24.0)*7919u)
            +noise1(px.x*3u+px.y*8191u+uint(lens.x*24.0)*104729u)-1.0;
-    c=c*(1.0+g*.022)+g*.0006;
+    c=c*picture.x*(1.0+g*.022)+g*.0006;
     vec3 e=(log2(max(c,vec3(1e-6)))+11.0)/17.0;
     e=clamp(e,0.0,1.0)*(47.0/48.0)+.5/48.0;
     vec3 result=texture(sampler3D(response,linearSampler),e).rgb;

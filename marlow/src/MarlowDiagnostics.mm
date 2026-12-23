@@ -12,7 +12,8 @@ namespace {
 NSString *const header =
     @"seconds,fps,gpu_ms,resolution_percent,heat,late_frames,event,frame_ms,p90_frame_ms,max_frame_ms,"
      "gpu_samples,gpu_errors,metal_mb,footprint_mb,thermal_state,battery_percent,charging,low_power,"
-     "brightness_percent,width,height,mode,speed_kmh,street,blocks,device,ios,build,graphics\n";
+     "brightness_percent,width,height,mode,speed_kmh,street,blocks,device,ios,build,graphics,"
+     "available_mb,memory_tier,location,picture_setting\n";
 
 struct Measurements {
     double fps=0, mean=0, p90=0, peak=0, gpu=0;
@@ -156,17 +157,35 @@ NSURL *snapshot(NSURL *file) {
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <mach/mach.h>
+#include <os/proc.h>
+#include <string>
 #include <sys/utsname.h>
 #include "MarlowBridge.h"
 #include "blocks.hpp"
 #include "renderer.hpp"
+#include "rooms.hpp"
 #include "sokol_app.h"
 
 extern "C" const void *MarlowMetalCommandBuffer(void);
 
 namespace {
 NSURL *file;
-NSString *deviceInfo, *summary;
+NSString *deviceInfo, *memoryTier;
+std::string frameText;
+bool hot, lowPower;
+
+// Mirrors Means.swift. The tier is established once. Available memory varies
+// with residency and the memory the OS is willing to grant this process.
+uint64_t availableMemory() {
+    const auto available=os_proc_available_memory();
+    return available ? available : NSProcessInfo.processInfo.physicalMemory/2;
+}
+void updatePower() {
+    NSProcessInfo *process=NSProcessInfo.processInfo;
+    lowPower=process.isLowPowerModeEnabled;
+    if (process.thermalState>=NSProcessInfoThermalStateSerious) hot=true;
+    else if (process.thermalState==NSProcessInfoThermalStateNominal) hot=false;
+}
 NSMutableArray *tokens;
 double began;
 bool wasMonitoring, active, first;
@@ -198,6 +217,10 @@ void record(NSString *event, const Measurements *sample=nullptr) {
     int w=sapp_width(), h=sapp_height();
     int renderWidth=state.mapOpen?w:street::renderWidth();
     int percent=w>0 ? int(100.*renderWidth/w+.5):0;
+    NSString *location=rooms::upstairs()?@"Upstairs":rooms::inside()?@"Marlow lobby":
+                       [NSString stringWithUTF8String:state.street];
+    if (!location.length) location=state.story?@"Marlow":@"City";
+    double available=availableMemory()/1e6;
     NSString *fps=@"",*gpu=@"",*metrics=@",,,,";
     if (sample) {
         fps=[NSString stringWithFormat:@"%.1f",sample->fps];
@@ -205,18 +228,21 @@ void record(NSString *event, const Measurements *sample=nullptr) {
         metrics=[NSString stringWithFormat:@"%.2f,%.2f,%.2f,%d,%d",sample->mean,sample->p90,
                  sample->peak,sample->samples,sample->errors];
         NSString *gpuLabel=sample->samples?[NSString stringWithFormat:@"%.1f ms",sample->gpu]:@"— ms";
-        summary=[NSString stringWithFormat:@"%.0f fps  %@  %d%%  %@  %.0f MB",sample->fps,gpuLabel,percent,heat,metal];
+        NSString *summary=[NSString stringWithFormat:@"%.0f fps  %@  %d%%  %@  %.0f MB (%.0f MB free, %@)  %@",
+                           sample->fps,gpuLabel,percent,heat,metal,available,memoryTier,location];
+        frameText=summary.UTF8String;
     }
     const float level=phone.batteryLevel;
     NSString *charge=phone.batteryState==UIDeviceBatteryStateUnknown ? @"" :
                      phone.batteryState==UIDeviceBatteryStateUnplugged ? @"0":@"1";
-    NSString *mode=state.mapOpen ? @"map":!state.driving ? @"walk":state.view==1 ? @"cabin":state.view==2 ? @"hood":@"chase";
+    NSString *mode=state.paused ? @"pause":state.mapOpen ? @"map":!state.driving ? @"walk":state.view==1 ? @"cabin":state.view==2 ? @"hood":@"chase";
     NSString *line=[NSString stringWithFormat:
-        @"%.3f,%@,%@,%d,%@,%d,%@,%@,%.1f,%@,%@,%@,%@,%d,%.0f,%d,%d,%@,%.1f,%@,%d,%@,%@\n",
+        @"%.3f,%@,%@,%d,%@,%d,%@,%@,%.1f,%@,%@,%@,%@,%d,%.0f,%d,%d,%@,%.1f,%@,%d,%@,%@,%.1f,%@,%@,%.0f\n",
         CACurrentMediaTime()-began,fps,gpu,percent,heat,meter.late,event,metrics,metal,footprintMB(),thermal,
         level<0 ? @"":[NSString stringWithFormat:@"%.0f",level*100],charge,int(process.lowPowerModeEnabled),
         screen.brightness*100,w,h,mode,state.speedKmh,quoted([NSString stringWithUTF8String:state.street]),
-        blocks::resident(),deviceInfo,street::isUltra()?@"Ultra":@"Balanced"];
+        blocks::resident(),deviceInfo,street::isUltra()?@"Ultra":@"Balanced",
+        available,memoryTier,quoted(location),MarlowReadOption(PrefPicture,0)];
     append(file,line);
 }
 
@@ -230,6 +256,10 @@ void MarlowDiagnosticsStart(void) {
     if (tokens) return;
     began=CACurrentMediaTime();
     active=first=true;
+    hot=false;
+    updatePower();
+    const auto available=availableMemory();
+    memoryTier=available>4200000000ULL ? @"large":available>2500000000ULL ? @"middle":@"small";
     meter.resetWindow(true);
     tokens=[NSMutableArray array];
     UIDevice *phone=UIDevice.currentDevice;
@@ -243,7 +273,8 @@ void MarlowDiagnosticsStart(void) {
     NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     file=newLog([documents URLByAppendingPathComponent:@"Metal Logs" isDirectory:YES]);
     record(@"start");
-    observe(NSProcessInfoThermalStateDidChangeNotification, ^(NSNotification *){record(@"thermal_change");});
+    observe(NSProcessInfoThermalStateDidChangeNotification, ^(NSNotification *){updatePower();record(@"thermal_change");});
+    observe(NSProcessInfoPowerStateDidChangeNotification, ^(NSNotification *){updatePower();record(@"power_change");});
     observe(UIApplicationDidReceiveMemoryWarningNotification, ^(NSNotification *){record(@"memory_warning");});
     observe(UIApplicationWillResignActiveNotification, ^(NSNotification *){
         active=false;
@@ -254,6 +285,7 @@ void MarlowDiagnosticsStart(void) {
     observe(UIApplicationDidBecomeActiveNotification, ^(NSNotification *){
         if (!active) {
             active=true;
+            updatePower();
             record(@"resume");
         }
     });
@@ -278,12 +310,17 @@ void MarlowDiagnosticsStop(void) {
     dispatch_sync(writer(), ^{});
     UIDevice.currentDevice.batteryMonitoringEnabled=wasMonitoring;
     tokens=nil;
-    deviceInfo=summary=nil;
+    deviceInfo=memoryTier=nil;
+    frameText.clear();
     file=nil;
 }
 
-NSString *MarlowDiagnosticsText(void) {
-    return summary ?: @"Measuring…";
+int MarlowHot(void) {
+    if (!tokens) updatePower();
+    return hot || lowPower;
+}
+const char *MarlowFrameText(void) {
+    return frameText.empty() ? "Measuring..." : frameText.c_str();
 }
 
 static void presentLog(UIView *anchor) {
@@ -316,9 +353,12 @@ static void presentLog(UIView *anchor) {
     [host presentViewController:sheet animated:YES completion:nil];
 }
 
-void MarlowDiagnosticsShare(UIView *anchor) {
+void MarlowShareLog(void) {
     MarlowClearInput();
-    // Leave UIAction's menu transaction before presenting another controller.
-    dispatch_async(dispatch_get_main_queue(), ^{ presentLog(anchor); });
+    // Leave the game's event handler before presenting the system sheet.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIWindow *window=(__bridge UIWindow *)sapp_ios_get_window();
+        presentLog(window.rootViewController.view);
+    });
 }
 #endif

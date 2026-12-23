@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include "MarlowControls.h"
+#include "preferences.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -62,7 +63,6 @@ void MarlowClearInput(void);
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS
 void MarlowSampleControls(float dt);
-void MarlowToggleGraphics(void);
 void MarlowCancelControls(void);
 #endif
 void MarlowInstallControls(void);

@@ -1,4 +1,7 @@
 #include "episode.hpp"
+#include "settings.hpp"
+#include <deque>
+#include <sstream>
 #include "characters.hpp"
 #include "rooms.hpp"
 #include "things.hpp"
@@ -80,6 +83,7 @@ bool write(const std::string& text){
     return !ec;
 }
 #endif
+#include "settings.inl"
 void fx(const std::string& name,float gain=.6f){
     Event e{Kind::effect,name};e.gain=gain;narration::send(e);
 }
@@ -139,6 +143,7 @@ void events(Drive& d,Roads& roads){
 void start(Mode mode,bool resume,Drive& d,Roads& roads){
     MarlowClearInput();rooms::end();roads.cancel();
     narration::reset();characters::set({});
+    settings::flush();ui.settings=ui.credits=false;ui.notice.clear();
     storyui::reset();ui.raised=0;ui.mode=mode;ui.paused=false;ui.prompt.clear();
     script.menu=false;
     d.window=d.lamp=0;d.cold=false;
@@ -175,19 +180,38 @@ void interact(rooms::Event hit){
 }
 void perform(Input in,Drive& d,Roads& r){
     switch(in.cmd){
-    case Cmd::graphics:
-#if defined(__APPLE__) && TARGET_OS_IOS
-        MarlowToggleGraphics();
-#else
-        street::setUltra(!street::isUltra());
-#endif
+    case Cmd::picker:ui.picker=int(in.value);break;
+    case Cmd::settings:ui.picker=-1;ui.settings=true;ui.notice.clear();break;
+    case Cmd::credits:ui.credits=true;break;
+    case Cmd::back:
+        if(ui.picker>=0)ui.picker=-1;
+        else if(ui.credits)ui.credits=false;
+        else {ui.settings=false;ui.notice.clear();settings::flush();}
         break;
+    case Cmd::dismiss:
+        ui.picker=-1;ui.credits=ui.settings=false;ui.notice.clear();settings::flush();
+        if(ui.paused)perform(Cmd::resume,d,r);
+        break;
+    case Cmd::option:
+        if(ui.settings && in.value>=0 && in.value<int(PrefCount)){
+            auto k=MarlowOption(int(in.value));
+            float value=in.position<0?std::fmod(prefs::get(k)+1,prefs::high(k)+1):
+                prefs::low(k)+in.position*(prefs::high(k)-prefs::low(k));
+            settings::set(k,value);
+            ui.picker=-1;
+        }
+        break;
+    case Cmd::log:settings::share();break;
+    case Cmd::map:case Cmd::reset:
+        perform(Cmd::dismiss,d,r);
+        MarlowInput(in.cmd==Cmd::map?MarlowMap:MarlowReset,1);break;
     case Cmd::play:case Cmd::restart:start(Mode::story,in.cmd==Cmd::play && ui.saved,d,r);break;
     case Cmd::home:save();start(Mode::title,false,d,r);break;
     case Cmd::explore:start(Mode::explore,false,d,r);break;
     case Cmd::pause:case Cmd::resume:
         if(ui.mode==Mode::title)break;
         if(storyMode() && script.dragging)script.act(Action::drop);
+        ui.settings=ui.credits=false;settings::flush();
         ui.paused=in.cmd==Cmd::pause;script.menu=ui.paused;
         MarlowClearInput();ambience::suspend(ui.paused);
         if(ui.paused)save();
@@ -208,11 +232,15 @@ void load(sg_pixel_format format,bool mobile,bool smoke){
     ui.touch=mobile;
     storyui::load(format);narration::load();
     if(smoke){ui.mode=Mode::explore;return;}
+    settings::load();
     checkpoint=read();
     Story check;
     ui.saved=check.restore(checkpoint);
 }
+void frame(float dt,int width){if(!testing)settings::measure(dt,width);}
+void picture(int mode){settings::set(PrefPicture,float(mode));}
 void save(){
+    settings::flush();
     if(!storyMode() || testing)return;
     auto bytes=script.serialize();
     if(ui.saved && bytes==checkpoint && !ui.failed)return;
@@ -222,10 +250,7 @@ void save(){
 void release(){save();storyui::release();narration::release();}
 bool paused(){return ui.paused;}
 bool covered(){
-#if defined(__APPLE__) && TARGET_OS_IOS
-    if(paused())return false;
-#endif
-    return paused() || (storyMode() && storyui::opaque(script));
+    return !paused() && storyMode() && storyui::opaque(script);
 }
 void cancelTouch(){
     storyui::cancelTouch();
@@ -310,17 +335,16 @@ void choose(MarlowStoryAction action,Drive& d,Roads& r){
 }
 void draw(MarlowState state,int width,int height,float dt){
     if(testing)return;
-#if defined(__APPLE__) && TARGET_OS_IOS
-    if(paused())return;
-#endif
     aspect=float(width)/std::max(1,height);
     storyui::draw(ui,script,state,width,height,dt);
 }
 void tick(Drive& d,Roads& r,float dt,const Controls& controls){
     if(paused())return;
     if(ui.mode==Mode::title){
-        d.camera.yaw=std::atan2(-d.camera.x,-d.camera.y)-.145f;
-        d.camera.pitch=.135f;
+        // Keep the marquee clear of the left-aligned title and buttons.
+        float offset=aspect>1.15f ? std::atan(.235f*aspect) : .02f;
+        d.camera.yaw=std::atan2(-d.camera.x,-d.camera.y)-offset;
+        d.camera.pitch=aspect>1.15f?.135f:.025f;
         return;
     }
     bool story=storyMode();
@@ -386,11 +410,6 @@ void tick(Drive& d,Roads& r,float dt,const Controls& controls){
 }
 bool contact(uintptr_t id,int phase,float x,float y,Drive& d,Roads& r){
     Input in;
-    if(paused()){
-#if defined(__APPLE__) && TARGET_OS_IOS
-        return true;
-#endif
-    }
     if(!storyui::contact(id,phase,x,y,in))return modal();
     if(in.cmd!=Cmd::none)perform(in,d,r);
     return true;
@@ -398,6 +417,10 @@ bool contact(uintptr_t id,int phase,float x,float y,Drive& d,Roads& r){
 bool key(int k,Drive& d,Roads& r){
     if(testing)return false;
     auto run=[&](Input in){perform(in,d,r);return true;};
+    if(ui.settings){
+        if(k==SAPP_KEYCODE_ESCAPE || k==SAPP_KEYCODE_BACKSPACE)return run(Cmd::back);
+        return true;
+    }
     if(ui.mode==Mode::title){
         if(k==SAPP_KEYCODE_ENTER)return run(Cmd::play);
         if(k==SAPP_KEYCODE_X)return run(Cmd::explore);

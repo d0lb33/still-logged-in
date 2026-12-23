@@ -49,6 +49,12 @@ Walk into the street facing the Marlow and look down at the reflected lettering.
 
 Mac also has native **Drive** and **Navigate** menus with destinations and a command to locate the car. The map pauses the simulation. A gold line follows the shortest road route and updates when you take another turn. It clears on approach. The red dot marks the theater and the blue dot marks your parked car.
 
+### Shared menus and performance logs
+
+The title, pause menu and settings are drawn in C++ on all platforms. Use Settings from the title screen or pause during play. Drag down from the top of a sheet to dismiss it. Preferences survive a story restart. On desktop and Android the game stores them next to the checkpoint, on the web in local storage, and on iOS in UserDefaults.
+
+On desktop, web and Android, **Show measurements** displays frame rate, time per frame, render scale and picture quality. **Save frame log** exports up to 30 minutes of half-second samples to `Marlow-frames.csv`. The browser downloads it, desktop writes beside the checkpoint, and Android uses the app’s external files directory when available.
+
 ### iPhone controls and performance logs
 
 Tap **Pause** for the current hint in the story, the map in free roam, or **Settings** in either mode. The opening car stays parked until you step outside. Follow the phone prompts and tap **Get out** when it appears.
@@ -59,9 +65,9 @@ The floating stick starts wherever your left thumb lands. A short drag walks. Fu
 
 In the car, slide your left thumb sideways to steer. Gas is the tall pedal on the right. The brake sits just to its left. A touch starts at 58% pressure. Both pedals respond to vertical movement, and you can slide directly between them. Open **Pause → Settings** to select slide, tilt or two-button steering and adjust steering speed. Tilt calibrates when you enter the car. Controls release on interruption or when you open the map.
 
-- **Settings → Graphics** selects Ultra (the initial setting) or Balanced. The choice persists on iPhone. Ultra allows up to 2,880 pixels on the long edge and 3.9 million scene pixels. Balanced caps the long edge at 1,560 and the area at 1.6 million pixels, reduces reflection resolution and spray, and skips local rays. On Mac, toggle **Ultra Graphics** in the menu.
+- **Settings → Picture** offers Automatic, Sharpest, Balanced and Coolest. Coolest also limits rendering to 30 fps. Sharpest allows up to 2,880 pixels on the long edge and 3.9 million scene pixels. Balanced caps the long edge at 1,560 and the area at 1.6 million pixels, reduces reflection resolution and spray, and skips local rays. On Mac, toggle **Ultra Graphics** in the menu.
 - When iOS reports serious or critical thermal pressure, the renderer uses Balanced until the state returns to nominal. The **graphics** column of the Metal log reports the active setting.
-- **Settings → Show measurements** displays FPS, 90th-percentile GPU frame time in milliseconds, render scale, iOS thermal state and Metal memory in MB.
+- **Settings → Show measurements** displays FPS, 90th-percentile GPU frame time in milliseconds, render scale, iOS thermal state, Metal memory, available memory, memory tier and current location.
 - **Settings → Share Metal log** exports a CSV snapshot of the current session. The game keeps recording locally while you play. The five latest sessions are available under **Files → On My iPhone → Marlow → Metal Logs**.
 - The first six columns match the Swift heat test. Filter on `event=sample` for one row per second. Separate rows mark interruptions, thermal changes, exports and memory warnings. Late frames are counted cumulatively using the original 60 fps threshold. The file also records battery, charging, brightness, device model, OS, process footprint, camera mode, speed and in-game street. Heat values are iOS thermal categories. No temperature in degrees is inferred.
 
@@ -119,7 +125,7 @@ The host reads a copied MarlowState and invokes MarlowInput for buttons, pedals 
 
 Keep story rules in `episode.cpp`. [MarlowControls.h](src/MarlowControls.h) defines shared colors, press scale and release timing. The portable [button renderer](src/story_ui.cpp) draws the title, pause sheet, evidence and phones on every platform. It also draws gameplay controls on hosts without a native overlay. Give the control a stable action, label and icon. Use the original hit rectangle throughout the press animation.
 
-For a new in-world action, add availability to `MarlowDialogue` and dispatch it through `MarlowChoose`. Check eligibility again at release. On iPhone, [StoryOverlay.swift](src/ios/StoryOverlay.swift) uses [ButtonSurface.swift](src/ios/ButtonSurface.swift) and native accessibility labels. Copy the strings returned by `MarlowGetDialogue` immediately on the game thread. Set `nativeHUD` only while the native overlay owns the in-world controls. Let touches on subtitles pass through to the camera.
+For a new in-world action, add availability to `MarlowDialogue` and dispatch it through `MarlowChoose`. Check eligibility again at release. On iPhone, [StoryOverlay.swift](src/ios/StoryOverlay.swift) uses [CityOverlay.swift](src/ios/CityOverlay.swift) and native accessibility labels. Copy the strings returned by `MarlowGetDialogue` immediately on the game thread. Set `nativeHUD` only while the native overlay owns the in-world controls. Let touches on subtitles pass through to the camera.
 
 Add the portable action to [handset.mm](tests/handset.mm) and check UIKit dispatch in [ControlsCheck.swift](tests/ControlsCheck.swift). The theater test walks the actual threshold, turns around, re-enters and checks continuous movement in both directions. Its captures are in `build/tour-story/entry-*.png`.
 
@@ -153,7 +159,7 @@ tools/smoke.sh
 tools/weather-tour.sh
 ```
 
-The offscreen Mac Catalyst test checks the actual UIKit views at six phone sizes and orientations with a mock engine and no tilt sensor. It replays simultaneous steering and pedal gestures and verifies commands across the bridge. The diagnostics test checks sample windows, snapshots, log rotation and, with `--gpu`, timestamps from real Metal command buffers. The C++ control tests cover driver entry, camera changes, steering, automatic transmission, parking, collisions, exit and walking up to the doors. The short circuit runs at 30, 60 and 120 simulation steps per second. A separate traffic test checks routes and car poses. The capture tests use the production renderer on Mac Metal and write images in build. Each capture run replaces its previous images.
+The offscreen Mac Catalyst test checks the actual UIKit views at eight phone and tablet layouts with a mock engine and no tilt sensor. It replays simultaneous steering and pedal gestures and verifies commands across the bridge. The diagnostics test checks sample windows, snapshots, log rotation and, with `--gpu`, timestamps from real Metal command buffers. The C++ control tests cover driver entry, camera changes, steering, automatic transmission, parking, collisions, exit and walking up to the doors. The short circuit runs at 30, 60 and 120 simulation steps per second. A separate traffic test checks routes and car poses. The capture tests use the production renderer on Mac Metal and write images in build. Each capture run replaces its previous images.
 
 The glass test checks drop merging, airflow, wiper clearance and bounded storage. The Metal pond test measures water displacement, moving rings and foam after footsteps and vehicle crossings at both resolutions. The capture tests switch between Balanced and Ultra during a live session.
 

@@ -1,4 +1,5 @@
 #include "drive.hpp"
+#include "settings.hpp"
 #include "assets.hpp"
 
 #include <algorithm>
@@ -933,7 +934,7 @@ void Drive::walk(float elapsed,const Controls& controls) {
     const float stride=.62f+.13f*max(0.f,pace-1.4f);
     camera.fast=pace>2.6f;
     s->walkTime=wrap(s->walkTime+distance*pi/stride);
-    s->bob+=((pace>.3f ? 1:0)-s->bob)*min(1.f,elapsed*6);
+    s->bob+=((pace>.3f && !prefs::on(PrefSteady) ? 1:0)-s->bob)*min(1.f,elapsed*6);
     camera.x=pos.x; camera.y=pos.y;
     const float high=ground.height(pos.x,pos.y)+1.62f-.027f*s->bob*abs(std::cos(s->walkTime));
     camera.z+=(high-camera.z)*(1-std::exp(-elapsed*15));
@@ -1080,7 +1081,7 @@ void Drive::rig(float elapsed,bool cut) {
         a.lookX*=decay; a.lookY*=decay;
     }
     a.kick*=std::exp(-elapsed*7);
-    const float kick=a.kick*.03f+car.rough*min(speed/14,1.f)*.003f;
+    const float kick=prefs::on(PrefSteady)?0:a.kick*.03f+car.rough*min(speed/14,1.f)*.003f;
     const V shake=V{std::sin(a.time*41),std::sin(a.time*47+2),std::sin(a.time*37+4)}*kick;
     const int steps=max(1,int(std::ceil(elapsed*120)));
     const float h=elapsed/steps;

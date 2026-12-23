@@ -1,5 +1,9 @@
 #include "story_ui.hpp"
 #include "handset.hpp"
+#include "settings.hpp"
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 #include "story_ui.glsl.h"
 #include "assets.hpp"
 #include <algorithm>
@@ -17,7 +21,7 @@ using std::min;
 using std::to_string;
 using Color=uint32_t; // RRGGBBAA
 constexpr Color cream=MARLOW_TYPE, gold=MARLOW_ACCENT, white=0xffffffff, dim=0xc4c5caff, green=MARLOW_POSITIVE,
-    red=MARLOW_NEGATIVE, ink=0x110f11ff, panel=0x222630ef, dark=0x0c0c11ff, shade=MARLOW_SURFACE, glass=MARLOW_SURFACE;
+    red=MARLOW_NEGATIVE, ink=0x110f11ff, panel=0x222630ef, dark=0x0c0c11ff, glass=MARLOW_SURFACE;
 enum Font { body,bold,serif,mono };
 struct Vtx {float x,y,u,v,dx,dy,w,h,r,mode; Color c;};
 struct Rect {
@@ -130,7 +134,7 @@ void target(Rect b,Input in){
 // Portable icons are drawn in a 24-point box with round stroke ends. This
 // keeps the same optical weight on high-DPI screens without a platform font.
 enum class Icon { none,play,pause,next,previous,down,up,backspace,call,hang,handset,
-                  wave,compass,home,torch,arrow,settings,chat,restart,check };
+                  wave,compass,home,torch,arrow,settings,chat,restart,check,back,forward };
 void symbol(Icon icon,float cx,float cy,float size,Color color){
     float k=size/24;
     auto line=[&](float x,float y,float a,float b,float weight=2.f){
@@ -159,6 +163,8 @@ void symbol(Icon icon,float cx,float cy,float size,Color color){
         bool next=icon==Icon::next;
         play(next?1:-1);float edge=next?21:3;line(edge,5,edge,19,2.3f);break;}
     case Icon::pause:line(8,5,8,19,4.3f);line(16,5,16,19,4.3f);break;
+    case Icon::back:line(16,3,7,12,2.7f);line(7,12,16,21,2.7f);break;
+    case Icon::forward:line(8,3,17,12,2.7f);line(17,12,8,21,2.7f);break;
     case Icon::arrow:line(4,12,20,12);line(14,6,20,12);line(14,18,20,12);break;
     case Icon::down:line(5,9,12,16,2.5f);line(12,16,19,9,2.5f);break;
     case Icon::up:line(5,15,12,8);line(12,8,19,15);break;
@@ -208,45 +214,7 @@ void button(Rect hit,const string& label,Input action,Color bg=glass,Color col=c
     if(glyphSize)symbol(icon,cx-(width(label,size,bold)+lead-glyphSize)*.5f,cy,glyphSize,col);
     target(hit,action);
 }
-void home(const State& st,const MarlowState& info){
-    quad({0,0,W,H},0x06060a10,0,1,{},0x030308f9);
-    float w=min(354.f,W-2*margin),x=wide?max(margin,W*.067f):(W-w)*.5f;
-    float y=H-bottom-(wide?16:28);
-    text(W-margin-5,top+19,"Built with Fish Audio",11,alpha(dim,.85f),body,1);
-    if(ui.confirm){
-        quad({0,0,W,H},shade);
-        x=mid-w/2;
-        text(mid,H/2-90,"Start over?",44,cream,serif);
-        lines(mid,H/2-31,wrap("This will replace your saved progress in Voicemail.",w-20,15),15);
-        button({x,H/2+20,w,50},"Start over",Cmd::restart,red,white);
-        button({x,H/2+82,w,48},"Keep my save",Cmd::cancel,panel);
-        return;
-    }
-    button({x,y-44,w/2,44},info.ultra?"Graphics   ·   Ultra":"Graphics   ·   Balanced",Cmd::graphics,0x00000001,dim,12,22,Icon::settings);
-    if(st.saved)button({x+w-116,y-44,116,44},"Start over",Cmd::confirm,0x00000001,dim,12,22,Icon::restart);
-    y-=50;
-    button({x,y-49,w,49},"Explore the city",Cmd::explore,glass,cream,15,25,Icon::compass);
-    button({x,y-111,w,52},st.saved?"Continue":"Begin",Cmd::play,cream,ink,16,26,Icon::play);
-    y-=111;
-    auto teaser=wrap("Your sister died on closing night. Somebody just declined your call.",w,14);
-    lines(x,y-39,teaser,14,cream,0);
-    float fs=min(64.f,60*w/width("The Last Showing",60,serif));
-    text(x,y-105,"The Last Showing",fs,cream,serif,0);
-    text(x+2,y-151,"01    VOICEMAIL     /     15 MIN",11,gold,bold,0,1.6f);
-    if(H>500)text(x+1,top+28,"S T I L L   L O G G E D   I N",11,white,bold,0,1);
-}
-void pause(const State& st,const Story& s,const MarlowState& info){
-    quad({0,0,W,H},0x07070bea);
-    float w=min(W-2*margin,380.f),x=mid-w/2,y=H*.5f;
-    text(mid,y-145,"P A U S E D",11,gold,bold);
-    text(mid,y-104,st.mode==Mode::story?"Voicemail":"Explore the city",46,cream,serif);
-    string hint=st.mode==Mode::story?s.what():"Walk through the Marlow or take the Halden for a drive.";
-    lines(mid,y-44,wrap(hint,w,14),14);
-    button({x,y+5,w,46},"Resume",Cmd::resume,cream,ink,15,24,Icon::play);
-    button({x,y+59,w,44},info.ultra?"Graphics   ·   Ultra":"Graphics   ·   Balanced",Cmd::graphics,panel,cream,14,22,Icon::settings);
-    button({x,y+111,w,44},"Back to title",Cmd::home,panel,cream,14,22,Icon::home);
-    if(st.mode==Mode::story)text(mid,y+174,st.failed?"Couldn’t save progress":"Progress saves automatically",12,st.failed?gold:dim);
-}
+#include "menu.inl"
 void speech(float x,float end,float w,const Subtitle& sub,const string& hint,float fs=16){
     string words=sub.text.empty()?hint:sub.text;
     if(words.empty())return;
@@ -605,7 +573,7 @@ void play(const State& st,const Story& s,const MarlowState& info){
             if(room && !wide && !st.touch)base-=63;
             auto sub=s.subtitle.text.empty() && answering?s.standing:s.subtitle;
             speech(mid,base,wrapWidth,sub,s.hint,st.touch?17:16);
-            if(!s.caption.empty())speech(mid,base-96,wrapWidth,{},s.caption,13);
+            if(prefs::on(PrefCaptions) && !s.caption.empty())speech(mid,base-96,wrapWidth,{},s.caption,13);
             float y=H-bottom-60-(room?0:st.touch?(wide?150:214):0);
             if(st.touch && info.parkedIntro && info.canLeave)
                 button({W-margin-110,H-bottom-60,110,50},"Get out",Cmd::use,glass,cream,15,25,Icon::arrow);
@@ -669,9 +637,9 @@ void release(){
     sg_destroy_view(art.fontView);sg_destroy_view(art.photoView);sg_destroy_image(art.fonts);sg_destroy_image(art.photos);
     sg_destroy_sampler(art.sampler);art={};
 }
-void reset(){ui={};art.hits.clear();}
+void reset(){ui={};menu={};art.hits.clear();}
 bool keypad(){return ui.pad;}
-void cancelTouch(){ui.held=false;ui.speed=0;}
+void cancelTouch(){ui.held=false;ui.speed=0;menu.velocity=0;menu.drag=0;}
 bool opaque(const Story& s){
     return s.black && ui.fade>=1.f;
 }
@@ -692,9 +660,21 @@ void draw(const State& st,const Story& s,const MarlowState& info,int w,int h,flo
         ui.lift+=(1-ui.lift)*min(1.f,dt*14);
         if(!ui.held){ui.scroll+=ui.speed*dt;ui.speed*=std::exp(-dt*10);}
     }
-    if(st.mode==Mode::title)home(st,info);
-    else if(st.paused)pause(st,s,info);
-    else play(st,s,info);
+    if(st.mode==Mode::title && !st.settings)home(st);
+    if(st.paused || st.settings){
+        art.hits.clear();
+        sheet(st,s,info,dt);
+    }else{
+        menu.page=0;
+        if(st.mode!=Mode::title)play(st,s,info);
+    }
+    if(prefs::on(PrefStats) && !st.metrics.empty()){
+        float x=wide?margin:16;
+        float size=min(11.f,(W-2*x-12)*11/max(1.f,width(st.metrics,11,body)));
+        float y=st.touch && !wide?top:10;
+        text(x+1,y+1,st.metrics,size,0x000000cd,body,0);
+        text(x,y,st.metrics,size,0xffffffc4,body,0);
+    }
     if(art.mesh.empty() || art.mesh.size()>capacity)return;
     sg_write_buffer_desc write{};write.src.data={art.mesh.data(),art.mesh.size()*sizeof(Vtx)};write.dst.buffer=art.buffer;
     sg_write_buffer_transient(write);
@@ -707,12 +687,17 @@ bool hit(float nx,float ny){
     for(auto& t:art.hits)if(t.rect.has(nx*W,ny*H))return true;
     return false;
 }
-void scroll(float amount){ui.scroll=std::clamp(ui.scroll+amount*21.f,0.f,ui.limit);ui.speed=0;}
+void scroll(float amount){
+    if(menu.page){menu.offset=std::clamp(menu.offset-amount*28,0.f,menu.limit);menu.velocity=0;return;}
+    ui.scroll=std::clamp(ui.scroll+amount*21.f,0.f,ui.limit);ui.speed=0;}
 bool contact(uintptr_t id,int phase,float nx,float ny,Input& result){
     float x=nx*W,y=ny*H;
     if(!phase){
         if(ui.held)return hit(nx,ny);
         ui.press=0;ui.quiet=0;
+        if(menu.page){
+            menu.down=y;menu.velocity=0;menu.scrolling=false;menu.sliding=false;
+        }
         for(auto it=art.hits.rbegin();it!=art.hits.rend();++it)if(it->rect.has(x,y)){
             ui.finger=id;ui.target=*it;ui.held=true;ui.start=x;ui.previous=y;ui.grab=ui.cursor;ui.speed=0;
             break;
@@ -722,6 +707,34 @@ bool contact(uintptr_t id,int phase,float nx,float ny,Input& result){
     auto b=ui.target.rect;auto in=ui.target.input;
     ui.tracking=b.has(x,y);
     if(phase>=2)ui.held=false;
+    if(menu.page){
+        bool slider=in.cmd==Cmd::option && prefs::slider(MarlowOption(int(in.value)));
+        float dy=y-ui.previous;
+        if(phase==1){
+            if(!menu.sliding && !menu.scrolling){
+                if(slider && std::abs(x-ui.start)>4 && std::abs(x-ui.start)>std::abs(y-menu.down))menu.sliding=true;
+                else if(std::abs(y-menu.down)>7)menu.scrolling=true;
+            }
+            if(menu.scrolling){
+                ui.tracking=false;
+                if(menu.drag>0 || (menu.offset<=0 && dy>0))menu.drag=max(0.f,menu.drag+dy);
+                else{
+                    menu.offset=std::clamp(menu.offset-dy,0.f,menu.limit);
+                    menu.velocity=std::clamp(-dy*45,-2400.f,2400.f);
+                }
+            }
+            ui.previous=y;
+        }
+        if(phase==3){menu.drag=menu.velocity=0;return true;}
+        if(menu.scrolling){
+            if(phase==2 && menu.drag>80)result=Cmd::dismiss;
+            return true;
+        }
+        if(slider && (menu.sliding || (phase==2 && ui.tracking))){
+            result=in;result.position=std::clamp((x-b.x-24)/(b.w-48),0.f,1.f);
+        }else if(phase==2 && ui.tracking && in.cmd!=Cmd::menuScroll)result=in;
+        return true;
+    }
     if(in.cmd==Cmd::scroll){
         if(phase==1){
             ui.scroll=std::clamp(ui.scroll+(y-ui.previous)/glassScale,0.f,ui.limit);

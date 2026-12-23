@@ -8,17 +8,20 @@ enum class Mode { title, story, explore };
 struct State {
     Mode mode=Mode::title;
     bool saved=false, paused=false, failed=false, touch=false;
-    std::string prompt;
+    std::string prompt,metrics,notice;
+    bool settings=false,credits=false;
+    int picker=-1;
     float raised=1;
     MarlowDot dots[32]{};
     int dotCount=0;
 };
 enum class Cmd { none, play, resume, pause, home, explore, restart, confirm, cancel, use, action,
-                 pad, tab, coarse, fine, scroll, graphics };
+                 pad, tab, coarse, fine, scroll, settings, back, picker, option, log, credits, map, reset, menuScroll, dismiss };
 struct Input {
     Cmd cmd=Cmd::none;
     story::Action action=story::Action::phone;
     double value=0;
+    float position=-1;
     Input()=default;
     Input(Cmd c,int n=0):cmd(c),value(n){}
     Input(story::Action a,double v=0):cmd(Cmd::action),action(a),value(v){}

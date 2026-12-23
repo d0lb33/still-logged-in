@@ -1,5 +1,6 @@
 #include "narration.hpp"
 #include "ambience.hpp"
+#include "settings.hpp"
 #include "assets.hpp"
 #include "drive.hpp"
 #include "roads.hpp"
@@ -306,6 +307,7 @@ void mix(float* out, int frames, int channels) {
         *out++ = clamp(r, -1.f, 1.f) * m.volume;
     }
     if (!muted) narration::mix(stereo,frames,outputRate.load(std::memory_order_relaxed));
+    if(!prefs::audible.load(std::memory_order_relaxed))std::fill_n(stereo,frames*channels,0.f);
     if (muted)
         for (auto& voice : m.voices)
             voice = {};
