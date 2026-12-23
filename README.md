@@ -38,7 +38,7 @@ A first-person mystery for iPhone, set in one harbor city, at night, in the rain
 ## Work on it
 
 > [!IMPORTANT]
-> **A fresh copy doesn't build into a playable game.** The baked rooms, city blocks and people come to nearly 2 GB, too big for GitHub. You can read, check and reuse the code without them.
+> **This is a big download, about 5 GB.** The finished rooms, city blocks and people are in `game3d/packs`, so a fresh copy builds. For the code alone, clone with `--filter=blob:none --no-checkout`, run `git sparse-checkout set --no-cone '/*' '!/game3d/packs/' '!/game3d/art/'`, then `git checkout main`.
 
 Check the Swift code against the iPhone SDK. This works in a fresh copy:
 
@@ -46,7 +46,7 @@ Check the Swift code against the iPhone SDK. This works in a fresh copy:
 game3d/tools/check.sh
 ```
 
-With the baked files in `game3d/packs`, build it for the Mac or as an unsigned iPhone app:
+Build it for the Mac or as an unsigned iPhone app:
 
 ```bash
 game3d/tools/app.sh mac
@@ -56,7 +56,7 @@ game3d/tools/app.sh mac
 game3d/tools/app.sh ios
 ```
 
-The scripts that make those files are here, and they take many hours to run. Some of them expect Python in `/opt/miniconda3` and Blender in `/Applications`. Start with [ROOMS.md](game3d/ROOMS.md) for rooms and [CITY.md](game3d/CITY.md) for the city. Both contain story details.
+The scripts that make the art are here too, and they take many hours to run. They need the surface scans, which `game3d/blender/fetch.py` downloads. Some of them expect Python in `/opt/miniconda3` and Blender in `/Applications`. Start with [ROOMS.md](game3d/ROOMS.md) for rooms and [CITY.md](game3d/CITY.md) for the city. Both contain story details.
 
 ## Find your way around
 

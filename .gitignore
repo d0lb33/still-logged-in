@@ -27,12 +27,3 @@ __pycache__/
 # Installable builds are too big for GitHub. Their notes and checksums are kept.
 /releases/*.ipa
 /Maya study.zip
-/game3d/packs/*/rooms/
-/game3d/packs/*/materials/
-/game3d/packs/*/tiles/
-/game3d/packs/*/things/
-/game3d/packs/city/*.bin
-/game3d/packs/city/*.mesh
-/game3d/packs/city/film.lut
-/game3d/city/solid.png
-game3d/packs/people/
