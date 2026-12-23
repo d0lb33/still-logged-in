@@ -14,7 +14,7 @@ The drive with Sam, repaired, and a new way of walking.
 - New page: Pause, Settings, Measurements. It shows how the game runs on your phone, and you can share or copy it. It never leaves the phone by itself. It is on in this build.
 - A phone that gives the game less than 3.65 GB now uses smaller pictures and holds fewer things at once, so that it is not closed at the theatre door.
 
-Checked on a Mac: the whole story in six screen setups, both screens of the iPhone Duo among them; the drive with Sam in all its variations; walking, touching things and going in and out of the Marlow; the memory limits. 41 of 42 long runs passed. In the other one the phone came up a little early at the very end, with Sam 32 metres away instead of 34.
+Checked on a Mac: the whole story in six screen setups, both screens of the iPhone Duo among them; the drive with Sam in all its variations; walking, touching things and going in and out of the Marlow; the memory limits. 46 of 47 long runs passed. In the other one the phone came up a little early at the very end, with Sam 32 metres away instead of 34.
 
 Not checked: nothing here has run on a real iPhone or inside LiveContainer, and nobody has listened to it.
 
