@@ -42,7 +42,7 @@ fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
                             texture2d<half> light [[texture(0)]], texture2d<half> way [[texture(3)]], texture2d<half> color [[texture(7)]], texture2d<half> shape [[texture(8)]],
                             texturecube_array<half> probes [[texture(9)]], texture2d<half> mirror [[texture(10)]], depth2d<float> shadow [[texture(11)]],
                             texture2d<half> water [[texture(12)]], constant RainU &rain [[buffer(10)]],
-                            texture2d<half> pond [[texture(20)]], texture2d<half> near [[texture(21)]], texture2d<half> far [[texture(22)]], texture2d<float> kerb [[texture(23)]], texture2d<half> noise [[texture(24)]],
+                            texture2d<half> pond [[texture(20)]], texture2d<half> near [[texture(21)]], texture2d<half> far [[texture(22)]], texture2d<float> kerb [[texture(23)]], texture2d<half> noise [[texture(24)]], texture2d<float> roof [[texture(25)]],
                             constant DarkU &dark [[buffer(13), function_constant(DARK)]], depthcube_array<float> unlit [[texture(46), function_constant(DARK)]], constant float4 *street [[buffer(6), function_constant(DARK)]], texture2d_array<half> breath [[texture(14), function_constant(DARK)]]) {
     float2 p = in.world.xy;
     float3 v = f.eye.xyz - in.world;
@@ -68,15 +68,18 @@ fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
     if (setts) s.b = saturate(dot(col, float3(1.6)));
     float2 stone = s.rg * 2 - 1;
     float slope = saturate((1 - ng.z) * 40.0);                  // water runs off a hill
-    Water live = waterAt(p, ng, dist, !slab, rain, pond, near, far, kerb, noise);
-    float depth = poolLevel(w.r, s.b, slab, setts, slope) + live.gutter + live.lift * 55.0 + live.eaves * 2.2;
+    Water live = waterAt(p, ng, dist, !slab, rain, pond, near, far, kerb, noise, f.more.x);
+    float wetness = wetAt(p, f);
+    float covered = wetness < 0.995 || f.more.x < 0.98 ? shelterAt(p, in.world.z, rain.map, roof) : 0.0;       // under an awning it dries first and gets wet last
+    wetness = mix(wetness, saturate((wetness - 0.55) / 0.45), covered);
+    float depth = poolLevel(w.r, s.b, slab, setts, slope) + live.gutter + live.lift * 55.0 + live.eaves * 2.2 - (1 - f.more.x) * 3.4 - covered * (1 - saturate(f.more.x)) * 3.0;        // the streets dry from the high stones down, and the last of it stands in the ruts
     float pool = max(smoothstep(-0.7, 0.5, depth), saturate(live.stir * 14.0) * smoothstep(-2.6, -0.6, depth)), damp = smoothstep(-2.6, -0.2, depth);      // it thins out over the stones, and they are dark with water round it
     float3 dry = col * (slab ? float3(0.5, 0.48, 0.46) : setts ? float3(0.42, 0.41, 0.41) : float3(0.12, 0.125, 0.135));
     if (paint) {                                                // worn where the wheels go
         float worn = smoothstep(0.30, 0.62, s.b + (w.g - 0.5) * 0.7);
         dry = mix(style == 1 ? float3(0.42, 0.41, 0.38) : float3(0.46, 0.24, 0.025), dry, worn * 0.75);
     }
-    float3 c = mix(dry, dry * float3(0.22, 0.22, 0.25), mix(0.45, 0.93, damp) * (paint ? 0.5 : 1.0));
+    float3 c = mix(dry, dry * float3(0.22, 0.22, 0.25), max(mix(0.45, 0.93, damp) * smoothstep(0.0, 0.6, wetness), damp * 0.9) * (paint ? 0.5 : 1.0));
     if (!slab && !setts && !paint) c = mix(c, float3(0.004), w.b * 0.6);
     float3 glow = float3(light.sample(sheet, in.l).rgb);
     if (DARK) glow = without(glow, in.world, ng, dark, unlit, street, breath);
@@ -91,7 +94,7 @@ fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
     float3 n = normalize(ng + float3(skin, 0));
     float nv = saturate(dot(n, v)), flat_ = saturate(dot(v, ng));
     float fresnel = 0.02 + 0.98 * pow(1 - mix(flat_, nv, 0.5), 5.0);
-    float film = mix(mix(0.16, 0.55, w.g) * (0.4 + 0.6 * damp), 1.0, pool);
+    float film = mix(mix(0.16, 0.55, w.g) * (0.4 + 0.6 * damp) * smoothstep(0.05, 0.75, wetness), 1.0, pool);
 
     float level_ = saturate(1.5 - abs(in.world.z - f.fwd.w) * 5.0);          // the live mirror lies at one height only
     float3 image = 0;
@@ -116,6 +119,7 @@ fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
     c = c * (1 - fresnel * film) + image * fresnel * film;
     if (live.froth > 0.01) c += (glow * 0.10 + image * 0.10) * live.froth * smoothstep(0.35, 0.75, w.g * 0.4 + s.b * 0.8) * (0.3 + 0.7 * pool);    // air beaten into it
     float3 l = 0;
+    c += boltLight(in.world, n, f) * dry;
     float torch = torchLight(in.world, f, shadow, l);
     if (torch > 0) {
         float3 h = normalize(l + v);
@@ -137,10 +141,11 @@ static float3 roomAt(float2 q, float3 d, float cell, texture2d<half> atlas) {
     float k = 1.0 / (1.0 + h.z);
     float2 u = float2((h.x - 0.5) * k + 0.5, ((h.y - 0.375) * k + 0.375) / 0.75);
     u = clamp(u, 0.004, 0.996);
-    float2 at = float2(fmod(cell, 8.0) + u.x, floor(cell / 8.0) + 1 - u.y) / 8.0;
+    float2 at = float2(fmod(cell, 8.0) + u.x, fmod(floor(cell / 8.0), 8.0) + 1 - u.y) / 8.0;
     return float3(atlas.sample(smooth, at, level(0.0)).rgb);
 }
-fragment half4 roomsFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], texture2d<half> atlas [[texture(7)]]) {
+#include "Windows.h"
+fragment half4 roomsFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Stander *who [[buffer(5)]], texture2d<half> atlas [[texture(7)]]) {
     float2 t = float2(in.t.x, 1 - in.t.y);                                   // cell + across, level + up
     float cell = floor(t.x), lit = floor(t.y);
     float2 q = t - float2(cell, lit);
@@ -152,6 +157,7 @@ fragment half4 roomsFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]]
     float3 c = 0;
     if (px < 1.5) c = roomAt(q, d, cell, atlas);
     else for (int i = 0; i < 4; i++) c += 0.25 * roomAt(saturate(q + (float2(i & 1, i >> 1) - 0.5) * min(px / 512.0, 0.3)), d, cell, atlas);
+    if (cell > 63.5) c = standing(c, q, d, cell, who[min(int(cell / 64.0) - 1, 1)], atlas);
     c = c * c * 1.0 + c * 0.35;                                              // lamps stand out of the picture
     c *= lit * 0.30 + (lit < 0.5 ? 0.012 : 0.0);
     return half4(half3(fog(c, in.world, r, f)), 1);
@@ -258,7 +264,7 @@ fragment half4 thingFragment(ThingIn in [[stage_in]], constant Frame &f [[buffer
                              texturecube_array<half> probes [[texture(9)]], depth2d<float> shadow [[texture(11)]], texture2d_array<half> air [[texture(14)]], texturecube_array<half> probes2 [[texture(15)]],
                              constant HarmU &harm [[buffer(12), function_constant(BENT)]], texture2d<float> scuff [[texture(42), function_constant(BENT)]], texture2d_array<float> skin [[texture(43), function_constant(BENT)]], texture2d_array<float> hurt_ [[texture(44), function_constant(BENT)]]) {
     half4 tex = color.sample(tiled, in.t), s = shape.sample(tiled, in.t);
-    if (tex.a < 0.5h) discard_fragment();
+    if (!WHOLE && tex.a < 0.5h) discard_fragment();
     float2 age = float2(vary.sample(sheet, in.l).rg);
     bool painted = m.emit.w < -1.5;
     float3 base = (painted && q.paint.w > 0 ? q.paint.rgb : float3(tex.rgb) * m.color.rgb) * age.r * 2;
@@ -278,6 +284,12 @@ fragment half4 thingFragment(ThingIn in [[stage_in]], constant Frame &f [[buffer
     float ground = u.info.w, coat = m.more.x;
     if (BENT) {
         if (m.more.x > 0.9 && !painted && lensGone(in.home, harm)) discard_fragment();
+        // Any other car's lamp is one piece of plastic: what is left of it stands in splinters round the edge of a dark hole.
+        if (harm.look.y < 0.5 && m.emit.w >= 0 && lampLeft(int(m.emit.w), in.home, harm) < 0.001) {
+            float2 c = in.home.xz * 38.0; float k = bentNoise(c * 0.35 + 3.0) * 0.6 + bentNoise(c.yx * float2(1.0, 0.45) + 11.0) * 0.4;
+            if (k > 0.44) discard_fragment();
+            base *= 0.16;
+        }
         if (dot(in.made, in.made) > 0.2) {
             int leaf = leafOf(in.home, in.made, harm);
             float4 hurt = hurt_.sample(leafed, leafAt(leaf, in.home, harm), leaf);
@@ -332,6 +344,7 @@ fragment half4 thingFragment(ThingIn in [[stage_in]], constant Frame &f [[buffer
         if (coat > 0) c += E * cl * coat * (0.04 + 0.96 * fr) * min(ggx(saturate(dot(nc, h)), nv, cl + 1e-3, 0.09), 60.0) * M_PI_F * 0.5;
     }
     float3 l = 0;
+    c += boltLight(in.world, n, f) * (base * (1 - metal) + f0 * 0.5 + coat * 0.03);
     float t = torchLight(in.world + ng * 0.02, f, shadow, l);
     if (t > 0) {
         float3 h = normalize(l + v);
@@ -404,6 +417,7 @@ fragment half4 folkFragment(FolkIn in [[stage_in]], constant Frame &f [[buffer(1
         c += E * nl * ((0.04 + 0.96 * fr) * ggx(saturate(dot(n, h)), nv, nl + 1e-3, max(rough, 0.16)) * M_PI_F * 0.5 + sheen * rim * 0.12);
     }
     float3 l = 0;
+    c += boltLight(in.world, n, f) * in.c;
     float t = torchLight(in.world + n * 0.03, f, shadow, l);
     if (t > 0) {
         float3 h = normalize(l + v);
@@ -540,9 +554,11 @@ fragment half4 thingGlassFragment(In in [[stage_in]], constant Frame &f [[buffer
         if (which >= 0) {                                                    // breath on the inside, where the heater does not reach
             float2 all_ = 1000 / float2(g.sheet[which].u.w, g.sheet[which].v.w), e = min(mm, all_ - mm);
             float edge = min(e.x * (which == 0 ? 0.55 : 1.0), which == 0 ? all_.y - mm.y : e.y) + 26 * sin(mm.x * 0.021 + 1.3 * sin(mm.y * 0.017)) * sin(mm.y * 0.026 + 0.7);
-            float mist = g.info.z * smoothstep(105.0, 0.0, edge);
-            c = mix(c, c * 0.6 + haze * 0.75 + float3(0.0012, 0.0014, 0.0017), mist * 0.55);
-            veil += mist * 0.42 * (1 - veil);
+            float reach = 105.0 * (1 + (which == 0 ? 0.9 : 2.6) * (g.info.z - 0.45));             // 0.45 is an ordinary wet night; the colder, the further in, and the sides before the windscreen
+            float mist = g.info.z * smoothstep(max(reach, 30.0), 0.0, edge);
+            float thick = max(0.0, g.info.z - 0.45);
+            c = mix(c, c * 0.6 + haze * (0.75 + 2.2 * thick) + float3(0.0012, 0.0014, 0.0017) * (1 + 5 * thick), mist * (0.55 + 0.8 * thick));
+            veil += mist * (0.42 + 1.4 * thick) * (1 - veil);
         }
     } else c += airAt(in.world, -v, u, air, u.info.w) * (0.004 + 0.02 * film);
     if (BENT) {
@@ -582,7 +598,7 @@ fragment half4 thingGlassFragment(In in [[stage_in]], constant Frame &f [[buffer
             c = mix(c, glow * 1.3 + 0.010, k.g * 0.9); veil = mix(veil, 1.0, k.g * 0.9);
         }
     }
-    return half4(half3(fog(c, in.world, r, f)), half(saturate(veil)));
+    return half4(half3(f.wet.x > 0.5 ? mix(c, throughAir(c, saturate(veil), in.world, f), airShare(f)) : fog(c, in.world, r, f)), half(saturate(veil)));
 }
 
 // ---------------------------------------------------------------- marks on the ground: a car's shadow, the pool of its lamps, the red of its brakes
@@ -601,7 +617,7 @@ vertex MarkOut markVertex(uint i [[vertex_id]], uint k [[instance_id]], constant
 fragment half4 shadeFragment(MarkOut in [[stage_in]]) {
     float2 d = max(abs(in.st) - float2(0.62, 0.80), 0.0) / float2(0.38, 0.20);
     float k = smoothstep(1.0, 0.0, length(d));
-    return half4(half3(0), half(k * in.color.r));
+    return half4(half3(0), half(k * min(in.color.r * 1.15, 0.94)));
 }
 // ---------------------------------------------------------------- what a crash leaves on the road. color: how much, a number of its own, half its size in metres, 10 crumbs of glass or 11 coolant
 fragment half4 spillFragment(MarkOut in [[stage_in]], constant Frame &f [[buffer(1)]], constant CityU &u [[buffer(6)]], texture2d_array<half> air [[texture(14)]], depth2d<float> shadow [[texture(11)]], texture2d<half> crumbs [[texture(47)]], texture2d<half> coolant [[texture(48)]], texture2d<half> paving [[texture(49)]]) {
@@ -643,7 +659,7 @@ fragment half4 poolFragment(MarkOut in [[stage_in]], constant Frame &f [[buffer(
         k = exp(-x * x * 3.0) * smoothstep(0.02, 0.16, u) * pow(1 - u, 1.6);
     } else if (in.color.w > 2.5) {                                          // the lighthouse: a beam seen from the side, in rain
         float u = in.st.y * 0.5 + 0.5, x = in.st.x / (0.05 + 0.95 * u);
-        return half4(half3(in.color.rgb * exp(-x * x * 3.5) * smoothstep(1.0, 0.75, abs(x)) * pow(1 - u, 1.4) * smoothstep(0.0, 0.01, u) / (0.12 + u)), 1);
+        return half4(half3(in.color.rgb * exp(-x * x * 3.5) * smoothstep(1.0, 0.75, abs(x)) * pow(1 - u, 1.4) * smoothstep(0.0, 0.01, u) / (0.12 + u) * lightThroughAir(in.world, f)), 1);
     } else k = pow(saturate(1 - dot(in.st, in.st)), 2.0);
     float g = 0.88 + 0.12 * sin(in.world.x * 9.1 + 2 * sin(in.world.y * 5.3)) * sin(in.world.y * 7.7);
     return half4(half3(in.color.rgb * k * g * exp(-distance(in.world, f.eye.xyz) * 0.006)), 1);
@@ -663,7 +679,7 @@ vertex FlareOut flareVertex(uint i [[vertex_id]], uint k [[instance_id]], consta
     c.xy += s * size * float2(f.right.w, f.ahead.w);
     o.position = c;
     o.st = s;
-    o.color = b[k].color.rgb * exp(-d * 0.0045);
+    o.color = b[k].color.rgb * airLeft(p, d, f);
     o.k = float2(b[k].at.w / size, (b[k].color.w / size) * (b[k].color.w / size));
     return o;
 }
@@ -698,7 +714,10 @@ fragment half4 citySkyFragment(CitySky in [[stage_in]], constant Frame &f [[buff
     float3 c = float3(sky.sample(wrapped, uv, level(0)).rgb);
     float cloud = dot(c, float3(0.3, 0.5, 0.2));
     c /= 1.0 + 7.0 * cloud;
+    c = clearSky(c, d, cloud, f);
+    c += boltSky(d, cloud, f);
     c += cityGlow(d, f.eye.xyz) * (0.7 + 0.6 * smoothstep(0.004, 0.05, cloud));
+    c = skyThroughAir(c, in.ray, f);
     return half4(half3(c), 1);
 }
 
@@ -710,11 +729,26 @@ vertex SeaOut seaVertex(uint i [[vertex_id]], constant Frame &f [[buffer(1)]], c
     o.position = f.viewProj * float4(o.world, 1);
     return o;
 }
+/// The same with a real swell: a fan of points before the lens, close together near by. q[0]: eye x y, the middle and half the width of the fan; q[1]: height, last row, nearest, how the rows grow
+vertex SeaOut swellVertex(uint i [[vertex_id]], constant Frame &f [[buffer(1)]], constant float4 *q [[buffer(4)]]) {
+    SeaOut o;
+    float row = float(i / 97), a = q[0].z + (float(i % 97) / 48.0 - 1) * q[0].w, far = row < 0.5 ? 0.0 : q[1].z * pow(q[1].w, row);
+    float2 p = q[0].xy + float2(sin(a), cos(a)) * far; p.y = min(p.y, 460.0);
+    float up = swellAt(p, f.eye.w, f.more.w, smoothstep(60.0, 25.0, far)).z;
+    const float4 boat[3] = {float4(8.4, -29.80, 3.1626, 0), float4(-3.0, -47.0, 2.6529, 0), float4(21.0, -56.0, 2.7925, 0)};      // against a hull the water goes with it (roomVertex), or a trough would show where the hull ends
+    for (int i = 0; i < 3; i++) {
+        float2 d = p - boat[i].xy, ax = float2(cos(boat[i].z), sin(boat[i].z)); float a = abs(dot(d, ax)), b = abs(dot(d, float2(-ax.y, ax.x)));
+        float k = smoothstep(9.0, 6.4, a) * smoothstep(5.0, 2.6, b);
+        if (k > 0) { float3 s = swellAt(boat[i].xy, f.eye.w, f.more.w, 0.4); up = mix(up, 0.85 * s.z + 0.5 * dot(d, s.xy) + 0.06, k); }
+    }
+    o.world = float3(p, q[1].x + up * smoothstep(420.0, 160.0, far));
+    o.position = f.viewProj * float4(o.world, 1);
+    return o;
+}
 static float3 nightSky(float3 d, texture2d<half> sky) {
     d = normalize(float3(d.xy, max(d.z, 0.01)));
     float2 uv = float2(0.5 + atan2(d.x, d.y) / (2 * M_PI_F), 0.5 - asin(clamp(d.z, -1.0, 1.0)) / M_PI_F);
-    float3 c = float3(sky.sample(wrapped, uv, level(2)).rgb);
-    return c / (1.0 + 7.0 * dot(c, float3(0.3, 0.5, 0.2)));
+    return float3(sky.sample(wrapped, uv, level(2)).rgb);
 }
 fragment half4 seaFragment(SeaOut in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant CityU &u [[buffer(6)]], texture2d<half> sky [[texture(0)]], texture2d<half> mirror [[texture(10)]], texture2d<half> ripple [[texture(13)]]) {
     float2 p = in.world.xy;
@@ -722,7 +756,8 @@ fragment half4 seaFragment(SeaOut in [[stage_in]], constant Frame &f [[buffer(1)
     float dist = length(v), t = f.eye.w;
     v /= dist;
     float2 g = 0;
-    float2 q = p; float amp = 0.055, k = 0.9;
+    float blows = length(windAt(p, f).xy), rough = saturate((blows - 2.0) / 9.0);      // the harder it blows the steeper the sea
+    float2 q = p; float amp = 0.055 * (1.0 + 1.1 * rough) * mix(0.3, 1.0, smoothstep(0.05, 0.6, blows)), k = 0.9;      // and smooth when it holds its breath
     for (int i = 0; i < 6; i++) {                                           // crossing chop
         float a = 1.3 + float(i) * 1.9;
         float2 d = float2(cos(a), sin(a));
@@ -731,18 +766,46 @@ fragment half4 seaFragment(SeaOut in [[stage_in]], constant Frame &f [[buffer(1)
         amp *= 0.86; k *= 1.72; q += g * 0.3;
     }
     g *= 1.0 / (1.0 + dist * 0.012);
+    float3 swell = swellAt(p, t, f.more.w);
+    g += swell.xy * (1.0 / (1.0 + dist * 0.006));
     if (dist < 40) g += 0.7 * float2(ripple.sample(tiled, p / 2.0).rg);
     float3 n = normalize(float3(g, 1));
     float fresnel = 0.02 + 0.98 * pow(1 - saturate(dot(n, v)), 5.0);
     float3 d = reflect(-v, n);
-    float3 image = nightSky(d, sky) * 0.9 + cityGlow(normalize(float3(d.xy, abs(d.z))), f.eye.xyz) * 0.8;
+    float3 sky_ = nightSky(d, sky); float cloud = dot(sky_, float3(0.3, 0.5, 0.2));
+    float3 image = clearSky(sky_ / (1.0 + 7.0 * cloud), normalize(float3(d.xy, max(d.z, 0.01))), cloud, f) * 0.9 + boltSky(d, cloud, f) + cityGlow(normalize(float3(d.xy, abs(d.z))), f.eye.xyz) * 0.8;
+    image = frontWall(image, image, normalize(float3(d.xy, max(d.z, 0.01))), 3, f);
     if (f.fwd.w > -50) {
         float2 uv = in.position.xy * f.size.zw + float2(dot(n.xy, f.right.xy) * f.right.w, dot(n.xy, f.ahead.xy) * f.ahead.w) * 0.55;
+        float within = f.more.w > 0 ? smoothstep(0.0, 0.12, uv.y) * smoothstep(1.0, 0.88, uv.y) : 1.0;      // a steep sea looks past the picture: there the sky's own
         uv.y = clamp(uv.y, 0.0, 1.0);
-        float edge = smoothstep(0.0, 0.05, uv.x) * smoothstep(1.0, 0.95, uv.x);
+        float edge = smoothstep(0.0, 0.05, uv.x) * smoothstep(1.0, 0.95, uv.x) * within;
         image = mix(image, float3(mirror.sample(smooth, uv, level(1.5)).rgb), edge);
     }
     float3 c = float3(0.0012, 0.0024, 0.0030) + image * fresnel;
+    if (rough > 0.15 && dist < 260 && f.more.w <= 0.02) {                                       // and where it is steepest it breaks: short white streaks across the wind, that come and go
+        float2 w = f.front.w > 0.5 ? normalize(f.front.xy) : float2(-0.9517, -0.3070);
+        float2 e = float2(dot(p, w) - t * 2.4, dot(p, float2(-w.y, w.x)));
+        float cap = smoothstep(0.70 - 0.10 * rough, 0.80, gustNoise(e / float2(2.6, 9.0)) * 0.6 + gustNoise(e / float2(0.9, 2.3) + 4.0) * 0.4) * smoothstep(0.35, 0.7, gustNoise(e / 31.0 + t * 0.05));
+        c += cap * rough * (f.haze.rgb * 1.3 + float3(0.010, 0.015, 0.022) + float3(0.60, 0.74, 1.0) * f.bolt.w * 0.10) * smoothstep(260.0, 120.0, dist);
+    }
+    if (f.more.w > 0.02 && dist < 320) {                                     // a sea that runs: light in its crests, foam that breaks there and trails down its back, white water along the wall
+        float3 white = f.haze.rgb * 1.5 + float3(0.012, 0.017, 0.024) + float3(0.60, 0.74, 1.0) * (f.sky.z * 0.02 + f.bolt.w * 0.12) + 0.35 * cityGlow(float3(0, 0, 1), f.eye.xyz);
+        float top = swell.z / f.more.w, fading = smoothstep(320.0, 140.0, dist), fine = float(ripple.sample(tiled, p / 3.7 + t * 0.02).r);
+        c += white * 0.20 * smoothstep(0.2, 1.7, top) * fading;
+        float lace = gustNoise(p / float2(0.75, 0.55) + 1.7 * gustNoise(p / 2.3 + t * 0.11)) * 0.55 + gustNoise(p / 0.26 + t * 0.25) * 0.45 + 0.6 * fine;
+        float back = dot(swell.xy, float2(-0.5, 0.866));                    // below 0 on the side it moves to
+        float crest = smoothstep(1.05, 1.75, top + 0.5 * (gustNoise(p / 5.0 + 3.0) - 0.5) - back * 1.2), trail = smoothstep(0.1, 1.3, top) * smoothstep(0.58, 0.80, gustNoise(p / float2(7.0, 2.6) + float2(t * 0.05, 0)));
+        float wall = p.x > -62 && p.x < 62 ? smoothstep(-31.5 - 1.2 * swell.z, -27.6, p.y) * step(p.y, -27.0) : 0.0;
+        float foam = saturate(crest * smoothstep(0.30, 0.62, lace) + 0.55 * trail * smoothstep(0.50, 0.72, lace) + wall * smoothstep(0.62 - 0.32 * wall, 0.80 - 0.25 * wall, lace));
+        c = mix(c, white * 1.35, foam * fading * saturate(f.more.w * 5.0));
+    }
+    if (f.front.w > 0.5 && f.rains.x > f.rains.y + 0.02) {                   // the squall's line on the water: beaten flat and pale where the rain has got to, a dark cat's-paw of wind before it
+        float torn = 14.0 * (gustNoise(p / 60.0) - 0.5) + 5.0 * (gustNoise(p / 17.0) - 0.5), age = f.front.z - dot(p, f.front.xy) + torn;
+        float hit = smoothstep(-2.0, 5.0, age) * saturate((f.rains.x - f.rains.y) * 1.5), paw = smoothstep(-22.0, -5.0, age) * (1 - hit);
+        c *= 1 - 0.45 * paw;
+        c = mix(c, c * 0.5 + (f.haze.rgb * 0.9 + float3(0.60, 0.74, 1.0) * (f.sky.z * 0.016 + f.bolt.w * 0.06)) * (0.7 + 0.6 * gustNoise(p / float2(9.0, 2.6) + t * 1.7)), hit * 0.85);
+    }
     return half4(half3(fog(c, in.world, r, f)), 1);
 }
 
@@ -752,3 +815,5 @@ vertex float4 folkLidVertex(uint i [[vertex_id]], uint k [[instance_id]], const 
     folkAt(i, q[k], v, p, n);
     return m * float4(p, 1);
 }
+
+#include "Surf.metal"

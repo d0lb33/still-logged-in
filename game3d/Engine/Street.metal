@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "Air.h"
 
 struct SVtx {
     packed_float3 p;
@@ -10,11 +11,13 @@ constant float3 WARM = float3(1.0, 0.402, 0.105);
 constant float3 RED = float3(1.0, 0.012, 0.006);
 
 static float3 haze(float3 c, float3 p, constant Frame &f) {
+    float3 wet = 0; float share = f.wet.x > 0.5 ? airShare(f) : 0.0;
+    if (share > 0) { wet = throughAir(c, 1, p, f); if (share > 0.99) return wet; }
     float d = distance(p, f.eye.xyz);
     float k = 1.0 - exp(-d * 0.0045);
     float glow = exp(-length((p - float3(0, -3, 5)) * float3(0.10, 0.10, 0.16)));
     float3 air = float3(0.010, 0.017, 0.024) * f.light.x + glow * (WARM * 0.05 * f.light.z + RED * 0.045 * f.light.y);
-    return mix(c, air, k);
+    return mix(mix(c, air, k), wet, share);
 }
 
 // ---------------------------------------------------------------- baked building and street
@@ -40,11 +43,14 @@ vertex SolidOut solidVertex(uint i [[vertex_id]], const device SVtx *v [[buffer(
     return o;
 }
 
+vertex float4 streetDepthVertex(uint i [[vertex_id]], const device SVtx *v [[buffer(0)]], constant float4x4 &m [[buffer(1)]]) { return m * float4(float3(v[i].p), 1); }      // for the lamps' own look round: Air.swift
+
 fragment half4 solidFragment(SolidIn in [[stage_in]], constant Frame &f [[buffer(1)]],
                              texture2d<half> night [[texture(0)]], texture2d<half> neon [[texture(1)]], texture2d<half> house [[texture(2)]], depth2d<float> shadow [[texture(11)]]) {
     half3 c = night.sample(sheet, in.uv).rgb * half(f.light.x) + neon.sample(sheet, in.uv).rgb * half(f.light.y) + house.sample(sheet, in.uv).rgb * half(f.light.z);
     float3 l = 0;
     float t = torchLight(in.world, f, shadow, l);
+    if (f.bolt.w + f.sky.z > 0) { float3 n = normalize(cross(dfdx(in.world), dfdy(in.world))); float3 b = float3(night.sample(sheet, in.uv).rgb + house.sample(sheet, in.uv).rgb * 0.6h + neon.sample(sheet, in.uv).rgb * 0.3h); float y = dot(b, float3(0.3, 0.5, 0.2)); c += half3(boltLight(in.world, dot(n, f.eye.xyz - in.world) < 0 ? -n : n, f) * mix(float3(y), b, 0.5) / (y + 0.10) * 0.30 * smoothstep(0.002, 0.05, y)); }
     if (t > 0) c += half3(TORCH * t * 0.16 * saturate(abs(dot(normalize(cross(dfdx(in.world), dfdy(in.world))), l))));
     return half4(half3(haze(float3(c), in.world, f)), 1);
 }
@@ -203,13 +209,13 @@ fragment half4 groundFragment(GroundOut in [[stage_in]], constant Frame &f [[buf
     }
     float2 stone = shape.rg * 2 - 1;
     float low = w.r * 10.0 + shape.b * (slab ? 1.6 : 4.2);
-    float depth = (slab ? 5.865 : 7.85) - low;
+    float depth = (slab ? 5.865 : 7.85) - low - (1 - f.more.x) * 3.4;
     float pool = smoothstep(-0.1, 0.3, depth);
     float damp = smoothstep(-2.4, 0.2, depth);
 
     // matte part, lit by the bake
     float3 dry = col * (slab ? float3(0.5, 0.48, 0.46) : float3(0.12, 0.125, 0.135));
-    float3 c = mix(dry, dry * float3(0.22, 0.22, 0.25), mix(0.45, 0.8, damp));
+    float3 c = mix(dry, dry * float3(0.22, 0.22, 0.25), max(mix(0.45, 0.8, damp) * smoothstep(0.0, 0.6, wetAt(in.world.xy, f)), damp * 0.8));
     if (!slab) c = mix(c, float3(0.004), w.b * 0.6);
     float3 glow = float3(night.sample(sheet, region).rgb) * f.light.x + float3(neon.sample(sheet, region).rgb) * f.light.y + float3(house.sample(sheet, region).rgb) * f.light.z;
     float2 toSign = normalize(float2(0, -2) - p + 1e-3);
@@ -240,7 +246,7 @@ fragment half4 groundFragment(GroundOut in [[stage_in]], constant Frame &f [[buf
     float nv = saturate(dot(n, v));
     float flatNv = saturate(v.z);
     float fresnel = 0.02 + 0.98 * pow(1 - mix(flatNv, nv, 0.5), 5.0);
-    float film = mix(mix(0.16, 0.55, w.g) * (0.4 + 0.6 * damp), 1.0, pool);
+    float film = mix(mix(0.16, 0.55, w.g) * (0.4 + 0.6 * damp) * smoothstep(0.05, 0.75, wetAt(in.world.xy, f)), 1.0, pool);
 
     // where the mirrored picture lies on screen, nudged by the slope of the water
     float2 uv = in.position.xy * f.size.zw;
@@ -267,6 +273,7 @@ fragment half4 groundFragment(GroundOut in [[stage_in]], constant Frame &f [[buf
     }
     c = c * (1 - fresnel * film) + image * fresnel * film;
     float3 l = 0;
+    c += boltLight(in.world, n, f) * dry;
     float torch = torchLight(in.world, f, shadow, l);
     if (torch > 0) {
         float3 h = normalize(l + v);

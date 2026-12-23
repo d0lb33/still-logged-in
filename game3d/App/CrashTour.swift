@@ -51,7 +51,7 @@ extension Tour {
         check("whole again from the pause page", r.wreck!.untouched && r.wreck!.harm.lamps.allSatisfy { $0 == 1 } && r.wreck!.steam == 0)
         await crash("lamp", at: SIMD2(-48.5, -4.35), turn: 90, mph: 32)
         await crash("many", at: SIMD2(41.4, 62), turn: -31, mph: 60, run: 0.5, cars: [(.coupe, SIMD2(41.4, 62), -31, 15), (.police, SIMD2(38.6, 67), 60, 0), (.estate, SIMD2(34, 75), 149, 40), (.bus, SIMD2(46, 65), -90, 30)])
-        check("no more bent than this device may have", (r.pileup?.guests.values.filter(\.hurt).count ?? 0) <= max(1, Means.wrecks))
+        check("no more bent than this device may have", (r.pileup?.guests.values.filter { $0.bent != nil }.count ?? 0) <= max(2, Means.wrecks))
         check("the save knows nothing of it", keys() == fields)
 
         // The story: a whole car at its beginning, one lamp that lasts, and always a way on.

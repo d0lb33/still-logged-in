@@ -55,7 +55,7 @@ def model():
     b = [(0.026, 0.060), (0.080, 0.056), (0.106, 0.036), (0.110, 0.0), (0.106, -0.036), (0.080, -0.056), (0.020, -0.066)]
     for m, z, back in ((f, 0.435, -1.84), (r, 0.455, 1.68)):
         car.bumper(m, z, back, b, M("Chrome"))
-        car.bumper(m, z, back, [(0.104, 0.022), (0.119, 0.016), (0.119, -0.016), (0.104, -0.022)], M("Black trim"), "Bumper strip")
+        car.bumper(m, z, back, [(0.104, 0.022), (0.119, 0.016), (0.119, -0.016), (0.104, -0.022)], M("Black trim"), "Bumper strip", foot=0.020)
     plate(f, 0, 0.350, "plate2", y=float(f.y(0, 0.43)) - 0.120)
     # tail: tall lamps at the corners, a deep tailgate between
     lens(car, r, 0.570, 0.720, 0.560, 0.680, "Red lens", "lens_red", 0.010, 0.006)

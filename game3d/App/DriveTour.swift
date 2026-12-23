@@ -53,8 +53,8 @@ extension Tour {
         // MARK: a step, and what must be so after each
         var spoken = 0.0, moving = 0.0, arrived: Double?
         var samState = Companion.State.away, doubled = 0, sawOut = false
-        var outOfPlace = 0.0, headless = 0, hadChoices = false, chose = false, hint = "", mismatched = 0
-        var after: Float = 0, lastAt = SIMD2<Float>(), distantAt = -99.0                        // how far Jules walked towards him since he was last beyond 34 m, and when that was
+        var outOfPlace = 0.0, headless = 0, headed = false, hadChoices = false, chose = false, hint = "", mismatched = 0
+        var after: Float = 0, lastAt = SIMD2<Float>(), distantAt = -99.0, goneAt = -1.0                        // how far Jules walked towards him since he was last beyond 34 m, and when that was
         let film = UserDefaults.standard.bool(forKey: "film"); var rolling = false, frames = 0          // -film YES: the way back to the car, picture by picture
         func tick(_ t: Thumbs = Thumbs()) async {
             let dt: Float = 1 / 30
@@ -63,6 +63,7 @@ extension Tour {
             await Task.yield(); await Task.yield(); await Task.yield()
             if let h = s.hint, h != hint { hint = h; print(String(format: "%6.1f    > ", clock) + h) }
             guard let r = r0() else { return }
+            if s.s.gone, goneAt < 0 { goneAt = clock }
             if s.s.gone, r.samAt.map({ simd_distance(SIMD2($0.x, $0.y), SIMD2(r.eye.x, r.eye.y)) > 34 }) ?? true { distantAt = clock; after = 0 }
             if s.s.gone, let h = r.samAt, r.way == .walking { let step = r.at - lastAt, to = SIMD2(h.x, h.y) - r.at; if simd_length(step) < 0.4 { after += simd_dot(step, to / max(0.1, simd_length(to))) } }; lastAt = r.at
             if Int(clock * 30) % 12 == 0 || r.black > 0.05 { try? await Task.sleep(for: .milliseconds(r.black > 0.05 ? 12 : 2)) }
@@ -70,6 +71,8 @@ extension Tour {
             if let p = s.speech, cabin(p.id), s.exchanging, s.now > p.began, !here() { outOfPlace += Double(dt); if outOfPlace > 0.45 { fail("\(p.id) goes on with nobody in the car"); outOfPlace = -100 } } else { outOfPlace = 0 }
             if s.speech != nil, s.s.beat == .drive, r.passenger != nil { spoken += Double(dt); if abs(r.car.speed) > 1 { moving += Double(dt) } }; if arrived == nil, hill() < 38 { arrived = clock }
             if let q = s.subtitle, let p = s.speech { if q.who != p.line.who || !p.line.words.contains(where: { $0.text == q.text }) { mismatched += 1; if mismatched == 3 { fail("the words on the screen are not \(p.id)'s: \(q.text)") } } else { mismatched = 0 } }
+            if (r.city.beside != nil) != headed { headed.toggle(); print(String(format: "%6.1f    * his head is %@, he says %@", clock, headed ? "there" : "gone", s.speech.map { "\($0.id) for \(s.now - $0.began) s" } ?? "nothing")) }
+            if UserDefaults.standard.double(forKey: "lateHead") == 0, let p = s.speech, p.line.who == "Sam", r.passenger != nil, r.city.beside == nil { fail("he says \(p.id) and has no head") }
             if let p = s.speech, p.line.who == "Sam", r.city.beside != nil, s.talk?.id != p.id || s.talk?.cut != nil { fail("his lips say \(s.talk?.id ?? "nothing") and his voice \(p.id)") }
             let sits = r.city.bodies.contains { $0.thing.hasPrefix("sam_seat") }, walks = r.city.folk.contains { $0.figure == Jules.friend }, body = sits || walks || r.bystander != nil
             if sits && walks { doubled += 1; if doubled == 2 { fail("he is there twice") } }
@@ -250,6 +253,8 @@ extension Tour {
         func steer() {
             guard r.way == .driving else { return }
             let p = SIMD2(r.car.position.x, r.car.position.y), v = r.car.speed
+            // Told that his door stands against something, anybody rolls a little on, or back if that way is shut.
+            if s.hint?.hasPrefix("His door is blocked") == true, !r.farDoorFree { let on = Int(clock / 3.5) % 2 == 0; c.hud.drive.pose(steer: 0, throttle: on ? 0.35 : 0, brake: on ? 0 : 0.45); return }
             var goal: Float = fast ? 24 : kind == "outside" ? 15 : 12, turn: Float = 0
             if c.hud.guide.destination == nil, hill() > 30 { if clock > 20 { print("  ! no way shown") }; c.hud.guide.head(for: .named("lookout"), from: c.position, heading: c.heading) }
             c.hud.guide.update(p, heading: r.car.yaw, now: 1e9 + clock)                  // by this clock, not by the wall's
@@ -270,8 +275,9 @@ extension Tour {
             if stalled > 2.5 { stalled = 0; backing = 2.2; wide = 9; if simd_distance(p, pen) > 12 { pen = p; blocked = 0 }; blocked += 1; if blocked == 8 { fail("the car cannot get away from \(p), facing \(r.car.yaw), upright \(r.car.matrix.columns.2.z), helped \(r.rescues) times") } }
             backing -= 1 / 30; wide -= 1 / 30
             if backing > 0 { c.hud.drive.pose(steer: -simd_clamp(turn * 1.5, -1, 1), throttle: 0, brake: 0.7) }
-            else { c.hud.drive.pose(steer: simd_clamp(turn * 1.7, -1, 1), throttle: goal > v ? simd_clamp((goal - v) * 0.3, 0.25, fast ? 1 : 0.6) : 0, brake: goal < 0.1 ? (v > 0.3 ? 0.8 : 0) : v > goal + 2 ? 0.5 : 0) }
+            else { c.hud.drive.pose(steer: simd_clamp(turn * 1.7, -1, 1), throttle: goal > v ? simd_clamp((goal - v) * 0.3, 0.25, fast ? 1 : 0.6) : 0, brake: goal < 0.1 ? (v > 0.3 ? 0.8 : 0) : v > goal + (kind == "acting" ? 0.8 : 2) ? (kind == "acting" ? 0.2 : 0.5) : 0) }
         }
+        if kind == "acting" { await runActing(s, c, { await tick() }, { steer() }, { await photo($0, ZStack { CityScreen(stage: self.stage, game: g, city: c, story: true); SliceView(slice: s, city: true) }) }) }
         func crash() async {
             crashes += 1; nextHit = clock + dice.roll(8, 20)
             let car = r.car, way = simd_normalize(SIMD2(car.forward.x, car.forward.y) + SIMD2(0.0001, 0)), p = SIMD2(car.position.x, car.position.y), k: [Traffic.Kind] = [.sedan, .taxi, .bus, .police, .estate]
@@ -313,6 +319,7 @@ extension Tour {
                     answerAt = nil
                 }
             }
+            if UserDefaults.standard.bool(forKey: "watchActing"), Int(clock * 30) % 60 == 0 { await glimpse(r) }          // his arms are only made for a picture
             if kind == "stops" || all, clock > nextStop, r.way == .driving { stops += 1; holdUntil = clock + dice.roll(3, 16); nextStop = holdUntil + dice.roll(8, 25) }
             if fast, clock > nextHit, r.seated, r.black < 0.05, hill() > 40 { await crash() }
             if kind == "out" || all, clock > nextOut, r.seated, r.passenger != nil, s.speech != nil || s.choices || dice.roll(0, 1) < 0.01 { await stepOut() }
@@ -320,7 +327,9 @@ extension Tour {
             if !rose, s.s.gone, s.screen == .maya {
                 rose = true; let d = r.samAt.map { simd_distance(SIMD2($0.x, $0.y), SIMD2(r.eye.x, r.eye.y)) } ?? 999
                 print(String(format: "%6.1f    * the phone comes up, he is %.1f m away, was beyond 34 m %.1f s ago, Jules went %.1f m after him since", clock, d, clock - distantAt, after))
-                if clock - distantAt > 3 || after > 2 { fail("the phone came up too early: he is \(d) m away") }
+                // Slice.alone waits for 34 m, but never longer than 40 s, then 2 s more; it begins 1 s after he has gone.
+                let longEnough = goneAt >= 0 && clock - goneAt >= 42.5; if longEnough, clock - distantAt > 3 { print("           the 40 seconds were over") }
+                if !longEnough, clock - distantAt > 3 || after > 2 { fail("the phone came up too early: he is \(d) m away") }
             }
             if !paused2, kind != "early", r.way == .driving, r.seated, r.car.speed > 6, let h = s.speech, UserDefaults.standard.object(forKey: "toEnd") == nil ? clock > 12 : (h.line.spoken - (s.now - h.began)) * 30 < UserDefaults.standard.double(forKey: "toEnd") { paused2 = true; _ = h; await halt() }
             if all, clock > nextOdd {                                              // the map, the pause, the horn, the view

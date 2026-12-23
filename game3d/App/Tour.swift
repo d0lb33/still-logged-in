@@ -78,6 +78,7 @@ import simd
 
     /// "-cityTour FOLDER": the same for the open city.
     func runCity() async {
+        if UserDefaults.standard.string(forKey: "beat") == "talk" { await runTalk(); return }
         stage.enterCity()
         for _ in 0..<600 where stage.city == nil { try? await Task.sleep(for: .milliseconds(50)) }
         guard let c = stage.city else { print("no city"); exit(1) }

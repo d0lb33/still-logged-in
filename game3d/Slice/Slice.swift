@@ -46,6 +46,7 @@ struct Spoken: Decodable {
     @Published var screen = Screen.none
     @Published private(set) var line = Line.idle
     @Published private(set) var subtitle: Subtitle?
+    @Published var passing: Subtitle?                       // what a stranger in the street says: only while nobody of the story does (city/CrowdTalk.swift)
     @Published private(set) var caption: String?
     @Published private(set) var hint: String?                  // what is to be done now
     @Published private(set) var tip: String?                   // the same as the glass shows it: once, for a while, and never over anything said
@@ -130,7 +131,9 @@ struct Spoken: Decodable {
         light(dt)
         score(dt)
         tend()
+        if let c = game.renderer.city { weather(dt, c.rain.weather, game.renderer.lightning, skyWatch) }
     }
+    private let skyWatch = SkyWatch()
     func until(_ ready: @escaping () -> Bool) async throws {
         try Task.checkCancellation()
         waitID += 1; let id = waitID
@@ -160,6 +163,7 @@ struct Spoken: Decodable {
         if part != .none, let j = jolt { jolt = nil; if now - j < 2.5 { sounds = nil; try await outcry() } }
         while true {
             let was = now
+            if l.who == "Sam" { try await faced() }
             try await floor(part); if now - was > 0.5 { sounds = nil }
             guard let at = try await utter(id, l, from, at: sounds, early: early) else { break }
             sounds = nil
@@ -178,6 +182,18 @@ struct Spoken: Decodable {
             if let gap { due = now + max(0, gap) }
         }
     }
+    /// His head came while he was speaking already: his mouth goes on where his voice is.
+    private func catchUp() {
+        guard let p = speech, p.line.who == "Sam", talk?.id != p.id || talk?.zero != p.began, beyond?.city.beside != nil else { return }
+        talk = .init(id: p.id, zero: p.began, cut: nil, from: max(0, now - p.began) + 0.35)
+    }
+    /// Until Sam's face is there. If it never comes he speaks all the same.
+    private func faced() async throws {
+        guard beyond?.samComes == true, !tired else { return }
+        let t = CACurrentMediaTime(); try await until { [self] in beyond?.samComes != true || CACurrentMediaTime() - t > 8 }
+        if beyond?.samComes == true { tired = true }                      // once is enough
+    }
+    private var tired = false
     private var due: Double?, only: (() -> Bool)?
     /// Until it is this one's turn. In the car also until both of them sit in it.
     private func floor(_ part: Talk.Part) async throws {
@@ -194,7 +210,7 @@ struct Spoken: Decodable {
     }
     /// The line itself, from there on. Nil when it was said to its end, else where to take it up again.
     private func utter(_ id: String, _ l: Spoken, _ from: Double, at sounds: Double? = nil, early: Double = 0, firm: Bool = false) async throws -> Double? {
-        uttered += 1; let mine = uttered, part = Talk.part, sam = l.who == "Sam" && beyond?.city.beside != nil, lead = max(0, sounds.map { $0 - now } ?? (sam ? 0.35 : 0))
+        uttered += 1; let mine = uttered, part = Talk.part, sam = l.who == "Sam" && (beyond?.city.beside != nil || beyond?.samComes == true), lead = max(0, sounds.map { $0 - now } ?? (sam ? 0.35 : 0))
         log?("  \(l.who): \(l.words.map(\.text).joined(separator: " "))" + (from > 0 ? String(format: "  (again, from %.1f s)", from) : ""))
         heard?(.init(.began, id, from, firm ? .cry : part))
         if l.who == "Sam", s.beat == .drive, !firm, !asking, let w = l.words.last(where: { !$0.text.isEmpty }) { said = .init(who: "Sam", text: w.text) }
@@ -796,6 +812,7 @@ struct Spoken: Decodable {
         if !s.gone { if r.passenger == nil { r.passenger = .init(thing: Roam.seat) }; if r.sam.state != .seated { r.sam.sit() } }
         set { $0.rode = true }
         try await until { r.black < 0.5 }                // nobody speaks before there is a street to see
+        try await faced()                                // and nobody sits down beside a man without a head
         try await wait(0.7); black = false
         // They have things to say, so it is a longer way than need be, but none that a passenger would call one. Not by the hospital.
         if s.up != true { c.hud.guide.show(hill, from: c.position, heading: c.heading, avoiding: [Self.hospital]) }
@@ -887,6 +904,9 @@ struct Spoken: Decodable {
             set { $0.gone = true }; return
         }
         elsewhere = false
+        // First his hands go back to where the getting out begins, and he sits straight.
+        acting.home = true; defer { acting.home = false }
+        if let l = r.city.limbs { let t = now; while !acting.settled, now - t < 1.6 { acting.rest(l); try await wait(0.05) } }
         // He turns in his seat, gets out and walks away. Jules looks after him, unless a finger wants to look elsewhere.
         let sam = r.sam
         if sam.state != .seated { sam.sit() }
@@ -1057,13 +1077,37 @@ struct Spoken: Decodable {
         }
     }
     private var clipping: (at: Double, began: Double)?
+    /// How he plays it: Acting.swift. One for the car, one for the street.
+    let acting = Acting(), onFoot = Acting()
+    private let atWheel = AtWheel()
+    /// Jules's own face at the wheel. Only for a camera outside.
+    private func wheel(_ r: Roam, _ dt: Float) {
+        guard r.outside, !Acting.old, let f = r.city.jules?.face, let j = r.city.jules, let l = Lips.all else { return }
+        let own = speech.flatMap { $0.line.who == "Jules" ? $0 : nil }, line = own.map { Lips.Talk(id: $0.id, zero: $0.began, cut: nil) } ?? talk, u = line.map { now - $0.zero } ?? 0
+        atWheel.step(l.face(own == nil ? nil : line, now: now), l.channels, f, head: j.wheelLook, to: r.julesLooks, speaks: own != nil, score: line.flatMap { $0.cut == nil && u < l.end($0.id) ? Score.all[$0.id] : nil }, u: u, bend: -r.car.yawRate, dt: dt)
+    }
+    private func scene(_ r: Roam, _ f: FaceModel, _ dt: Float) -> Acting.Scene {
+        var x = Acting.Scene(dt: dt, now: now); x.talk = talk; x.listening = clipping != nil; x.hurt = grief
+        if let p = speech, p.line.who == "Jules" { x.hearing = (p.id, p.began) }
+        let his = f.place.columns.3, him = SIMD3(his.x, his.y, his.z), m = r.car.matrix
+        func inCar(_ p: SIMD3<Float>) -> SIMD3<Float> { let q = m * SIMD4(p, 1); return SIMD3(q.x, q.y, q.z) }
+        let there = r.way == .driving, d = him - r.eye
+        x.jules = there && r.outside ? inCar(SIMD3(0.36, 0.19, 1.18)) : r.eye
+        var b = atan2(d.x, d.y) - r.gazing; b -= 2 * .pi * (b / (2 * .pi)).rounded(); x.watched = !r.outside && abs(b) < 0.30 && simd_length(d) < 6
+        guard there else { return x }
+        x.car = m; x.speed = abs(r.car.speed); x.slowing = r.car.speed > 1 ? -r.car.ahead : 0; x.bend = -r.car.yawRate
+        if screen != .none || incoming { x.phone = inCar(SIMD3(0.24, -0.16, 1.0)) }
+        if let id = talk?.id, let q = Self.sights.first(where: { $0.0 == id }) { x.sight = SIMD3(q.1.x, q.1.y, him.z + 4) }
+        return x
+    }
 
     /// The conversation has a pedal: how he sits, what he puts up with, and what he says about the places going by.
     private var hard: Float = 0, soft: Float = 0, stopped: Float = 0, cruise: Float = 0, nearest = Float.infinity, before: Float = 0, upset = 0, saidStop = false, rolled = false
     private var lately: Float = 0, trail: Float = 0, rises = false                       // whether what is left has grown over the last seconds
     private var walks: Float = 0, stood: Float = 0
     private func ride(_ dt: Float) {
-        if s.beat == .street, let r = roam, r.bystander != nil || r.samAt != nil, let f = r.city.beside, let l = Lips.all { f.take(l.face(talk, now: now), channels: l.channels, toward: r.eye, dt: dt) }      // across the road he talks too
+        catchUp()
+        if s.beat == .street, let r = roam, r.bystander != nil || r.samAt != nil, let f = r.city.beside, let l = Lips.all { onFoot.step(l.face(talk, now: now), l.channels, f, nil, scene(r, f, dt)) }      // across the road he talks too
         guard s.beat == .drive || s.beat == .lookout, let r = roam else { return }
         r.lamp += (r.lampGoal - r.lamp) * min(1, dt * 5); r.window += (r.windowGoal - r.window) * min(1, dt * 2)
         // In a corner between walls he may walk for ever: after a while he goes when nobody looks.
@@ -1073,6 +1117,7 @@ struct Spoken: Decodable {
         walks = parting && s.gone && r.sam.state == .leaving ? walks + dt : 0
         if walks > 40, r.samUnseen { r.sam.remove() }
         if parting, s.gone, r.sam.done || r.sam.state == .away { r.passenger = nil; parting = false }                       // out of sight, and only now
+        if r.passenger == nil { r.julesLooks = nil }; wheel(r, dt)
         guard var p = r.passenger else { return }
         let v = abs(r.car.speed), jolt = abs(r.car.speed - before) / max(dt, 0.001); before = r.car.speed
         hard = max(0, hard + ((v > 23 || jolt > 9 ? 1.6 : -0.5) * dt)); soft = v > 4 && hard < 0.1 ? soft + dt : 0
@@ -1083,7 +1128,7 @@ struct Spoken: Decodable {
         let mine = speech?.line.who, face: SIMD2<Float> = clipping != nil ? SIMD2<Float>(0.1, -0.22) : r.lampGoal > 0 ? SIMD2<Float>(0.75, -0.05) : mine == "Jules" ? SIMD2<Float>(0.6, 0) : mine == "Sam" ? SIMD2<Float>(0.22, -0.04) : now.truncatingRemainder(dividingBy: 17) < 9 ? SIMD2<Float>(-0.8, -0.03) : SIMD2<Float>(0, -0.08)
         p.yaw += (face.x - p.yaw) * min(1, dt * 1.6); p.pitch += (face.y - p.pitch) * min(1, dt * 1.6); p.jaw = mouth.open * 0.2; p.round = mouth.round
         r.passenger = p
-        if let f = r.city.beside, let l = Lips.all { f.take(touchedBy(l.face(talk, now: now), l.channels, dt), channels: l.channels, toward: r.eye, dt: dt) }
+        if let f = r.city.beside, let l = Lips.all { if Acting.old { r.city.limbsEvery = 0; f.take(touchedBy(l.face(talk, now: now), l.channels, dt), channels: l.channels, toward: r.eye, dt: dt) } else { acting.step(touchedBy(l.face(talk, now: now), l.channels, dt), l.channels, f, r.city.limbs, scene(r, f, dt)); r.julesLooks = acting.driver; r.samTurned = acting.trunk * (.pi / 180) } }
         // Whatever he has to say by the way waits for a silence that belongs to nobody, and is let go if its moment passes.
         guard s.beat == .drive, aboard, !parting, !exchanging, speech == nil, small == nil, now - blow > 2 else { return }
         if hard > 2.2 { hard = 0; if upset < 3, now - spoke > 4 { upset += 1; remark(["s.hard1", "s.hard2", "s.hard3"][upset - 1]) }; return }

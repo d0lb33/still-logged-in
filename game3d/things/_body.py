@@ -761,14 +761,15 @@ class Car:
         q.append(p[-1])
         return q[::-1] if f.side < 0 else q
 
-    def bumper(s, f, z, back, prof, m, name="Bumper"):
-        """A bumper round one end. prof [(out from the body, height above z)], from its top edge, out and round to its foot."""
+    def bumper(s, f, z, back, prof, m, name="Bumper", foot=None):
+        """A bumper round one end. prof [(out from the body, height above z)], from its top edge, out and round to its foot. foot: for a strip on a bumper, how far out that
+        bumper's own foot is, or the strip stands clear of it along the wings and runs on past its ends."""
         p = [Vector(q) for q in s.plan(f, z, back)]
         for i, j in ((0, 1), (-1, -2)):                       # the ends turn in against the wing
             q = p[i].lerp(p[j], min(0.4, 0.035 / (p[j] - p[i]).length))
             p.insert(1 if i == 0 else len(p) - 1, q)
         n = K.lib.offsets(p)
-        o0 = min(a for a, _ in prof)
+        o0 = min(a for a, _ in prof) if foot is None else foot
         V = []
         for i, (q, d) in enumerate(zip(p, n)):
             k = min(1.0, 0.50 + 0.62 * abs(d.y)) * (0.35 if i in (0, len(p) - 1) else 1.0)      # it stands out less along the wings
@@ -986,7 +987,7 @@ def door_mirror(car, y, z, m="Black trim", w=0.17, h=0.11, out=0.10):
     def one(q):
         b = K.box(0, 0, 0, w, 0.075, h, M(m), 0.028, "Mirror", pick(2, 1))
         b.location, b.rotation_euler = (q * (p.x + out + 0.02), p.y - 0.02, p.z + 0.02), (0, 0, q * 0.14)
-        g = mesh([(-w * 0.42, 0, h * 0.12), (w * 0.42, 0, h * 0.12), (w * 0.42, 0, h * 0.88), (-w * 0.42, 0, h * 0.88)], [(3, 2, 1, 0)], M("Chrome"), "Mirror glass")
+        g = mesh([(-w * 0.36, 0, h * 0.17), (w * 0.36, 0, h * 0.17), (w * 0.36, 0, h * 0.83), (-w * 0.36, 0, h * 0.83)], [(3, 2, 1, 0)], M("Chrome"), "Mirror glass")
         g.location, g.rotation_euler = (q * (p.x + out + 0.015), p.y + 0.0195, p.z + 0.02), (0, 0, q * 0.14)
         return [b, g, tube([(q * (p.x - 0.01), p.y - 0.01, p.z - 0.005), (q * (p.x + out * 0.5), p.y - 0.015, p.z + 0.02), (q * (p.x + out), p.y - 0.02, p.z + 0.05)], 0.014, M(m), "Mirror stalk", res=pick(1, 0))]
     return at_both(one)

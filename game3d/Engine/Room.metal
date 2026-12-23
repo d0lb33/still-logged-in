@@ -1,11 +1,52 @@
 #include "Room.h"
 #include "Dark.h"
 
-vertex Out roomVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant uint &mirror [[buffer(2)]], constant Node &node [[buffer(3)]]) {
+vertex Out roomVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant uint &mirror [[buffer(2)]], constant Node &node [[buffer(3)]],
+                      constant float &sways [[buffer(5)]], constant float4 &map [[buffer(7)]], texture2d<float> hill [[texture(5)]]) {
     Out o;
     float3 p = v[i].p;
     o.home = p;
     o.world = (node.m * float4(p, 1)).xyz;
+    if (p.y < -27.6 && p.y > -63.0 && p.z < 7.5 && f.gust.z > 1.2) {         // the boats at the quay (city/blocks/quay.py) roll and pull on their lines when it blows; what hangs between them and the wall gives way
+        const float4 boat[3] = {float4(8.4, -29.80, 3.1626, 0), float4(-3.0, -47.0, 2.6529, 2.1), float4(21.0, -56.0, 2.7925, 4.4)};
+        for (int i = 0; i < 3; i++) {
+            float2 d = p.xy - boat[i].xy, ax = float2(cos(boat[i].z), sin(boat[i].z)), si = float2(-ax.y, ax.x);
+            float a = dot(d, ax), b = dot(d, si), k = smoothstep(6.6, 5.4, abs(a)) * smoothstep(2.3, 1.75, abs(b));
+            if (k <= 0) continue;
+            float t = f.eye.w, hard = smoothstep(1.2, 10.0, length(windAt(boat[i].xy, f).xy)) * (i == 0 ? 1.0 : 0.65), z = p.z + 1.5;
+            float roll = 0.075 * hard * (sin(t * 1.55 + boat[i].w) + 0.45 * sin(t * 2.6 + boat[i].w * 2)), pitch = 0.026 * hard * sin(t * 1.15 + 1 + boat[i].w);
+            o.world += k * float3(si * -z * roll + ax * (-z * pitch + 0.10 * hard * sin(t * 0.62)), b * roll + a * pitch + (f.more.w > 0 ? 0.0 : 0.13 * hard * sin(t * 1.3 + boat[i].w)));
+            if (f.more.w > 0) {                                              // a real sea: it lifts them, and tips them along its slope
+                float3 s = swellAt(boat[i].xy, t, f.more.w, 0.4);
+                o.world += k * float3(-z * 0.5 * s.xy, 0.85 * s.z + 0.5 * dot(d, s.xy));
+            }
+            break;
+        }
+    }
+    if (sways > 0.5) {                                                      // grass bows from its foot; leaves go with their branch, and each shivers by itself
+        float up = max(o.world.z - hill.sample(smooth, (p.xy - map.xy) * map.zw, level(0)).r, 0.0), t = f.eye.w;
+        float3 w = windAt(p.xy, f);
+        float hard = length(w.xy);
+        if (sways < 1.5) {
+            float k = min(up, 0.6), wave = sin(t * (2.2 + hard * 0.35) + dot(p.xy, float2(1.7, 1.1))) * 0.4 + sin(t * 5.3 + dot(p.xy, float2(-3.1, 4.3))) * 0.25;
+            float bow = min(hard * 0.075 * (1 + wave), 0.85) * k;
+            o.world.xy += w.xy / max(hard, 0.01) * bow; o.world.z -= bow * bow * 0.6 / max(k, 0.05);
+        } else if (sways > 3.5) {                                             // a bulb on its short flex: it swings, its top stays
+            float a = dot(floor(p.xy / 0.6), float2(2.7, 4.1)), swing = 0.35 + 0.65 * sin(t * 6.5 + a);
+            float3 out_ = float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0;
+            o.world.xy += w.xy * min(0.0045, 0.05 / max(hard, 0.1)) * swing * saturate(0.6 - 0.4 * out_.z);
+        } else if (sways > 2.5) {                                             // a cover lashed down at its edges: the wind gets under it, and it drums
+            float3 out_ = float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0;
+            float drum = sin(t * (6.0 + hard * 0.5) + dot(p, float3(5.1, 4.3, 3.7))) * 0.6 + sin(t * 13.0 + dot(p, float3(-7.9, 9.7, 6.1))) * 0.4;
+            o.world += out_ * min(hard * hard * 0.00045, 0.032) * (0.35 + 0.65 * drum) * smoothstep(0.05, 0.4, up);
+        } else {
+            float k = smoothstep(0.1, 7.0, up), a = dot(floor(p.xy / 1.4), float2(2.7, 4.1));                     // a branch is about so wide
+            float swing = (0.55 + 0.45 * sin(t * 1.25 + a)) * 0.030 + sin(t * 2.9 + a * 1.7) * 0.009;
+            o.world.xy += w.xy * swing * k;
+            float3 q = p * 9.0;
+            o.world += float3(sin(t * 11.0 + q.y + q.z), sin(t * 9.3 + q.x), sin(t * 12.1 + q.x + q.y)) * min(hard * 0.0028, 0.022) * (0.05 + 0.95 * k);
+        }
+    }
     o.n = (node.m * float4(float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0, 0)).xyz;
     o.position = (mirror ? f.mirrorProj : f.viewProj) * float4(o.world, 1);
     o.t = float2(v[i].t);
@@ -104,6 +145,7 @@ fragment half4 roomFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
     }
     if (m.more.y > 0) c += (base * 0.5 + 0.02) * pow(1 - nv, 3.0) * m.more.y * lit.e;
 
+    c += boltLight(in.world, n, f) * (base * (1 - metal) + f0 * 0.5);
     if (!FAR || f.torchAt.w > 0) {
         float3 l = 0;
         float t = torchLight(in.world + ng * 0.01, f, shadow, l);

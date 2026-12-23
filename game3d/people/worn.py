@@ -39,12 +39,13 @@ class Hat:
         P = skull.C + D * r[..., None]
         if kind == "flatcap": top = P[..., 2].max(); lim = top - 0.018 - 0.045 * ramp(-(P[..., 1] - skull.C[1]), 0.0, 0.13); P[..., 2] = np.where(P[..., 2] > lim, lim + (P[..., 2] - lim) * 0.45, P[..., 2])          # flat, and sloping down to the front
         inn = P[-1] - D[-1] * 0.0035; up = inn + (P[-6] - P[-1]) * 1.0 - D[-1] * 0.001; G = np.concatenate([P, inn[None], up[None]]).reshape(-1, 3); T = outward(G, tris(grid(n + 2, m)), skull.C); q = noise(G, 0.02, 5) * 0.5 + noise(G, 0.004, 6) * 0.5; C = c * (0.70 + 0.6 * q)[:, None]
-        if kind == "flatcap": sp = np.random.default_rng(4).random(len(G)); C = C * (0.60 + 0.8 * sp)[:, None] + (sp > 0.96)[:, None] * 0.018
+        if kind == "flatcap": sp = np.random.default_rng(4).random(len(G)); C = C * (0.94 + 0.12 * sp)[:, None]
         C[-2 * m:] *= 0.45; parts.append((G, T, C, 0.85))
         if kind != "beanie":                                 # the peak
-            w, long, drop = (1.02, 0.072, 0.020) if kind == "cap" else (0.86, 0.040, 0.012); a = np.linspace(-w, w, 33); b = np.linspace(0, 1, 9)[:, None]; th = s.edge(a) + (0.012 if kind == "cap" else -0.05); d = np.stack([np.sin(th) * np.sin(a), -np.sin(th) * np.cos(a), np.cos(th)], -1); base = skull.C + d * (skull.at(d) + 0.0035)[:, None]; k = np.sqrt(np.clip(1 - (a / w) ** 2, 0, 1)); go = np.stack([0.10 * np.sin(a) * k, -k, 0 * a], 1) * long; X = base[None] + go[None] * b[..., None]; X[..., 2] += -drop * b * (0.35 + 0.65 * (a / w) ** 2)[None] - 0.010 * b**2 + 0.003 * (b == 0); p, t_ = plate(X.reshape(-1, 3), 0.0028, 9, 33); q = noise(p, 0.02, 8); e = np.abs(np.tile(np.repeat(b[:, 0], 33), 2)); C = np.tile(c, (len(p), 1)) * (0.72 + 0.5 * q)[:, None]; C[33 * 9:2 * 33 * 9] *= 0.4; parts.append((p, t_, C, 0.8))
+            w, long, drop = (1.02, 0.072, 0.020) if kind == "cap" else (0.98, 0.054, 0.013); a = np.linspace(-w, w, 33); b = np.linspace(0, 1, 9)[:, None]; th = s.edge(a) + (0.012 if kind == "cap" else -0.05); d = np.stack([np.sin(th) * np.sin(a), -np.sin(th) * np.cos(a), np.cos(th)], -1); base = skull.C + d * (skull.at(d) + 0.0035)[:, None]; k = np.sqrt(np.clip(1 - (a / w) ** 2, 0, 1)); go = np.stack([0.10 * np.sin(a) * k, -k, 0 * a], 1) * long; X = base[None] + go[None] * b[..., None]; fade = 1 if kind == "cap" else np.minimum(k / 0.55, 1)[None]          # toward its ends the peak runs out into the edge
+            X[..., 2] += (-drop * b * (0.35 + 0.65 * (a / w) ** 2)[None] - 0.010 * b**2) * fade + 0.003 * (b == 0); p, t_ = plate(X.reshape(-1, 3), 0.0028 if kind == "cap" else 0.0046, 9, 33); q = noise(p, 0.02, 8); e = np.tile(np.repeat(b[:, 0], 33), 2); e = np.r_[e, np.ones(len(p) - len(e))]; C = np.tile(c, (len(p), 1)) * (0.72 + 0.5 * q)[:, None]; C[33 * 9:2 * 33 * 9] *= 0.4; C = C * (1 - 0.45 * np.exp(-((e - 0.875) / 0.05) ** 2) - 0.35 * np.exp(-(e / 0.10) ** 2))[:, None] if kind == "flatcap" else C; parts.append((p, t_, C, 0.8))
             if kind == "cap": z = P[0].mean(0); a = np.arange(12) / 12 * 2 * np.pi; g = np.concatenate([np.c_[r_ * np.cos(a), r_ * np.sin(a), np.full(12, h)] for r_, h in ((0.0075, -0.001), (0.0070, 0.0025), (0.0040, 0.0042), (0.0002, 0.0046))]) + z; parts.append((g, outward(g, tris(grid(4, 12)), z), c * 0.8, 0.8))
-        s.P, s.T, s.C, s.R = join(parts)
+        s.P, s.T, s.C, s.R = join(parts); d_ = unit(s.P - skull.C); th_ = np.arccos(d_[:, 2].clip(-1, 1)); ph_ = np.arctan2(d_[:, 0], -d_[:, 1]); s.uv = np.stack([th_ * np.sin(ph_), th_ * np.cos(ph_)], 1) * 0.1 / 0.4 + 0.5 if kind == "flatcap" else np.zeros((len(s.P), 2))          # where the weave lies
     def edge(s, phi):
         """The angle from straight up at which the hat ends, for each way round."""
         a, b, c = EDGE[s.kind]; f = np.cos(phi); z = np.where(f > 0, b + (a - b) * np.abs(f) ** 1.3, b + (c - b) * np.abs(f) ** 1.3); th = np.full_like(np.asarray(phi, float), 1.4)
@@ -119,7 +120,11 @@ def carried(kind, colour, X, N, T, body, J, R, parts):
     near_ = [cKDTree(x[body]) for x in X]
     for S_, wide, k in straps:
         n = S_.shape[1]; Q = []
-        for i in range(m): d_, j = cKDTree(X[i][body]).query(S_[i], k=6); nn = unit(N[i][body][j].mean(1)); nn = gaussian_filter1d(nn, 2.0, axis=0, mode="nearest"); q = ribbon(S_[i], unit(nn), wide, 0.0035, 0.0030); out_ = gaussian_filter1d(nn, 4.0, axis=0, mode="nearest"); e = np.stack([q[0::4], q[3::4], (q[0::4] + q[3::4]) / 2]); d_, j = near_[i].query(e, k=5); low = np.maximum(0.0030 - ((e - X[i][body][j].mean(2)) * out_).sum(-1), 0).max(0) * (d_[..., 0].min(0) < 0.04); low = np.minimum(gaussian_filter1d(np.maximum.reduce([np.roll(low, r_) for r_ in (-1, 0, 1)]), 1.2), 0.02); Q.append(q + np.repeat(out_ * low[:, None], 4, 0))          # nothing of the coat stands through it
+        for i in range(m):
+            d_, j = cKDTree(X[i][body]).query(S_[i], k=6); nn = unit(N[i][body][j].mean(1)); nn = gaussian_filter1d(nn, 2.0, axis=0, mode="nearest"); q = ribbon(S_[i], unit(nn), wide, 0.0035, 0.0030); out_ = gaussian_filter1d(nn, 4.0, axis=0, mode="nearest")
+            for reach, most in ((0.04, 0.02), (0.06, 0.03)) if kind == "bag" else ((0.04, 0.02),):
+                e = np.stack([q[0::4], q[3::4], (q[0::4] + q[3::4]) / 2]); d_, j = near_[i].query(e, k=5); low = np.maximum(0.0030 - ((e - X[i][body][j].mean(2)) * out_).sum(-1), 0).max(0) * (d_[..., 0].min(0) < reach); low = np.minimum(gaussian_filter1d(np.maximum.reduce([np.roll(low, r_) for r_ in (-1, 0, 1)]), 1.2), most); q = q + np.repeat(out_ * low[:, None], 4, 0)
+            Q.append(q)          # nothing of the coat stands through it
         Q = np.array(Q); t = tris(grid(n, 4)); t = outward(Q[0], t, np.repeat(S_[0], 4, 0)[t].mean(1)); out.append((Q, t, np.tile(np.array(colour) * 0.62, (4 * n, 1)), np.full(4 * n, 0.75)))
     b = 0; Ps, Ts = [], []
     for p, t, c, r in out: Ps.append(p); Ts.append(t + b); b += p.shape[1]

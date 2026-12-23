@@ -34,7 +34,10 @@ static Spot3 spotOf(float3 p, constant HarmU &h) {
     float x = u * (nx - 1);
     s.i = min(int(x), nx - 2);
     s.f.x = x - s.i;
-    s.f = mix(s.f, s.f * s.f * (3 - 2 * s.f), 0.85);                        // sheet metal does not kink where the frame has its joints: the creases are foldAt's
+    // Nose and tail of any other car go as one: bumper, plate and lamps stay in front of the panel they are screwed to, however short the last stretch became.
+    bool end = h.look.y < 0.5 && (s.j == 0 || s.j == rows - 2);
+    if (end) s.f.y = s.j == 0 ? saturate((s.f.y - 0.62) / 0.38) : saturate(s.f.y / 0.38);
+    s.f = mix(s.f, s.f * s.f * (3 - 2 * s.f), float3(0.85, h.look.y < 0.5 && (s.j < 2 || s.j > rows - 4) ? 0.0 : 0.85, 0.85));                        // sheet metal does not kink where the frame has its joints: the creases are foldAt's
     return s;
 }
 static int jointOf(int i, int j, int k, constant HarmU &h) {
@@ -90,6 +93,13 @@ static float foldAt(float3 p, float4 worn, constant HarmU &u, thread float &edge
     }
     if (d > 0.004) { float s = 1 - d, w = across / 0.31 + along * 0.8 + bend; h += sin(w * 2 * M_PI_F) * 0.024 * sqrt(max(0.0, 1 - s * s)); }
     h *= 1 - 0.75 * smoothstep(0.50, 0.36, length(float2(p.y - u.arch.x, p.z - u.arch.y))) * step(u.arch.z * 0.52, abs(p.x));      // a wheel arch is a stiff edge, turned in twice
+    if (u.look.y < 0.5) {      // the bumper's end pushes the wing back: long before it crumples it kinks over the wheel, where it is narrowest
+        float push = p.x > 0 ? u.hinge[1].x : u.hinge[1].y, g = smoothstep(0.05, 0.20, push) * (1 - 0.7 * smoothstep(0.10, 0.35, c)) * smoothstep(0.72, 0.92, abs(p.x) / u.arch.z) * smoothstep(u.arch.y + 0.24, u.arch.y + 0.36, p.z);
+        if (g > 0.001) {
+            float t = along - u.arch.x - 0.03 - (p.z - 0.72) * 0.55 - bend * 0.10, a = t / 0.055, b = (t - 0.13) / 0.085, e = (t + 0.13) / 0.085;
+            h += g * (0.036 * exp(-a * a) - 0.034 * exp(-b * b) - 0.022 * exp(-e * e)); edge = max(edge, g * smoothstep(0.75, 1.0, exp(-a * a)) * 0.6);
+        }
+    }
     if (u.look.y < 0.5) h *= 1 - 0.8 * smoothstep(u.pane.x, u.pane.x + 0.12, p.z) * step(u.arch.w, p.y);      // pillars and window frames are box sections: they lean, they do not pleat
     h += (bentNoise(float2(along, across) * 7.0) - 0.5) * 0.016 * saturate(saturate(worn.w) * 1.6);      // dents of no particular kind
     return h;
@@ -168,7 +178,21 @@ static float3 plateAt(float3 p, constant HarmU &h, thread float &crease) {
     float2 z = at + float2(-dir.y, dir.x) * lift;
     return float3(x + mix((h.lock[0].xyz + h.lock[1].xyz * x).x, (h.hinge[0].xyz + h.hinge[1].xyz * x).x, t), z);
 }
+/// Whatever stands in the cabin stays inside: behind the pressed-in tail and between the pressed-in sides.
+static float3 within(float3 to, float3 p, constant HarmU &h, const device Joint *q) {
+    if (h.look.y > 0.5) return to;
+    int last = h.info.x - 1; float end = h.row[last].x;
+    if (p.y > 0) to.y = min(to.y, end + bentAt(float3(p.x, end, p.z), h, q).off.y - 0.17);
+    int j = 0; while (j < last - 1 && p.y > h.row[j + 1].x) j++;
+    float wide = mix(h.row[j].w, h.row[j + 1].w, saturate((p.y - h.row[j].x) / max(h.row[j + 1].x - h.row[j].x, 1e-4))), side = p.x < 0 ? -1.0 : 1.0, most = wide + bentAt(float3(side * wide, p.y, p.z), h, q).off.x * side - 0.09;
+    if (abs(p.x) < wide - 0.09) to.x = side * min(to.x * side, max(most, 0.1));
+    return to;
+}
 static float3 bentTo(float3 p, uint soft, constant HarmU &h, const device Joint *q) {
+    if (soft == 8) {                                                       // the shelf and the backs of the seats: when the shell twists and sinks they sink with it, or they come out through the wing
+        float down = min(bentAt(p, h, q).off.z, bentAt(float3(p.x < 0 ? -h.arch.z : h.arch.z, p.y, p.z), h, q).off.z);
+        return within(p + float3(0, 0, (min(down, 0.0) - 0.030 * smoothstep(0.0, -0.02, down)) * smoothstep(0.45, 0.80, p.z)), p, h, q);
+    }
     if (soft == 5) {                                                       // a bumper goes where the wall behind it goes, and stays in front of it
         float3 c = float3(clamp(p.x, -0.812, 0.812), clamp(p.y, -2.208, 2.208), p.z), d = p - c, s;
         const float e = 0.05;
@@ -188,14 +212,18 @@ static float3 bentTo(float3 p, uint soft, constant HarmU &h, const device Joint 
         return to + float3(0, 0, d.z);
     }
     if (soft == 2) { float no; return plateAt(p, h, no); }
-    Joint b = bentAt(p, h, q);
+    float3 at = p;
+    if (soft == 7 || (soft == 4 && h.look.y < 0.5)) at.y = p.y < 0 ? max(p.y - 0.14, h.row[0].x) : min(p.y + 0.14, h.row[h.info.x - 1].x);     // what lies behind the skin goes in at least as far
+    Joint b = bentAt(at, h, q);
     b.worn.w = b.off.w;
     float no;
     float high = foldAt(p, b.worn, h, no);
     if (soft == 4) {                                                       // what stood behind the skin stays behind it, however flat the corner was pressed
         float c = saturate(max(b.worn.x, b.worn.y));
-        return p + b.off.xyz + outward(p, h) * high * 0.4 + normalize(float3(-p.x, p.y < 0 ? 0.55 : -0.55, 0)) * smoothstep(0.02, 0.5, c) * 0.15;
+        return within(p + b.off.xyz + outward(p, h) * (h.look.y < 0.5 ? min(high, high * 0.4) - 0.022 * smoothstep(0.004, 0.03, length(b.off.xyz)) : high * 0.4) + normalize(float3(-p.x, p.y < 0 ? 0.55 : -0.55, 0)) * smoothstep(0.02, 0.5, c) * 0.15, p, h, q);
     }
+    // 6: screwed on from outside, so it stays outside. 7: the dark lining behind the gaps, which must not come through.
+    if (soft > 5) p.y += (p.y < 0 ? -1.0 : 1.0) * (soft == 6 ? 0.014 : -0.030) * saturate(max(b.worn.x, b.worn.y) * 6 + length(b.off.xy) * 8);
     return p + b.off.xyz + outward(p, h) * high;
 }
 static float2 packWay(float3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); return n.z >= 0 ? n.xy : (1 - abs(n.yx)) * select(float2(-1), float2(1), n.xy >= 0); }

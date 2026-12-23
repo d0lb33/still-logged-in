@@ -6,6 +6,7 @@ final class Smash {
     typealias V2 = SIMD2<Float>
     typealias V3 = SIMD3<Float>
     static let from: Float = 1.7                         // m/s into something: below this a car only bumps, as it always did
+    private static let lost: Float = 0.45                // m: metal gives way before it, so nothing gets this far into another car unless it began there
     static let looks = 8                                 // small steps in one tick of 1/240 s
 
     /// Something that stands with its foot in the ground. hold: N its foot can take; way: metres it bends before it goes.
@@ -14,7 +15,8 @@ final class Smash {
     // gap: how far off it is, less where the joint was when that was measured, so that it can be followed without asking again
     private struct Wall { var i: Int32, n: V3, gap: Float }
     private struct Edge { var a: Int32, b: Int32, t: Float, n: V3, gap: Float, post: Int }
-    private struct Meet { var i: Int32, a: Int32, b: Int32, t: Float, n: V3, gap: Float }
+    // up, share: the outline above or below, and how much of the push it takes, so that both cars are pushed at the same height
+    private struct Meet { var i: Int32, a: Int32, b: Int32, t: Float, n: V3, gap: Float, up: Int32, share: Float }
 
     var cars: [Crush] = []
     var posts: [Post] = []
@@ -33,7 +35,7 @@ final class Smash {
         var meets: [(Crush, Crush, [Meet])] = []
         for c in live { for d in live where c !== d && simd_distance_squared(c.place, d.place) < 170 {
             let m = near(c, d, dt)
-            if !m.isEmpty { meets.append((c, d, m)) }
+            if !m.isEmpty { meets.append((c, d, m)); c.paired = true; d.paired = true }
         } }
         // It brushed something first, and now comes the real thing: then it folds like the real thing.
         for (k, c) in live.enumerated() where c.tough > 1 {
@@ -50,6 +52,12 @@ final class Smash {
             for (k, c) in live.enumerated() { against(c, walls[k], h); against(c, edges[k], h) }
             for m in meets { against(m.0, m.1, m.2, h) }
             for c in live { c.move(h) }
+        }
+        for m in meets {
+            apart(m.0, m.1, m.2, dt)
+            // On their way apart again.
+            var d = m.0.place - m.1.place; d.z = 0
+            if simd_dot(m.0.velocity - m.1.velocity, d) > 0.1 * simd_length(d) { m.0.yield(Crush.stay); m.1.yield(Crush.stay) }
         }
         for (k, c) in live.enumerated() { c.read(dt); if simd_length(c.velocity - was[k]) > 0.4 { c.again() }; c.ease(dt) }
     }
@@ -94,7 +102,7 @@ final class Smash {
     private func near(_ c: Crush, _ ground: Ground, _ dt: Float) -> [Wall] {
         var out: [Wall] = []
         let reach = 0.05 + simd_length(c.velocity) * dt * 1.5, p = V2(c.place.x, c.place.y)
-        let wide = c.bones.long > 2.7 || ground.clear(p).distance < min(ground.reach - 0.01, 3.3), floor = ground.height(p), up = ground.normal(p)
+        let wide = c.bones.long > 2.7 || ground.clear(p).distance < min(ground.reach - 0.01, 3.3), floor = ground.height(p), up = Self.lie(ground, p)
         let close = wide ? posts.filter { simd_distance_squared($0.at, p) < max(12, (c.bones.long + 1) * (c.bones.long + 1)) } : []
         for i in 0..<c.n {
             let q = Int32(i), s = c.point(i), g = V2(s.x, s.y)
@@ -113,6 +121,12 @@ final class Smash {
             }
         }
         return out
+    }
+    /// How the road lies here, up. A kerb is a step in it, not a ramp: taken for one, it threw whatever slid over it metres into the air. So of the two sides the flatter one counts.
+    private static func lie(_ ground: Ground, _ p: V2) -> V3 {
+        let d: Float = 0.6, z = ground.height(p)
+        func slope(_ e: V2) -> Float { let a = ground.height(p + e * d) - z, b = z - ground.height(p - e * d); return (abs(a) < abs(b) ? a : b) / d }
+        return simd_normalize(V3(-slope(V2(1, 0)), -slope(V2(0, 1)), 1))
     }
     /// How far it is from p, against n, to the other side of a thin wall; nothing if it is not thin.
     private static func behind(_ ground: Ground, _ p: V2, _ n: V2) -> Float? {
@@ -189,7 +203,15 @@ final class Smash {
             let e = Self.edge(d.bones.rings[ring], p, { let s = d.spot($0); return V2(s.x, s.y) })
             guard e.gap < reach else { continue }
             let t = d.spot(Int(e.a)) * (1 - e.t) + d.spot(Int(e.b)) * e.t, n = V3(e.n.x, e.n.y, 0)
-            out.append(Meet(i: i, a: e.a, b: e.b, t: e.t, n: n, gap: e.gap - simd_dot(c.spot(Int(i)) - t, n)))
+            // The joint is seldom at the height of an outline: the next one, on its side, takes its part. Otherwise every push would also turn the pair over.
+            let to = ring + (s.z > t.z ? 1 : -1)
+            var up: Int32 = 0, share: Float = 0
+            if to >= 0, to < d.bones.rings.count {
+                up = d.bones.rings[to][0] - d.bones.rings[ring][0]                       // the outlines run alike, joint for joint
+                let z = d.spot(Int(e.a + up)).z * (1 - e.t) + d.spot(Int(e.b + up)).z * e.t
+                share = abs(z - t.z) > 0.03 ? simd_clamp((s.z - t.z) / (z - t.z), 0, 1) : 0
+            }
+            out.append(Meet(i: i, a: e.a, b: e.b, t: e.t, n: n, gap: e.gap - simd_dot(c.spot(Int(i)) - t, n), up: up, share: share))
         } }
         return out
     }
@@ -233,16 +255,33 @@ final class Smash {
             if gap < 0.01 { c.felt(a, j, l) }
         }
     }
+    /// Two cars that are in each other, however that came about, are drawn apart along the line between them: at walking pace, both as a whole, without giving them any speed.
+    private func apart(_ c: Crush, _ d: Crush, _ list: [Meet], _ dt: Float) {
+        guard !(c.old && d.old) else { return }               // two that have come to rest in each other stay so
+        var deep: Float = 0
+        for e in list { let t = d.spot(Int(e.a)) * (1 - e.t) + d.spot(Int(e.b)) * e.t; deep = max(deep, -(e.gap + simd_dot(c.spot(Int(e.i)) - t, e.n))) }
+        guard deep > 0.03 else { return }
+        var way = c.place - d.place; way.z = 0
+        let l = simd_length(way); way = l > 0.05 ? way / l : c.pose.act(V3(1, 0, 0))
+        let go = min(deep * 4, 0.8) * dt / 2, m = c.bones.total + d.bones.total       // the lighter one goes further; asked twice, once from each side
+        c.shift(way * (go * 2 * d.bones.total / m)); d.shift(way * (-go * 2 * c.bones.total / m))
+    }
     private func against(_ c: Crush, _ d: Crush, _ list: [Meet], _ h: Float) {
         for e in list {
             let i = Int(e.i), a = Int(e.a), b = Int(e.b), n = e.n
             let t = d.spot(a) * (1 - e.t) + d.spot(b) * e.t, gap = e.gap + simd_dot(c.spot(i) - t, n)
-            let u = c.speed(i) - d.speed(a) * (1 - e.t) - d.speed(b) * e.t, into = simd_dot(u, n), out = gap < 0 && c.old && d.old ? 0 : room(gap, h)      // two that have come to rest in each other stay so
+            guard gap > -Self.lost else { continue }                                    // so far in, no way out is the right one: apart() alone
+            let a2 = a + Int(e.up), b2 = b + Int(e.up), wa = (1 - e.t) * (1 - e.share), wb = e.t * (1 - e.share), wc = (1 - e.t) * e.share, wd = e.t * e.share
+            let u = c.speed(i) - d.speed(a) * wa - d.speed(b) * wb - d.speed(a2) * wc - d.speed(b2) * wd
+            let into = simd_dot(u, n), out = gap < 0 ? 0 : room(gap, h)                 // in each other already: no further in, but never flung out
             guard into < out else { continue }
-            let m = 1 / (c.v[i].w + (1 - e.t) * (1 - e.t) * d.v[a].w + e.t * e.t * d.v[b].w), j = (out - into) * m, flat = u - n * into, l = simd_length(flat)
+            var give = c.v[i].w + wa * wa * d.v[a].w + wb * wb * d.v[b].w
+            if e.share > 0 { give += wc * wc * d.v[a2].w + wd * wd * d.v[b2].w }
+            let m = 1 / give, j = (out - into) * m, flat = u - n * into, l = simd_length(flat)
             var k = n * j
             if l > 1e-3 { k -= flat / l * min(l * m, j * 0.3) }
-            c.give(i, k); d.give(a, k * -(1 - e.t)); d.give(b, k * -e.t)
+            c.give(i, k); d.give(a, k * -wa); d.give(b, k * -wb)
+            if e.share > 0 { d.give(a2, k * -wc); d.give(b2, k * -wd) }
             if gap < 0.01 { c.felt(i, j, l); d.felt(a, j, l) }
         }
     }

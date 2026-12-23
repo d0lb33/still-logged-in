@@ -211,6 +211,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         pace = min(1.75, simd_length(c.pace)); if pace > 0.05 { heading = simd_normalize(c.pace) }
         stride_ = c.step * 0.66; foot = c.foot; bob = min(1, c.bob); lean = .zero
         arrival = c; glide = 0
+        renderer.prints?.soaked(renderer.city?.rain.weather.now.wet ?? 1)          // in out of the rain
         (black, blackGoal) = (0, 0)
         room = street
         if let f = world.floor(at) { at.z = f.z }
@@ -443,6 +444,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         see()
         if !still { point() } else if !hud.dots.isEmpty { hud.dots = [] }
         sound?.listener(position: at + V3(0, 0, Self.eyeHeight), yaw: yaw)
+        if let sound { LiveSound.of(sound).inside(yaw: yaw) }
         saveIn -= dt
         if saveIn < 0, going == nil, !attract, ready(room) {
             saveIn = 2
@@ -533,7 +535,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     private func step(_ w: SIMD2<Float>, _ dt: Float) {
         let l = min(1, simd_length(w)), goal = l < 0.08 ? 0 : l * 1.75 * (1 - 0.25 * dread)
         pace += (goal - pace) * min(1, dt * 8)
-        guard pace > 0.02, l > 0.02 || pace > 0.3 else { bob *= exp(-dt * 6); aside = nil; held = 0; return }
+        guard pace > 0.02, l > 0.02 || pace > 0.3 else { bob *= exp(-dt * 6); aside = nil; held = 0; if let sound { LiveSound.of(sound).halted(at, dt: dt) }; return }
         let d = l > 0.02 ? w / max(simd_length(w), 1e-4) : SIMD2(0, 0)
         let way = V3(cos(yaw), -sin(yaw), 0) * d.x + V3(sin(yaw), cos(yaw), 0) * d.y
         heading = SIMD2(way.x, way.y)
@@ -554,11 +556,13 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         at.y = p.y
         at.z += (p.z - at.z) * min(1, dt * 14)
         stride_ += gone
+        if let f = floor, let sound { LiveSound.of(sound).afoot(at, heading: heading, dt: dt, on: LiveSound.floor(f.surface), wet: f.wet ? 1 : 0) }
         bob += (min(1, gone / max(dt, 1e-3) / 1.4) - bob) * min(1, dt * 6)
         if stride_ > 0.66 {
             stride_ -= 0.66
             foot.toggle()
-            if let f = floor { sound?.step(surface: f.surface, wet: f.wet) }
+            if let f = floor { if let sound, !LiveSound.of(sound).on { sound.step(surface: f.surface, wet: f.wet) } }
+            if let f = floor { renderer.prints?.land(V3(at.x, at.y, f.z), heading, left: foot, surface: f.surface, wet: f.wet, now: clock) }          // Prints.swift
             if bob > 0.4 { onBump?(0.12) }
         }
         // Both maps know the sill of a door on to the street. Standing on it is not going in and out.

@@ -119,7 +119,7 @@ struct NodeU { var m = matrix_identity_float4x4, held = V4() }
 /// One room, ready to draw: geometry, baked light, reflections, moving parts, and the floor you may walk on.
 final class Room {
     enum Look { case solid, cut, glow, glass, film, road, rooms }
-    struct Paint { var look: Look, u: MatU, color: MTLTexture, shape: MTLTexture, dynamic: String?, thins = false }       // thins: grass, which ends sooner on a warm phone
+    struct Paint { var look: Look, u: MatU, color: MTLTexture, shape: MTLTexture, dynamic: String?, thins = false, sways: Float = 0 }       // thins: grass, which ends sooner on a warm phone
     struct Piece { var node: Int, paint: Int, first: Int, count: Int, lo: V3, hi: V3, reach: Float = 0, id = 0 }
 
     let file: RoomFile
@@ -128,6 +128,13 @@ final class Room {
     private(set) var mesh: MTLBuffer
     /// Of a car that has been in a crash: how far each point has gone. Bent.swift
     let gone: MTLBuffer?
+    /// The same points somewhere else, in the same layout, for as long as somebody moves them: Limbs.swift. A buffer per picture on its way, never written while one is drawn from. The triangles stay in `mesh`.
+    var moved: MTLBuffer? { didSet { if oldValue == nil, moved != nil { widen(0.75) } } }
+    /// What moves can be outside of where it was made: everything that leaves out what is not in view asks `lo` and `hi`.
+    private func widen(_ k: Float) {
+        for i in pieces.indices { pieces[i].lo -= V3(repeating: k); pieces[i].hi += V3(repeating: k) }
+        lite = lite.map { ($0.list, $0.pieces.map { p in var p = p; p.lo -= V3(repeating: k); p.hi += V3(repeating: k); return p }) }
+    }
     var pieces: [Piece]
     var paints: [Paint]
     let light: [MTLTexture], way: [MTLTexture], vary: MTLTexture, probes: MTLTexture?, film: MTLTexture?
@@ -221,7 +228,7 @@ final class Room {
             }
             if n == "Body paint" { u.emit.w = -2 }
             at[n] = made.count
-            made.append(Paint(look: look, u: u, color: try q.c.map(shelf.texture) ?? shelf.white, shape: try q.s.map(shelf.texture) ?? shelf.even, dynamic: q.dynamic, thins: q.thins == true))
+            made.append(Paint(look: look, u: u, color: try q.c.map(shelf.texture) ?? shelf.white, shape: try q.s.map(shelf.texture) ?? shelf.even, dynamic: q.dynamic, thins: q.thins == true, sways: sort != .tile ? 0 : n == "Hill turf" ? 1 : n == "Street leaves" || n == "Hill cards" ? 2 : n == "Street sheeting" || n == "Net" ? 3 : n == "Festoon bulb" ? 4 : 0))      // 1 grass, 2 leaves: roomVertex
         }
         paints = made
         pieces = file.parts.prefix(less?.parts ?? file.parts.count).enumerated().compactMap { i, p in at[p.mat].map { Piece(node: index[p.node]!, paint: $0, first: p.first, count: p.count, lo: p.lo, hi: p.hi, reach: p.reach ?? 0, id: i) } }

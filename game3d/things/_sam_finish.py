@@ -1,4 +1,4 @@
-"""From the fallen clothes to what the game draws. /opt/miniconda3/bin/python3 things/_sam_finish.py seat|stand|look [quick] [mesh]
+"""From the fallen clothes to what the game draws. /opt/miniconda3/bin/python3 things/_sam_finish.py seat|stand|look|"seat talk" [quick] [mesh]      (a seat with a word after it: another position of the arms, for the folds; with mesh)
 Meshes at two finenesses and the 4096 sheets (colour, normal, roughness, wetness), painted on the flat pattern pieces so that no thread is stretched. -> build/wardrobe/out/POSE/"""
 import ctypes as C
 import subprocess
@@ -320,7 +320,7 @@ def hand_skin():
 
 
 if __name__ == "__main__":
-    pose = sys.argv[1]; STREET = pose != "seat"; key = "seat a" if pose == "seat" else pose; quick = "quick" in sys.argv; t0 = time.time(); say = lambda *a: print(*a, f"{time.time() - t0:.0f}s", flush=True); d = np.load(WORK / f"coarse_{key.replace(' ', '_')}.npz"); O = WORK / "out" / pose; O.mkdir(parents=True, exist_ok=True); size = 2048 if quick else 4096; body = (d["body"], d["bodyT"]); P0 = S.place(key)
+    pose = sys.argv[1]; way = pose; key = "seat a" if pose == "seat" else pose; pose = "seat" if pose.startswith("seat") else pose; STREET = pose != "seat"; quick = "quick" in sys.argv; t0 = time.time(); say = lambda *a: print(*a, f"{time.time() - t0:.0f}s", flush=True); d = np.load(WORK / f"coarse_{key.replace(' ', '_')}.npz"); O = WORK / "out" / way.replace(" ", "_"); O.mkdir(parents=True, exist_ok=True); size = 2048 if quick else 4096; body = (d["body"], d["bodyT"]); P0 = S.place(key)
     J, Tr = Garment("jacket", d, size), Garment("trousers", d, size); Sh = Garment("shirt", d, 2048, crop=dict(front=((-0.215, -0.275), (0.215, 0.002)), back=((-0.215, -0.120), (0.215, 0.002)))); J.full = Tr.full = size; Sh.full = 4096; keep = lambda c: np.where(c.piece == c.names.index("band"), True, (c.uv[:, 1] > np.where(c.piece == c.names.index("front"), -0.26, -0.10)) & (np.abs(c.uv[:, 0]) < 0.21)); say("a texel is", *(round(1000 / g.sheet.scale, 3) for g in (J, Tr, Sh)), "mm"); lows = {}
     for level, hj, ht, hs in (("full", 0.0080, 0.0115, 0.0075), ("light", 0.0145, 0.021, 0.013)):
         f = level == "full"; jl, tl, sl = J.low(hj, fine=dict(cuffL=0.6, cuffR=0.6, collar=0.7) if f else None), Tr.low(ht), Sh.low(hs, keep); lows[level] = (jl, tl, sl); mj, mt, mb, mh = (Mesh() for _ in range(4))

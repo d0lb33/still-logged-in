@@ -131,7 +131,8 @@ extension Tour {
                 await withCheckedContinuation { q in DispatchQueue.global().async { b.waitUntilCompleted(); q.resume() } }
                 n += 1; return r.city.jules?.atWheel == true
             }
-            func look(_ w: String, _ times: Int) async { for k in 0..<times { let ok = await draw(); if !ok { missing += 1; if missing < 6 { print(String(format: "%6.1f  ", clock) + "\(w), picture \(k + 1): nobody at the wheel") } }; if !r.city.bodies.contains(where: { $0.thing.hasPrefix("sam_seat") }) || r.city.beside == nil { sam += 1 } } }
+            var many = 0; if UserDefaults.standard.bool(forKey: "front") { r.onSet = { m in let e = m * SIMD4(0.9, -2.6, 1.4, 1), t = m * SIMD4(0.1, 0.2, 1.1, 1); return (SIMD3(e.x, e.y, e.z), SIMD3(t.x, t.y, t.z), 44) } }          // near enough for the finished head
+            func look(_ w: String, _ times: Int) async { for k in 0..<times { let ok = await draw(); if ok, r.city.jules?.heads != 1 { many += 1; if many < 6 { print(String(format: "%6.1f  ", clock) + "\(w), picture \(k + 1): \(r.city.jules?.heads ?? -1) heads") } }; if !ok { missing += 1; if missing < 6 { print(String(format: "%6.1f  ", clock) + "\(w), picture \(k + 1): nobody at the wheel") } }; if !r.city.bodies.contains(where: { $0.thing.hasPrefix("sam_seat") }) || r.city.beside == nil { sam += 1 } } }
             for _ in 0..<25 { await tick(); await look("warming up", 1) }; missing = 0; n = 0; sam = 0
             let end = clock + (UserDefaults.standard.object(forKey: "long") as? Double ?? 40)
             while clock < end { if clock - at0 > 0 { steerAlong(c) }; await tick(); await look("on the move", Int(clock * 30) % 60 == 0 ? 6 : 1) }; at0 = 0
@@ -143,7 +144,8 @@ extension Tour {
             print("\(n) pictures, without the driver \(missing), without Sam \(sam)"); if missing > 0 { fail("nobody at the wheel in \(missing) of \(n) pictures") }; if sam > 0 { fail("Sam missing in \(sam)") }
             // and never where they are not: in their own eyes, and out in the street
             for v in [Rig.View.cabin, .bonnet] { r.rig.view = v; r.rig.reset(); for _ in 0..<5 { await tick(); if await draw() { two += 1 } }; r.rig.view = .chase; r.rig.reset(); await tick(); if !(await draw()) { fail("back outside, and nobody at the wheel") } }
-            await pass(3) { d.pose(steer: 0, throttle: 0) }; r.getOut(); for _ in 0..<120 { await tick(); let sits = await draw(), walks = r.city.folk.contains { $0.figure == Jules.figure }; if sits, walks || r.way == .walking { two += 1 } }
+            await pass(3) { d.pose(steer: 0, throttle: 0) }; r.getOut(); for _ in 0..<120 { await tick(); let sits = await draw(), walks = r.city.folk.contains { $0.figure == Jules.figure }, h = r.city.jules?.heads ?? 0; if h > 1 || sits && h != 1 { many += 1; print("getting out: \(h) heads, at the wheel \(sits), on foot \(walks)") }; if sits, walks || r.way == .walking { two += 1 } }
+            r.getIn(); for _ in 0..<240 { await tick(); let sits = await draw(), h = r.city.jules?.heads ?? 0; if h > 1 || sits && h != 1 { many += 1; print("getting in: \(h) heads, at the wheel \(sits)") } }; print("back in: \(r.way), outside \(r.outside), pictures with no head or two: \(many)"); if many > 0 { fail("not one head in \(many) pictures") }
             print("where they should not be: \(two)"); if two > 0 { fail("a second Jules in \(two) pictures") }
         case "f.help":                                                               // held fast, again and again: where the helper puts the car
             await pass((UserDefaults.standard.object(forKey: "far") as? Double) ?? 1)

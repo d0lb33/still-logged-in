@@ -48,12 +48,15 @@ private struct Person { let buffer: MTLBuffer, points: Int, triangles: Int, stri
 final class City {
     let file: CityFile
     let film: MTLTexture
+    private var fan: MTLBuffer?                 // the sea's points when it runs high
     var bodies: [Body] = [], folk: [Folk] = []
     private var spills: [MTLTexture] = []
     var marks: [RoadMark] = [], flares: [Flare] = []
     var wind = V4(0, 0, 0, 1)                // how the lens moves; w = how much of the rain reaches it
     var inCar = false
     private(set) var jules: Jules?           // drawn in full: Jules.swift. Nil keeps the old figure
+    private(set) var life: Life?; var beasts: [Beast] = []          // gulls and cats: Life.swift
+    let windows = Windows()                                       // lamps and people in the houses: Windows.swift
     private(set) var cabin: Cabin?           // the inside of the player's car, and its mirrors
     var ground: Float = 0                    // height of the road under the lens
     /// 0 red, 1 amber, 2 green for one signal.
@@ -76,6 +79,18 @@ final class City {
     var standing: (thing: String, chest: float4x4)?
     var stands: Bool { standing.map { s in cast.contains { $0.body.thing == s.thing } } ?? false }
     var beside: FaceModel?, seat = V3(-0.36, 0.19, 1.18)
+    /// Arms and hands of whoever sits there. Made when his body is there and has moves.json beside it; nil, and he sits as he was made, otherwise. Limbs.swift
+    private(set) var limbs: Limbs?
+    /// 0: his hands stay in his lap. 1: every picture. 2: every second one, for a phone that is warm.
+    var limbsEvery = 1
+    private var limbTurn = 0, limbLess = false; private let bones: MTLLibrary
+    private func moveLimbs(_ c: MTLCommandBuffer) {
+        guard let him = things["sam_seat"] else { limbs = nil; limbLess = false; return }
+        guard limbsEvery > 0 else { him.moved = nil; limbs = nil; limbLess = false; return }
+        if limbs == nil, !limbLess { limbs = Limbs(folder: shelf.folder.appendingPathComponent("things/sam_seat"), room: him, library: bones); limbLess = limbs == nil }
+        limbTurn += 1
+        if let limbs, cast.contains(where: { $0.room === him }), limbTurn % limbsEvery == 0 || him.moved == nil { limbs.write(c) }
+    }
     private var afoot = false, company = false, bowed = false
     private let loader = DispatchQueue(label: "city.blocks", qos: .userInitiated)
     private var arrived: [(String, Room?)] = []
@@ -101,6 +116,7 @@ final class City {
         let folder = shelf.folder
         file = try JSONDecoder().decode(CityFile.self, from: Data(contentsOf: folder.appendingPathComponent("city.json")))
         film = try shelf.film(folder.appendingPathComponent("film.lut"))
+        bones = library
         glass = Glass(device: device, library: library, hdr: hdr)
         dark = Dark(device)
         for _ in 0..<3 { memory.append(device.makeBuffer(length: 1 << 20, options: .storageModeShared)!) }
@@ -117,6 +133,8 @@ final class City {
             k.setConstantValue(&bent, type: .bool, index: 5)
             var dead = name.contains("-dark")
             k.setConstantValue(&dead, type: .bool, index: 6)
+            var whole = name.hasPrefix("whole-")
+            k.setConstantValue(&whole, type: .bool, index: 7)
             d.fragmentFunction = f.hasPrefix("thing") || f == "roadFragment" ? try library.makeFunction(name: f, constantValues: k) : library.makeFunction(name: f)
             d.rasterSampleCount = samples
             d.depthAttachmentPixelFormat = .depth32Float
@@ -132,6 +150,7 @@ final class City {
             try state("rooms" + tag, "roomVertex", "roomsFragment", samples: n)
             try state("far" + tag, "farVertex", "farFragment", samples: n)
             try state("thing" + tag, "roomVertex", "thingFragment", samples: n)
+            try state("whole-thing" + tag, "roomVertex", "thingFragment", samples: n)
             try state("glow" + tag, "roomVertex", "thingGlowFragment", samples: n)
             try state("bent-thing" + tag, "bentVertex", "thingFragment", samples: n)
             try state("bent-glow" + tag, "bentVertex", "thingGlowFragment", samples: n)
@@ -148,6 +167,7 @@ final class City {
         }
         try readFolk(folder.appendingPathComponent("folk.bin"))
         jules = Jules(device: device, library: library, folder: folder.deletingLastPathComponent().appendingPathComponent("people/walkers"), queue: shelf.queue, hdr: hdr, samples: samples)
+        life = Life(device: device, library: library, folder: folder.appendingPathComponent("life"), hdr: hdr, samples: samples)
         cabin = Cabin(device, shelf.queue, library, shelf: shelf, hdr: hdr, samples: samples)
         try state("road", "roomVertex", "roadFragment", samples: samples)
         try state("road-dark", "roomVertex", "roadFragment", samples: samples)
@@ -164,6 +184,7 @@ final class City {
         spills = ["crumbs", "coolant", "paving"].compactMap { Bent.picture($0, device, folder) }
         try state("pool", "markVertex", "poolFragment", samples: samples, blend: "add")
         try state("sea", "seaVertex", "seaFragment", samples: samples)
+        try state("swell", "swellVertex", "seaFragment", samples: samples)
 
         try readAir(Data(contentsOf: folder.appendingPathComponent("air.bin")))
         try readMaps(hill: Data(contentsOf: folder.appendingPathComponent("hill.bin")), ground: Data(contentsOf: folder.appendingPathComponent("ground.bin"), options: .mappedIfSafe), roof: Data(contentsOf: folder.appendingPathComponent("roof.bin")))
@@ -395,13 +416,7 @@ final class City {
         dark.look(c, r.depthNear) { e, m, at in
             e.setRenderPipelineState(states["dark"]!)
             e.setVertexBytes([m], length: 64, index: 1)
-            e.setVertexBytes([Float(1e6)], length: 4, index: 4)
-            for t in tiles.values {
-                let was = t.shown
-                t.shown = nil
-                r.geometry(t, e, m, eye: at, thin: 0.8) { $0.look == .solid }
-                t.shown = was
-            }
+            standing(r, e, m, from: at, fallen: false)
             e.setVertexBytes([at.z - 0.33], length: 4, index: 4)                 // the thin bars round the flame throw no shadow anybody could see
             for q in cast where q.body.own != nil { r.geometry(q.room, e, m, base: q.body.m) { $0.look == .solid } }         // as it stood, not as it lies
         }
@@ -424,7 +439,10 @@ final class City {
         }
 
         jules?.prepare(c, folk, lamps: posts, eye: eye, time: shot.time, rain: shot.rain, scale: Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)).scale.y, tall: Float(r.color.height), spots: spots)
-        jules?.head(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)).scale.y * Float(r.color.height))), time: shot.time, rain: shot.rain, posts: posts, air: (air, u.air), ground: ground)
+let burning = posts + (r.lightning?.lamp(eye).map { [$0] } ?? [])
+                jules?.head(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)).scale.y * Float(r.color.height))), time: shot.time, rain: shot.rain, posts: burning, air: (air, u.air), ground: ground)
+
+        life?.prepare(beasts, lamps: posts, eye: eye, time: shot.time, pixel: 2 / (Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)).scale.y * Float(r.color.height)), spots: spots)
 
         // lamps
         var shown = flares
@@ -455,34 +473,73 @@ final class City {
                 walkers(r, e, less: 1)
             }
         }
+        moveLimbs(c)
         // Sam on his own feet: his own head on the shoulders that Jules.swift draws. Never in the car at the same time
         afoot = folk.contains { $0.figure == Jules.friend }; company = false
         if afoot, let beside, let j = jules, let s = j.friend(eye, reach: 9) {
             let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)), q = cast.first
             let spot = spots.min { simd_distance_squared($0.2, s.stand.columns.3.xyz) < simd_distance_squared($1.2, s.stand.columns.3.xyz) }
             if let p = q.map({ ($0.a, Int($0.u.probe.x), $0.b, Int($0.u.probe.y), $0.u.probe.z) }) ?? spot.map({ ($0.0, $0.1, $0.0, $0.1, Float(0)) }) {
-                beside.bow(s.chest, s.skull); bowed = true; beside.high = true
-                beside.street(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, at: s.stand, chest: s.chest, posts: posts, air: (air, u.air), ground: ground, probes: p, others: cast.map { ($0.body.m, $0.body.lamps) })
+                beside.carry(s.chest, s.skull); bowed = true; beside.high = true; beside.glows = j.sky((s.stand * s.chest).columns.3.xyz)
+                beside.street(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, at: s.stand, chest: s.chest, posts: burning, air: (air, u.air), ground: ground, probes: p, others: cast.map { ($0.body.m, $0.body.lamps) })
                 j.bare = true; company = true
             }
         } else if bowed, !afoot { bowed = false; beside?.high = false; if standing == nil { beside?.straighten() } }
         if standing == nil, !afoot, let beside, let q = cast.first(where: { $0.body.wiper != nil }) {
             let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height))
-            beside.ride(r, c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, car: q.room, at: q.body.m, seat: seat, posts: posts, air: (air, u.air), ground: ground,
+            beside.glows = []; beside.chest = Sit.twist(cabin?.turned ?? V3()); beside.ride(r, c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, car: q.room, at: q.body.m, seat: seat, posts: burning, air: (air, u.air), ground: ground,
                         probes: (q.a, Int(q.u.probe.x), q.b, Int(q.u.probe.y), q.u.probe.z), inner: q.u.probe.w, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) })
+        }
+        if let j = jules, let q = cast.first(where: { $0.body.wiper != nil }) {          // Jules at the wheel, seen from outside
+            let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height))
+            j.wheel(r, c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, rain: shot.rain, car: q.room, at: q.body.m, posts: burning, air: (air, u.air), ground: ground,
+                    probes: (q.a, Int(q.u.probe.x), q.b, Int(q.u.probe.y), q.u.probe.z), inner: q.u.probe.w, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) })
         }
         if let beside, let s = standing, let q = cast.first(where: { $0.body.thing == s.thing }) {
             let lens = Renderer.lens(shot, aspect: Float(r.color.width) / Float(r.color.height)), others = cast.filter { $0.body.thing != s.thing }.map { ($0.body.m, $0.body.lamps) }
-            beside.street(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, at: q.body.m, chest: s.chest, posts: posts, air: (air, u.air), ground: ground,
+            beside.glows = jules?.sky((q.body.m * s.chest).columns.3.xyz) ?? []
+            beside.street(c, view: FaceView(viewProj: f.viewProj, eye: eye, pixel: 2 / (lens.scale.y * Float(r.color.height))), time: shot.time, at: q.body.m, chest: s.chest, posts: burning, air: (air, u.air), ground: ground,
                           probes: (q.a, Int(q.u.probe.x), q.b, Int(q.u.probe.y), q.u.probe.z), others: others)
             r.guest?.shaded = beside.calm * 0.8
-            r.guest?.street(posts: posts, air: (air, u.air), ground: ground, others: others)
+            r.guest?.street(posts: burning, air: (air, u.air), ground: ground, others: others)
         }
-        if let h = r.hands { let q = cast.first { $0.body.wiper != nil }; h.street(posts: posts, air: (air, u.air), ground: ground, car: inCar ? q.map { ($0.room, $0.body.m) } : nil, inner: q?.u.probe.w ?? 0, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) }) }
+        if let h = r.hands { let q = cast.first { $0.body.wiper != nil }; h.street(posts: burning, air: (air, u.air), ground: ground, car: inCar ? q.map { ($0.room, $0.body.m) } : nil, inner: q?.u.probe.w ?? 0, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) }) }
         let mine = cast.first { $0.body.wiper != nil }, dry = mine.map { sheltered($0.body.m.columns.3.xyz + V3(0, 0, 1.6)) } ?? false
         glass?.gone = mine?.body.gone ?? V3()
         glass?.step(c, time: shot.time, view: f.viewProj, eye: eye, me: mine.map { ($0.room, $0.body.m, $0.body.pose) }, rain: dry ? 0 : shot.rain, lights: shown, shown: r.color)
     }
+
+    /// All that stands round a lamp, for its look round. fallen: with the posts that lie about, as they lie.
+    func standing(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ m: float4x4, from at: V3, fallen: Bool = true) {
+        e.setVertexBytes([Float(1e6)], length: 4, index: 4)
+        for t in tiles.values {
+            let was = t.shown
+            t.shown = nil
+            r.geometry(t, e, m, eye: at, thin: 0.8) { $0.look == .solid }
+            t.shown = was
+        }
+        if fallen { for q in cast where q.body.own != nil { r.geometry(q.room, e, m, base: q.body.m, pose: q.pose) { $0.look == .solid } } }
+    }
+    /// The blocks as the lightning sees them, a few in each picture; then what moves. Lightning.swift
+    func boltStill(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ m: float4x4, part: Int, of n: Int) {
+        for (i, t) in tiles.values.sorted(by: { $0.name < $1.name }).enumerated() where i % n == part {
+            let was = t.shown
+            t.shown = nil
+            r.geometry(t, e, m, thin: 0.5) { $0.look == .solid || $0.look == .road }
+            t.shown = was
+        }
+    }
+    func boltMoving(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ f: Frame) {
+        for q in cast { e.setRenderPipelineState(q.body.bent == nil ? r.states["shadow"]! : states["bent-shadow"]!); q.body.bent?.bind(e); r.geometry(q.room, e, f.torchProj, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look == .solid } }
+        e.setRenderPipelineState(states["folk-shadow"]!)
+        walkers(r, e, less: 1)
+        jules?.shadows(e, f.torchProj)
+    }
+    /// For Air.swift.
+    var airLamps: [Air.Lamp] { lanterns.enumerated().map { i, l in let b = i < file.posts.count ? burner(i) : (l.xyz, V3(0, 0, -1), false); return Air.Lamp(id: i, at: b.0, way: b.1, tall: b.2, on: 1 - (unlit[i] ?? 0)) } }
+    var airMaps: (V4, V4) { (u.map, u.air) }
+    var airHill: MTLTexture { hill }
+    var airLight: MTLTexture { air }
 
     /// Leaves out what cannot be seen from here, nor lit up by the torch.
     func look(_ a: V3, _ b: V3) { for t in tiles.values { t.shown = blind ? nil : t.sight?.seen(a, b) } }
@@ -495,7 +552,7 @@ final class City {
         for q in cast where q.body.casts { e.setRenderPipelineState(q.body.bent == nil ? r.states["shadow"]! : states["bent-shadow"]!); r.geometry(q.room, e, f.torchProj, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look == .solid } }
         e.setRenderPipelineState(states["folk-shadow"]!)
         walkers(r, e, less: 1)
-        jules?.shadows(e, f.torchProj)
+        jules?.shadows(e, f.torchProj); life?.shadows(e, f.torchProj)
     }
     /// 0 is the whole mesh. near: how much sooner than in plain sight it may be lighter.
     static func level(_ d: Float, _ near: Float) -> Int { whole || d < 14 * near ? 0 : d < 36 * near ? 1 : 2 }
@@ -514,6 +571,7 @@ final class City {
     private func common(_ e: MTLRenderCommandEncoder) {
         e.setFragmentBytes(&u, length: MemoryLayout<CityU>.stride, index: 6)
         e.setVertexBytes(&u, length: MemoryLayout<CityU>.stride, index: 6)
+        e.setVertexBytes(&u.map, length: 16, index: 7); e.setVertexTexture(hill, index: 5)                          // how high a leaf is over the ground: the wind has more of it up there
         e.setFragmentTexture(wet["water"], index: 12)
         e.setFragmentTexture(air, index: 14)
         rain.bind(e)
@@ -537,8 +595,9 @@ final class City {
             let rest = mirrored ? nil : cabin?.draw(r, e, room: q.room, body: q.body, pose: q.pose, m: m)
             let bent = q.body.bent == nil ? "" : "bent-"
             q.body.bent?.bind(e)
-            e.setRenderPipelineState(states[bent + "thing" + tag]!)
-            r.geometry(q.room, e, m, paint: true, level: q.level(mirrored), base: q.body.m, pose: q.pose) { rest?($0) ?? ($0.look == .solid || $0.look == .cut) }
+            let holes = states[bent + "thing" + tag]!, whole = bent.isEmpty ? states["whole-thing" + tag]! : holes; var cut = false          // solid parts come first, then what has holes in it
+            e.setRenderPipelineState(whole)
+            r.geometry(q.room, e, m, paint: true, level: q.level(mirrored), base: q.body.m, pose: q.pose, dressed: { p in if (p.look == .cut) != cut { cut.toggle(); e.setRenderPipelineState(cut ? holes : whole) } }) { rest?($0) ?? ($0.look == .solid || $0.look == .cut) }
             e.setRenderPipelineState(states[bent + "glow" + tag]!)
             r.geometry(q.room, e, m, paint: true, level: q.level(mirrored), base: q.body.m, pose: q.pose) { $0.look == .glow }
         }
@@ -551,13 +610,14 @@ final class City {
             e.setRenderPipelineState(states["folk" + tag]!)
             walkers(r, e, less: mirrored ? 1 : 0)
         }
-        jules?.draw(e, mirrored: mirrored)
+        jules?.draw(e, mirrored: mirrored); life?.draw(e, mirrored: mirrored, shadow: r.shadow, air: air)
         if !mirrored, jules?.solids(e) == true { common(e); e.setDepthStencilState(r.depthWrite) }
         for t in near {
             r.bind(t, e)
             let out = dark.any && file.blocks.first { $0.name == t.name }.map { dark.reaches(SIMD2($0.box[0], $0.box[1]), SIMD2($0.box[2], $0.box[3])) } == true, dead = out ? "-dark" : ""
             if out { dark.bind(e) }
             for (look, name) in [(Room.Look.solid, "solid"), (.cut, "cut"), (.glow, "glow"), (.rooms, "rooms")] {
+                if look == .rooms { var w = windows.standers; e.setFragmentBytes(&w, length: MemoryLayout.size(ofValue: w), index: 5) }
                 e.setRenderPipelineState(look == .rooms ? states["rooms" + tag]! : r.states[name + (look == .solid || look == .cut ? dead : "") + tag]!)
                 r.geometry(t, e, m, paint: true, eye: eye, thin: mirrored ? 0.4 : 1) { $0.look == look }
             }
@@ -586,17 +646,28 @@ final class City {
             if !mirrored {
                 let z: Float = -1.7, w: Float = 1500
                 var s = [V4(-w, -w, z, 1), V4(w, -w, z, 1), V4(-w, 460, z, 1), V4(w, 460, z, 1)]
-                e.setRenderPipelineState(states["sea"]!)
+                e.setRenderPipelineState(states[f.more.w > 0 ? "swell" : "sea"]!)
                 e.setVertexBytes(&s, length: 64, index: 4)
                 e.setFragmentTexture(wet["sky"], index: 0)
                 e.setFragmentTexture(r.mirror, index: 10)
-                e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                if f.more.w > 0 {
+                    if fan == nil {                                  // 100 rows of 97 points
+                        var n: [UInt16] = []
+                        for a in 0..<99 { for b in 0..<96 { let k = UInt16(a * 97 + b); n += [k, k + 97, k + 1, k + 1, k + 97, k + 98] } }
+                        fan = r.device.makeBuffer(bytes: n, length: n.count * 2, options: .storageModeShared)
+                    }
+                    let steep = f.fwd.z < -0.45
+                    s = [V4(eye.x, eye.y, atan2(f.fwd.x, f.fwd.y), steep ? .pi : 1.25), V4(z, 99, 0.6, 1.083), .zero, .zero]
+                    e.setVertexBytes(&s, length: 64, index: 4)
+                    if let fan { e.drawIndexedPrimitives(type: .triangle, indexCount: fan.length / 2, indexType: .uint16, indexBuffer: fan, indexBufferOffset: 0) }
+                } else { e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4) }
             }
         }
         e.setDepthStencilState(r.depthRead)
         e.setRenderPipelineState(states["sky" + tag]!)
         e.setFragmentTexture(wet["sky"], index: 0)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        r.lightning?.draw(e, mirrored: mirrored)
         if mirrored { halos(e, tag) }
     }
 
@@ -614,7 +685,7 @@ final class City {
         if jules?.clear(e) == true { common(e) }
         let marks = marks + (jules?.marks ?? []), shade = marks.filter { $0.color.w < 0.5 }, pools = marks.filter { $0.color.w > 0.5 && $0.color.w < 9 }, spilt = marks.filter { $0.color.w > 9 }
         if !spilt.isEmpty, spills.count == 3 { for (i, t) in spills.enumerated() { e.setFragmentTexture(t, index: 47 + i) } }
-        for (name, list) in [("shade", shade), ("spill", spills.count == 3 ? spilt : []), ("pool", pools)] {
+        for (name, list) in [("pool", pools), ("shade", shade), ("spill", spills.count == 3 ? spilt : [])] {
             guard let (b, at) = put(list) else { continue }
             e.setRenderPipelineState(states[name]!)
             e.setVertexBuffer(b, offset: at, index: 4)

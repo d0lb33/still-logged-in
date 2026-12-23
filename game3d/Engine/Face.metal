@@ -145,29 +145,52 @@ vertex Dark faceDarkCar(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]],
 
 static float2 disc(int i, int n, float turn) { float r = sqrt((i + 0.5) / n), a = i * 2.399963 + turn; return float2(cos(a), sin(a)) * r; }
 constexpr sampler plainly(filter::nearest, address::clamp_to_edge);
+/// What stands well away from the head, as the back seat or the frame of a window does, in the light of another car's lamps: the edge of its shadow is as wide as a hand, far more than the search below reaches.
+/// It is worked out once for each picture, small, as it falls on the middle of the head; a dot of the skin looks into it once. depth.w: 1 such a lamp, 2 such a lamp without this.
+constant float apart = 0.2;
+static float middle(constant FaceU &f, int k) { return f.depth[k].y - 0.35; }          // from the lamp to the middle of the head: FaceModel.beam
+kernel void faceAway(uint3 id [[thread_position_in_grid]], constant FaceU &f [[buffer(28)]], depth2d_array<float> dark [[texture(3)]], texture2d_array<half, access::write> away [[texture(0)]]) {
+    int k = id.z; if (f.depth[k].w != 1) return;
+    float2 uv = (float2(id.xy) + 0.5) / away.get_width(); float near = f.depth[k].x, far = f.depth[k].y, w = middle(f, k), size = f.lampAt[k].w, wide = f.depth[k].z / w;
+    float reach = min(0.3, 0.5 * size * 1.5 / max(w - 1.5, 0.5) * wide), sum = 0, hits = 0, lit = 1;
+    for (int i = 0; i < 16; i++) {
+        float z = dark.sample(plainly, uv + disc(i, 16, 0) * reach, k, level(0)), b = near * far / (far - z * (far - near));
+        if (b < w - apart) { sum += b; hits += 1; }
+    }
+    if (hits > 0) {
+        float b = sum / hits, soft = clamp(0.5 * size * (w - b) / b * wide, 0.02 * wide, 0.3), z = (far - near * far / max(w - apart, near)) / (far - near); lit = 0;
+        for (int i = 0; i < 40; i++) lit += dark.sample_compare(shade, uv + disc(i, 40, 0) * soft, k, z, level(0)) / 40;
+    }
+    away.write(half4(half(lit)), id.xy, id.z);
+}
+/// How much of a lamp's light comes through the hair to the skin: the flatter it falls, the more hair it has to cross. all: sheer.w, else as if from above.
+static float hairOver(float under, float nl, constant FaceU &f) { float t = 1 - 0.8 * under; return f.sheer.w > 0.5 ? pow(t, 1 / clamp(nl, 0.12, 1.0)) : t; }
 struct Shade { float lit; float deep; };                                    // how much arrives, and how much flesh it had to cross, in metres
-static Shade lampShade(int k, float3 p, float3 n, float3 l, constant FaceU &f, depth2d_array<float> dark, float turn, int taps, float lift) {
+static Shade lampShade(int k, float3 p, float3 n, float3 l, constant FaceU &f, depth2d_array<float> dark, texture2d_array<half> away, float turn, int taps, float lift) {
     float4 q = f.lampM[k] * float4(p + n * lift, 1);
     float2 uv = q.xy / q.w * float2(0.5, -0.5) + 0.5;
-    if (any(uv < 0.002) || any(uv > 0.998)) return { 1, 0 };
     float near = f.depth[k].x, far = f.depth[k].y, w = q.w, size = f.lampAt[k].w;
     float texel = 1.0 / dark.get_width(), wide = f.depth[k].z / w;           // a metre across, in the picture
+    bool beam = f.depth[k].w == 1; float open = beam ? float(away.sample(smooth, uv, k, level(0)).r) : 1, off = middle(f, k) - apart;
+    if (any(uv < 0.002) || any(uv > 0.998)) return { open, 0 };          // beside the picture its rim goes on
     // who stands in the way, and how far off
     float reach = clamp(size * 0.03 / w * wide, 2.0 * texel, 14 * texel), sum = 0, hits = 0;
     int look = max(4, taps / 2);
     for (int i = 0; i < look; i++) {
         float z = dark.sample(plainly, uv + disc(i, look, turn) * reach, k), b = near * far / (far - z * (far - near));
-        if (b < w - 0.0006) { sum += b; hits += 1; }
+        if (b < w - 0.0006 && !(beam && b < off)) { sum += b; hits += 1; }
     }
     Shade o = { 1, 0 };
-    if (hits > 0) {
+    if (hits > 0 && open > 0.004) {
         float b = sum / hits, soft = clamp(0.5 * size * (w - b) / b * wide, 0.9 * texel, 26 * texel), lit = 0;
         float bias = 0.0005 + 0.15 * soft / wide * (1 - saturate(dot(n, l)));
         float z = (far - near * far / max(w - bias, near)) / (far - near);
         turn *= saturate(soft / texel / 3 - 0.5);                             // a narrow edge needs no scattering, and shows it
         for (int i = 0; i < taps; i++) lit += dark.sample_compare(shade, uv + disc(i, taps, turn) * soft, k, z);
+        if (open < 0.99) { z = (far - near * far / max(off, near)) / (far - near); for (int i = 0; i < taps; i++) lit += 1 - dark.sample_compare(shade, uv + disc(i, taps, turn) * soft, k, z); }       // what stands far off is counted below
         o.lit = lit / taps;
     }
+    o.lit *= open;
     float4 g = f.lampM[k] * float4(p - n * 0.0004, 1);
     float z = dark.sample(plainly, g.xy / g.w * float2(0.5, -0.5) + 0.5, k);
     o.deep = max(0.0, g.w - near * far / (far - z * (far - near)));
@@ -227,14 +250,14 @@ vertex SkinOut faceSkinFlat(uint i [[vertex_id]], const device Posed *v [[buffer
     o.position = float4(s.x * 2 - 1, 1 - s.y * 2, 0.5, 1);                  // the viewport makes it smaller
     return o;
 }
-fragment half4 faceSkinGather(SkinOut in [[stage_in]], constant FaceU &f [[buffer(28)]], depth2d_array<float> dark [[texture(3)]]) {
+fragment half4 faceSkinGather(SkinOut in [[stage_in]], constant FaceU &f [[buffer(28)]], depth2d_array<float> dark [[texture(3)]], texture2d_array<half> away [[texture(8)]]) {
     float3 n = normalize(in.n), e = in.soft;
     float turn = noiseAt(in.position.xy);
     for (int k = 0; k < int(f.info.z); k++) {
         Ray q = lampAt(k, in.p, f); float nl = dot(n, q.l);
         Shade a = { in.more.w, 0.03 };
-        if (q.m >= 0 && (nl > -0.02 || in.more.x > 0.02)) a = lampShade(q.m, in.p, n, q.l, f, dark, turn, 6, 0.0006);
-        a.lit *= 1 - 0.8 * in.under;
+        if (q.m >= 0 && (nl > -0.02 || in.more.x > 0.02)) a = lampShade(q.m, in.p, n, q.l, f, dark, away, turn, 6, 0.0006);
+        a.lit *= hairOver(in.under, nl, f);
         e += q.c * (saturate(nl) * a.lit + in.more.x * saturate(0.35 - nl) * skinThrough(a.deep) * 0.8);
     }
     return half4(half3(e), 1);
@@ -260,7 +283,7 @@ fragment half4 faceSkinSpread(Full in [[stage_in]], texture2d<half> src [[textur
 static float3 bent(float3 n, float3 t, float2 s) { return normalize(n - t * s.x - cross(t, n) * s.y); }          // s: how steep, along the skin's two directions
 static float2 steep(float2 xy) { xy = xy * 2 - 1; return xy / sqrt(max(1 - dot(xy, xy), 0.08)); }
 fragment half4 faceSkinFragment(SkinOut in [[stage_in]], constant FaceU &f [[buffer(28)]], const device float4 *sh [[buffer(3)]], constant uint &neck [[buffer(4)]],
-                            texture2d<half> color [[texture(0)]], texture2d<half> shape [[texture(1)]], texture2d<half> gathered [[texture(2)]], depth2d_array<float> dark [[texture(3)]], texture2d<half> folds0 [[texture(4)]], texture2d<half> folds1 [[texture(5)]]) {
+                            texture2d<half> color [[texture(0)]], texture2d<half> shape [[texture(1)]], texture2d<half> gathered [[texture(2)]], depth2d_array<float> dark [[texture(3)]], texture2d_array<half> away [[texture(8)]], texture2d<half> folds0 [[texture(4)]], texture2d<half> folds1 [[texture(5)]]) {
     float3 v = normalize(f.eye.xyz - in.p), ng = normalize(in.n), t = normalize(in.t - ng * dot(ng, in.t));
     half4 s = shape.sample(tiled, in.uv);
     float3 base = float3(color.sample(tiled, in.uv).rgb);
@@ -281,12 +304,14 @@ fragment half4 faceSkinFragment(SkinOut in [[stage_in]], constant FaceU &f [[buf
     for (int k = 0; k < int(f.info.z); k++) {
         Ray q = lampAt(k, in.p, f); float nl = dot(n, q.l), gl = dot(ng, q.l);
         Shade a = { in.more.w, 0.03 };
-        if (q.m >= 0 && (gl > -0.12 || nl > 0 || in.more.x > 0.02)) a = lampShade(q.m, in.p, ng, q.l, f, dark, turn, 10, 0.0005);
-        a.lit *= 1 - 0.8 * in.under;
+        if (q.m >= 0 && (gl > -0.12 || nl > 0 || in.more.x > 0.02)) a = lampShade(q.m, in.p, ng, q.l, f, dark, away, turn, 10, 0.0005);
+        a.lit *= hairOver(in.under, gl, f);
         crisp += q.c * saturate(nl) * a.lit; flat_ += q.c * saturate(gl) * a.lit;
         glow += q.c * in.more.x * saturate(0.35 - gl) * skinThrough(a.deep) * 0.8;
         if (f.info.y < 1.5) blood += q.c * skinRound(gl, nl, curve, a.lit);
-        gloss += q.c * a.lit * (1 - 0.85 * scalp) * skinShine(n, nc, v, q.l, rough, film, q.size);
+        float3 hot = q.c * a.lit * (1 - 0.85 * scalp) * skinShine(n, nc, v, q.l, rough, film, q.size);
+        if (q.m >= 0 && f.depth[q.m].w > 0.5) hot /= 1 + max3(hot.r, hot.g, hot.b) / 0.3;          // the lamps of a car behind him: an edge of light, not a white line
+        gloss += hot;
     }
     float3 e = crisp + glow;
     if (f.info.y > 1.5) {                                                   // from the skin's own picture, with the small bumps laid back on
@@ -307,7 +332,7 @@ vertex WetOut faceWetVertex(uint i [[vertex_id]], const device Posed *v [[buffer
     float3 c = float3(uchar3(x[i].more.xyz)) / 255.0;                               // the teeth's own colours, as roots
     return { through(v[i].p.xyz, f), v[i].p.xyz, v[i].n.xyz, c * c, v[i].n.w, kind };
 }
-fragment half4 faceWetFragment(WetOut in [[stage_in]], constant FaceU &f [[buffer(28)]], const device float4 *sh [[buffer(3)]], depth2d_array<float> dark [[texture(3)]]) {
+fragment half4 faceWetFragment(WetOut in [[stage_in]], constant FaceU &f [[buffer(28)]], const device float4 *sh [[buffer(3)]], depth2d_array<float> dark [[texture(3)]], texture2d_array<half> away [[texture(8)]]) {
     const float3 tint[6] = {float3(0), float3(0.16, 0.035, 0.03), float3(0.20, 0.07, 0.055), float3(0.24, 0.085, 0.07), float3(0.42, 0.145, 0.125), float3(0.66, 0.54, 0.39)};       // -, lining, socket, gum, tongue, teeth
     const float gloss_[6] = {0.3, 0.30, 0.25, 0.22, 0.34, 0.20};
     float3 v = normalize(f.eye.xyz - in.p), n = normalize(in.n), c = in.kind == 5 ? in.tint : tint[min(in.kind, 5u)];
@@ -317,21 +342,21 @@ fragment half4 faceWetFragment(WetOut in [[stage_in]], constant FaceU &f [[buffe
     float3 out = shine(sh, float3(0, -1, 0)) * open, e = out, gloss = out * envelope(float3(0.03), rough, nv);
     for (int k = 0; k < int(f.info.z); k++) {
         Ray q = lampAt(k, in.p, f); if (q.m < 0) continue;
-        float nl = dot(n, q.l), lit = lampShade(q.m, in.p, n, q.l, f, dark, turn, 10, 0.0005).lit;
+        float nl = dot(n, q.l), lit = lampShade(q.m, in.p, n, q.l, f, dark, away, turn, 10, 0.0005).lit;
         e += q.c * (in.kind == 5 ? 0.62 * lit * saturate((nl + 0.35) / 1.35) + 0.42 * in.in_ * saturate(0.3 - q.l.y) : lit * saturate((nl + 0.25) / 1.25) + 0.25 * open * saturate(0.3 - q.l.y));      // teeth are cloudy, and light that came in between the lips goes from side to side
         if (nl > 0) { float3 h = normalize(q.l + v); gloss += q.c * lit * nl * skinGloss(saturate(dot(n, h)), nv, nl, saturate(dot(v, h)), rough, q.size, 0.035); }
     }
     return half4(half3(c * e * (1 + 0.6 * c) + gloss), 1);                  // wet flesh all round throws some of it on
 }
 // The strip of tears: only what it mirrors.
-fragment half4 faceTearFragment(WetOut in [[stage_in]], constant FaceU &f [[buffer(28)]], const device float4 *sh [[buffer(3)]], depth2d_array<float> dark [[texture(3)]]) {
+fragment half4 faceTearFragment(WetOut in [[stage_in]], constant FaceU &f [[buffer(28)]], const device float4 *sh [[buffer(3)]], depth2d_array<float> dark [[texture(3)]], texture2d_array<half> away [[texture(8)]]) {
     float3 v = normalize(f.eye.xyz - in.p), n = normalize(in.n);
     if (dot(n, v) < 0) n = -n;
     float nv = saturate(dot(n, v)) + 0.02; float3 c = shine(sh, rows(f.back, reflect(-v, n))) * (0.02 + 0.5 * pow(1 - nv, 5.0));
     for (int k = 0; k < int(f.info.z); k++) {
         Ray q = lampAt(k, in.p, f); float nl = dot(n, q.l); if (q.m < 0 || nl <= 0) continue;
         float3 h = normalize(q.l + v);
-        c += q.c * nl * lampShade(q.m, in.p, n, q.l, f, dark, 0, 4, 0.0008).lit * min(skinGloss(saturate(dot(n, h)), nv, nl, saturate(dot(v, h)), 0.20, q.size, 0.02), 8.0);
+        c += q.c * nl * lampShade(q.m, in.p, n, q.l, f, dark, away, 0, 4, 0.0008).lit * min(skinGloss(saturate(dot(n, h)), nv, nl, saturate(dot(v, h)), 0.20, q.size, 0.02), 8.0);
     }
     return half4(half3(c * (in.kind == 6 ? 0.22 : 1.0)), 0);                 // where a drop ran the film is thinner than its edges say
 }
@@ -345,7 +370,7 @@ vertex EyeOut faceEyeVertex(uint i [[vertex_id]], const device float4 *ball [[bu
     return o;
 }
 fragment half4 faceEyeFragment(EyeOut in [[stage_in]], constant FaceU &f [[buffer(28)]], constant RoomU &ra [[buffer(2)]], const device float4 *sh [[buffer(3)]], constant RoomU &rb [[buffer(7)]],
-                           texture2d<half> picture [[texture(0)]], depth2d_array<float> dark [[texture(3)]], texturecube<half> cabin [[texture(6)]], texturecube_array<half> pa [[texture(9)]], texturecube_array<half> pb [[texture(15)]]) {
+                           texture2d<half> picture [[texture(0)]], depth2d_array<float> dark [[texture(3)]], texture2d_array<half> away [[texture(8)]], texturecube<half> cabin [[texture(6)]], texturecube_array<half> pa [[texture(9)]], texturecube_array<half> pb [[texture(15)]]) {
     float3 ax = f.gaze[in.k * 3].xyz, ay = f.gaze[in.k * 3 + 1].xyz, az = f.gaze[in.k * 3 + 2].xyz, v = normalize(f.eye.xyz - in.p);
     float3 q = in.q * 1000, w = float3(dot(v, ax), dot(v, ay), dot(v, az));   // eye's own space, millimetres; forward is -y
     float R = f.iris.x * 1000, edge = sqrt(R * R - 36.0), c0 = edge - sqrt(7.8 * 7.8 - 36.0), rr = length(q.xz);
@@ -373,7 +398,7 @@ fragment half4 faceEyeFragment(EyeOut in [[stage_in]], constant FaceU &f [[buffe
     float3 nw = normalize(ng + (az * 1.0 + ay * -0.3) * brim * 1.1);
     for (int k = 0; k < int(f.info.z); k++) {
         Ray g = lampAt(k, in.p, f);
-        float3 c = g.c * (g.m >= 0 ? lampShade(g.m, in.p, ng, g.l, f, dark, turn, 10, 0.0010).lit : shut * side);
+        float3 c = g.c * (g.m >= 0 ? lampShade(g.m, in.p, ng, g.l, f, dark, away, turn, 10, 0.0010).lit : shut * side);
         float3 li = -refract(-float3(dot(g.l, ax), dot(g.l, ay), dot(g.l, az)), n, 1 / 1.376), soft = float3(0.24, 0.17, 0.14), wrap = saturate((dot(ng, g.l) + soft) / (1 + soft));
         float deep = saturate(dot(bowl, li)) * (0.75 + 0.9 * saturate(-dot(normalize(at + 1e-4), li.xz)) * saturate(ri / iris));      // light gathers across from where it came in
         e += c * mix(wrap * mix(0.55, 1.0, up), float3(deep), inside);
@@ -408,22 +433,27 @@ static Point strandPoint(uint vid, uint iid, constant HairU &h, const device Str
     return o;
 }
 // Shadow on a hair, found where its points are: steady from picture to picture, and far less work than at every dot.
-static float hairShade(int k, float3 p, constant FaceU &f, depth2d_array<float> dark) {
+static float hairShade(int k, float3 p, constant FaceU &f, depth2d_array<float> dark, texture2d_array<half> away) {
     float4 q = f.lampM[k] * float4(p, 1); float2 uv = q.xy / q.w * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.004) || any(uv > 0.996)) return 1;
     float near = f.depth[k].x, far = f.depth[k].y, z = (far - near * far / max(q.w - 0.0006, near)) / (far - near), s = 0, t = 1.3 / dark.get_width();
     const float2 at[4] = {float2(-0.6, -1), float2(1, -0.6), float2(0.6, 1), float2(-1, 0.6)};
     for (int i = 0; i < 4; i++) s += dark.sample_compare(shade, uv + at[i] * t, k, z, level(0));
+    if (f.depth[k].w == 1) {
+        float open = away.sample(smooth, uv, k, level(0)).r; z = (far - near * far / max(middle(f, k) - apart, near)) / (far - near);
+        if (open < 0.99) for (int i = 0; i < 4; i++) s += 1 - dark.sample_compare(shade, uv + at[i] * t, k, z, level(0));
+        s *= open;
+    }
     return s / 4;
 }
-vertex HairOut faceHairVertex(uint vid [[vertex_id]], uint iid [[instance_id]], constant FaceU &f [[buffer(28)]], constant HairU &h [[buffer(2)]], const device Strand *s [[buffer(3)]], const device Root *roots [[buffer(4)]], const device Posed *v [[buffer(5)]], depth2d_array<float> dark [[texture(3)]]) {
+vertex HairOut faceHairVertex(uint vid [[vertex_id]], uint iid [[instance_id]], constant FaceU &f [[buffer(28)]], constant HairU &h [[buffer(2)]], const device Strand *s [[buffer(3)]], const device Root *roots [[buffer(4)]], const device Posed *v [[buffer(5)]], depth2d_array<float> dark [[texture(3)]], texture2d_array<half> away [[texture(8)]]) {
     HairOut o; Point q = strandPoint(vid, iid, h, s, roots, v);
     o.p = q.p; o.t = q.t; o.across = q.side; o.along = float(s[q.i].t) / 65535.0; o.sh = float4(s[q.i].sh) / 127.0; o.rnd = float(q.root.rnd & 0xffff) / 65535.0; o.faint = 1; o.lit = 1;
     if (q.gone) { o.position = float4(2, 2, 2, 1); return o; }
     float3 w = f.eye.xyz - q.p;
     float r = mix(h.thick.x, h.thick.y, o.along) * h.thick.z * (0.75 + 0.5 * o.rnd), least = 0.5 * h.thick.w * h.what.y * length(w);
     o.faint = min(1.0, r / least);
-    for (int k = 0; k < min(2, int(f.info.z)); k++) if (f.lampColor[k].w >= 0) { float3 l = normalize(f.lampAt[k].xyz - q.p); o.lit[k] = hairShade(k, q.p + l * 0.0022, f, dark); }
+    for (int k = 0; k < min(2, int(f.info.z)); k++) if (f.lampColor[k].w >= 0) { float3 l = normalize(f.lampAt[k].xyz - q.p); o.lit[k] = hairShade(k, q.p + l * 0.0022, f, dark, away); }
     o.p += normalize(cross(q.t, w)) * q.side * max(r, least);
     o.position = through(o.p, f);
     return o;
@@ -477,7 +507,7 @@ vertex StiffOut faceStiffVertex(uint i [[vertex_id]], const device Stiff *v [[bu
     StiffOut o; o.q = v[i].p; o.p = (s.m * float4(o.q, 1)).xyz; o.n = (s.m * float4(float3(char3(v[i].n.xyz)) / 127.0, 0)).xyz; o.t = float2(v[i].t); o.kind = uint(v[i].n.w); o.position = f.mvp * float4(o.p, 1); return o;
 }
 fragment half4 faceStiffFragment(StiffOut in [[stage_in]], constant FaceU &f [[buffer(28)]], constant RoomU &ra [[buffer(2)]], const device float4 *sh [[buffer(3)]], constant RoomU &rb [[buffer(7)]],
-                             depth2d_array<float> dark [[texture(3)]], texturecube<half> cabin [[texture(6)]], texturecube_array<half> pa [[texture(9)]], texturecube_array<half> pb [[texture(15)]]) {
+                             depth2d_array<float> dark [[texture(3)]], texture2d_array<half> away [[texture(8)]], texturecube<half> cabin [[texture(6)]], texturecube_array<half> pa [[texture(9)]], texturecube_array<half> pb [[texture(15)]]) {
     float3 v = normalize(f.eye.xyz - in.p), n = normalize(in.n);
     if (dot(n, v) < 0) n = -n;
     float3 base = 0, f0 = 0.04; float rough = 0.25;
@@ -497,14 +527,14 @@ fragment half4 faceStiffFragment(StiffOut in [[stage_in]], constant FaceU &f [[b
     float3 soft = shine(sh, rows(f.back, n)), c = base * soft * (in.kind == 4 ? 0.6 : 0.8) + (in.kind == 4 ? soft * 0.02 : surround(in.p, reflect(-v, n), rough, s) * envelope(f0, rough, nv) * 0.8);
     for (int k = 0; k < int(f.info.z); k++) {
         Ray q = lampAt(k, in.p, f); float nl = dot(n, q.l); if (nl <= 0) continue;
-        float lit = q.m >= 0 ? lampShade(q.m, in.p, n, q.l, f, dark, turn, 8, 0.0008).lit : 0.7;
+        float lit = q.m >= 0 ? lampShade(q.m, in.p, n, q.l, f, dark, away, turn, 8, 0.0008).lit : 0.7;
         c += q.c * nl * lit * (base + f0 / 0.04 * skinGloss(saturate(dot(n, normalize(q.l + v))), nv, nl, 1, rough, q.size, 0.04));
     }
     return half4(half3(c), 1);
 }
 // Lenses: a coat that mirrors a little blue-green, rain on the front.
 fragment half4 faceLensFragment(StiffOut in [[stage_in]], constant FaceU &f [[buffer(28)]], constant RoomU &ra [[buffer(2)]], const device float4 *sh [[buffer(3)]], constant RoomU &rb [[buffer(7)]],
-                            depth2d_array<float> dark [[texture(3)]], texturecube<half> cabin [[texture(6)]], texturecube_array<half> pa [[texture(9)]], texturecube_array<half> pb [[texture(15)]]) {
+                            depth2d_array<float> dark [[texture(3)]], texture2d_array<half> away [[texture(8)]], texturecube<half> cabin [[texture(6)]], texturecube_array<half> pa [[texture(9)]], texturecube_array<half> pb [[texture(15)]]) {
     float3 v = normalize(f.eye.xyz - in.p), n = normalize(in.n);
     if (dot(n, v) < 0) n = -n;
     float wet = 0, rim = 0, wide = length(fwidth(in.t)); float2 tilt = 0;
@@ -525,7 +555,7 @@ fragment half4 faceLensFragment(StiffOut in [[stage_in]], constant FaceU &f [[bu
     }
     for (int k = 0; k < int(f.info.z); k++) {
         Ray q = lampAt(k, in.p, f); float nl = dot(nd, q.l); if (nl <= 0) continue;
-        float3 b = q.c * nl * (q.m >= 0 ? lampShade(q.m, in.p, n, q.l, f, dark, 0, 4, 0.0012).lit : 0.7);
+        float3 b = q.c * nl * (q.m >= 0 ? lampShade(q.m, in.p, n, q.l, f, dark, away, 0, 4, 0.0012).lit : 0.7);
         c += b * coat / 0.03 * min(skinGloss(saturate(dot(nd, normalize(q.l + v))), nv, nl, 1, wet > 0.5 ? 0.16 : 0.09, q.size, 0.03), 120.0);
         if (wet > 0) c += b * wet * 0.35 * pow(saturate(dot(normalize(out + 1e-5), -normalize(q.l - n * dot(q.l, n) + 1e-5))), 6.0) * smoothstep(0.35, 0.8, rim) * smoothstep(1.0, 0.85, rim);
     }
@@ -547,13 +577,13 @@ vertex BeadOut faceBeadVertex(uint i [[vertex_id]], uint k [[instance_id]], cons
     return z;
 }
 fragment half4 faceBeadFragment(BeadOut in [[stage_in]], constant FaceU &f [[buffer(28)]], constant RoomU &ra [[buffer(2)]], const device float4 *sh [[buffer(3)]], constant RoomU &rb [[buffer(7)]], texture2d<half> color [[texture(0)]], texture2d<half> gathered [[texture(2)]],
-                            depth2d_array<float> dark [[texture(3)]], texturecube<half> cabin [[texture(6)]], texturecube_array<half> pa [[texture(9)]], texturecube_array<half> pb [[texture(15)]]) {
+                            depth2d_array<float> dark [[texture(3)]], texture2d_array<half> away [[texture(8)]], texturecube<half> cabin [[texture(6)]], texturecube_array<half> pa [[texture(9)]], texturecube_array<half> pb [[texture(15)]]) {
     float3 v = normalize(f.eye.xyz - in.p), n = normalize(in.n), up = normalize(in.up); float nv = saturate(dot(n, v)) + 0.02;
     half4 g = gathered.sample(smooth, float2(in.uv.x, in.uv.y * f.sheer.x) * f.sheer.y); float3 e = float3(g.rgb) / max(float(g.a), 0.05), skin = float3(color.sample(tiled, in.uv).rgb);
     Around s = {f, ra, rb, pa, pb, cabin, sh};
     float3 c = skin * e * mix(0.98, 0.74, smoothstep(0.55, 1.0, in.h)) + surround(in.p, reflect(-v, n), 0.03, s) * (0.02 + 0.98 * pow(1 - nv, 5.0)) * 0.7;
     for (int k = 0; k < int(f.info.z); k++) {
-        Ray q = lampAt(k, in.p, f); float nl = saturate(dot(n, q.l)); float3 b = q.c * (q.m >= 0 ? lampShade(q.m, in.p, up, q.l, f, dark, 0, 5, 0.0010).lit : 0.6), h = normalize(q.l + v);
+        Ray q = lampAt(k, in.p, f); float nl = saturate(dot(n, q.l)); float3 b = q.c * (q.m >= 0 ? lampShade(q.m, in.p, up, q.l, f, dark, away, 0, 5, 0.0010).lit : 0.6), h = normalize(q.l + v);
         c += b * nl * min(skinGloss(saturate(dot(n, h)), nv, nl, saturate(dot(v, h)), 0.13, q.size, 0.02), 60.0) * 1.6;
         float3 away = -normalize(q.l - up * dot(q.l, up) + 1e-4);           // the light it gathers falls on its far foot
         c += skin * b * saturate(dot(up, q.l) + 0.15) * 1.5 * pow(saturate(dot(normalize(n - up * dot(n, up) + 1e-4), away)), 3.0) * smoothstep(0.30, 0.85, in.h);

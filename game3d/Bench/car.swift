@@ -530,7 +530,9 @@ func f(_ v: Float, _ n: Int = 2) -> String { String(format: "%.\(n)f", v) }
             rig.drag(F2(1.2, 0.1)); rig.step(1 / 60, c, on: flat)
             let out = abs(angle(rig.yaw - c.yaw))
             run(c, flat, 4, rig: rig) { c, _ in hold(c, 50); return true }
-            check(out > 1 && abs(angle(rig.yaw - c.yaw)) < 0.03, "a finger looks \(f(out * 57.3, 0)) deg round; four seconds later it looks ahead again")
+            let kept = abs(angle(rig.yaw - c.yaw))                                   // straight on the eye stays where it was put; it comes back when there is steering to do
+            run(c, flat, 6, rig: rig) { c, _ in rig.busy = 1; hold(c, 50); return true }
+            check(out > 1 && abs(kept - out) < 0.05 && abs(angle(rig.yaw - c.yaw)) < 0.03, "a finger looks \(f(out * 57.3, 0)) deg round; four seconds later still \(f(kept * 57.3, 0)), and ahead again when there is steering to do")
         }
         test("cost") {
             let g = Stage(), c = Car()

@@ -1884,7 +1884,9 @@ def floor():
     seen(mesh([(-0.60, 0.905, 0.23), (0.60, 0.905, 0.23), (0.60, 0.888, 0.40), (-0.60, 0.888, 0.40)], [(0, 1, 2, 3)], carpet, "Heel board"), (0, 0, 0.6))
     for q in (1, -1):
         seen(mesh([(q * 0.745, -1.02, 0.24), (q * 0.745, -0.620, 0.24), (q * 0.745, -0.620, 0.905), (q * 0.745, -1.02, 0.62)], [(0, 1, 2, 3)], carpet, "Kick panel"), (0, -0.5, 0.6))
-        seen(grid(lambda i, j: (q * (0.745, 0.7475, 0.760, 0.800, 0.862)[i], (-0.6205, -0.608, -0.598, -0.594, -0.594)[i], 0.24 + 0.70 * j / 4), 5, 5, vinyl, "Front post trim", smooth=60), (0, 0.4, 0.7))
+        # its outer edge stays 14 mm inside the skin: standing out of it, it filled the shut line in front of the door with black
+        edge = lambda i, j: (0.815, 0.843, 0.844, 0.8395, 0.806)[j] if i == 4 else 0.788 if i == 3 and j == 4 else (0.745, 0.7475, 0.760, 0.800)[i]
+        seen(grid(lambda i, j: (q * edge(i, j), (-0.6205, -0.608, -0.598, -0.594, -0.594)[i], min(0.24 + 0.70 * j / 4, (1, 1, 1, 0.925, 0.915)[i])), 5, 5, vinyl, "Front post trim", smooth=60), (0, 0.4, 0.7))
         seen(mesh([(q * 0.56, 0.838, 0.235), (q * 0.82, 0.838, 0.235), (q * 0.82, 0.838, 0.60), (q * 0.56, 0.838, 0.60)], [(0, 1, 2, 3)], carpet, "Heel board"), (0, 0, 0.6))
         for y0, y1 in ((YA, YB - 0.05), (YB + 0.05, 0.86)):       # chrome tread plates on the sills
             box(q * 0.768, (y0 + y1) / 2, 0.306, 0.050, y1 - y0 - 0.02, 0.004, bright, 0.001, "Tread plate")

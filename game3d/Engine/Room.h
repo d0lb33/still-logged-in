@@ -1,5 +1,6 @@
 #pragma once
 #include "Common.h"
+#include "Air.h"
 
 // How a baked room is stored and lit. Shared by Room.metal and City.metal.
 struct Vtx {
@@ -157,8 +158,10 @@ static float3 bend(float3 n, float2 xy, float3 p, float2 uv) {  // normal map wi
     return normalize(t * k * xy.x - s * k * xy.y + n * sqrt(max(0.05, 1 - dot(xy, xy))));
 }
 static float3 fog(float3 c, float3 p, constant RoomU &r, constant Frame &f) {
+    float3 wet = 0; float share = f.wet.x > 0.5 ? airShare(f) : 0.0;
+    if (share > 0) { wet = throughAir(c, 1, p, f); if (share > 0.99) return wet; }
     float d = distance(p, f.eye.xyz);
     float k = 1 - exp(-d * r.air.w);
-    return mix(c, r.air.rgb * dot(r.level.xyz, float3(0.25, 1, 0.3)), k);
+    return mix(mix(c, r.air.rgb * dot(r.level.xyz, float3(0.25, 1, 0.3)), k), wet, share);
 }
 

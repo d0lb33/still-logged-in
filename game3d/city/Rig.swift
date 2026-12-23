@@ -29,7 +29,7 @@ final class Rig {
     private var urge: Float = 0
     private var looked: Float = 9          // the finger's part: yaw, pitch; seconds since it let go
     private var arm: Float = 0, armSpeed: Float = 0, back: Float = 0, backing: Float = 0, turned = false, stay = false
-    private var long: Float = 6.2, short: Float = 1, lift: Float = 0, sink = V2(), lead: Float = 0, wide: Float = 0
+    private var clear: Float = 0, long: Float = 6.2, short: Float = 1, lift: Float = 0, sink = V2(), lead: Float = 0, wide: Float = 0
     private var head = V3(), headSpeed = V3(), glance: Float = 0, tilt = V2()
     private var time: Float = 0, jolt: Float = 0, joltAge: Float = 9
     private var swerve: Float = 0, swerveSpeed: Float = 0, aside: Float = 0, shortSpeed: Float = 0, fingers: Float = 0, looking: Float = 0, push = V2()      // round the car, away from a wall behind it: now, and where to
@@ -191,6 +191,13 @@ final class Rig {
         p.x += push.x; p.y += push.y
         // Easing or not, a hand's breadth of air always stays.
         let air = ground.clear(V2(p.x, p.y)); if air.distance < 0.2 { let o = air.away * min(0.12 - air.distance > 0 ? 9 : (0.2 - air.distance) * dt * 30, 0.2 - air.distance); p.x += o.x; p.y += o.y; push += o }
+        // Never over the car: with a wall this close it stands nearer to the wall instead, beside the skin.
+        let over = Self.beyond(V2(p.x - at.x, p.y - at.y), V2(out.x, out.y), faces, V2(body.x, body.y) + 0.12)
+        var room: Float = 0
+        while room < over, ground.clear(V2(p.x + out.x * (room + 0.05), p.y + out.y * (room + 0.05))).distance > 0.12 { room += 0.05 }
+        let least = min(over, room)
+        clear = fresh ? least : clear + simd_clamp(least - clear, -dt * 3, dt * 12)
+        p.x += out.x * clear; p.y += out.y * clear
         // Never under the road, nor through the brow of a hill.
         let floor = ground.height(V2(p.x, p.y)) + 0.45
         lift += (max(0, floor - p.z) - lift) * min(1, dt * (floor - p.z > lift ? 18 : 3))
@@ -204,6 +211,13 @@ final class Rig {
         let lean = steady ? 0 : simd_clamp(car.aside * 0.0022, -0.018, 0.018)
         roll += (-lean - roll) * min(1, dt * 4)
         fov = (tall ? 60 : 47) + 9 * wide
+    }
+
+    /// How much further along `way` a point must go to be out of the car's outline, seen from above.
+    private static func beyond(_ p: V2, _ way: V2, _ faces: Float, _ half: V2) -> Float {
+        let f = V2(sin(faces), cos(faces)), r = V2(f.y, -f.x), q = V2(simd_dot(p, r), simd_dot(p, f)), d = V2(simd_dot(way, r), simd_dot(way, f))
+        guard abs(q.x) < half.x, abs(q.y) < half.y else { return 0 }
+        return min(d.x == 0 ? 9 : ((d.x > 0 ? half.x : -half.x) - q.x) / d.x, d.y == 0 ? 9 : ((d.y > 0 ? half.y : -half.y) - q.y) / d.y)
     }
 
     /// How far the eye can go out along `way` before it is in, or behind, something wide. A post does not count, and the

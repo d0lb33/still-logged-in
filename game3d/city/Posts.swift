@@ -133,6 +133,16 @@ final class Posts {
         for _ in 0..<n { sparks.append((p, V3(number(-1...1) * v, number(-1...1) * v, number(0...1) * v * 1.1), 0, number(0.25...0.9))) }
         if sparks.count > 160 { sparks.removeFirst(sparks.count - 160) }
     }
+    /// Is this where people sit? The doors and the glass keep sparks out.
+    private static func cabin(_ c: Crush, _ p: V3) -> Bool {
+        let s = c.bones.shape, q = c.pose.inverse.act(p - c.place) + s.middle, long = s.rows.last! - s.rows[0], y = q.y - (s.rows[0] + s.rows.last!) / 2
+        return abs(q.x) < s.half.max()! + 0.03 && y > -0.24 * long && y < 0.4 * long && q.z > 0.12 && q.z < 1.6
+    }
+    /// Metal along the road or along a wall, at so many m/s.
+    private func drag(_ p: V3, _ way: V3, _ fast: Float) {
+        for _ in 0..<min(9, 2 + Int(fast * 0.6)) { let k = number(0.3...0.9), s = min(2.2, 0.5 + fast * 0.12); sparks.append((p + V3(0, 0, 0.02), way * k + V3(number(-1...1) * s, number(-1...1) * s, number(0.1...1) * s), 0, number(0.12...0.42))) }
+        if sparks.count > 160 { sparks.removeFirst(sparks.count - 160) }
+    }
     private func inertia(_ d: Down) -> simd_float3x3 { let r = simd_float3x3(d.q); return r * d.turnIn * r.transpose }
 
     /// Still held by its foot: it leans as far as it was pushed.
@@ -147,6 +157,7 @@ final class Posts {
     /// push: the cars that are near.
     func step(_ dt: Float, eye: V3, push: [Pusher]) {
         clock += dt
+        for c in smash.cars { if c.awake, let g = c.grind { drag(g.at, g.way, g.fast) }; c.grind = nil }
         for i in sparks.indices.reversed() {
             sparks[i].left += dt; sparks[i].v.z -= 9.8 * dt; sparks[i].at += sparks[i].v * dt
             let z = ground.height(V2(sparks[i].at.x, sparks[i].at.y)) + 0.01
@@ -261,7 +272,11 @@ final class Posts {
                 marks.append(RoadMark(m: float4x4(V4(x * size, 0), V4(y * size, 0), V4(n, 0), V4(d.foot + V3(0, 0, 0.008), 1)), color: V4(1, 0, size, 12)))
             }
         }
-        for s in sparks { let k = 1 - s.left / s.life; flares.append(Flare(at: SIMD4(s.at, 0.006 + 0.004 * k), color: SIMD4(V3(1.0, 0.62 * (0.5 + 0.5 * k), 0.22 * k) * (2.2 * k), 0.35))) }
+        let near = sparks.isEmpty ? [] : smash.cars.filter { simd_distance_squared($0.place, eye) < 25 * 25 }
+        for s in sparks {          // each with a short tail, as the eye sees them
+            let k = 1 - s.left / s.life
+            for t in 0..<3 { let f = 1 - 0.3 * Float(t), p = s.at - s.v * (0.018 * Float(t)); if near.contains(where: { Self.cabin($0, p) }) { break }; flares.append(Flare(at: SIMD4(p, (0.007 + 0.003 * k) * f), color: SIMD4(V3(1.0, 0.62 * (0.5 + 0.5 * k), 0.22 * k) * (3.4 * k * f), t == 0 ? 0.22 : 0.07))) }
+        }
     }
     /// What lies across the road and cannot be driven over: a post, as a box on the ground.
     var litter: [(at: V2, along: V2, half: V2)] {

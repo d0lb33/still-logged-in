@@ -239,6 +239,7 @@ final class Crush {
     var folded: Float = 0                    // J that went into bending
     var struck: Float = 0, struckAt = V3()   // N s taken from outside; where, in the world
     var scraped: Float = 0                   // m/s of metal dragged along something
+    var grind: (at: V3, way: V3, fast: Float)?      // where it was dragged along something hardest, for the sparks
     var peak: Float = 0                      // hardest slowing down of this crash, m/s2
     private(set) var torn = 0
     /// How stubborn the metal is this time. A knock at town speed leaves dents, not a folded nose; from about 26 mph on it is 1 and everything goes as it goes.
@@ -269,7 +270,7 @@ final class Crush {
     func loosen(_ v: Float) { tough = min(tough, Self.tough(v)) }
     /// hard: how fast it runs into something, m/s.
     func wake(at p: V3, _ q: simd_quatf, velocity u: V3, turning w: V3, hard: Float = 99) {
-        tough = Self.tough(hard); awake = true; calm = 0; age = 0; up = 0; peak = 0; struck = 0; struckAt = V3()
+        tough = Self.tough(hard); awake = true; paired = false; calm = 0; age = 0; up = 0; peak = 0; struck = 0; struckAt = V3()
         home = V3(p.x.rounded(), p.y.rounded(), p.z.rounded())
         let c = p - home, m = bones.shape.middle
         for i in 0..<n {
@@ -355,10 +356,11 @@ final class Crush {
             for i in 0..<n { v[i] += V4(velocity + simd_cross(turning, spot(i) - at) - speed(i), 0) * 0.04 }
         }
         note()
-        guard calm > 0.12 else { return }
+        guard up > 9 || abs(velocity.z) < 0.25 else { return }       // still on its way up a kerb, or down from it: a stiff car would keep that and sail on
+        guard calm > 0.12, up > 9 || pose.act(V3(0, 0, 1)).z > 0.75 || simd_length_squared(velocity) + simd_length_squared(turning) < 0.3 else { return }       // one that still slides along on its side or its roof does so to the end
         var u = V3()
         for i in 0..<n { u += speed(i) * bones.mass[i] }
-        velocity = u / bones.total
+        velocity = u / bones.total; velocity.z = 0
         awake = false
     }
     /// Enough: it keeps the shape it has now. For a car that is put somewhere else in the middle of it.
@@ -367,6 +369,7 @@ final class Crush {
     func felt(_ i: Int, _ j: Float, _ l: Float) {
         struckAt = (struckAt * struck + point(i) * j) / max(struck + j, 1e-6)
         struck += j; scraped = max(scraped, l)
+        if l > max(grind?.fast ?? 0, 2.5) { grind = (point(i), speed(i), l) }
         rub[i] = min(1.5, rub[i] + j / 220 * (0.25 + min(l, 8) * 0.14))
     }
     /// How far a place in the car's own space has gone, w: how much the metal there was worked; and how hard it was rubbed there.
@@ -415,10 +418,14 @@ final class Crush {
 
     // MARK: metal
 
+    nonisolated(unsafe) static var lively: Float = 0.2
+    /// In a crash with another car. One alone, against a wall or a post, stays as it was tuned: there the ringing helps the nose to fold.
+    var paired = false
     /// One small step of the bars: what they push and pull, and what gives.
     func strain(_ h: Float) {
         for i in 0..<n { f[i] = V4() }
         var work: Float = 0
+        let back = paired ? Self.lively : 1
         for q in 0..<count {
             let k = bars[q].k, a = Int(bars[q].a), b = Int(bars[q].b)
             var d = x[b] - x[a]; d.w = 0
@@ -448,12 +455,20 @@ final class Crush {
                     if now > long * (1 + bars[q].tear), !bars[q].split { bars[q].split = true; torn += 1; bars[q].pull *= 0.3 }
                 }
             }
-            let g = d * (e + simd_clamp(bars[q].c * simd_dot(u, d), -press * 0.35, press * 0.35))
+            // On its way back it gives little of what it took: steel is no rubber. (0.2 of the energy is a bounce with under half the speed.)
+            let going = simd_dot(u, d)
+            if e * going < 0 { e *= back }
+            let g = d * (e + simd_clamp(bars[q].c * going, -press * 0.35, press * 0.35))
             f[a] += g; f[b] -= g
         }
         folded += work
         for i in 0..<n { let m = v[i].w; v[i] += f[i] * (m * h); v[i].w = m }
     }
+    /// Lifted aside a little, whole, without any speed: nothing bends and no energy comes of it.
+    /// What is pressed in stays in: part of what the bars still hold is let go, and nobody gets it back.
+    func yield(_ r: Float) { for q in 0..<count { let l = simd_distance(spot(Int(bars[q].a)), spot(Int(bars[q].b))); bars[q].now += (l - bars[q].now) * r } }
+    nonisolated(unsafe) static var stay: Float = 0.6
+    func shift(_ d: V3) { for i in 0..<n { x[i] += V4(d, 0) } }
     func move(_ h: Float) { for i in 0..<n { let w = x[i].w; x[i] += v[i] * h; x[i].w = w } }
 
     /// A push on one joint, N s.
@@ -467,4 +482,53 @@ final class Crush {
     var stored: Float { var e: Float = 0; for q in 0..<count { let l = simd_distance(spot(Int(bars[q].a)), spot(Int(bars[q].b))) - bars[q].now; let m = 4.2 * (l > 0 ? bars[q].pull : bars[q].press), k = bars[q].k, s = min(abs(l), m / k); e += 0.5 * k * s * s + m * (abs(l) - s) }; return e }
     /// Of movement, J, for the measurements.
     var energy: Float { var e: Float = 0; for i in 0..<n { e += 0.5 * bones.mass[i] * simd_length_squared(speed(i)) }; return e }
+}
+
+extension Crush {
+    /// Four springs that can only push, weight, and tyres that hold as much as wet tar lets them.
+    func tyres(_ dt: Float, on ground: Ground) {
+        typealias V2 = SIMD2<Float>
+        let s = bones.shape, m = s.mass, g: Float = 9.81, q = pose, back = q.inverse
+        let long = s.rows.last! - s.rows[0], wide = s.half.max()! * 2, high: Float = 1.2, I = V3(long * long + high * high, wide * wide + high * high, long * long + wide * wide) * (m / 12)
+        var du = V3(0, 0, -g * dt), dw = V3()
+        for h in s.hubs {
+            let r = q.act(V3(h.x, h.y, 0.02) - s.middle), p = place + r, deep = ground.height(V2(p.x, p.y)) + 0.02 - p.z
+            guard deep > -0.08, q.act(V3(0, 0, 1)).z > 0.3 else { continue }
+            let u = velocity + simd_cross(turning, r), k = m * g / 4
+            let up = simd_clamp(k * (1 + deep / 0.08) - u.z * m * 1.6, 0, k * 6) * dt
+            let flat = V3(u.x, u.y, 0), l = simd_length(flat)
+            var j = V3(0, 0, up)
+            if l > 1e-3 { j -= flat / l * min(up * 0.55, l * m * 0.12) }
+            du += j / m
+            dw += q.act(back.act(simd_cross(r, j)) / I)
+            // Sideways into a kerb: the rim cannot roll up it. Rolling at it, the wheel climbs, and the springs above do that.
+            if let e = Self.kerb(V2(p.x, p.y), p.z - 0.02, u, q, ground) {
+                let n = V3(e, 0), a = r + V3(0, 0, 0.05), x = back.act(simd_cross(a, n)), w = simd_dot(x * x, 1 / I), into = simd_dot(velocity + du + simd_cross(turning + dw, a), n)
+                if into < 0 { let k = n * min(-into / (1 / m + w), m * 25 * dt); du += k / m; dw += q.act(back.act(simd_cross(a, k)) / I) }
+            }
+        }
+        push(du, dw)
+    }
+    /// The way back out of a kerb that a wheel at p is being pushed into sideways; nothing if there is none, or it rolls at it.
+    static func kerb(_ p: SIMD2<Float>, _ low: Float, _ u: SIMD3<Float>, _ q: simd_quatf, _ ground: Ground) -> SIMD2<Float>? {
+        let a = q.act(SIMD3(1, 0, 0)), l = simd_length(SIMD2(a.x, a.y)); guard l > 0.3 else { return nil }
+        let across = SIMD2(a.x, a.y) / l, s = simd_dot(SIMD2(u.x, u.y), across)
+        guard abs(s) > 1.5 else { return nil }
+        let far: Float = 0.16, edge = ground.height(p + across * (s > 0 ? far : -far)) - max(low, ground.height(p))
+        guard edge > 0.05, edge < 0.4 else { return nil }
+        let g = SIMD2(ground.height(p + SIMD2(far, 0)) - ground.height(p - SIMD2(far, 0)), ground.height(p + SIMD2(0, far)) - ground.height(p - SIMD2(0, far))), k = simd_length(g)
+        guard k > 0.05 else { return nil }
+        let n = -g / k
+        return abs(simd_dot(n, across)) > 0.6 && simd_dot(SIMD2(u.x, u.y), n) < -1 ? n : nil
+    }
+    /// Would a stiff car that slides be caught by a kerb now? How fast it goes into it.
+    func trips(on ground: Ground) -> Float? {
+        guard simd_length_squared(velocity) > 9 else { return nil }
+        let s = bones.shape
+        for h in s.hubs {
+            let r = pose.act(SIMD3(h.x, h.y, 0.02) - s.middle), p = place + r, u = velocity + simd_cross(turning, r)
+            if let n = Self.kerb(SIMD2(p.x, p.y), p.z - 0.02, u, pose, ground) { return -simd_dot(SIMD2(u.x, u.y), n) }
+        }
+        return nil
+    }
 }

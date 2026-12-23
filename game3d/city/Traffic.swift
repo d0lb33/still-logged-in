@@ -110,7 +110,18 @@ struct Walker {
     /// The same as Traffic.Auto.yaw and Car.yaw: 0 looks along +Y, positive turns right.
     var yaw: Float { .pi / 2 - heading }
 
-    fileprivate var link = 0, way: Float = 1, s: Float = 0, off: Float = 0, pace: Float = 1.4, side: Float = 0, rest: Float = 0, face: Float = 0, fright: Float = 0, waited: Float = 0, turned: Float = 0, going = false, next = -1, stop = -1, push = SIMD2<Float>()
+    /// What whoever thinks for them (city/Crowd.swift) wants, said anew once a picture. The feet keep clear of walls, cars and each other by themselves, whatever it says.
+    struct Order { var stand = false, face: Float?, pace: Float?, aside: Float = 0, mate = -1, beside: Float = 0, back = false, broad: Float = 0, shy: Float = 0 }     // aside: metres to the left of the way they go; mate: whose side they walk at; back: turn round here
+    fileprivate(set) var order = Order()
+    fileprivate(set) var goal: (link: Int, s: Float)?, there = false          // where they are going, and whether they have come there
+    /// Which way they go along the pavement, and which side of them the houses are: 1 left, -1 right, 0 none.
+    fileprivate(set) var along: Float = 0, wall: Float = 0
+    fileprivate(set) var onPavement = true
+    var place: (link: Int, s: Float) { (link, s) }
+
+    fileprivate var link = 0, way: Float = 1, s: Float = 0, off: Float = 0, pace: Float = 1.4, side: Float = 0, rest: Float = 0, face: Float = 0, fright: Float = 0, waited: Float = 0, turned: Float = 0, going = false, next = -1, stop = -1, push = SIMD2<Float>(), skirt: Float = 0, skirting: Float = 0, passing: Float = 0
+        fileprivate var passedOn = -1
+        fileprivate(set) var tucked = false                                 // two abreast would come too near somebody: one behind the other
 }
 
 /// Cars and people in the streets round the player. No drawing, no sound: it says where everything is and what it is doing.
@@ -196,10 +207,14 @@ final class Traffic {
     }
 
     /// Where the bus stops: the kerb there, and the way people face.
-    struct Stop { var name: String, at: SIMD2<Float>, facing: SIMD2<Float>, road: String; fileprivate var way = 0, s: Float = 0, link = -1, linkS: Float = 0 }
+    struct Stop { var name: String, at: SIMD2<Float>, facing: SIMD2<Float>, road: String; fileprivate var way = 0, s: Float = 0; fileprivate(set) var link = -1, linkS: Float = 0 }
 
     // what to change
     var most = 14, people = 16
+    /// Somebody thinks for the walkers: they stand still and set off when they have a reason. Off: as they were, by the dice.
+    var minded = false
+    /// Where people come into being: the nearer of a few places, so that the streets round the player are not empty.
+    var tries = 1
     var fov: Float = 1.8                                                        // the widest view, radians, side to side: 59 degrees up and down on a phone held sideways is 1.78
 
     // what there is
@@ -208,8 +223,8 @@ final class Traffic {
     func clear(round p: SIMD2<Float>, within d: Float) { autos.removeAll { simd_distance($0.at, p) < d } }
     /// A car put somewhere, for a test run: standing with its hazards on, or on its way and out of hand.
     func put(_ kind: Kind, at p: SIMD2<Float>, heading: Float, speed: Float = 0) {
-        let a = Auto(id: number, kind: kind, paint: Self.makes[kind]!.paints[number % Self.makes[kind]!.paints.count].0, seed: UInt64(number + 77))
-        number += 1
+        let a = Auto(id: number + 1, kind: kind, paint: Self.makes[kind]!.paints[number % Self.makes[kind]!.paints.count].0, seed: UInt64(number + 77))
+        number += 1                                                             // the last number given out, as in enter: no two cars may have the same one
         a.at = p; a.heading = heading; a.front = p + a.ahead * a.make.front; a.z = ground.height(p); a.state = speed == 0 ? .dead : .sliding; a.rest = 1e9; a.velocity = a.ahead * speed; a.speed = speed
         level(a, 0, true); a.body = a.matrix
         autos.append(a)
@@ -371,11 +386,12 @@ final class Traffic {
     // MARK: time
 
     /// Put cars and people about, as if they had always been there. For the start, and after a jump to another place.
-    func settle(time t: Float, eye e: SIMD3<Float>, look l: SIMD3<Float>, car c: Solid?, foot: SIMD2<Float>?) {
-        autos.removeAll(); walkers.removeAll()
+    func settle(time t: Float, eye e: SIMD3<Float>, look l: SIMD3<Float>, car c: Solid?, foot: SIMD2<Float>?, anywhere: Float? = nil) {
+        autos.removeAll(); walkers.removeAll(); trips = [:]
         time = t; car = c; person = foot; aim(e, l)
         for _ in 0..<600 where autos.count < most { enter(from: 25, unseenOnly: true) }
-        for _ in 0..<600 where walkers.count < people { stroll(from: 12) }
+        for _ in 0..<600 where walkers.count < people { stroll(from: anywhere ?? 12, anywhere: anywhere != nil) }
+        if minded { for _ in 0..<30 where unlike(all: true).isEmpty { break } }                    // the picture is still black: anybody may change
     }
 
     /// Move everything on. car: the player's, driven or parked. foot: the player, when walking.
@@ -902,10 +918,8 @@ final class Traffic {
                 }
             } }
             if let c = car { for a in autos where a.state == .sliding && simd_distance_squared(a.at, P2(c.at.x, c.at.y)) < 150 {
-                guard let t = Solid.touch(solid(a), c) else { continue }                            // the player's car answers for itself; here we only get out of it
+                guard let t = Solid.touch(solid(a), c) else { continue }                            // the push between them is Car.hit's, fair to both; here we only get out of it: a push from here as well moved this one along for nothing
                 a.at += t.normal * Self.apart(t.depth * 0.5, solid(a), c, dt); a.front = a.at + a.ahead * a.make.front
-                let into = -simd_dot(a.velocity - P2(c.velocity.x, c.velocity.y), t.normal)
-                if into > 0 { a.velocity += t.normal * into * 0.6 }
             } }
         }
     }
@@ -1112,17 +1126,100 @@ final class Traffic {
 
     // MARK: people
 
-    private func stroll(from least: Float) {
-        let r = dice.roll() * strollSum
-        var lo = 0, hi = strolls.count - 1
-        while lo < hi { let m = (lo + hi) / 2; if strolls[m].many < r { lo = m + 1 } else { hi = m } }
+    private var trips: [Int: [Float]] = [:]                                     // by walker: metres from each corner to where they are going
+    /// The nearest place on a pavement.
+    func pavement(near p: SIMD2<Float>) -> (link: Int, s: Float, d: Float)? {
+        var best: (link: Int, s: Float, d: Float)?
+        for l in paths.links where l.kind == .pavement && l.length > 2 {
+            let q = paths.spot[l.first + l.count / 2]; guard simd_distance(P2(q.x, q.y), p) < l.length / 2 + 12 + (best?.d ?? 60) else { continue }
+            let n = nearest(l.id, p); if n.d < best?.d ?? .infinity { best = (l.id, n.s, n.d) }
+        }
+        return best
+    }
+    /// Somebody gets somewhere to go, by the shortest way over the crossings. False: there is no way.
+    @discardableResult func send(_ id: Int, to link: Int, _ s: Float) -> Bool {
+        guard let i = walkers.firstIndex(where: { $0.id == id }) else { return false }
+        var far = [Float](repeating: .infinity, count: paths.corners.count), open: [(Float, Int)] = []
+        let l = paths.links[link]
+        far[l.a] = s; far[l.b] = min(far[l.b], l.length - s); open = [(far[l.a], l.a), (far[l.b], l.b)]
+        while let k = open.indices.min(by: { open[$0].0 < open[$1].0 }) {
+            let (d, c) = open.remove(at: k); guard d <= far[c] else { continue }
+            for n in paths.corners[c].links { let m = paths.links[n], o = m.a == c ? m.b : m.a, e = d + m.length + (m.kind == .zebra ? 14 : 0); if e < far[o] - 0.01 { far[o] = e; open.append((e, o)) } }
+        }
+        let here = paths.links[walkers[i].link]
+        guard walkers[i].link == link || min(far[here.a], far[here.b]) < .infinity else { return false }
+        trips[id] = far; walkers[i].goal = (link, s); walkers[i].there = false; walkers[i].rest = 0; walkers[i].stop = -1
+        if here.kind == .pavement {
+            let w = walkers[i], a = w.s + far[here.a], b = here.length - w.s + far[here.b]
+            walkers[i].way = w.link == link ? (s >= w.s ? 1 : -1) : b < a ? 1 : -1
+        }
+        walkers[i].next = onward(walkers[i])
+        return true
+    }
+    func room(_ w: Walker) -> Float { ground.clear(P2(w.at.x, w.at.y)).distance }
+    /// For tests and films: somebody is on this pavement now, on their way in that direction.
+    func stage(_ i: Int, link: Int, s: Float, way: Float) {
+        let q = paths.place(link, s); var w = walkers[i]
+        (w.link, w.s, w.way, w.side, w.goal, w.there, w.going, w.crossing, w.state) = (link, s, way, 0, nil, false, false, false, .walking)
+        w.at = SIMD3(q.x, q.y, ground.height(P2(q.x, q.y))); w.heading = q.z + (way > 0 ? 0 : .pi); w.next = onward(w); walkers[i] = w
+    }
+    func stay(_ id: Int) { if let i = walkers.firstIndex(where: { $0.id == id }) { walkers[i].goal = nil; walkers[i].there = true; trips[id] = nil } }
+    func order(_ i: Int, _ o: Walker.Order) { walkers[i].order = o }
+
+    /// Would somebody take these two for the same person, or for twins? The same face; the same kind of hat with a coat of the same cut or colour; the same coat altogether.
+    static func alike(_ a: Int, _ b: Int) -> Bool {
+        let hats = [0, 1, 2, 3, 1, 4, 5, 3, 6, 7], cuts = [0, 1, 2, 0, 1, 2, 3, 1, 0, 3], p = a % 10, q = b % 10          // caps p02 p05, wool hats p04 p08; coats wool, blouson, parka, hoodie
+        func colour(_ n: Int) -> Int { (n % 10 + n / 10 % 4 * 3) % 10 }                                                       // whose colour it is: Engine/Jules lends it
+        let cut = cuts[p] == cuts[q], same = colour(a) == colour(b)
+        return p == q || hats[p] == hats[q] && (cut || same) || cut && same
+    }
+    /// How much somebody of this number, standing here, would look like others about: the nearer the double, the worse, and the same face worst.
+    private func double(_ n: Int, at p: P2, but id: Int, _ other: Int = -1) -> Float {
+        walkers.reduce(0) { let d = simd_distance(P2($1.at.x, $1.at.y), p); return $1.id == id || $1.id == other || d > 70 || !Self.alike($1.id, n) ? $0 : $0 + (75 - d) * ($1.id % 10 == n % 10 ? 3 : 1) }
+    }
+    /// They wander, so doubles meet. Whoever cannot be seen becomes somebody else before that: a look nobody has, or the look of another who cannot be seen, who takes theirs. Gives the numbers that are new to their owners.
+    /// Where the player looks from now: for whoever asks before the next step.
+    func watch(_ e: SIMD3<Float>, _ l: SIMD2<Float>) { eye = e; let n = simd_length(l); if n > 0.05 { look = l / n } else { wide = -1 } }
+    @discardableResult func unlike(keep: Set<Int> = [], all: Bool = false) -> [Int] {
+        let free = walkers.indices.filter { i in
+            let w = walkers[i], p = P2(w.at.x, w.at.y)
+            return !keep.contains(w.id) && w.order.mate < 0 && !w.startled && (all || simd_distance(p, P2(eye.x, eye.y)) > 80 || !seen(p) && !seen(p + P2(1, 1)) && !seen(p - P2(1, 1)))          // eighty metres off nobody can tell
+        }
+        func rename(_ i: Int, _ n: Int) { trips[walkers[i].id] = nil; walkers[i].id = n; walkers[i].goal = nil; walkers[i].there = false; walkers[i].order = Walker.Order() }
+        for i in free {
+            let w = walkers[i], p = P2(w.at.x, w.at.y), now = double(w.id, at: p, but: w.id); guard now > 0 else { continue }
+            var best = now * 0.7, pick = -1, with = -1
+            for n in number + 1...number + 40 where !walkers.contains(where: { $0.id % 40 == n % 40 }) { let k = double(n, at: p, but: w.id); if k < best { best = k; pick = n; if k == 0 { break } } }
+            if best > 0 { for j in free where j != i {
+                let v = walkers[j], q = P2(v.at.x, v.at.y), k = double(v.id, at: p, but: w.id, v.id) + double(w.id, at: q, but: v.id, w.id) - double(v.id, at: q, but: v.id)
+                if k < best { best = k; with = j }
+            } }
+            if with >= 0 { let a = w.id, b = walkers[with].id; rename(i, b); rename(with, a); trips[a] = nil; trips[b] = nil; return [a, b] }
+            if pick >= 0 { number = pick; rename(i, pick); return [pick] }
+        }
+        return []
+    }
+
+    private func stroll(from least: Float, anywhere: Bool = false) {
         let here = P2(eye.x, eye.y)
-        var link = strolls[lo].link, s = strolls[lo].s, stop = -1
-        for (i, x) in stops.enumerated() where x.link >= 0 && simd_distance(x.at, here) < 110 && walkers.reduce(0, { $0 + ($1.stop == i ? 1 : 0) }) < 2 && dice.roll() < 0.05 { link = x.link; s = x.linkS + dice.roll(-2.5, 2.5); stop = i }
+        var link = 0, s: Float = 0, stop = -1, close = Float.infinity
+        for _ in 0..<max(1, tries) {
+            let r = dice.roll() * strollSum
+            var lo = 0, hi = strolls.count - 1
+            while lo < hi { let m = (lo + hi) / 2; if strolls[m].many < r { lo = m + 1 } else { hi = m } }
+            let q = paths.place(strolls[lo].link, strolls[lo].s), d = simd_distance(P2(q.x, q.y), here), k = d < least ? 1e6 - d : d
+            if k < close { close = k; link = strolls[lo].link; s = strolls[lo].s }
+        }
+        for (i, x) in stops.enumerated() where x.link >= 0 && simd_distance(x.at, here) < 110 && walkers.reduce(0, { $0 + ($1.stop == i ? 1 : 0) }) < 2 && dice.roll() < (minded ? 0.25 : 0.05) { link = x.link; s = x.linkS + dice.roll(-2.5, 2.5); stop = i }
         let q = paths.place(link, s), p = P2(q.x, q.y), d = simd_distance(p, here)
-        guard d > least, d < 105, !seen(p), !seen(p + P2(1.5, 1.5)), !seen(p + P2(-1.5, 1.5)), !seen(p + P2(1.5, -1.5)), !seen(p - P2(1.5, 1.5)) else { return }
+        guard d > least, d < 105, anywhere || !seen(p) && !seen(p + P2(1.5, 1.5)) && !seen(p + P2(-1.5, 1.5)) && !seen(p + P2(1.5, -1.5)) && !seen(p - P2(1.5, 1.5)) else { return }
         guard !walkers.contains(where: { simd_distance_squared(P2($0.at.x, $0.at.y), p) < 25 && stop < 0 || simd_distance_squared(P2($0.at.x, $0.at.y), p) < 0.9 }) else { return }
         number += 1
+        if minded {                                                              // ten faces in four coats, dealt by the number: nobody twice, and nobody's double close by
+            var k = 0
+            while k < 40, walkers.contains(where: { $0.id % 40 == number % 40 || k < 30 && simd_distance_squared(P2($0.at.x, $0.at.y), p) < 2500 && (k < 20 ? Self.alike($0.id, number) : $0.id % 10 == number % 10) }) { number += 1; k += 1 }
+            if k == 40 { return }
+        }
         var w = Walker(id: number, figure: dice.pick(1000))
         w.link = link; w.s = s; w.way = dice.roll() < 0.5 ? 1 : -1; w.pace = dice.roll(1.15, 1.65); w.side = dice.roll(-0.5, 0.5); w.stop = stop
         w.heading = q.z + (w.way > 0 ? 0 : .pi)
@@ -1139,6 +1236,15 @@ final class Traffic {
     private func onward(_ w: Walker) -> Int {
         let l = paths.links[w.link], c = w.way > 0 ? l.b : l.a
         var sum: Float = 0, pick = -1
+        if let g = w.goal, let far = trips[w.id] {                               // they know the way
+            var best = Float.infinity
+            for n in paths.corners[c].links where n != w.link {
+                let k = paths.links[n]; if k.kind == .zebra, l.kind == .zebra { continue }
+                let e = n == g.link ? (k.a == c ? g.s : k.length - g.s) : k.length + far[k.a == c ? k.b : k.a] + (k.kind == .zebra ? 14 : 0)
+                if e < best { best = e; pick = n }
+            }
+            return pick
+        }
         for n in paths.corners[c].links where n != w.link {
             let k = paths.links[n]
             if k.kind == .zebra, l.kind == .zebra { continue }
@@ -1181,6 +1287,7 @@ final class Traffic {
 
     private func walk(_ dt: Float) {
         var i = 0
+        if !trips.isEmpty, beat % 400 == 0 { let alive = Set(walkers.map(\.id)); trips = trips.filter { alive.contains($0.key) } }
         while i < walkers.count {
             var w = walkers[i]
             if feet(&w, i, dt) { walkers[i] = w; i += 1 } else { spared += 1; walkers.remove(at: i) }
@@ -1191,8 +1298,24 @@ final class Traffic {
         var l = paths.links[w.link], p = P2(w.at.x, w.at.y)
         let kerb: Float = l.kind == .mouth ? 0.35 : 1.15
         if let p = paceOf?(w.id) { w.pace = p }          // some people are slower than others
-        var want = w.pace
-        if w.rest > 0 {
+        var want = w.order.pace ?? w.pace, leader: Walker?
+        if w.order.mate >= 0, let m = walkers.first(where: { $0.id == w.order.mate }) {          // at somebody's side: the same way, at the same time
+            leader = m
+            if w.link == m.link { w.way = m.way; w.next = m.next; if l.kind != .pavement { w.going = m.going || w.going }; want = simd_clamp(m.speed + ((m.s - w.s) * w.way - (m.tucked ? 0.85 : 0)) * 1.6, 0, 1.9) } else { w.next = m.link; want = w.pace * 1.15 }
+            if m.speed < 0.15, simd_distance(P2(m.at.x, m.at.y), p) < 0.75 { want = 0; w.face = m.heading }
+        }
+        if w.order.back, l.kind == .pavement { w.way = -w.way; w.goal = nil; w.there = false; w.next = onward(w) }
+        if let g = w.goal, g.link == w.link, l.kind == .pavement, !w.there {
+            if (g.s - w.s) * w.way < -0.3 { w.way = -w.way; w.next = onward(w) }
+            if abs(g.s - w.s) < 0.25 { w.there = true; w.goal = nil }
+        }
+        if minded {                                                              // somebody else decides
+            if l.kind == .pavement, w.order.stand && !w.crossing || w.there {
+                want = 0; w.state = .standing; if let f = w.order.face { w.face = f }
+            } else if w.state == .bus {
+                w.rest -= dt; want = 0; if let f = w.order.face { w.face = f }; if w.rest <= 0 { w.state = .walking; w.stop = -1; want = w.pace }
+            }
+        } else if w.rest > 0 {
             w.rest -= dt; want = 0
             if w.rest <= 0, w.state != .kerb { w.state = .walking; w.stop = -1; w.side = dice.roll(-0.5, 0.5) }
         } else if l.kind == .pavement, dice.roll() < dt * 0.006 { w.rest = dice.roll(6, 25); w.state = .standing; w.face = w.heading + dice.roll(-1.2, 1.2) }
@@ -1220,18 +1343,52 @@ final class Traffic {
         // Along the way, back to our own side of it, and clear of others.
         let q = paths.place(w.link, w.s), f = dirOf(q.z) * w.way, n = leftOf(dirOf(q.z))
         var v = f * want
-        let lat = side(dirOf(q.z), p - P2(q.x, q.y)), goal = l.kind != .pavement ? simd_clamp(w.side, -0.8, 0.8) : w.s < 5 || w.s > l.length - 5 ? w.side * 0.2 : w.side       // close round the corners
-        v += n * (l.kind == .pavement && w.crossing ? simd_clamp((goal - lat) * 3, -1.9, 1.9) : simd_clamp((goal - lat) * 1.2, -0.6, 0.6))
-        for (j, o) in walkers.enumerated() where j != me {
+        let lat = side(dirOf(q.z), p - P2(q.x, q.y)), lane0 = leader.map { $0.off + (l.kind == .pavement && $0.tucked ? 0 : w.order.beside) * $0.way } ?? w.side + w.order.aside * w.way
+        // The player on the same pavement: past them with room between, on the side that has more of it, chosen early and kept to.
+        var lane = lane0, wide: Float = 0
+        if w.passedOn != w.link { w.passedOn = w.link; w.passing = 0 }           // left and right are the path's own: chosen anew on each
+        if minded, let o = person {
+            let d = o - p, a = simd_dot(d, f), y = side(dirOf(q.z), o - P2(q.x, q.y))
+            if want > 0, a > -0.9, a < 8, abs(y) < 3 {
+                let path = l.kind == .pavement, up: Float = !path || l.wall > 0 ? 1.6 : 1.25, down: Float = path && l.wall > 0 ? -1.25 : -1.6, pair = walkers.contains { $0.order.mate == w.id }
+                if w.passing == 0 { w.passing = abs(lat - y) > 0.45 && (lat > y ? up - y : y - down) > 1.0 ? (lat > y ? 1 : -1) : up - y >= y - down ? 1 : -1 }
+                // whoever walks at our right may be the one who comes nearest
+                let inner: Float = pair && -w.way * w.passing < 0 ? 0.58 : 0, room = w.passing > 0 ? up - y : y - down
+                w.tucked = pair && room < 1.15 + 0.58
+                let give = min(room, 1.3 + (w.tucked ? 0 : inner))
+                if w.passing > 0 ? lane < y + give : lane > y - give { lane = y + w.passing * give; wide = 0.6 }
+            } else { w.passing = 0; w.tucked = false }
+        }
+        let goal = l.kind != .pavement ? simd_clamp(lane, wide > 0 ? -1.5 : -0.8, wide > 0 ? 1.5 : 0.8) : leader == nil && wide == 0 && (w.s < 5 || w.s > l.length - 5) ? lane * 0.2 : lane       // close round the corners
+        let tight = l.kind == .pavement ? ground.clear(p) : (2, P2())
+        if !(minded && want == 0 && tight.0 < 0.45) { v += n * (l.kind == .pavement && w.crossing ? simd_clamp((goal - lat) * 3, -1.9, 1.9) : simd_clamp((goal - lat) * (wide > 0 ? 2 : 1.2), -0.6 - wide * 0.4, 0.6 + wide * 0.4)) }
+        for (j, o) in walkers.enumerated() where j != me && o.id != w.order.mate && o.order.mate != w.id {
             let d = p - P2(o.at.x, o.at.y), r = simd_length_squared(d)
-            if r < 2.2, r > 1e-6 {
-                let x = r.squareRoot(), k = (1.48 - x) / 1.48, u = d / x
+            let broad = max(o.order.broad, w.order.broad), reach = 1.48 + broad
+            if r < reach * reach, r > 1e-6 {
+                let x = r.squareRoot(), k = (reach - x) / reach, u = d / x
                 if want > 0, simd_dot(u, f) < -0.6 { v += n * (side(f, u) * w.way >= 0 ? 1 : -1) * k * 1.4; if o.speed > 0.4, simd_dot(dirOf(o.heading), f) > 0 { v -= f * k * 0.8 } }       // step round, or slow down behind
-                v += u * max(0, 0.75 - x) * 2.5
+                v += u * max(0, 0.75 + broad * 0.6 - x) * (broad > 0 ? 4 : 2.5)
             }
         }
-        if let o = person { let d = p - o, x = simd_length(d); if x < 1.3, x > 1e-3 { v += d / x * (1.3 - x) * 3 } }
-        if l.kind == .pavement { let g = ground.clear(p); if g.distance < 0.42 { v += g.away * (0.42 - g.distance) * 6 } }
+        var room = P2()                                                          // away from the player, whatever else is in the way
+        if let o = person {
+            let d = p - o, x = simd_length(d), r: Float = minded ? (want > 0 ? 1.3 : max(0.72, w.order.shy)) : 1.3          // shy: walked into, they step back that far
+            if x < r, x > 1e-3 {
+                room = d / x * (r - x) * (minded ? (want > 0 ? 7 : 4.5) : 3)
+                if minded, want > 0, simd_dot(d, f) < -0.2 { room -= f * want * min(0.75, (r - x) * 2.5) }
+                v += room
+            }
+        }
+        if l.kind == .pavement { let room: Float = minded && want == 0 ? 0.25 : 0.42; if tight.0 < room { v += tight.1 * (room - tight.0) * 6 } }
+        if minded, l.kind == .pavement, want > 0 {                               // a post or a bin in the way: round it, on the side with more room, and not back and forth
+            w.skirt -= dt
+            if w.skirt <= 0, ground.clear(p + f * 0.75).distance < 0.36 || tight.0 < 0.40 && simd_dot(tight.1, f) < -0.3 {
+                func gap(_ k: Float) -> Float { if let o = person, simd_distance(p + n * w.way * k + f * 0.5, o) < 0.95 { return -1 }; let a = lat * w.way + k; return a * l.wall * w.way > 1.15 || a * l.wall * w.way < -1.3 ? -1 : min(ground.clear(p + n * w.way * k + f * 0.5).distance, ground.clear(p + n * w.way * k * 0.6 + f * 0.2).distance) }
+                let a = max(gap(0.45), gap(0.75)), b = max(gap(-0.45), gap(-0.75)); w.skirting = a >= b ? 1 : -1; w.skirt = 0.7
+            }
+            if w.skirt > 0 { v = f * want * 0.45 + n * w.way * w.skirting * 0.95 + (tight.0 < 0.30 ? tight.1 * (0.30 - tight.0) * 6 : P2()) + room }
+        }
 
         // A car left across the pavement: turn round, there is another way.
         w.turned -= dt
@@ -1277,18 +1434,27 @@ final class Traffic {
             w.push *= max(0, 1 - dt * 4)
             if w.fright < 2, !w.crossing || !w.going { v *= 0.2 } else if w.crossing { v = w.fright < 2.2 ? f * w.pace * 1.5 : w.push + f * 0.4 }       // off the road before anything else
         }
+        if minded, !w.startled { let q = simd_length(v), most = max(2.6, want * 1.3); if q > most { v *= most / q } }      // what pushes adds up: never more than a quick step
         // Feet stay on the pavement unless they are crossing or running for it.
         var step = v * dt
         if !w.startled {
             if l.kind == .pavement ? !w.crossing : !w.going, roads.road.holds(p + step) {
-                let back = P2(q.x, q.y) + f * 0.3 - p, far = simd_length(back)
+                let on = P2(q.x, q.y) + f * 0.3, back = (minded && roads.road.holds(on) ? P2(q.x, q.y) - f * 0.6 : on) - p, far = simd_length(back)
                 step = far > 0.01 ? back / far * min(far, 1.2 * dt) : P2()
             }
             if l.kind == .pavement {
-                let corner = w.s < 3 || w.s > l.length - 3, toWall: Float = corner ? 0.6 : 1.0, toKerb: Float = corner ? 0.5 : 1.25, now = side(dirOf(q.z), p + step - P2(q.x, q.y))
+                let corner = w.s < 3 || w.s > l.length - 3, toWall: Float = corner ? 0.6 + wide : 1.0 + wide, toKerb: Float = corner ? 0.5 : 1.25, now = side(dirOf(q.z), p + step - P2(q.x, q.y))
                 let good = l.wall > 0 ? simd_clamp(now, -toKerb, toWall) : simd_clamp(now, -toWall, toKerb)
                 step += n * simd_clamp(good - now, -2 * dt, 2 * dt)
             }
+        }
+        if minded, !w.startled, l.kind != .pavement {                            // on the stripes, whoever pushes or walks beside; from further off, back to them
+            let now = side(dirOf(q.z), p + step - P2(q.x, q.y)), most = max(1.35, abs(lat) - 1.8 * dt); step += n * (simd_clamp(now, -most, most) - now)
+        }
+        // The player's car creeping up on them: out of its way in good time, a quick step and not a jolt at the last moment.
+        if minded, let c = car, simd_distance_squared(P2(c.at.x, c.at.y), p) < 30 {
+            let long = simd_length(step), u = P2(sin(c.yaw), cos(c.yaw)), d = p + step - P2(c.at.x, c.at.y), a = simd_dot(d, u), b = side(u, d), x = c.half.y + 0.85 - abs(a), y = c.half.x + 0.85 - abs(b)
+            if x > 0, y > 0 { let out = y < x + 0.6 ? leftOf(u) * (b >= 0 ? 1 : -1) : u * (a >= 0 ? 1 : -1), far = min(x, y); if ground.clear(p + step + out * 0.2).distance > 0.25 { step += out * min(far, min(3.4, 1.2 + far * 6 + simd_length(P2(c.velocity.x, c.velocity.y)) * 0.5) * dt); let q = simd_length(step), most = min(6.6 * dt, max(5.5 * dt, long)); if q > most { step *= most / q } } }
         }
         // Cars, moving or not, are solid, and that is the last word: nobody is ever touched.
         func solid(_ at: P2, _ u: P2, _ h: P2) -> Bool {
@@ -1296,7 +1462,7 @@ final class Traffic {
             guard x > 0, y > 0 else { return true }
             var out = y < x + 0.6 ? leftOf(u) * (b >= 0 ? y : -y) : u * (a >= 0 ? x : -x)
             if ground.clear(p + step + out).distance < 0.12 { out = leftOf(u) * (b >= 0 ? -(2 * h.x + 0.66 - y) : 2 * h.x + 0.66 - y); if simd_length(out) > 0.6 { return false } }
-            let long = simd_length(out), most = min(x, y) > 0.08 ? long : 6 * dt               // beside it, ease away; close to it, out at once
+            let long = simd_length(out), most = min(x, y) > (minded ? 0.13 : 0.08) ? long : 6 * dt               // beside it, ease away; close to it, out at once
             step += long > most ? out * (most / long) : out
             return true
         }
@@ -1326,14 +1492,16 @@ final class Traffic {
         let floor = ground.height(p)
         w.at.z += (floor - w.at.z) * min(1, dt * 14)
         // Turn to where we go; standing, to what we look at.
-        let to = w.startled && w.speed < 1.2 || quick < 0.25 ? w.face : quick > 0.25 ? atan2(step.y, step.x) : w.heading
-        if quick > 0.25 || w.state != .walking || w.startled { w.heading = turnOf(w.heading + simd_clamp(turnOf(to - w.heading), -5 * dt, 5 * dt)) }
+        let to = w.startled && w.speed < 1.2 || quick < 0.25 || minded && w.order.stand && !w.startled && quick < 1.6 ? w.face : quick > 0.25 ? atan2(step.y, step.x) : w.heading
+        let spin: Float = !minded || w.startled ? 5 : quick > 0.25 ? 3 : 1.7
+        if quick > 0.25 || w.state != .walking || w.startled { w.heading = turnOf(w.heading + simd_clamp(turnOf(to - w.heading), -spin * dt, spin * dt)) }
+        w.along = turnOf(paths.place(w.link, w.s).z + (w.way > 0 ? 0 : .pi)); w.wall = l.wall * w.way; w.onPavement = l.kind == .pavement
 
         // The end of this piece.
         if w.way > 0 ? w.s >= l.length - 0.05 : w.s <= 0.05 {
             let c = w.way > 0 ? l.b : l.a
             if w.next < 0 {                                                       // the pavement ends: look at the water for a while, then go back
-                w.way = -w.way; w.rest = dice.roll(8, 24); w.state = .standing; w.face = w.heading
+                w.way = -w.way; w.state = .standing; w.face = w.heading; if minded { w.goal = nil; w.there = true } else { w.rest = dice.roll(8, 24) }
                 w.next = onward(w)
             } else {
                 let was = P2(paths.corners[c].at.x, paths.corners[c].at.y)

@@ -118,9 +118,13 @@ fileprivate final class Wanderer {
     let out = args[3], minutes = args.count > 4 ? Double(args[4])! : 30, seed = args.count > 5 ? UInt64(args[5])! : 1, wild = args.contains("crash")
     let made = Date()
     let traffic = Traffic(plan, on: ground, seed: seed)
+    // crowd: the people have something in mind, as in the game (city/Crowd.swift). No roofs here, so nobody shelters.
+    let crowd = args.contains("crowd") ? Crowd(traffic) { _ in false } : nil; var lastFoot: P2?, crowdCost = 0.0, changed = 0
     if args.contains("patient") { traffic.patience = .infinity }
     print(String(format: "made in %.0f ms: %d ways, %d of them turns, %d pavement links, stops %@", Date().timeIntervalSince(made) * 1000, traffic.roads.ways.count, traffic.roads.ways.filter { $0.turn != .lane }.count, traffic.paths.links.count, traffic.stops.map { "\($0.name) \($0.at.x),\($0.at.y)" }.joined(separator: "; ")))
     let me = Wanderer(traffic.roads, seed: seed, wild: wild)
+    var shouts: [String: Int] = [:], jumps = 0; crowd?.onDone = { if $0.contains("jumps back") { jumps += 1 } }
+    crowd?.talk.onSay = { n in if CrowdLines.all.contains(where: { $0.text == n.text && $0.cause == .car }) { shouts[me.foot == nil ? "at the wheel" : "on foot", default: 0] += 1; if shouts.values.reduce(0, +) < 5 { print("  shouted: \(n.text)") } } }
     let roads = traffic.roads
     func csv(_ n: String, _ s: String) { try! s.write(toFile: out + "/" + n, atomically: true, encoding: .utf8) }
 
@@ -161,6 +165,16 @@ fileprivate final class Wanderer {
     for i in 0..<ticks {
         let now = Float(i + 1) * dt
         me.step(dt, traffic, ground)
+        let before = traffic.walkers.map { (P2($0.at.x, $0.at.y), $0.id) }
+        if let crowd {
+            if args.contains("levels"), i % 1200 == 0 { crowd.level.people = [24, 18, 12, 24, 12, 18][i / 1200 % 6] }      // heat comes and goes, every 20 s
+            let t = DispatchTime.now().uptimeNanoseconds, l = P2(me.look.x, me.look.y)
+            crowd.step(dt, .init(eye: me.eye, look: simd_normalize(l), foot: me.foot, pace: me.foot.flatMap { f in lastFoot.map { (f - $0) / dt } } ?? P2(), car: me.at, driving: me.foot == nil)); lastFoot = me.foot
+            crowdCost += Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
+            // Whoever is given another look: the same place, another number. Followed under the new one, and never where it could be seen.
+            for (w, b) in zip(traffic.walkers, before) where w.id != b.1 { changed += 1; if visible(b.0), simd_distance(b.0, P2(me.eye.x, me.eye.y)) < 78 { fault("another look in view", "\(now) \(b.1) to \(w.id) at \(b.0) eye \(me.eye)") } }
+            if zip(traffic.walkers, before).contains(where: { $0.id != $1.1 }) { people = Dictionary(uniqueKeysWithValues: traffic.walkers.map { ($0.id, (P2($0.at.x, $0.at.y), true)) }) }
+        }
         let t0 = DispatchTime.now().uptimeNanoseconds
         traffic.step(dt, time: now, eye: me.eye, look: me.look, car: me.solid, foot: me.foot)
         let c = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
@@ -218,11 +232,11 @@ fileprivate final class Wanderer {
             if w.startled { shaken[w.id] = now }
             if roads.road.holds(p), roads.road.edge(p, reach: 1) > 0.1, now - (shaken[w.id] ?? -99) > 8 {
                 let ok = roads.zebras.contains { z in let d = p - z.at; return abs(simd_dot(d, z.along)) < 1.7 && abs(z.along.x * d.y - z.along.y * d.x) < z.half + 0.6 } || roads.nodes.contains { $0.rule == .free && simd_distance($0.at, p) < 14 && (w.crossing || roads.road.edge(p, reach: 1) < 0.6) }
-                if !ok { fault("walker in the road", "\(now) \(w.id) \(p) \(w.state) v \(w.speed) heading \(w.heading) me \(me.mode) \(me.at) \(me.heading) foot \(me.foot ?? P2()) near " + autos.filter { simd_distance($0.at, p) < 9 }.map { "[\($0.kind) \($0.state) \($0.at) \($0.heading) v \($0.speed)]" }.joined() + traffic.walkers.filter { $0.id != w.id && simd_distance(P2($0.at.x, $0.at.y), p) < 4 }.map { "(\($0.at) \($0.state))" }.joined()) }
+                if !ok { fault("walker in the road", "{\(traffic.paths.links[w.place.link].kind) s \(w.place.s) of \(traffic.paths.links[w.place.link].length) crossing \(w.crossing) in \(roads.road.edge(p, reach: 3)) stand \(w.order.stand) mate \(w.order.mate) player \(me.foot.map { simd_distance($0, p) } ?? 99)} \(now) \(w.id) \(p) \(w.state) v \(w.speed) heading \(w.heading) me \(me.mode) \(me.at) \(me.heading) foot \(me.foot ?? P2()) near " + autos.filter { simd_distance($0.at, p) < 9 }.map { "[\($0.kind) \($0.state) \($0.at) \($0.heading) v \($0.speed)]" }.joined() + traffic.walkers.filter { $0.id != w.id && simd_distance(P2($0.at.x, $0.at.y), p) < 4 }.map { "(\($0.at) \($0.state))" }.joined()) }
             }
             for a in autos where Solid.meet(a.at, a.ahead, a.half, p, P2(1, 0), P2(0.2, 0.2)) { fault("walker touched by a car", "\(now) \(w.id) \(p) by \(a.kind) \(a.state) \(a.speed)") }
             if Solid.meet(me.at, me.u, me.half, p, P2(1, 0), P2(0.2, 0.2)) { fault("walker touched by the player", "\(now) \(w.id) \(p) \(me.v)") }
-            if let q = people[w.id] { quickFeet = max(quickFeet, simd_distance(q.0, p) / dt) }
+            if let q = people[w.id] { let v = simd_distance(q.0, p) / dt; quickFeet = max(quickFeet, v); if v > 7 { fault("somebody leapt", "\(now) \(w.id) \(v * dt) m from \(q.0) to \(p) \(w.state) startled \(w.startled) there \(w.there) link \(w.place) \(traffic.paths.links[w.place.link].kind) seen \(visible(p)) player \(me.mode) car \(simd_distance(me.at, p)) m \(me.v) cars \(traffic.autos.filter { simd_distance($0.at, p) < 6 }.map { "\($0.kind) \($0.state) \(simd_distance($0.at, p)) m \($0.speed)" }) mate \(w.order.mate) stand \(w.order.stand) back \(w.order.back) crossing \(w.crossing)") } }
             else { folkIds.insert(w.id); if i > 0, visible(p) { fault("walker appeared in view", "\(now) \(p) eye \(me.eye)") } }
             if i % 30 == 0, now < 600 { folkTrails += "\(w.id),\(p.x),\(p.y),\(w.state.rawValue)\n" }
             alive[w.id] = (p, true)
@@ -231,7 +245,17 @@ fileprivate final class Wanderer {
         people = alive
         if i % (ticks / 6) == ticks / 12 { snap(snaps, now); snaps += 1 }
     }
+    if crowd != nil { print(String(format: "crowd: %.3f ms a step in the middle, %d given another look, %d jumped back from a car, shouted at it: %@", crowdCost / Double(ticks), changed, jumps, "\(shouts)")) }
     csv("trails.csv", trails); csv("folk.csv", folkTrails)
+    // Every car its own number, those a test puts down too: two with one number were one car twice in a crash, and it flew.
+    traffic.clear(round: me.at, within: 1e5)
+    var had = 0, put = 0
+    for _ in 0..<1200 where put < 6 {                                         // each one straight after an ordinary car has come
+        traffic.step(dt, time: 1e4, eye: me.eye, look: me.look, car: me.solid, foot: me.foot)
+        if traffic.autos.count > had { traffic.put(.sedan, at: me.at + P2(300 + Float(put) * 20, 0), heading: 0); put += 1 }
+        had = traffic.autos.count
+    }
+    let last = traffic.autos.map(\.id); if Set(last).count < last.count { fault("two cars with one number", "\(last.sorted())") }
     costs.sort()
     let n = Double(ticks)
     print(String(format: "%.0f minutes at 60 Hz, seed %d%@: %.1f cars and %.1f people at a time, %d cars in all, %d people", minutes, Int(seed), wild ? ", ramming" : "", Double(cars) / n, Double(folk) / n, ids.count, folkIds.count))

@@ -18,6 +18,9 @@ struct RainU {
     uint4 count;             // drops, picture number, pokes, places for rims
     uint4 more;              // thrown water: first new one, how many new, how many in all, who throws
     float4 burst[2];         // where water comes out of the ground: x y, for how many seconds, how hard
+    float4 wave[6];          // waves against a wall: x y, when it broke, how hard (0: none)
+    float4 wall[6];          // the way out to the water, half its length, how high the wall is
+    float4 brew;             // x: 1 = Weather.brews, how many waves
 };
 struct Drop { packed_float3 at; float when; packed_float2 lean; float big; uint kind; };      // where and when it lands; kind: 0 damp stone, 1 standing water, 2 a thing, 3 sea, 7 out of sight; seed above
 struct Poke { float4 a, b; };                                              // from x y, radius, how hard; to x y, froth, 1 foot 2 wheel
@@ -72,6 +75,12 @@ static float poolLevel(float low, float grain, bool slab, bool setts, float slop
     return (slab ? 5.865 : setts ? 6.6 : 7.55) - low * 10.0 - grain * (slab ? 1.6 : setts ? 2.6 : 4.2) - slope * 3.0;
 }
 static float edgeAt(float2 p, float4 map, texture2d<float> edge) { return (edge.sample(smooth, (p - map.xy) * map.zw, level(0)).r * 255.0 - 128.0) * 0.02; }
+/// 1 where something hangs over the ground: an awning, a porch, a bridge. z: the ground.
+static float shelterAt(float2 p, float z, float4 map, texture2d<float> roof) {
+    float2 many = float2(roof.get_width(), roof.get_height()), at = (p - map.xy) * map.zw * many - 0.5, t = fract(at);
+    float4 o = step(z + 1.6, roof.gather(smooth, (floor(at) + 1.0) / many));      // each corner asked, then blended: never a height between a roof and the street
+    return mix(mix(o.w, o.z, t.x), mix(o.x, o.y, t.x), t.y);
+}
 /// Water runs along the foot of the kerb.
 static float gutterAt(float e) { float g = smoothstep(-0.52, -0.06, e) * step(e, 0.03); return g * g * 2.3; }
 static float poolAt(float2 p, constant RainU &q, texture2d<float> hill, texture2d<float> edge, texture2d<uint> under_, texture2d<half> water) {
@@ -99,7 +108,7 @@ static float3 airGlow(float3 p, float3 n, constant CityU &u, texture2d_array<hal
 }
 /// A drop is a small lens: it shows what is behind it, so lamps beyond it make it burn and lamps behind you hardly do.
 static float3 rainLight(float3 p, float3 v, constant CityU &u, constant Frame &f, texture2d_array<half> air) {
-    float3 c = float3(0.004, 0.007, 0.011) + 0.10 * airGlow(p, -v, u, air) + 0.015 * airGlow(p, float3(0, 0, 1), u, air);
+    float3 c = float3(0.004, 0.007, 0.011) + float3(0.68, 0.79, 1.0) * f.bolt.w * 0.09 + 0.10 * airGlow(p, -v, u, air) + 0.015 * airGlow(p, float3(0, 0, 1), u, air);
     int n = int(u.info.x);
     for (int i = 0; i < n; i++) {
         float3 d = u.lamp[i].xyz - p;
@@ -272,7 +281,7 @@ static SparkOut stroke(uint i, float3 p, float3 go, float wide, float open, cons
     return o;
 }
 vertex SparkOut sparkVertex(uint i [[vertex_id]], uint k [[instance_id]], constant Frame &f [[buffer(1)]], const device Drop *drops [[buffer(2)]], const device uint *sparks [[buffer(3)]], constant CityU &u [[buffer(6)]], constant RainU &q [[buffer(10)]],
-                            texture2d<half> mirror [[texture(10)]], texture2d_array<half> air [[texture(14)]]) {
+                            texture2d<half> mirror [[texture(10)]], texture2d_array<half> air [[texture(14)]], texture2d<float> roof [[texture(2)]], depth2d<float> lid [[texture(3)]]) {
     if (k >= SPARKS) return nothing();
     uint id = sparks[k], shape = id & 15;
     Drop d = drops[id >> 4];
@@ -280,8 +289,11 @@ vertex SparkOut sparkVertex(uint i [[vertex_id]], uint k [[instance_id]], consta
     uint kind = d.kind & 7, seed = d.kind >> 3;
     float3 at = d.at, v = normalize(q.eye.xyz - at), n = normalize(float3(float2(d.lean), 1));
     float dist = distance(q.eye.xyz, at), fade = exp(-dist * 0.03);
+    bool mine = q.step.z > 0.5 && dist < 6;                                 // the car you sit in drives on into drops that were aimed at the road: what is under its roof now is not drawn
+    if (mine && at.z < lidAt(at.xy, q, lid, roof) - 0.06) return nothing();
     if (shape == 0) {                                                       // still falling
         float3 go = float3(q.gust.zw, -8.6);
+        if (mine) for (int j = 0; j < 4; j++) { float3 a = at + go * age - (go - q.go.xyz) * (float(j) / 3.0 / 55.0); if (a.z < lidAt(a.xy, q, lid, roof) - 0.03) return nothing(); }
         return stroke(i, at + go * age, go, 0.0008 * big, 1.0 / 55.0, f, q, rainLight(at, v, u, f, air) * 4.0 * fade);
     }
     if (shape >= 3) {                                                       // thrown up again
@@ -568,11 +580,14 @@ vertex SparkOut fallVertex(uint i [[vertex_id]], uint k [[instance_id]], constan
     // it comes in sheets that the wind drags down the street
     float sheet_ = float(noise.sample(around_, (xy - q.gust.xy * 1.7) * 0.019, level(0)).z);
     float thick = mix(smoothstep(0.30, 0.66, sheet_ + 0.10 * (h2.z - 0.5)), 0.6, q.step.y * 0.7);
-    if (h2.y > (0.30 + 0.70 * thick) * q.step.w) return nothing();
+    float3 blows = windAt(xy, f); float gale = smoothstep(3.0, 9.0, f.gust.z) * (1 - q.step.y);
+    float veil = smoothstep(0.38, 0.70, gustNoise((xy - f.gust.xy) / float2(7.0, 19.0)));                                 // in a strong wind it comes in veils, one behind the other, with thin air between
+    float some = mix(0.30 + 0.70 * thick, mix(0.10, 0.42, q.brew.x) + mix(0.90, 0.58, q.brew.x) * veil * (0.45 + 0.55 * blows.z), gale);
+    if (h2.y > some * q.step.w) return nothing();
     float dist = length(to);
     if (dist < (q.step.z > 0.5 ? 1.0 : 0.45)) return nothing();
     if (p.z < lidAt(p.xy, q, lid, roof)) return nothing();
-    float3 v = to / dist, go = float3(q.gust.zw * (0.8 + 0.4 * h2.x), -speed);
+    float3 v = to / dist, go = float3(blows.xy * (0.8 + 0.4 * h2.x), -speed);
     if (q.step.z > 0.5 && dist < 4.0) {                                     // none of its stroke may cross into the car you sit in
         float3 tail = p - (go - q.go.xyz) / 42.0;
         for (int k = 1; k < 4; k++) { float3 a = mix(p, tail, float(k) / 3.0); if (a.z < lidAt(a.xy, q, lid, roof) + 0.04) return nothing(); }
@@ -580,8 +595,9 @@ vertex SparkOut fallVertex(uint i [[vertex_id]], uint k [[instance_id]], constan
     }
     float many = layer == 0 ? 0.55 : layer < 10 ? 1.0 : 2.6;
     float fade = (layer == 0 ? smoothstep(0.45, 1.6, dist) : layer < 10 ? smoothstep(1.2, 4.0, dist) : smoothstep(7.0, 16.0, dist)) * exp(-dist * 0.022);
-    float3 c = rainLight(p, v, u, f, air) * many * fade * 4.4;
-    return stroke(i, p, go, (0.0006 + 0.0006 * h2.x * h2.x) * (layer < 10 ? 1.0 : 1.9), layer == 0 ? 1.0 / 70.0 : 1.0 / 42.0, f, q, c * mix(1.0, 0.6, q.step.y));
+    float hard = max(f.more.y - 1, 0.0);                                     // a downpour: thicker strokes, and more light in them
+    float3 c = rainLight(p, v, u, f, air) * many * fade * 4.4 * (1 + 1.3 * hard);
+    return stroke(i, p, go, (0.0006 + 0.0006 * h2.x * h2.x) * (1 + 0.9 * hard) * (layer < 10 ? 1.0 : 1.9), layer == 0 ? 1.0 / 70.0 : 1.0 / 42.0, f, q, c * mix(1.0, 0.6, q.step.y));
 }
 
 // ---------------------------------------------------------------- spray, steam, spatter off the ground, breath
@@ -604,10 +620,10 @@ vertex CloudOut cloudVertex(uint i [[vertex_id]], uint k [[instance_id]], consta
     if (kind == 4) {                                                        // water thrown: drawn out along the way it flies
         float fast = length(c.go.xyz);
         float3 along = c.go.xyz / max(fast, 0.01), side = normalize(cross(along, v) + 1e-4);
-        w = p + side * s.x * c.how.x + along * s.y * c.how.x * (1.0 + fast * 0.42);
+        w = p + side * s.x * c.how.x + along * s.y * c.how.x * (1.0 + fast * 0.20);
     }
     o.position = f.viewProj * float4(w, 1);
-    float near = smoothstep(0.35, kind == 3 ? 0.7 : 2.2, dist);
+    float near = kind == 4 ? smoothstep(2.0, 4.5, dist) : smoothstep(0.35, kind == 3 ? 0.7 : 2.2, dist);          // thrown water is long: close by, one end of it would be behind the lens
     if (o.position.w < 0.2 || near <= 0) o.position = float4(2, 2, 2, 1);
     o.st = s; o.world = w;
     o.more = float4(c.how.z, c.at.w, ground, float(kind));
@@ -621,13 +637,13 @@ fragment half4 cloudFragment(CloudOut in [[stage_in]], constant RainU &q [[buffe
     bool low = in.more.w > 1.5 && in.more.w < 2.5;
     float2 uv = in.st * (low ? float2(0.42, 0.13) : in.more.w < 0.5 ? float2(0.27, 0.34) : float2(0.17)) + in.more.x * float2(7.3, 3.9);
     float t = q.eye.w;
-    if (in.more.w > 3.5) {                                                  // ropes and drops, sharp where a cloud is soft
-        float2 q2 = in.st * float2(0.21, 0.055) + in.more.x * float2(5.1, 8.7);
-        float a = float(noise.sample(around_, q2).z), b = float(noise.sample(around_, q2 * float2(3.7, 3.1) + 0.3).z), d = float(noise.sample(around_, q2 * float2(9.0, 7.0) + 0.7).z);
+    if (in.more.w > 3.5 && in.more.w < 4.5) {                               // ropes and drops, sharp where a cloud is soft
+        float2 q2 = in.st * float2(0.30, 0.13) + in.more.x * float2(5.1, 8.7);
+        float a = float(noise.sample(around_, q2).z), b = float(noise.sample(around_, q2 * float2(4.3, 3.9) + 0.3).z), d = float(noise.sample(around_, q2 * float2(13.0, 11.0) + 0.7).z);
         float edge = 1 - abs(in.st.x), rag = in.more.y;                     // the older, the more torn
-        float sheet = smoothstep(0.42 + 0.20 * rag, 0.62 + 0.20 * rag, a * 0.45 + b * 0.35 + d * 0.20 + 0.16 * edge);
-        float drops2 = smoothstep(0.62, 0.74, d * 0.7 + b * 0.3) * rag;
-        float k = (sheet * (1 - 0.6 * rag) + drops2 * 1.3) * smoothstep(0.0, 0.45, edge) * smoothstep(1.0, 0.45, abs(in.st.y)) * smoothstep(0.0, 0.10, in.world.z - in.more.z);
+        float sheet = smoothstep(0.46 + 0.16 * rag, 0.58 + 0.16 * rag, a * 0.36 + b * 0.36 + d * 0.28 + 0.14 * edge);
+        float drops2 = smoothstep(0.58, 0.68, d * 0.75 + b * 0.25) * rag;
+        float k = (sheet * (1 - 0.75 * rag) + drops2 * 1.9) * smoothstep(0.0, 0.45, edge) * smoothstep(1.0, 0.45, abs(in.st.y)) * smoothstep(0.0, 0.10, in.world.z - in.more.z);
         return half4(in.color * half(k), 0);
     }
     float n = float(noise.sample(around_, uv + float2(0.02 * t, -0.05 * t * (low ? 1.0 : 1.6))).z), m = float(noise.sample(around_, uv * 2.3 + float2(-0.03 * t, -0.07 * t) + n * 0.12).z);
@@ -646,8 +662,10 @@ static float3 running(float2 p, float2 go, float t, float size, texture2d<half> 
     float3 x = float3(noise.sample(tiled, (p - go * (a - 0.5) / 0.9) / size).rgb), y = float3(noise.sample(tiled, (p - go * (b - 0.5) / 0.9) / size + 0.37).rgb);
     return mix(x, y, k);
 }
-static Water waterAt(float2 p, float3 ng, float dist, bool road, constant RainU &q, texture2d<half> pond, texture2d<half> near, texture2d<half> far, texture2d<float> edge, texture2d<half> noise) {
+static void washed(thread Water &w, float2 p, float t, constant RainU &q, texture2d<half> noise);                 // Surf.metal
+static Water waterAt(float2 p, float3 ng, float dist, bool road, constant RainU &q, texture2d<half> pond, texture2d<half> near, texture2d<half> far, texture2d<float> edge, texture2d<half> noise, float flow = 1) {      // flow: how much water there is on the streets, 1 the story's rain
     Water w = {};
+    float swollen = max(flow - 1, 0.0);
     float t = q.eye.w;
     // rings of single drops: a fine picture close by, a wide one further off, and beyond that the wide one again, turned
     float2 a = (p - q.near.xy) * q.near.z, b = (p - q.far.xy) * q.far.z;
@@ -669,17 +687,20 @@ static Water waterAt(float2 p, float3 ng, float dist, bool road, constant RainU 
         w.stir = length(s.xy) * live; w.slope += s.xy * live * 3.4; w.lift = s.z * live; w.froth = s.w * live;
     }
     // a breath of wind over all of it
-    w.slope += float2(noise.sample(tiled, p / 3.1 - q.gust.xy * 0.05).rg) * 0.010;
+    float3 breeze = float3(q.gust.zw, 0);
+    w.slope += float2(noise.sample(tiled, p / 3.1 - q.gust.xy * 0.05).rg) * (0.006 + 0.0045 * length(breeze.xy));
+    if (length(breeze.xy) > 2.5) w.slope += float2(noise.sample(tiled, p / 0.9 - q.gust.xy * 0.16).rg) * min(0.0035 * (length(breeze.xy) - 2.5), 0.03);
     float steep = length(ng.xy);
     if (steep > 0.02) {                                                     // a hill: the whole road runs
         float2 down = ng.xy / steep;
         float3 n = running(p, down * (0.5 + 4.0 * steep), t, 0.62, noise), n2 = running(p, down * (0.8 + 6.0 * steep), t * 1.13 + 0.3, 2.3, noise);
-        float k = smoothstep(0.02, 0.07, steep), front = smoothstep(0.50, 0.62, n2.z);
+        float k = smoothstep(0.02, 0.07, steep) * smoothstep(0.35, 0.95, flow) * (1 + 1.2 * swollen), front = smoothstep(0.50, 0.62, n2.z);
         w.slope += k * (n.xy * 0.16 + n2.xy * 0.10 - down * front * 0.05);
         w.lift += k * (0.010 * (n2.z - 0.45) + 0.006 * (n.z - 0.45));
     }
     if (road && dist < 45) {
-        float g = gutterAt(edgeAt(p, q.map, edge)), river = 0, side = 0;
+        float kerbside = edgeAt(p, q.map, edge), g = gutterAt(kerbside) * smoothstep(0.2, 0.9, flow), river = 0, side = 0;
+        if (swollen > 0.02) g = max(g, saturate(swollen * 2.2) * 1.7 * smoothstep(-0.7 - 2.4 * swollen, -0.2, kerbside) * step(kerbside, 0.03));      // a downpour: the drains cannot take it, and it comes out into the road
         for (int j = 0; j < 2; j++) if (q.burst[j].w > 0) {
             float r = distance(p, q.burst[j].xy);                            // it runs off along the kerb, and its front is seen going
             if (r < 26) { river = max(river, q.burst[j].w * smoothstep(1.0, 0.0, (r - min(q.burst[j].z * 1.6, 17.0)) / 3.0 + 0.5)); side = j; }
@@ -689,9 +710,10 @@ static Water waterAt(float2 p, float3 ng, float dist, bool road, constant RainU 
             float2 along = normalize(float2(dx.y, -dx.x) + 1e-5);
             float way = clamp(dot(along, ng.xy) * 60.0 + 0.9, -1.6, 1.6);   // downhill; on the flat, toward the next drain
             if (river > 0) { float s = dot(along, p - q.burst[int(side)].xy) * sign(way); river *= smoothstep(-2.6, -1.0, s); way *= 1.0 + 2.2 * river; }
-            float3 n = running(p, along * way * 0.42, t, 0.42, noise), n2 = running(p, along * way * 0.55, t * 1.21, 1.2, noise);
+            float3 n = running(p, along * way * (0.42 + 0.5 * swollen), t, 0.42, noise), n2 = running(p, along * way * 0.55, t * 1.21, 1.2, noise);
             float k = saturate(g);
-            w.slope += k * (n.xy * 0.15 + n2.xy * 0.09) * (1.0 + 1.3 * river);
+            w.slope += k * (n.xy * 0.15 + n2.xy * 0.09) * (1.0 + 1.3 * river + 0.9 * swollen);
+            w.froth += k * swollen * 0.35 * smoothstep(0.60, 0.80, n2.z);
             w.lift += k * (0.010 * (n2.z - 0.5) + 0.016 * river);
             w.froth += k * river * 0.7 * smoothstep(0.52, 0.72, n2.z);
             w.gutter = g;
@@ -704,6 +726,8 @@ static Water waterAt(float2 p, float3 ng, float dist, bool road, constant RainU 
         float k = q.burst[j].w * smoothstep(1.2, -0.6, r - wide + (n.z - 0.5) * 1.4);
         w.slope += k * n.xy * 0.45 * exp(-r * 0.35); w.lift += k * (0.030 + 0.012 * (n.z - 0.5)); w.froth += k * 0.8 * exp(-r * 1.1) * smoothstep(0.35, 0.7, n.z);
     }
+    if (q.brew.y > 0 && dist < 45) washed(w, p, t, q, noise);
     return w;
 }
+#include "Splash.h"
 #endif

@@ -55,6 +55,8 @@ struct Entrance {
         s.sodium = V4(1.0, 0.62, 0.30, 0)
         r.spill = s; r.still = 0.4
     }
+    /// The same ceiling for whoever walks under it; less of it, or they outshine the wet pavement they stand on.
+    func ceiling(sign: V4) -> (roof: V4, bulbs: V4) { (front.roof, V4(Self.bulb * 0.4 * sign.z, front.high)) }
     private static let bulb = V3(1.0, 0.43, 0.115) * 8.5
     /// Two places just outside, for asking what of the street can be seen from in there.
     var peek: (V3, V3) { let s = P2(way.y, -way.x) * half * 0.7, p = at - way * 0.9; return (V3(p + s, height), V3(p - s, height)) }

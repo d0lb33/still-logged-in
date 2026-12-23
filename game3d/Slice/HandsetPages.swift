@@ -12,7 +12,7 @@ struct PhoneFace: View {
         Group { if far { Glance(slice: slice, set: set, shell: shell, kind: kind) } else { near } }
             .foregroundStyle(Ink.text).offset(x: far || set.wide ? 0 : sin(shell.no * 19) * 5 * shell.no).frame(width: Self.W, height: Self.H).clipped()
             .overlayPreferenceValue(SpotNotes.self) { n in GeometryReader { g in let _ = set.learnt(kind, n.map { .init(id: $0.id, name: $0.name, layer: $0.layer, area: $0.area, on: $0.on, rect: g[$0.bounds], act: $0.act) }); Color.clear } }
-            .overlayPreferenceValue(LiveNotes.self) { n in GeometryReader { g in let _ = set.lives(kind, n.map { .init(part: $0.part, rect: g[$0.bounds], turned: $0.turned) }); Color.clear } }
+            .overlayPreferenceValue(LiveNotes.self) { n in GeometryReader { g in let _ = set.lives(kind, n.filter { far || set.wide || shell.call.at < 1 || $0.layer == "call" }.map { .init(part: $0.part, rect: g[$0.bounds], turned: $0.turned) }); Color.clear } }
             .environment(\.colorScheme, .dark).environment(\.dynamicTypeSize, .large).transaction { $0.animation = nil }
     }
     @ViewBuilder private var near: some View {
@@ -135,18 +135,22 @@ private struct Home: View {
     }
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Fill(name: Wall.name(kind), side: 40).frame(width: Handset.glass.width, height: Handset.glass.height).scaleEffect(1.12).clipped().overlay(LinearGradient(colors: [.black.opacity(0.42), .black.opacity(0.10), .black.opacity(0.16)], startPoint: .top, endPoint: .bottom))       // the lock screen's picture, out of focus
-            HStack(alignment: .firstTextBaseline, spacing: 5) { Text("Friday").foregroundStyle(Ink.hex(0xFFD08A)); Text("October 2") }.font(.system(size: 17, weight: .semibold, design: .rounded)).shadow(color: .black.opacity(0.5), radius: 2).padding(.top, 50).frame(width: 172)
-            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.22)).frame(width: 158, height: 52).position(x: 86, y: 330)
-            ForEach(Self.apps(kind) + Self.dock(kind), id: \.self) { a in
+            KeptLayer(key: KeptParts.home.key(kind, set), pieces: 6) { now in ZStack(alignment: .topLeading) {
+            Fill(name: Wall.name(kind), side: 40).frame(width: Handset.glass.width, height: Handset.glass.height).scaleEffect(1.12).clipped().overlay(LinearGradient(colors: [.black.opacity(0.42), .black.opacity(0.10), .black.opacity(0.16)], startPoint: .top, endPoint: .bottom)) .piece(0, of: now)       // the lock screen's picture, out of focus
+            HStack(alignment: .firstTextBaseline, spacing: 5) { Text("Friday").foregroundStyle(Ink.hex(0xFFD08A)); Text("October 2") }.font(.system(size: 17, weight: .semibold, design: .rounded)).shadow(color: .black.opacity(0.5), radius: 2).padding(.top, 50).frame(width: 172).piece(0, of: now)
+            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.22)).frame(width: 158, height: 52).position(x: 86, y: 330).piece(0, of: now)
+            ForEach(Array((Self.apps(kind) + Self.dock(kind)).enumerated()), id: \.element) { i, a in
                 let r = Self.place(a, kind), n = set.waiting(a, kind), dock = Self.dock(kind).contains(a)
-                Key(shell, "app " + a.rawValue, a.name + (n > 0 ? ", \(n)" : "")) { shell.open(a) } _: {
                     VStack(spacing: 2) {
                         Icon(app: a, size: Self.side).overlay(alignment: .topTrailing) { if n > 0 { Text("\(n)").font(.system(size: 11, weight: .bold)).padding(.horizontal, 4.5).frame(minWidth: 16.5, minHeight: 16.5).background(red, in: Capsule()).offset(x: 6, y: -5) } }
                         if !dock { Text(a.name).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).frame(width: 52).shadow(color: .black.opacity(0.75), radius: 1.6) }
                     }
                     .frame(width: 52, height: dock ? 48 : 53, alignment: dock ? .center : .top)
-                }
+                .position(x: r.midX, y: dock ? r.midY : r.minY + 26.5).piece(1 + i / 3, of: now)
+            } } }
+            ForEach(Self.apps(kind) + Self.dock(kind), id: \.self) { a in
+                let r = Self.place(a, kind), n = set.waiting(a, kind), dock = Self.dock(kind).contains(a)
+                Key(shell, "app " + a.rawValue, a.name + (n > 0 ? ", \(n)" : "")) { shell.open(a) } _: { Color.clear.frame(width: 52, height: dock ? 48 : 53) }
                 .position(x: r.midX, y: dock ? r.midY : r.minY + 26.5)
             }
         }
@@ -155,7 +159,29 @@ private struct Home: View {
 private struct Wall: View {
     let kind: HeldScreen.Kind, dim: Double
     static func name(_ k: HeldScreen.Kind) -> String { k == .maya ? "birthday" : "park" }
-    var body: some View { Fill(name: Self.name(kind), side: 900, focus: kind == .maya ? .center : UnitPoint(x: 0.42, y: 0.4)).frame(width: Handset.glass.width, height: Handset.glass.height).clipped().overlay(LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.3)], startPoint: .top, endPoint: .bottom)).overlay(Color.black.opacity(dim)) }
+    var body: some View { KeptLayer(key: KeptParts.wall.key(kind, nil)) { _ in Fill(name: Self.name(kind), side: 900, focus: kind == .maya ? .center : UnitPoint(x: 0.42, y: 0.4)).frame(width: Handset.glass.width, height: Handset.glass.height).clipped().overlay(LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.3)], startPoint: .top, endPoint: .bottom)) }.overlay(Color.black.opacity(dim)) }
+}
+
+/// The parts of the pages that are drawn once and kept: KeptLayer.swift.
+@MainActor enum KeptParts {
+    case wall, text, home
+    static let lock: [KeptParts] = [.wall, .text]
+    func key(_ k: HeldScreen.Kind, _ set: Handset?) -> String {
+        switch self {
+        case .wall: return "wall \(k)"
+        case .text: return "lock \(k) \(set?.time(k) ?? "") \(set?.missed ?? 0)"
+        case .home: return "home \(k) \((Home.apps(k) + Home.dock(k)).map { set?.waiting($0, k) ?? 0 })"
+        }
+    }
+    func missing(_ k: HeldScreen.Kind, _ set: Handset, _ scale: CGFloat) -> Bool { !Kept.has(key(k, set), scale) }
+    /// Laying the page out paints the next piece of the part.
+    func draw(_ k: HeldScreen.Kind, _ set: Handset, _ slice: Slice, _ shell: Shell, _ scale: CGFloat) {
+        Kept.scale = scale; Kept.stepping = true; defer { Kept.stepping = false }
+        let v: AnyView
+        switch self { case .wall: v = AnyView(Wall(kind: k, dim: 0)); case .text: v = AnyView(LockFace(slice: slice, set: set, shell: shell, kind: k)); case .home: v = AnyView(Home(set: set, shell: shell, kind: k)) }
+        let p = ImageRenderer(content: v); p.proposedSize = .init(Handset.glass); p.render(rasterizationScale: scale) { _, _ in }
+        if missing(k, set, scale), !Kept.has(begun: key(k, set), scale) { Kept.skip(key(k, set), scale) }          // the page does not show it now: not asked for again
+    }
 }
 
 // MARK: - Locked
@@ -169,14 +195,14 @@ private struct LockFace: View {
         ZStack {
             Wall(kind: kind, dim: 0.14 + 0.54 * p)
             if p < 0.98 {
-                VStack(spacing: 6) {
-                    Text("Friday, October 2").font(.system(size: 13, weight: .medium)).padding(.top, 48)
-                    Text(set.time(kind)).font(.system(size: 55, weight: .semibold, design: .rounded)).padding(.top, -6)
+                KeptLayer(key: KeptParts.text.key(kind, set), pieces: 4) { now in VStack(spacing: 6) {
+                    Text("Friday, October 2").font(.system(size: 13, weight: .medium)).padding(.top, 48).piece(0, of: now)
+                    Text(set.time(kind)).font(.system(size: 55, weight: .semibold, design: .rounded)).padding(.top, -6).piece(0, of: now)
                     Spacer()
-                    if kind == .maya { notice("Jules 🐦", "\(set.missed) missed calls", "now"); notice("Missed call", "No name", "11:00 PM") }
-                    VStack(spacing: 5) { Text("Swipe up to unlock").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.92)); Capsule().fill(.white.opacity(0.8)).frame(width: 56, height: 3.4) }.padding(.top, 6).padding(.bottom, 5)
+                    if kind == .maya { notice("Jules 🐦", "\(set.missed) missed calls", "now").piece(1, of: now); notice("Missed call", "No name", "11:00 PM").piece(2, of: now) }
+                    VStack(spacing: 5) { Text("Swipe up to unlock").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.92)); Capsule().fill(.white.opacity(0.8)).frame(width: 56, height: 3.4) }.padding(.top, 6).padding(.bottom, 5).piece(3, of: now)
                 }
-                .shadow(color: .black.opacity(0.35), radius: 2).padding(.horizontal, 8).opacity(1 - p).offset(y: -26 * p)
+                .shadow(color: .black.opacity(0.35), radius: 2).padding(.horizontal, 5) }.opacity(1 - p).offset(y: -26 * p)
             }
             // A tap anywhere does it too.
             Key(shell, "unlock", "Unlock") { shell.opened() } _: { Color.clear.contentShape(Rectangle()) }.environment(\.glassLayer, "lock")
@@ -184,11 +210,11 @@ private struct LockFace: View {
         }
     }
     private func notice(_ a: String, _ b: String, _ c: String) -> some View {
-        HStack(spacing: 7) {
-            Icon(app: .phone, size: 24)
-            VStack(alignment: .leading, spacing: 0) { HStack { Text(a).font(.system(size: 13, weight: .semibold)).fixedSize(); Spacer(minLength: 2); Text(c).font(.system(size: 11)).fixedSize().opacity(0.85) }; Text(b).font(.system(size: 12.5)) }
+        HStack(spacing: 7) {          // "Missed call" and "11:00 PM" beside each other just fit: wider, and it would push the whole page out over the glass
+            Icon(app: .phone, size: 22)
+            VStack(alignment: .leading, spacing: 0) { HStack(spacing: 0) { Text(a).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85); Spacer(minLength: 4); Text(c).font(.system(size: 10.5)).fixedSize().opacity(0.85) }; Text(b).font(.system(size: 12.5)) }
         }
-        .padding(.horizontal, 9).padding(.vertical, 7).background(Ink.hex(0x382E33, 0.88), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .padding(.horizontal, 7).padding(.vertical, 7).background(Ink.hex(0x382E33, 0.88), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
     }
     private var pad: some View {
         VStack(spacing: 8) {

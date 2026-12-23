@@ -1,6 +1,400 @@
 {
  "sampleRate": 44100,
  "sounds": {
+  "gull_call_1": {
+   "file": "life/gull_call_1.caf",
+   "files": [
+    "life/gull_call_1.caf"
+   ],
+   "kind": "knock",
+   "gain": -3,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "A gull calls, once",
+   "seconds": 1.0
+  },
+  "gull_call_2": {
+   "file": "life/gull_call_2.caf",
+   "files": [
+    "life/gull_call_2.caf"
+   ],
+   "kind": "knock",
+   "gain": -3,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "A gull calls, twice",
+   "seconds": 1.5
+  },
+  "gull_call_3": {
+   "file": "life/gull_call_3.caf",
+   "files": [
+    "life/gull_call_3.caf"
+   ],
+   "kind": "knock",
+   "gain": -3,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "A gull calls, long",
+   "seconds": 1.1
+  },
+  "gull_alarm_1": {
+   "file": "life/gull_alarm_1.caf",
+   "files": [
+    "life/gull_alarm_1.caf"
+   ],
+   "kind": "knock",
+   "gain": -3,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "A gull is startled: ha-ha-ha",
+   "seconds": 0.9
+  },
+  "gull_alarm_2": {
+   "file": "life/gull_alarm_2.caf",
+   "files": [
+    "life/gull_alarm_2.caf"
+   ],
+   "kind": "knock",
+   "gain": -3,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "A gull is startled, shrill",
+   "seconds": 0.9
+  },
+  "gull_long": {
+   "file": "life/gull_long.caf",
+   "files": [
+    "life/gull_long.caf"
+   ],
+   "kind": "knock",
+   "gain": -3,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "A gull throws its head back and laughs at the town",
+   "seconds": 2.9
+  },
+  "gull_wings": {
+   "file": "life/gull_wings.caf",
+   "files": [
+    "life/gull_wings.caf"
+   ],
+   "kind": "knock",
+   "gain": -9,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "Wings, getting off the ground",
+   "seconds": 1.5
+  },
+  "loop_dialtone": {
+   "file": "life/loop_dialtone.caf",
+   "files": [
+    "life/loop_dialtone.caf"
+   ],
+   "kind": "emitter",
+   "gain": -22,
+   "loop": true,
+   "stream": false,
+   "near": 0.6,
+   "about": "The dial tone, in the handset",
+   "seconds": 2.0
+  },
+  "loop_busy": {
+   "file": "life/loop_busy.caf",
+   "files": [
+    "life/loop_busy.caf"
+   ],
+   "kind": "emitter",
+   "gain": -20,
+   "loop": true,
+   "stream": false,
+   "near": 0.6,
+   "about": "Engaged, in the handset",
+   "seconds": 1.0
+  },
+  "loop_line": {
+   "file": "life/loop_line.caf",
+   "files": [
+    "life/loop_line.caf"
+   ],
+   "kind": "emitter",
+   "gain": -26,
+   "loop": true,
+   "stream": false,
+   "near": 0.6,
+   "about": "An open line with nobody on it",
+   "seconds": 3.0
+  },
+  "cat_street_mew": {
+   "file": "cat_mew_1.caf",
+   "files": [
+    "cat_mew_1.caf",
+    "cat_mew_2.caf",
+    "cat_mew_3.caf"
+   ],
+   "kind": "prop",
+   "gain": -9,
+   "loop": false,
+   "stream": false,
+   "near": 1.5,
+   "about": "A street cat mews, once",
+   "caption": "[A cat mews.]",
+   "seconds": 0.594
+  },
+  "loop_cat_street_purr": {
+   "file": "loop_purr.caf",
+   "files": [
+    "loop_purr.caf"
+   ],
+   "kind": "emitter",
+   "gain": -17,
+   "loop": true,
+   "stream": false,
+   "near": 0.8,
+   "about": "A street cat purrs under a hand",
+   "caption": "[A cat purrs.]",
+   "seconds": 7.0
+  },
+  "payphone_ringback": {
+   "file": "life/payphone_ringback.caf",
+   "files": [
+    "life/payphone_ringback.caf"
+   ],
+   "kind": "prop",
+   "gain": -20,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "It rings at the other end",
+   "seconds": 2.0
+  },
+  "payphone_key_0": {
+   "file": "life/payphone_key_0.caf",
+   "files": [
+    "life/payphone_key_0.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_1": {
+   "file": "life/payphone_key_1.caf",
+   "files": [
+    "life/payphone_key_1.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_2": {
+   "file": "life/payphone_key_2.caf",
+   "files": [
+    "life/payphone_key_2.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_3": {
+   "file": "life/payphone_key_3.caf",
+   "files": [
+    "life/payphone_key_3.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_4": {
+   "file": "life/payphone_key_4.caf",
+   "files": [
+    "life/payphone_key_4.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_5": {
+   "file": "life/payphone_key_5.caf",
+   "files": [
+    "life/payphone_key_5.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_6": {
+   "file": "life/payphone_key_6.caf",
+   "files": [
+    "life/payphone_key_6.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_7": {
+   "file": "life/payphone_key_7.caf",
+   "files": [
+    "life/payphone_key_7.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_8": {
+   "file": "life/payphone_key_8.caf",
+   "files": [
+    "life/payphone_key_8.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_9": {
+   "file": "life/payphone_key_9.caf",
+   "files": [
+    "life/payphone_key_9.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_10": {
+   "file": "life/payphone_key_10.caf",
+   "files": [
+    "life/payphone_key_10.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_key_11": {
+   "file": "life/payphone_key_11.caf",
+   "files": [
+    "life/payphone_key_11.caf"
+   ],
+   "kind": "prop",
+   "gain": -14,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A key of the pay phone is pressed",
+   "seconds": 0.24
+  },
+  "payphone_bell": {
+   "file": "life/payphone_bell.caf",
+   "files": [
+    "life/payphone_bell.caf"
+   ],
+   "kind": "prop",
+   "gain": -2,
+   "loop": false,
+   "stream": false,
+   "near": 3.0,
+   "about": "A pay phone rings in its kiosk",
+   "seconds": 3.0
+  },
+  "payphone_lift": {
+   "file": "life/payphone_lift.caf",
+   "files": [
+    "life/payphone_lift.caf"
+   ],
+   "kind": "prop",
+   "gain": -8,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A handset comes off its hook, its steel cord drags",
+   "seconds": 0.8
+  },
+  "payphone_down": {
+   "file": "life/payphone_down.caf",
+   "files": [
+    "life/payphone_down.caf"
+   ],
+   "kind": "prop",
+   "gain": -6,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "A handset is hung up",
+   "seconds": 0.7
+  },
+  "payphone_door": {
+   "file": "life/payphone_door.caf",
+   "files": [
+    "life/payphone_door.caf"
+   ],
+   "kind": "prop",
+   "gain": -6,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "The kiosk's door is pulled open",
+   "seconds": 1.1
+  },
+  "payphone_door_shut": {
+   "file": "life/payphone_door_shut.caf",
+   "files": [
+    "life/payphone_door_shut.caf"
+   ],
+   "kind": "prop",
+   "gain": -5,
+   "loop": false,
+   "stream": false,
+   "near": 0.6,
+   "about": "The kiosk's door falls shut",
+   "seconds": 0.8
+  },
   "bed_kitchen": {
    "file": "bed_kitchen.m4a",
    "files": [
@@ -5294,6 +5688,434 @@
    "near": 2.5,
    "about": "Through a wet bush",
    "seconds": 1.031
+  },
+  "thunder_near": {
+   "file": "thunder_near_1.caf",
+   "files": [
+    "thunder_near_1.caf",
+    "thunder_near_2.caf",
+    "thunder_near_3.caf"
+   ],
+   "kind": "emitter",
+   "loop": false,
+   "stream": false,
+   "seconds": 11.0,
+   "gain": 6,
+   "near": 40.0,
+   "about": "Lightning close by",
+   "caption": "[A crack of thunder.]"
+  },
+  "thunder_mid": {
+   "file": "thunder_mid_1.caf",
+   "files": [
+    "thunder_mid_1.caf",
+    "thunder_mid_2.caf",
+    "thunder_mid_3.caf"
+   ],
+   "kind": "emitter",
+   "loop": false,
+   "stream": false,
+   "seconds": 14.0,
+   "gain": 2,
+   "near": 40.0,
+   "about": "Lightning over the harbour",
+   "caption": "[Thunder.]"
+  },
+  "thunder_far": {
+   "file": "thunder_far_1.caf",
+   "files": [
+    "thunder_far_1.caf",
+    "thunder_far_2.caf",
+    "thunder_far_3.caf"
+   ],
+   "kind": "emitter",
+   "loop": false,
+   "stream": false,
+   "seconds": 17.0,
+   "gain": -4,
+   "near": 40.0,
+   "about": "Lightning far out",
+   "caption": "[Distant thunder.]"
+  },
+  "wind_gust": {
+   "file": "wind_gust_1.caf",
+   "files": [
+    "wind_gust_1.caf",
+    "wind_gust_2.caf",
+    "wind_gust_3.caf",
+    "wind_gust_4.caf"
+   ],
+   "kind": "emitter",
+   "loop": false,
+   "stream": false,
+   "seconds": 7.0,
+   "gain": -9,
+   "near": 6.0,
+   "about": "A gust of wind"
+  },
+  "rain_stone": {
+   "file": "rain_stone.caf",
+   "files": [
+    "rain_stone.caf"
+   ],
+   "kind": "emitter",
+   "gain": -7,
+   "loop": true,
+   "stream": false,
+   "near": 4.0,
+   "about": "Rain on stone, close by",
+   "seconds": 11.0
+  },
+  "rain_water": {
+   "file": "rain_water.caf",
+   "files": [
+    "rain_water.caf"
+   ],
+   "kind": "emitter",
+   "gain": -6,
+   "loop": true,
+   "stream": false,
+   "near": 4.0,
+   "about": "Rain on open water, close by",
+   "seconds": 11.0
+  },
+  "rain_leaves": {
+   "file": "rain_leaves.caf",
+   "files": [
+    "rain_leaves.caf"
+   ],
+   "kind": "emitter",
+   "gain": -6,
+   "loop": true,
+   "stream": false,
+   "near": 4.0,
+   "about": "Rain in leaves and grass, close by",
+   "seconds": 11.0
+  },
+  "rain_canvas": {
+   "file": "rain_canvas.caf",
+   "files": [
+    "rain_canvas.caf"
+   ],
+   "kind": "emitter",
+   "gain": -5,
+   "loop": true,
+   "stream": false,
+   "near": 4.0,
+   "about": "Rain on an awning overhead",
+   "seconds": 11.0
+  },
+  "rain_tin": {
+   "file": "rain_tin.caf",
+   "files": [
+    "rain_tin.caf"
+   ],
+   "kind": "emitter",
+   "gain": -6,
+   "loop": true,
+   "stream": false,
+   "near": 4.0,
+   "about": "Rain on an iron roof",
+   "seconds": 11.0
+  },
+  "rain_heavy": {
+   "file": "rain_heavy.caf",
+   "files": [
+    "rain_heavy.caf"
+   ],
+   "kind": "emitter",
+   "gain": -3,
+   "loop": true,
+   "stream": false,
+   "near": 4.0,
+   "about": "A downpour all round",
+   "seconds": 11.0
+  },
+  "rain_running": {
+   "file": "rain_running.caf",
+   "files": [
+    "rain_running.caf"
+   ],
+   "kind": "emitter",
+   "gain": -9,
+   "loop": true,
+   "stream": false,
+   "near": 4.0,
+   "about": "Water running down the street",
+   "seconds": 11.0
+  },
+  "wave_slap": {
+   "file": "wave_slap_1.caf",
+   "files": [
+    "wave_slap_1.caf",
+    "wave_slap_2.caf",
+    "wave_slap_3.caf",
+    "wave_slap_4.caf"
+   ],
+   "kind": "emitter",
+   "gain": -4,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "A wave against the quay wall",
+   "caption": "[Waves hit the wall.]",
+   "seconds": 2.6
+  },
+  "bed_street_dry": {
+   "file": "dry/dry_street.m4a",
+   "files": [
+    "dry/dry_street.m4a"
+   ],
+   "kind": "bed",
+   "gain": -6,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Open rain, gutters, the harbour far off, without the rain",
+   "caption": "[Heavy rain.]",
+   "seconds": 48.0,
+   "start": 22050,
+   "frames": 2116800
+  },
+  "bed_alley_dry": {
+   "file": "dry/dry_alley.m4a",
+   "files": [
+    "dry/dry_alley.m4a"
+   ],
+   "kind": "bed",
+   "gain": -6,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain on torn canvas and tarp, a drip in a metal bin, wind in the gap, without the rain",
+   "caption": "[Rain on torn canvas. A drip in a metal bin.]",
+   "seconds": 48.0,
+   "start": 22050,
+   "frames": 2116800
+  },
+  "bed_balcony_dry": {
+   "file": "dry/dry_balcony.m4a",
+   "files": [
+    "dry/dry_balcony.m4a"
+   ],
+   "kind": "bed",
+   "gain": -6,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain and height, wind, canvas moving below, without the rain",
+   "caption": "[Wind and rain. Canvas flaps, a long way down.]",
+   "seconds": 48.0,
+   "start": 22050,
+   "frames": 2116800
+  },
+  "bed_harbour_front_dry": {
+   "file": "dry/dry_harbour_front.m4a",
+   "files": [
+    "dry/dry_harbour_front.m4a"
+   ],
+   "kind": "bed",
+   "gain": -6,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain on open water, halyards, slaps under the quay, a buoy bell, without the rain",
+   "caption": "[Rain on the harbour. A bell, far out.]",
+   "seconds": 76.0,
+   "start": 22050,
+   "frames": 3351600
+  },
+  "bed_oldtown_dry": {
+   "file": "dry/dry_oldtown.m4a",
+   "files": [
+    "dry/dry_oldtown.m4a"
+   ],
+   "kind": "bed",
+   "gain": -6,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain between brick walls, iron downpipes, one neon sign, cars a street away, without the rain",
+   "caption": "[Rain. Water runs in the pipes.]",
+   "seconds": 68.0,
+   "start": 22050,
+   "frames": 2998800
+  },
+  "bed_gardens_dry": {
+   "file": "dry/dry_gardens.m4a",
+   "files": [
+    "dry/dry_gardens.m4a"
+   ],
+   "kind": "bed",
+   "gain": -6,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain in leaves, a dripping bandstand, wind in the crowns, the city far off, without the rain",
+   "caption": "[Rain in the trees.]",
+   "seconds": 72.0,
+   "start": 22050,
+   "frames": 3175200
+  },
+  "bed_industrial_dry": {
+   "file": "dry/dry_industrial.m4a",
+   "files": [
+    "dry/dry_industrial.m4a"
+   ],
+   "kind": "bed",
+   "gain": -6,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain on corrugated iron, a substation, wind, a goods train far away, without the rain",
+   "caption": "[Rain on tin. A transformer hums.]",
+   "seconds": 80.0,
+   "start": 22050,
+   "frames": 3528000
+  },
+  "bed_market_dry": {
+   "file": "dry/dry_market.m4a",
+   "files": [
+    "dry/dry_market.m4a"
+   ],
+   "kind": "bed",
+   "gain": -6,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Rain on awnings and tarps, extractor fans, neon, a freezer, without the rain",
+   "caption": "[Rain on awnings. A kitchen fan.]",
+   "seconds": 66.0,
+   "start": 22050,
+   "frames": 2910600
+  },
+  "bed_hill_dry": {
+   "file": "dry/dry_hill.m4a",
+   "files": [
+    "dry/dry_hill.m4a"
+   ],
+   "kind": "bed",
+   "gain": -4,
+   "loop": true,
+   "stream": true,
+   "near": 1.5,
+   "about": "Wind in wires and long grass, thin rain, the whole city below, without the rain",
+   "caption": "[Wind sings in the wires.]",
+   "seconds": 84.0,
+   "start": 22050,
+   "frames": 3704400
+  },
+  "night_gardens_dry": {
+   "about": "The gardens: everything dripping, a gate, a bough, without the rain",
+   "caption": "[Rain in the trees. Everything drips.]",
+   "file": "dry/dry_night_gardens.m4a",
+   "files": [
+    "dry/dry_night_gardens.m4a"
+   ],
+   "frames": 3175200,
+   "gain": -6,
+   "kind": "bed",
+   "loop": true,
+   "near": 1.5,
+   "seconds": 72.0,
+   "start": 22050,
+   "stream": true
+  },
+  "night_quay_dry": {
+   "about": "The quay asleep: rain on water, halyards, hulls, gulls talking in their sleep, a buoy, without the rain",
+   "caption": "[Rain on the harbour. A bell, far out. A gull mutters.]",
+   "file": "dry/dry_night_quay.m4a",
+   "files": [
+    "dry/dry_night_quay.m4a"
+   ],
+   "frames": 3351600,
+   "gain": -6,
+   "kind": "bed",
+   "loop": true,
+   "near": 1.5,
+   "seconds": 76.0,
+   "start": 22050,
+   "stream": true
+  },
+  "night_station_dry": {
+   "about": "The bus station: rain on a glass roof, one bus, an announcement nobody could follow, without the rain",
+   "caption": "[Rain on glass. An announcement echoes, too blurred to follow.]",
+   "file": "dry/dry_night_station.m4a",
+   "files": [
+    "dry/dry_night_station.m4a"
+   ],
+   "frames": 3528000,
+   "gain": -6,
+   "kind": "bed",
+   "loop": true,
+   "near": 1.5,
+   "seconds": 80.0,
+   "start": 22050,
+   "stream": true
+  },
+  "night_market_dry": {
+   "about": "The market shut: awnings, fans, drips on boxes, somebody stacking crates, without the rain",
+   "caption": "[Rain on awnings. A kitchen fan.]",
+   "file": "dry/dry_night_market.m4a",
+   "files": [
+    "dry/dry_night_market.m4a"
+   ],
+   "frames": 2910600,
+   "gain": -6,
+   "kind": "bed",
+   "loop": true,
+   "near": 1.5,
+   "seconds": 66.0,
+   "start": 22050,
+   "stream": true
+  },
+  "night_hill_dry": {
+   "about": "The hill: gusts, wires, the rail whistling, the city below, without the rain",
+   "caption": "[Wind sings in the wires.]",
+   "file": "dry/dry_night_hill.m4a",
+   "files": [
+    "dry/dry_night_hill.m4a"
+   ],
+   "frames": 3704400,
+   "gain": -4,
+   "kind": "bed",
+   "loop": true,
+   "near": 1.5,
+   "seconds": 84.0,
+   "start": 22050,
+   "stream": true
+  },
+  "night_hospital_dry": {
+   "about": "St Brannoc's: plant on the roof, doors that open for nobody, without the rain",
+   "caption": "[Machinery hums. A pair of doors slides open.]",
+   "file": "dry/dry_night_hospital.m4a",
+   "files": [
+    "dry/dry_night_hospital.m4a"
+   ],
+   "frames": 3175200,
+   "gain": -2,
+   "kind": "bed",
+   "loop": true,
+   "near": 1.5,
+   "seconds": 72.0,
+   "start": 22050,
+   "stream": true
+  },
+  "night_fair_dry": {
+   "about": "Coast Row: a big wheel leaning on its brake, canvas, chains, the sea, without the rain",
+   "caption": "[The big wheel creaks in the wind.]",
+   "file": "dry/dry_night_fair.m4a",
+   "files": [
+    "dry/dry_night_fair.m4a"
+   ],
+   "frames": 3439800,
+   "gain": -4,
+   "kind": "bed",
+   "loop": true,
+   "near": 1.5,
+   "seconds": 78.0,
+   "start": 22050,
+   "stream": true
   }
  },
  "zones": {

@@ -3,6 +3,9 @@
 using namespace metal;
 
 // Blender's world everywhere: metres, Z up, the theatre facing -Y.
+// A solid thing has no holes. Its shader may then not have the word discard in it at all, or the chip shades everything that lies hidden behind it as well.
+constant bool WHOLE_SET [[function_constant(7)]];
+constant bool WHOLE = is_function_constant_defined(WHOLE_SET) && WHOLE_SET;
 struct Frame {
     float4x4 viewProj;
     float4x4 mirrorProj;     // the same view, seen from under the floor
@@ -21,6 +24,19 @@ struct Frame {
     float4 mood;             // dread, black, colour drained, breath
     float4 touches[8];       // x, y, start, strength
     float4 drive;            // x = 1 when the spotlight is a car's two headlamps, yzw = which way is right for that car
+    // the weather: Air.h, Air.swift, Weather.swift
+    float4x4 boltProj;       // the city as the lightning sees it
+    float4 bolt;             // towards the flash, w = how bright it is now
+    float4 wet;              // x: 1 = the air is a grid, 2 = the same seen in the wet road, 0 = plain haze; near end, 1 / log(far / near), 1 / slices
+    float4 gust;             // how far the gusts have travelled x y, mean wind m/s, how gusty
+    float4 cells;            // how much of the grid is in use, across, up, deep; 1 / cells across in use
+    float4 sky;              // how wet the streets are, how much rain, moon, cloud
+    float4 front;            // other air on its way: age of it at a place, s = z - dot(place, xy), below 0 not there yet; w: 1 = there is one
+    float4 rains;            // rain behind the front and round the lens; the ground ahead of it and behind it, how wet
+    float4 more;             // puddles, size of the drops, how far the wind has turned, degrees
+    float4 haze;             // plain haze for where the grid does not reach: colour, thickness
+    texture3d<float> air;    // light on the way to a place, and what is left of what lies behind it
+    depth2d<float> boltSeen;
 };
 
 struct Full { float4 position [[position]]; float2 uv; };

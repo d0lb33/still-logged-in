@@ -50,7 +50,7 @@ enum LivePart: Hashable {
         }
     }
 }
-struct LiveNote { var part: LivePart, bounds: Anchor<CGRect>, turned: Bool }
+struct LiveNote { var part: LivePart, bounds: Anchor<CGRect>, turned: Bool, layer = "" }
 struct LiveNotes: PreferenceKey { static let defaultValue: [LiveNote] = []; static func reduce(value: inout [LiveNote], nextValue: () -> [LiveNote]) { value += nextValue() } }
 struct LiveSpot: Equatable { var part: LivePart, rect: CGRect, turned: Bool }
 private struct StandsKey: EnvironmentKey { static let defaultValue = false }
@@ -64,7 +64,7 @@ struct Live: View {
     var body: some View {
         let part = part, now = now, stands = stands
         Canvas { g, s in if !stands { g.withCGContext { c in MainActor.assumeIsolated { part.draw(c, s, now) } } } }
-            .anchorPreference(key: LiveNotes.self, value: .bounds) { [LiveNote(part: part, bounds: $0, turned: layer == "wide")] }.accessibilityHidden(true)
+            .anchorPreference(key: LiveNotes.self, value: .bounds) { [LiveNote(part: part, bounds: $0, turned: layer == "wide", layer: layer)] }.accessibilityHidden(true)
     }
 }
 
@@ -109,7 +109,7 @@ struct Live: View {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: w, height: h, mipmapped: true); d.usage = .shaderRead; d.storageMode = .private
             texture = r.device.makeTexture(descriptor: d); buffers = (0..<3).compactMap { _ in r.device.makeBuffer(length: row * h, options: .storageModeShared) }
         }
-        next = (next + 1) % 3; let b = buffers[next]; var laid = 0.0
+        Kept.scale = scale; next = (next + 1) % 3; let b = buffers[next]; var laid = 0.0
         painter.content = AnyView(view().environment(\.glassStands, still)); painter.proposedSize = .init(Handset.glass)
         guard let c = Self.paper(b.contents(), w, h, row) else { return (0, 0) }
         c.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h)); c.scaleBy(x: scale, y: scale)

@@ -1,11 +1,11 @@
 #!/bin/zsh
 # Half an hour of traffic without a phone: checks, numbers, pictures.
-#   Bench/traffic.sh [minutes] [seed] [crash] [patient]      pictures and tables go to build/traffic
+#   Bench/traffic.sh [minutes] [seed] [crash] [patient] [crowd] [levels]      pictures and tables go to build/traffic
 set -e
 cd "${0:a:h}/.."
 out=build/traffic; mkdir -p $out
 # -wmo: City/Traffic.swift and this bench would otherwise both make a "traffic.o" on a disk that ignores case
-swiftc -O -wmo -swift-version 5 City/Ground.swift City/Route.swift City/Car.swift City/Crush.swift City/Smash.swift City/Traffic.swift Bench/traffic.swift -o $out/traffic
+swiftc -O -wmo -swift-version 5 City/Ground.swift City/Route.swift City/Car.swift City/Crush.swift City/Smash.swift City/Traffic.swift City/Crowd.swift City/CrowdTalk.swift City/CrowdLines.swift Bench/traffic.swift -o $out/traffic
 ok=0
 $out/traffic city/plan.json city/height.npy $out ${1:-30} ${2:-1} ${@:3} || ok=1
 /opt/miniconda3/bin/python3 - $out <<'P'

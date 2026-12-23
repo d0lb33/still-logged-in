@@ -121,9 +121,10 @@ def lay(skin, g, c, z, step):
                         skin.tri(np.column_stack([a, height(a[:, 0], a[:, 1]) + z]), CLASS.index(c))
 
 
-def stones(skin, ring, rng):
-    """Granite kerbs, one by one: a top, a rounded shoulder and a face, with a hair of a gap between."""
-    l = LineString(list(ring) + [ring[0]])
+def stones(skin, ring, rng, closed=True):
+    """Granite kerbs, one by one: a top, a rounded shoulder and a face, with a hair of a gap between.
+    An open run ends where it ends: closed, it would walk back along itself and put a second row out in the road."""
+    l = LineString(list(ring) + [ring[0]] if closed else list(ring))
     t = 0.0
     while t < l.length - 0.05:
         n = min(rng.uniform(0.84, 1.0), l.length - t)
@@ -183,12 +184,7 @@ for b in P["blocks"]:
         if c[0] == c[-1]:
             c = c[:-1]; stones(skin, c, rng)
         else:
-            stones_open = LineString(c); ring = list(stones_open.coords)
-            l = stones_open; t = 0.0
-            n0 = len(skin.v)                                               # an open run: same stones, without the closing side
-            stones(skin, ring, rng)
-            keep = [i for i in range(n0, len(skin.v)) if stones_open.distance(Point(*skin.v[i].mean(0)[:2])) < 0.4]
-            skin.v = skin.v[:n0] + [skin.v[i] for i in keep]; skin.c = skin.c[:n0] + [skin.c[i] for i in keep]
+            stones(skin, c, rng, closed=False)
     v = np.concatenate(skin.v).astype(np.float32); c = np.concatenate(skin.c)
     yard = Skin()                                                              # the lots as one floor, for the block's builder to pave or grass
     if not steep or k == "gasworks":

@@ -27,20 +27,22 @@ final class Jules {
     /// How fast that stranger walks when nothing hurries them, m/s: as they were recorded or up to a quarter more, for the steps go with it. Nil until they have been read.
     func pace(_ id: Int) -> Float? { stranger(id).flatMap { ones[($0 - Self.figure) % 100].file.pace }.map { $0 * (1.05 + Float(id * 37 % 21) * 0.01) } }
     struct File: Decodable {
-        struct Part: Decodable { let name: String, material: String, points: Int, look: Int, cloth: Int?, stiff: Int?, index: [[Int]], dye: [Float]?, base: [Float]?; var grip: Int? = nil }
+        struct Part: Decodable { let name: String, material: String, points: Int, look: Int, cloth: Int?, stiff: Int?, index: [[Int]], dye: [Float]?, base: [Float]?; var grip: Int? = nil
+            /// Its corners at this step. Files from before 23 December have an eye at the finest step only: a hole in the face at all others.
+            func seen(_ step: Int) -> [Int] { material == "eye" && step < 3 && index[step][1] == 0 ? index[0] : index[step] } }
         struct More: Decodable { let name: String, first: Int, count: Int, seconds: Float, loop: Float }          // what else they can do: a run, hands in the pockets
         struct Hair: Decodable { let kind: String; var first: Int, strands: Int; let points: Int, r: [Float], colour: [Float]?, grey: Float?, even: Float?; var all: Int? }          // all: how many there are when only some were taken along
         let name: String, loop: Float, walk: Int, stand: Int, standSeconds: Float
         var parts: [Part], hair: [Hair]; let rest: [[Float]], skull: [Float]; var track: Int, strands: Int
         let eyes: [Float]?, floor: [Float]?, size: Float?, pace: Float?
         var drips: [Int]; let figures: [String: [String]], pictures: [String: [String]], metres: [String: Float], kinds: [String: Int]?
-        var more: [More]?; var limbs: Int?; let palms: [[Float]]?; var hood: Bool? = nil
+        var more: [More]?; var limbs: Int?; let palms: [[Float]]?; var hood: Bool? = nil, shoes: String? = nil
     }
     /// Mirrors JulesU.
     private struct Walker {
         var at = V4.zero, frame = (SIMD4<UInt32>.zero, SIMD4<UInt32>.zero, SIMD4<UInt32>.zero), share = (V4.zero, V4.zero, V4.zero), lamp = (V4.zero, V4.zero, V4.zero, V4.zero), dark = matrix_identity_float4x4
         var info = V4.zero, skull = V4.zero, pixel = V4.zero, near = V4.zero, going = V4.zero, leg = (V4.zero, V4.zero, V4.zero, V4.zero)
-        var spine = V4(0, 0, 0, 1), pivot = V4.zero, lean = V4.zero, limb = (Limb(), Limb(), Limb(), Limb()), hood = V4(0, 0, 0, 1), nape = V4.zero
+        var spine = V4(0, 0, 0, 1), pivot = V4.zero, lean = V4.zero, limb = (Limb(), Limb(), Limb(), Limb()), hood = V4(0, 0, 0, 1), nape = V4.zero, roof = V4.zero, bulbs = V4.zero
     }
     private struct Limb { var a = V4.zero, b = V4.zero, to = V4.zero, mid = V4.zero, up = V4(0, 0, 0, 1), down = V4(0, 0, 0, 1) }
     private struct Piece { var points: UInt32, material: UInt32, mirror: UInt32, first: UInt32; var size = V4.zero, hair = V4.zero, dye = V4(1, 1, 1, 0) }
@@ -69,22 +71,35 @@ final class Jules {
     private(set) var marks: [RoadMark] = []
     /// How somebody goes, from one picture to the next. The walk was recorded going straight on for ever; this is what lets them set off, turn and stop with their boots on the ground.
     private struct Gait {
-        struct Foot { var held = true, heel = false, at = V3.zero, yaw: Float = 0, off = V3.zero, twist: Float = 0, from = V3.zero, bent: Float = 0, t: Float = 1, long: Float = 0.3, high: Float = 0; var spot = V3.zero, land: Float = 0, up: Float = 0 }
+        struct Foot { var held = true, heel = false, at = V3.zero, yaw: Float = 0, off = V3.zero, twist: Float = 0, from = V3.zero, bent: Float = 0, t: Float = 1, long: Float = 0.3, high: Float = 0; var spot = V3.zero, land: Float = 0, up: Float = 0; var fall: Float = 0, was: Float = 0, hit: Float = 0, sole: V3? = nil }
         let who: Int; var at: V3, time: Float, speed = V3.zero, phase: Float = 0, fast: Float = 0, still: Float = 1, run: Float = 0, pocket: Float = 0, stood: Float = 0, lean = SIMD2<Float>.zero, tip = SIMD2<Float>.zero, before = V3.zero, look = SIMD2<Float>.zero, turning = SIMD2<Float>.zero, sink: Float = 0, high: Float = 0, climb: Float = 0, long: Float = 1, steps = 0, other = V4.zero, sway = V4.zero, going = false, feet = (Foot(), Foot()), fresh = true
     }
     private var gaits: [Gait] = []
+    /// The same as onFoot, finer, for the sound of steps. heel: it comes down; toe: the ball does (in a run, or on the spot, the first and only touch); lift: the sole peels off.
+    enum Touch { case heel, toe, lift }
+    /// force: 0 to 1, from how fast the boot comes down, how fast they go and how far they step down. slide: metres a second along the ground as it lands. place: in the world.
+    var onStep: ((_ who: Int, _ left: Bool, _ part: Touch, _ force: Float, _ slide: Float, _ place: V3) -> Void)?
+    static func force(fall: Float, speed: Float, down: Float) -> Float { min(1, max(0.06, 0.10 + 0.16 * min(fall, 2.0) + 0.12 * max(0, speed - 0.6) + 1.6 * max(0, down))) }
     /// A sole takes weight: whose (Folk.figure), which one, the ball and the heel on the ground in the world, which way the shoe points (Folk.yaw), how fast they go, m/s. Called while the picture is prepared, on its thread; for splashes, wet prints and the sound of steps.
     var onFoot: ((_ who: Int, _ left: Bool, _ ball: V3, _ heel: V3, _ yaw: Float, _ speed: Float) -> Void)?
     /// The same for somebody who is not drawn: the player, seen through their own eyes. Keep one, and say once a picture where they are; `ground` gives the height of the road.
     struct Unseen {
-        private var phase: Float = 0.25, last: V3?, left = false
+        private var phase: Float = 0.25, last: V3?, left = false, hit: Float = 0, rolled = true, peeled = true, trod = V3.zero, old = V3.zero
+        /// Heel, ball and peeling off, at their moments in the step.
+        var onStep: ((Int, Bool, Touch, Float, Float, V3) -> Void)?
         mutating func walk(_ at: V3, yaw: Float, dt: Float, loop: Float, usual: Float, who: Int = Jules.figure, ground: (SIMD2<Float>) -> Float, _ foot: (Int, Bool, V3, V3, Float, Float) -> Void) {
             defer { last = at }
             guard let last, dt > 0 else { return }
-            let far = simd_length(SIMD2(at.x - last.x, at.y - last.y)), fast = far / dt; if far > 1 || fast < 0.25 { return }
-            phase += far / (loop * min(1.10, max(0.70, (fast / usual).squareRoot()))) * 2; guard phase >= 1 else { return }
+            let far = simd_length(SIMD2(at.x - last.x, at.y - last.y)), fast = far / dt; if far > 1 || fast > 9 { rolled = true; peeled = true; trod = .zero; old = .zero; return }          // put somewhere else: nothing of the last step is left
+            if fast < 0.25 { if !rolled { rolled = true; onStep?(who, left, .toe, hit * 0.4, 0, trod) }; peeled = true; return }          // stopped: the sole comes down, the other boot stays
+            phase += far / (loop * min(1.10, max(0.70, (fast / usual).squareRoot()))) * 2; let run = fast > 2.5
+            if !rolled, phase > 0.17 { rolled = true; onStep?(who, left, .toe, hit * 0.55, 0, trod) }
+            if !peeled, phase > 0.26 { peeled = true; onStep?(who, !left, .lift, min(1, 0.10 + 0.09 * fast), 0, old) }
+            guard phase >= 1 else { return }
             phase -= phase.rounded(.down); left.toggle()
             let go = SIMD2(sin(yaw), -cos(yaw)), side = SIMD2(-go.y, go.x) * (left ? 0.09 : -0.09), b = SIMD2(at.x, at.y) + side + go * (0.22 + min(0.12, fast * 0.05)), h = b - go * 0.165
+            old = trod; trod = V3(b.x, b.y, ground(b)); hit = Jules.force(fall: 0.35 + 0.28 * fast, speed: fast, down: old == .zero ? 0 : min(0.4, old.z - trod.z)); rolled = run; peeled = old == .zero
+            onStep?(who, left, run ? .toe : .heel, hit, 0, run ? trod : V3(h.x, h.y, ground(h)))
             foot(who, left, V3(b.x, b.y, ground(b)), V3(h.x, h.y, ground(h)), yaw, fast)
         }
     }
@@ -130,9 +145,18 @@ final class Jules {
     var always: Bool?
     /// The city's even light has the street lamps in it already. The finished head shapes itself by the lamps, so it gets less of the even light, and lamps as strong as they are in there.
     var lamplight: Float = 0.55, even: Float = 0.8
+    /// A lit ceiling people walk under: x from, x to, y from, y to; its light, and how high. The light in the air is too coarse to know it. city/Roam.swift says what it is and how bright just now.
+    var ceiling: (roof: V4, bulbs: V4)?
+    private func bulbs(_ p: V3) -> (V4, V4) { guard let c = ceiling, c.bulbs.y > 0.001 else { return (.zero, .zero) }; let d = simd_length(SIMD2<Float>(max(c.roof.x - p.x, 0, p.x - c.roof.y), max(c.roof.z - p.y, 0, p.y - c.roof.w))); return d > 12 ? (.zero, .zero) : (c.roof, V4(c.bulbs.xyz * (1 - simd_smoothstep(8, 12, d)), c.bulbs.w)) }
+    /// 2 finely, 1 with fewer hairs and one shadow, for a phone that is late: App/Governor.swift. A head that is in the picture keeps what it has.
+    var wheelLevel = 2
     /// Off: everybody keeps the light head, which costs next to nothing. A head already in the picture stays until it is out of it, so nobody sees it change. A small phone never loads the finished one (Means.size).
     var finished = true
-    private var faced = false, pivot = V3()
+    private var faced = false, pivot = V3(), coat: ((MTLRenderCommandEncoder, float4x4) -> Void)?
+    // the finished head at the wheel, for whoever looks from outside: see `wheel`
+    /// For the tests: how often a head of Jules's own went into the last picture, on foot or at the wheel, light or finished. Never more than one.
+    private(set) var heads = 0
+    private var wheeled = false, carried: (chest: float4x4, skull: float4x4)?
     /// How many triangles the last picture took.
     private(set) var drawn = 0
     private let memory: [MTLBuffer], shade: MTLTexture; private var strips: [Int: MTLBuffer] = [:]
@@ -200,7 +224,7 @@ final class Jules {
         let samples = samples
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let f = try? FaceModel(folder: folder, device: device, queue: queue, library: library, samples: samples, hdr: hdr) else { return }
-            DispatchQueue.main.async { self?.pivot = n.pivot; f.shirt = false; f.occluders = { [weak self] e, m in self?.over(e, m) }; self?.face = f }
+            DispatchQueue.main.async { self?.pivot = n.pivot; f.shirt = false; let coat: (MTLRenderCommandEncoder, float4x4) -> Void = { [weak self] e, m in self?.over(e, m) }; self?.coat = coat; f.occluders = coat; self?.face = f }
         }
     }
 
@@ -208,7 +232,7 @@ final class Jules {
 
     /// Once a frame, before anything is drawn. lamps: xyz, 1 = tall sodium, 0 = old lantern; the nearest are picked here. tall: the picture's height in dots; scale: the lens's own (Lens.scale.y). spots: where the loaded blocks took their reflections.
     func prepare(_ c: MTLCommandBuffer, _ folk: [Folk], lamps: [V4], eye: V3, time: Float, rain: Float, scale: Float, tall: Float, spots: [(Room, Int, V3)]) {
-        turn = (turn + 1) % memory.count; now = []; party = nil; bare = false; drawn = 0; marks = []; self.eye = eye; if off { seated = []; return }
+        turn = (turn + 1) % memory.count; now = []; party = nil; bare = false; drawn = 0; marks = []; heads = 0; self.eye = eye; if off { seated = []; return }
         forget(); sit(lamps, time: time, scale: scale, tall: tall, spots: spots)
         var next: [Gait] = []
         func order(_ w: Folk) -> Float { w.figure == Self.figure ? -1 : simd_distance_squared(w.at, eye) }          // the player's own first: the lamp's shadow and the finished head are theirs
@@ -243,7 +267,7 @@ final class Jules {
                 let p = w.at + V3(0, 0, 0.86), f = simd_normalize(p - lamp(0).xyz), d = simd_distance(p, lamp(0).xyz), r = simd_normalize(simd_cross(f, abs(f.z) > 0.95 ? V3(0, 1, 0) : V3(0, 0, 1))), v = simd_cross(r, f), n = max(0.2, d - 1.1), z = d + 1.1, g = max(0.5, d) / 1.06, a = z / (z - n)
                 u.dark = float4x4(rows: [V4(r * g, -g * simd_dot(r, lamp(0).xyz)), V4(v * g, -g * simd_dot(v, lamp(0).xyz)), V4(f * a, -a * simd_dot(f, lamp(0).xyz) - a * n), V4(f, -simd_dot(f, lamp(0).xyz))])
             }
-            u.info = V4(time, rain, k, lit ? 1 : 0)
+            u.info = V4(time, rain, k, lit ? 1 : 0); (u.roof, u.bulbs) = bulbs(w.at)
             u.skull = V4(file.skull[0], file.skull[1], file.skull[2], 1 / hairs(far).squareRoot())
             u.pixel = V4(2 / (scale * tall), Float(samples), 0, 0)
             // what the wet cloth reflects: the two nearest places where a reflection was taken, as for the cars
@@ -364,8 +388,10 @@ final class Jules {
         }
         if simd_length_squared(g.look) > 1e-7 {
             func q(_ k: Float) -> simd_quatf { simd_quatf(angle: g.look.x * k, axis: V3(0, 0, 1)) * simd_quatf(angle: g.look.y * k, axis: V3(1, 0, 0)) }
-            let o = at(1); turn(1, q(0.35), o); turn(0, q(0.35), o); turn(0, q(0.65), at(0))
-            if file.hood == true { u.hood = q(0.8).vector; u.nape = V4(at(1), 1) }          // a hood that is up goes with the head, a little less than all the way
+            // the neck twists along its own length, however far it leans, so its foot stays in the collar and the skull on top of it; the head does the rest up there
+            let o = at(1), up = simd_normalize(at(0) - o), n = simd_quatf(angle: g.look.x * 0.45, axis: up) * simd_quatf(angle: g.look.y * 0.35, axis: V3(1, 0, 0))
+            turn(1, n, o); turn(0, n, o); turn(0, q(1) * n.inverse, at(0))
+            if file.hood == true { u.hood = q(0.92).vector; let c = at(0); u.nape = V4(c.x, c.y, at(1).z, 1) }          // a hood that is up goes with the head, a little less than all the way, round the head's own axis: whoever stoops has it well in front of the shoulders
         }
         (u.lean.x, u.lean.y) = (g.lean.x, g.lean.y)
         for b in 0..<9 { rows[b * 3] += rows[b * 3 + 2] * g.lean.x; rows[b * 3 + 1] += rows[b * 3 + 2] * g.lean.y }
@@ -382,6 +408,8 @@ final class Jules {
         func move(_ f: inout Gait.Foot, _ b: Int, _ other: Bool) -> (V4, V4) {
             // what stays put is the heel until the sole is down, and then the ball of the foot: the ankle goes on forward as the heel comes up. Longer steps than the recorded ones reach out as much farther before and behind
             let ball = on(b, V3(rest(b + 2).x, rest(b + 2).y, 0)), n = V3(0, (g.long - 1) * (ball.y - rest(b + 2).y) * (1 - still), 0), heel = on(b, V3(rest(b).x, rest(b).y + 0.03, 0)), toe = on(b + 2, V3(rest(b + 2).x * 1.06, rest(b + 2).y - 0.07, 0)), low = min(heel.z, toe.z) - (file.floor?[b] ?? 0.026), stands = still > 0.6, first = !stands && heel.z < toe.z - 0.004, ankle = first ? heel : ball, a = w.at + out(ankle + n)
+            if dt > 0 { f.fall += (max(0, (f.was - low) / dt) - f.fall) * min(1, dt * 40) }; f.was = low
+            if first != f.heel, f.held, !first, !fresh, !stands { let p = w.at + out(ball + n); onStep?(w.figure, b == 5, .toe, f.hit * 0.55, 0, V3(p.x, p.y, w.at.z + height(p, w))) }
             if first != f.heel { f.heel = first; if f.held { f.at += out(first ? heel - ball : ball - heel) * V3(1, 1, 0) } }
             // a boot half over an edge rests on the higher side of it
             let p1 = w.at + out(ball + n), p2 = w.at + out(heel + n), hard = max(height(p1, w), height(p2, w)); if fresh { f.held = true; f.at = V3(a.x, a.y, w.at.z + hard); f.yaw = w.yaw; f.land = f.at.z; f.up = 0 }
@@ -389,7 +417,7 @@ final class Jules {
                 f.off = V3(f.at.x - a.x, f.at.y - a.y, abs(f.at.z - w.at.z) < 0.34 ? f.at.z - w.at.z - g_sink : 0); f.twist = bend(f.yaw - w.yaw)
                 let gone = simd_length(V3(f.off.x, f.off.y, 0)), lift = !stands && low > 0.012, left = gone > (stands ? 0.045 : 0.34) || abs(f.twist) > (stands ? 0.20 : 0.75)
                 // at rest the other one waits its turn; on the move nobody waits
-                if lift || left && (!stands || !other) { f.held = false; f.t = 0; f.from = V3(f.off.x, f.off.y, w.at.z + g_sink + f.off.z); f.land = f.from.z; f.up = 0; f.bent = f.twist; f.long = lift ? 0.24 : stands ? 0.30 : 0.20; f.high = lift ? 0 : min(0.055, 0.02 + gone * 0.12 + abs(f.twist) * 0.04) }
+                if lift || left && (!stands || !other) { if !fresh { onStep?(w.figure, b == 5, .lift, min(1, 0.10 + 0.09 * g.fast), 0, f.at) }; f.held = false; f.t = 0; f.from = V3(f.off.x, f.off.y, w.at.z + g_sink + f.off.z); f.land = f.from.z; f.up = 0; f.bent = f.twist; f.long = lift ? 0.24 : stands ? 0.30 : 0.20; f.high = lift ? 0 : min(0.055, 0.02 + gone * 0.12 + abs(f.twist) * 0.04) }
             } else {
                 f.t = min(1, f.t + dt / f.long); let k = f.t * f.t * (3 - 2 * f.t); f.off = f.from * (1 - k)
                 // it aims for the ground a little ahead of it, and passes over an edge, not through it
@@ -397,11 +425,14 @@ final class Jules {
                 f.land += (w.at.z + (f.t > 0.75 ? hard : fore) - f.land) * min(1, dt * 20)
                 let path = (f.from.z * (1 - k) + f.land * k) - w.at.z + f.high * max(0, sin(.pi * f.t)); f.up += (max(0, abs(f.land - f.from.z) > 0.03 || f.up > 0.001 ? over - path : 0) - f.up) * min(1, dt * 24); f.off.z = path + f.up - g_sink; f.twist = f.bent * (1 - k)
                 if f.t >= 1, stands || low < 0.008 {
+                    let slid: Float = f.sole.map { let p = w.at + out(ball + n) + f.off; return dt > 0 ? simd_length(SIMD2(p.x - $0.x, p.y - $0.y)) / dt : 0 } ?? 0; f.hit = Self.force(fall: f.fall, speed: g.fast, down: f.from.z - (w.at.z + hard)) * (stands ? 0.5 : 1)
+                    onStep?(w.figure, b == 5, first ? .heel : .toe, f.hit, min(3, slid), V3(a.x, a.y, w.at.z + hard))
                     f.held = true; f.at = V3(a.x, a.y, w.at.z + hard); f.yaw = w.yaw; if let onFoot { let p = w.at + out(ball + n), q = w.at + out(heel + n); onFoot(w.figure, b == 5, V3(p.x, p.y, w.at.z + height(p, w)), V3(q.x, q.y, w.at.z + height(q, w)), w.yaw, g.fast) }
                     // no step is quite like the one before: how long it is, how far they lean and turn over it
-                    g.steps += 1; let n = g.steps * 4 + g.who * 977; g.other = V4(Self.chance(n), Self.chance(n + 1), Self.chance(n + 2), Self.chance(n + 3)) * 2 - 1
+                    g.steps += 1; let c = g.steps * 4 + g.who * 977; g.other = V4(Self.chance(c), Self.chance(c + 1), Self.chance(c + 2), Self.chance(c + 3)) * 2 - 1
                 }
             }
+            f.sole = w.at + out(ball + n) + f.off
             f.spot = f.held ? f.at : V3(a.x + f.off.x, a.y + f.off.y, f.land)
             let o = home(f.off) + n, knee = (0.38 * max(0, f.off.z)).squareRoot()
             if simd_length_squared(o) > 1e-8 || abs(f.twist) > 1e-4 {
@@ -429,10 +460,16 @@ final class Jules {
         let r = (memory[turn].contents() + (at ?? now[0].at) + MemoryLayout<Walker>.stride).bindMemory(to: V4.self, capacity: 27)
         return float4x4(rows: [r[b * 3], r[b * 3 + 1], r[b * 3 + 2], V4(0, 0, 0, 1)])
     }
+    /// The same ceiling for a finished head, as one broad light.
+    func sky(_ p: V3) -> [FaceGlow] {
+        let (r, b) = bulbs(p); guard b.y > 0 else { return [] }
+        var w = V3.zero, a: Float = 0; for k in 0..<8 { let d = V3(r.x + (r.y - r.x) * (Float(k % 4) + 0.5) / 4, r.z + (r.w - r.z) * (Float(k / 4) + 0.5) / 2, b.w) - p, q = simd_length_squared(d) + 0.3, l = d / q.squareRoot(), g = max(0, l.z) / q * (r.y - r.x) * (r.w - r.z) / 8; w += l * g; a += g }
+        return a > 0 ? [FaceGlow(way: simd_normalize(w), color: b.xyz * simd_length(w), broad: 0.7, outside: true)] : []
+    }
     /// Straight after prepare and before the picture's pass: the finished head on the nearest person's neck, in the light of the same lamps. air and ground: the city's own.
     func head(_ c: MTLCommandBuffer, view: FaceView, time: Float, rain: Float, posts: [V4], air: (map: MTLTexture, grid: V4), ground: Float) {
-        let was = faced; faced = false
-        guard finished || was, !headless, let f = face, let w = now.first, w.star, w.far < reach + (was ? 0.15 : 0), let e = w.one.file.eyes else { return }
+        let was = faced; faced = false; if let face, face.riding, !driven { face.leave(); face.straighten(); face.occluders = coat; face.quality = FaceQuality() }
+        guard finished || was, !headless, !driven, let f = face, let w = now.first, w.star, w.far < reach + (was ? 0.15 : 0), let e = w.one.file.eyes else { return }
         let u = (memory[turn].contents() + w.at).load(as: Walker.self), eyes = V3(e[0], e[1], e[2]), chest = bone(2), rel = chest.inverse * bone(0)
         var stand = float4x4(simd_quatf(angle: u.at.w, axis: V3(0, 0, 1))), mid = matrix_identity_float4x4
         stand.columns.3 = V4(u.at.xyz, 1); mid.columns.3 = V4(eyes, 1)
@@ -443,16 +480,16 @@ final class Jules {
         f.lamps.removeAll(keepingCapacity: true)
         for p in posts where simd_distance_squared(p.xyz, here) < 45 * 45 {
             let k = 1 - simd_smoothstep(30, 45, simd_distance(p.xyz, here))
-            f.lamps.append(FaceLamp(at: p.xyz, color: (p.w > 0.5 ? V3(1, 0.5, 0.17) * 47 : V3(1, 0.36, 0.085) * 24) * k * lamplight, size: p.w > 0.5 ? 0.3 : 0.2))
+            f.lamps.append(FaceLamp(at: p.xyz, color: FaceLamp.color(p) * k * lamplight, size: p.w > 0.5 ? 0.3 : 0.2))
         }
-        f.airMap = (air.map, air.grid, ground, even); f.probes = (w.a, Int(u.near.x), w.b, Int(u.near.y), u.near.z); f.wet = 0.12 + 0.24 * rain
+        f.airMap = (air.map, air.grid, ground, even); f.glows = sky(here); f.probes = (w.a, Int(u.near.x), w.b, Int(u.near.y), u.near.z); f.wet = 0.12 + 0.24 * rain
         f.prepare(c, view: view, time: time); faced = true
     }
     /// The finished head, in the picture's own pass. True when it has drawn: the caller then binds its own things again.
     /// The head leaves its own things where the city keeps "this is the mirror" (vertex buffer 2); left there, whatever is drawn next goes missing.
     private func plainly(_ e: MTLRenderCommandEncoder) { var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }
-    func solids(_ e: MTLRenderCommandEncoder) -> Bool { guard faced, let face, !now.isEmpty else { return false }; face.solids(e); plainly(e); return true }
-    func clear(_ e: MTLRenderCommandEncoder) -> Bool { guard faced, let face, !now.isEmpty else { return false }; face.clear(e); plainly(e); return true }
+    func solids(_ e: MTLRenderCommandEncoder) -> Bool { guard faced && !now.isEmpty || wheeled, let face else { return false }; heads += 1; face.solids(e); plainly(e); return true }
+    func clear(_ e: MTLRenderCommandEncoder) -> Bool { guard faced && !now.isEmpty || wheeled, let face else { return false }; face.clear(e); plainly(e); return true }
     /// The coat between a lamp and the face. m takes points of the face's own space.
     private func over(_ e: MTLRenderCommandEncoder, _ m: float4x4) {
         guard let f = face, let w = now.first else { return }
@@ -485,7 +522,7 @@ final class Jules {
             let tag = mirrored ? "-mirror" : "", level = w.far > 38 ? 3 : mirrored || light ? (w.far < 12 ? 1 : 2) : w.far < 7 ? 0 : w.far < 18 ? 1 : 2
             var a = w.a.uniforms, b = w.b.uniforms
             e.setFragmentBytes(&a, length: MemoryLayout<RoomU>.stride, index: 2); e.setFragmentBytes(&b, length: MemoryLayout<RoomU>.stride, index: 7); e.setFragmentTexture(w.a.probes, index: 9); e.setFragmentTexture(w.b.probes, index: 15)
-            parts(e, w, tag, level: level, mirror: mirrored, head: own); if own, !mirrored || w.far < 12 { hair(e, w, tag, share: hairs(w.far) * (mirrored ? 0.35 : 1), mirror: mirrored) }
+            if own, w.star, !mirrored { heads += 1 }; parts(e, w, tag, level: level, mirror: mirrored, head: own); if own, !mirrored || w.far < 12 { hair(e, w, tag, share: hairs(w.far) * (mirrored ? 0.35 : 1), mirror: mirrored) }
         }
     }
     /// After everything solid, where the see-through things go; the caller sets a depth state that reads and does not write.
@@ -505,7 +542,7 @@ final class Jules {
     private func pieces(_ e: MTLRenderCommandEncoder, _ list: [File.Part], _ data: MTLBuffer, _ w: Now, _ tag: String, level: Int, mirror: Bool) {
         var last = ""; let file = w.one.file, pictures = w.one.pictures
         for p in list {
-            let i = p.index[min(level, p.index.count - 1)]; guard i[1] > 0, let from = p.cloth ?? p.stiff else { continue }
+            let i = p.seen(min(level, p.index.count - 1)); guard i[1] > 0, let from = p.cloth ?? p.stiff else { continue }
             let kind = p.cloth == nil ? "stiff" : "cloth"; if kind != last { e.setRenderPipelineState(states[kind + tag]!); last = kind }
             var q = Piece(points: UInt32(p.points), material: UInt32(file.kinds?[p.material] ?? Self.kinds[p.material] ?? 3), mirror: mirror ? 1 : 0, first: 0); q.size.x = file.metres[p.material] ?? 1; q.size.y = p.material == "hand" ? 1 : 0; if p.grip != nil { let l = (memory[turn].contents() + w.at).load(as: Walker.self).lean; q.size.z = p.name.hasSuffix("L") ? l.z : l.w }; if let d = (p.name == "jacket" ? w.coat : nil) ?? p.dye { q.dye = V4(d[0], d[1], d[2], 0) }
             e.setVertexBuffer(data, offset: from, index: 0); if p.cloth == nil { e.setVertexBuffer(data, offset: p.grip ?? from, index: 8) }; e.setVertexBuffer(data, offset: p.look, index: 3); e.setVertexBytes(&q, length: MemoryLayout<Piece>.stride, index: 5)
@@ -620,13 +657,29 @@ extension Jules {
         }
         (s.kind, s.car, s.time, s.at, s.seen) = ("halden", car, clock, p, clock); own = s; driven = true; within = inner
     }
+    /// How far the head is turned at the wheel just now: to the left and down, radians.
+    var wheelLook: SIMD2<Float> { own?.look.0 ?? .zero }
+    /// How many dots high the head at the wheel has to be in the picture to be the finished one: below that nobody can tell, and it costs as much as Sam's. From behind it stays the light one, as on foot. A large number: never.
+    static var wheelDots: Float = 72
+    /// Of the street's light and of the car's own: Sam's face has 2.4 and 1.
+    static var wheelLight = SIMD2<Float>(1.0, 0.5)
+    /// After `prepare`, once a picture: the finished head at the wheel, lit as Sam's is beside it. Its face is AtWheel.swift's.
+    func wheel(_ r: Renderer, _ c: MTLCommandBuffer, view: FaceView, time: Float, rain: Float, car room: Room, at m: float4x4, posts: [V4], air: (map: MTLTexture, grid: V4), ground: Float, probes q: (a: Room, i: Int, b: Room, j: Int, mix: Float), inner: Float, others: [(float4x4, Float)]) {
+        let was = wheeled; wheeled = false
+        guard driven, finished || was, !Self.empty, let f = face, let h = carried else { return }
+        let at = h.skull.columns.3.xyz, to = view.eye - at, far = simd_length(to), front = -simd_normalize(h.skull.columns.1.xyz)
+        guard 0.24 / (far * view.pixel) > Self.wheelDots * (was ? 0.88 : 1), simd_dot(front, to / far) > (was ? -0.76 : -0.71) else { return }
+        let seat = m.inverse * h.chest, fine = FaceQuality.wheel(wheelLevel); if !was, f.quality != fine { f.quality = fine }; f.drives = true; f.lift = Self.wheelLight.x; f.tone = Self.wheelLight.y; f.chest = simd_quatf(float3x3(simd_normalize(seat.columns.0.xyz), simd_normalize(seat.columns.1.xyz), simd_normalize(seat.columns.2.xyz)))
+        f.glows = []; f.carry(h.chest, h.skull); f.wet = 0.12 + 0.24 * rain
+        f.ride(r, c, view: view, time: time, car: room, at: m, seat: seat.columns.3.xyz, posts: posts, air: air, ground: ground, probes: q, inner: inner, others: others); wheeled = true
+    }
     /// Nobody drives, or nobody is seen to. Until this is said the driver sits there, in however many pictures.
     func undrive() { driven = false }
     /// For the tests: is somebody drawn at the wheel in this picture?
     var atWheel: Bool { seated.contains { $0.0.star } }
 
     fileprivate func sit(_ lamps: [V4], time: Float, scale: Float, tall: Float, spots: [(Room, Int, V3)]) {
-        seated = []; sitting = sitting.filter { $0.value.seen > $0.value.time - 1 && $0.value.time >= wasAt - 0.001 }; // a second picture of the same moment has them too; never together with the body on foot, nor before their own eyes
+        carried = nil; seated = []; sitting = sitting.filter { $0.value.seen > $0.value.time - 1 && $0.value.time >= wasAt - 0.001 }; // a second picture of the same moment has them too; never together with the body on foot, nor before their own eyes
         let here = driven && own.map { simd_distance(($0.car * V4(0.36, 0.14, 1.2, 1)).xyz, eye) > 0.55 } == true; guard seats.count == 3, !spots.isEmpty else { return }
         for (id, s) in (here ? [(-1, own!)] : []) + sitting.sorted(by: { simd_distance_squared($0.value.at, eye) < simd_distance_squared($1.value.at, eye) }).map({ ($0.key, $0.value) }) {
             guard let c = Self.cabins[s.kind] else { continue }
@@ -648,6 +701,7 @@ extension Jules {
                 func turned(_ yaw: Float, _ down: Float, _ side: Float) -> simd_quatf { simd_quatf(angle: yaw, axis: V3(0, 0, 1)) * simd_quatf(angle: down, axis: V3(1, 0, 0)) * simd_quatf(angle: side, axis: V3(0, 1, 0)) }
                 let breath = 0.004 * sin(time * 1.5 + Float(id)), chest = base * about(way.joints[2], turned(0, s.lean.x + breath + (me ? Self.peers : 0), s.lean.y)), neck = chest * about(way.joints[1], turned(look.x * 0.35, look.y * 0.4 - s.lean.x * 0.3, -s.lean.y * 0.3)), head = neck * about(way.joints[0], turned(look.x * 0.65, look.y * 0.6 - s.lean.x * 0.3, -s.lean.y * 0.3))
                 func rows(_ m: [[Float]]) -> float4x4 { float4x4(rows: [V4(m[0]), V4(m[1]), V4(m[2]), V4(0, 0, 0, 1)]) }
+                if me, let e = file.eyes { var mid = matrix_identity_float4x4; mid.columns.3 = V4(e[0], e[1], e[2], 1); carried = (ground * chest * rows(way.bones[2]) * mid, ground * head * rows(way.bones[0]) * mid) }
                 let at = seated.count * 2 * Self.room
                 for (k, set) in [[head * rows(way.bones[0]), neck * rows(way.bones[1]), chest * rows(way.bones[2])], [head, neck, chest, base]].enumerated() {
                     let p = seats[turn].contents() + at + k * Self.room; p.copyMemory(from: &u, byteCount: MemoryLayout<Walker>.stride); let o = (p + MemoryLayout<Walker>.stride).bindMemory(to: V4.self, capacity: 27)
@@ -670,8 +724,9 @@ extension Jules {
             let level = w.far < 2.6 && !light ? 0 : w.far < 11 ? 1 : 2
             e.setVertexBuffer(seats[turn], offset: own, index: 4); e.setFragmentBuffer(seats[turn], offset: own, index: 4); pieces(e, way.parts, r.data, w, "", level: level, mirror: false)
             e.setVertexBuffer(seats[turn], offset: w.at, index: 4); e.setFragmentBuffer(seats[turn], offset: w.at, index: 4)
-            pieces(e, w.one.file.parts.filter { ["skin", "neck", "eye"].contains($0.material) || $0.name == "hat" }, w.one.data, w, "", level: w.far < 3.4 && !light ? 0 : w.far < 11 ? 1 : 3, mirror: false)
-            hair(e, w, "", share: thin(w.far), mirror: false, brows: w.far < 5, under: way.strands.map { (r.data, $0[0], $0[1]) })
+            let own = !(w.star && wheeled)          // else Face.swift draws the head
+            pieces(e, w.one.file.parts.filter { own && ["skin", "neck", "eye"].contains($0.material) || $0.name == "hat" }, w.one.data, w, "", level: w.far < 3.4 && !light ? 0 : w.far < 11 ? 1 : 3, mirror: false)
+            if own, w.star { heads += 1 }; if own { hair(e, w, "", share: thin(w.far), mirror: false, brows: w.far < 5, under: way.strands.map { (r.data, $0[0], $0[1]) }) }
         }
     }
 }
@@ -785,7 +840,7 @@ private struct Cut {
     mutating func add(_ l: [UInt32]) -> Int { let at = even(); l.withUnsafeBytes { out.append(contentsOf: $0) }; return at }
     /// The part, and where each old point is now. Versions finer than `from` become that one. Nil if nothing of it is drawn.
     mutating func part(_ p: Jules.File.Part, frames: Int, from: Int, also: [UInt32] = []) -> (Jules.File.Part, [Int32])? {
-        let from = min(from, p.index.count - 1), lists = p.index[from...].map { i in (0..<i[1]).map { d.loadUnaligned(fromByteOffset: i[0] + $0 * 4, as: UInt32.self) } }
+        let from = min(from, p.index.count - 1), lists = (from..<p.index.count).map { p.seen($0) }.map { i in (0..<i[1]).map { d.loadUnaligned(fromByteOffset: i[0] + $0 * 4, as: UInt32.self) } }
         guard lists.contains(where: { !$0.isEmpty }) else { return nil }
         var at = [Int32](repeating: -1, count: p.points), kept: [Int] = []
         for l in lists { for i in l { at[Int(i)] = 0 } }; for i in also { at[Int(i)] = 0 }

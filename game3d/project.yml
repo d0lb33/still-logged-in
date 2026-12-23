@@ -8,7 +8,7 @@ settings:
     PRODUCT_NAME: StillLoggedIn
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1"
-    CURRENT_PROJECT_VERSION: "14"
+    CURRENT_PROJECT_VERSION: "15"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: YES
     ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -25,7 +25,7 @@ targets:
       - path: City
         includes: ["*.swift"]
       - path: Slice
-        includes: ["*.swift", "voices.json", "lips.json"]
+        includes: ["*.swift", "voices.json", "lips.json", "acting.json"]
       - listen/Recording.swift
       - listen/Ear.swift
       - path: listen/sound

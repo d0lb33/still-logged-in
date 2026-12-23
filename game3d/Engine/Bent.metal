@@ -6,7 +6,7 @@ kernel void bendMesh(uint at [[thread_position_in_grid]], constant uint &first [
     uint i = at + first;
     Vtx x = v[i];
     uint k = soft[i];
-    if (!k || (k == 2 ? h.lock[1].w < 0.5 : !stirred(x.p, h, q, 1))) return;      // nothing it hangs on has moved
+    if (!k || (k == 2 ? h.lock[1].w < 0.5 : k != 8 && !(k == 4 && h.look.y < 0.5) && !stirred(x.p, h, q, 1))) return;      // nothing it hangs on has moved
     to[i] = packed_half3(half3(float3(bentTo(x.p, k, h, q)) - float3(x.p)));      // only how far it has gone; which way it faces now is in the sheets that bendSkin writes: a pixel looks it up there
 }
 /// Writes one sheet of the skin's map: which way it faces, and what a pixel needs to know of its hurt (crease, worked, rubbed, how deep in a fold).
@@ -46,7 +46,12 @@ vertex float4 bentLidVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0
 /// Whoever sits at the wheel keeps room for their head: what was close to the eye when the car was new hardly moves, for this eye only. e: the eye, in the car's own space.
 static float3 roomy(float3 home, float3 gone, float3 e) {
     float sits = smoothstep(0.85, 0.62, abs(e.x)) * smoothstep(-0.9, -0.6, e.y) * smoothstep(1.3, 1.0, e.y) * smoothstep(0.85, 1.0, e.z) * smoothstep(1.46, 1.33, e.z);
-    return gone * mix(1.0, smoothstep(0.55, 1.45, distance(home, e)), sits);
+    gone *= mix(1.0, smoothstep(0.55, 1.45, distance(home, e)), sits);
+    // Doors and sills press in by a hand's breadth at most and do not climb: a door folded through the cabin would hide the road and the phone.
+    float side = home.x < 0 ? -1.0 : 1.0, in = -gone.x * side, flank = sits * smoothstep(0.45, 0.60, abs(home.x)) * smoothstep(-1.0, -0.72, home.y) * smoothstep(1.5, 1.2, home.y);
+    if (in > 0) gone.x = -side * mix(in, 0.13 * (1 - exp(-in / 0.13)), flank);
+    if (gone.z > 0) gone.z = mix(gone.z, 0.04 * (1 - exp(-gone.z / 0.04)), flank);
+    return gone;
 }
 /// The same as roomVertex, but remembers where each point was when the car was new: its lamps, its rain and its scratches are kept there.
 vertex BentOut bentVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant uint &mirror [[buffer(2)]], constant Node &node [[buffer(3)]], const device packed_half3 *gone [[buffer(8)]], const device uchar *soft [[buffer(9)]]) {

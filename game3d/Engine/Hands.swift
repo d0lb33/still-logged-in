@@ -383,7 +383,7 @@ final class HandModel {
     /// Out in the city, or in the car. Call it from City.prepare with what is known there; the same lamps light the face beside the driver.
     func street(posts: [V4], air: (map: MTLTexture, grid: V4), ground: Float, car: (room: Room, at: float4x4)? = nil, inner: Float = 0, dash: Float = 1, others: [(float4x4, Float)] = []) {
         let here = place.columns.3.xyz; room = nil; lamps.removeAll(keepingCapacity: true)
-        for p in posts where simd_distance_squared(p.xyz, here) < 45 * 45 { lamps.append(FaceLamp(at: p.xyz, color: (p.w > 0.5 ? V3(1, 0.5, 0.17) * 47 : V3(1, 0.36, 0.085) * 24) * (1 - simd_smoothstep(30, 45, simd_distance(p.xyz, here))), size: p.w > 0.5 ? 0.3 : 0.2)) }
+        for p in posts where simd_distance_squared(p.xyz, here) < 45 * 45 { lamps.append(FaceLamp(at: p.xyz, color: FaceLamp.color(p) * (1 - simd_smoothstep(30, 45, simd_distance(p.xyz, here))), size: p.w > 0.5 ? 0.3 : 0.2)) }
         for (m, on) in others where on > 0 {
             let at = m.columns.3.xyz + m.columns.2.xyz * 0.68 - m.columns.1.xyz * 2.2, d = here - at, far = simd_length(d), k = simd_dot(d / max(far, 0.1), -m.columns.1.xyz)
             if far < 60, k > 0.5 { lamps.append(FaceLamp(at: at, color: V3(1, 0.88, 0.70) * 60 * on * pow((k - 0.5) * 2, 6) * (1 - far / 60), size: 0.5)) }

@@ -24,12 +24,17 @@ static float3 airAt(float3 p, float3 n, constant CityU &u, texture2d_array<half>
 /// Whoever sits at the wheel keeps room for their head: what was close to the eye when the car was new hardly moves, for this eye only. e: the eye, in the car's own space.
 static float3 roomy(float3 home, float3 gone, float3 e) {
     float sits = smoothstep(0.85, 0.62, abs(e.x)) * smoothstep(-0.9, -0.6, e.y) * smoothstep(1.3, 1.0, e.y) * smoothstep(0.85, 1.0, e.z) * smoothstep(1.46, 1.33, e.z);
-    return gone * mix(1.0, smoothstep(0.55, 1.45, distance(home, e)), sits);
+    gone *= mix(1.0, smoothstep(0.55, 1.45, distance(home, e)), sits);
+    // Doors and sills press in by a hand's breadth at most and do not climb: a door folded through the cabin would hide the road and the phone.
+    float side = home.x < 0 ? -1.0 : 1.0, in = -gone.x * side, flank = sits * smoothstep(0.45, 0.60, abs(home.x)) * smoothstep(-1.0, -0.72, home.y) * smoothstep(1.5, 1.2, home.y);
+    if (in > 0) gone.x = -side * mix(in, 0.13 * (1 - exp(-in / 0.13)), flank);
+    if (gone.z > 0) gone.z = mix(gone.z, 0.04 * (1 - exp(-gone.z / 0.04)), flank);
+    return gone;
 }
 struct CabinIn {
     float4 position [[position]];
     float3 world, n, car, cn;
-    float2 t, l;
+    float2 t, l; float lift;
     float3 sky0 [[flat]], sky1 [[flat]], sky2 [[flat]], sky3 [[flat]];
 };
 /// Somebody who sits here breathes, sways with the car and shivers: s = breath 0..1, shoulders to his left and backward in metres, shiver. The same sum is Sit.moved in Cabin.swift, for his head. The belt's upper end stays in its guide.
@@ -38,17 +43,29 @@ static float3 sitting(float3 p, float4 s) {
     float chest = exp(-dot(c, c)) * smoothstep(0.43, 0.27, p.y);
     return p + float3(s.y * up + s.w * up, s.z * up - 0.0055 * s.x * chest, 0.0020 * s.x * up + 0.0022 * s.x * chest);
 }
+/// He turns to whom he talks to, and leans: t = trunk to his left, forward, sideways, radians. From the hips up, more and more; the seat and his legs stay. The same sum is Sit.turned in Cabin.swift.
+static float trunk(float3 p) { return smoothstep(0.64, 1.02, p.z) * smoothstep(0.02, 0.30, distance(p, float3(-0.654, 0.285, 1.207))); }
+static float3 leaning(float3 v, float3 a) {
+    float2 c = float2(cos(a.y), sin(a.y)); v.yz = float2(c.x * v.y - c.y * v.z, c.y * v.y + c.x * v.z);
+    c = float2(cos(a.z), sin(a.z)); v.xz = float2(c.x * v.x + c.y * v.z, -c.y * v.x + c.x * v.z);
+    c = float2(cos(a.x), sin(a.x)); v.xy = float2(c.x * v.x - c.y * v.y, c.y * v.x + c.x * v.y); return v;
+}
 constant bool CREASED [[function_constant(5)]];                              // after a crash: see Bent.swift
-vertex CabinIn cabinVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant Node &node [[buffer(3)]], constant CityU &u [[buffer(6)]], constant CabinU &k [[buffer(14)]], constant float4 &sits [[buffer(15)]], const device packed_half3 *gone [[buffer(8), function_constant(CREASED)]],
+vertex CabinIn cabinVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant Node &node [[buffer(3)]], constant CityU &u [[buffer(6)]], constant CabinU &k [[buffer(14)]], constant float4 *sits [[buffer(15)]], const device packed_half3 *gone [[buffer(8), function_constant(CREASED)]],
                              texture2d_array<half> air [[texture(14)]]) {
     CabinIn o;
     float3 p = v[i].p;
     if (CREASED) p += roomy(p, float3(half3(gone[i])), (k.inv * float4(f.eye.xyz, 1)).xyz);
-    o.world = (node.m * float4(any(sits != 0) ? sitting(p, sits) : p, 1)).xyz;
-    o.n = (node.m * float4(float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0, 0)).xyz;
+    float3 n = float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0;
+    if (any(sits[0] != 0)) {
+        float3 hip = float3(-0.36, 0.33, 0.66), a = sits[1].xyz * trunk(p);
+        p = sitting(p, sits[0]); if (any(sits[1] != 0)) { p = leaning(p - hip, a) + hip; n = leaning(n, a); }
+    }
+    o.world = (node.m * float4(p, 1)).xyz;
+    o.n = (node.m * float4(n, 0)).xyz;
     o.position = f.viewProj * float4(o.world, 1);
     o.car = (k.inv * float4(o.world, 1)).xyz; o.cn = (k.inv * float4(o.n, 0)).xyz;
-    o.t = float2(v[i].t); o.t.y = 1 - o.t.y;
+    o.t = float2(v[i].t); o.t.y = 1 - o.t.y; o.lift = SEATED ? saturate(float(v[i].n[3]) / 127.0) : 0;
     o.l = float2(v[i].l) / 65535.0; o.l.y = 1 - o.l.y;
     float3x3 back = transpose(float3x3(k.inv[0].xyz, k.inv[1].xyz, k.inv[2].xyz));                  // car -> world
     float3 at = -(back * k.inv[3].xyz) + float3(0, 0, 1.2);
@@ -82,7 +99,7 @@ fragment half4 cabinFragment(CabinIn in [[stage_in]], constant Frame &f [[buffer
                              texture2d<half> ways [[texture(16)]], texture2d<half> own [[texture(17)]], texture2d_array<half> back [[texture(18)]],
                              constant CabinGlass &glass [[buffer(9)]], array<texture2d<half>, 7> water [[texture(32)]]) {
     half4 tex = color.sample(tiled, in.t), s = shape.sample(tiled, in.t);
-    if (tex.a < 0.5h) discard_fragment();
+    if (!WHOLE && tex.a < 0.5h) discard_fragment();
     float3 v = normalize(f.eye.xyz - in.world), ng = normalize(in.n), cg = normalize(in.cn);
     if (dot(ng, v) < -0.02) { ng = -ng; cg = -cg; }
     int kind = SEATED ? 1 : int(m.more.z + 0.5);
@@ -100,7 +117,7 @@ fragment half4 cabinFragment(CabinIn in [[stage_in]], constant Frame &f [[buffer
     // ---- soft light: what each opening and each lamp of its own sends to this spot, bounces and all
     float4 sees; float3 e;
     float deep = 1;                                                           // how far down in a fold of their clothes
-    if (SEATED) { deep = saturate(float(folds.sample(sheet, in.l).g) * 1.15); sees = cabinSees(in.car, cn) * deep; e = cabinOwn(in.car, cn, k) * deep; }
+    if (SEATED) { deep = saturate(float(folds.sample(sheet, in.l).g) * 1.15); deep = mix(deep, 0.50 + 0.35 * deep, in.lift); sees = cabinSees(in.car, cn) * deep; e = cabinOwn(in.car, cn, k) * deep; }
     else {
         float3 a = float3(ways.sample(sheet, in.l).rgb), b = float3(own.sample(sheet, in.l).rgb);
         sees = float4(a, b.r);
@@ -136,6 +153,19 @@ fragment half4 cabinFragment(CabinIn in [[stage_in]], constant Frame &f [[buffer
         e += E * 0.55;
         float fr = pow(1 - saturate(dot(h, v)), 5.0);
         spec += E * (f0 + (1 - f0) * fr) * ggx(saturate(dot(n, h)), nv, nl, max(rough, 0.12));
+    }
+    if (f.bolt.w > 0) {                                                       // lightning: in through whichever windows face it, and the lit sky through all of them
+        float3 l = f.bolt.xyz, lc = normalize((k.inv * float4(l, 0)).xyz);
+        e += BOLT * f.bolt.w * 0.10 * dot(sees, 0.3 + max(float4(-lc.y, lc.x, -lc.x, lc.y), 0.0));
+        float nl = dot(n, l);
+        if (nl > 0.01) {
+            float through = cabinBeam(in.car, lc, k, SEATED, glass, water);
+            if (through > 0.003) {
+                float3 E = boltLight(in.world + l * 3.5, l, f) * through * nl, h = normalize(l + v);      // asked outside the car: its own roof is in the shadow picture
+                e += E * 0.7;
+                spec += E * (f0 + (1 - f0) * pow(1 - saturate(dot(h, v)), 5.0)) * ggx(saturate(dot(n, h)), nv, nl, max(rough, 0.12));
+            }
+        }
     }
     c = base * (1 - metal) * e + spec;
 

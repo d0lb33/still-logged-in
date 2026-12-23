@@ -41,7 +41,7 @@ final class Pileup {
     /// Before the cars move: who could be hit hard within the next moments?
     func before(_ p: V2, _ v: V2) {
         guests = guests.filter { g in traffic.autos.contains { $0 === g.value.auto } }                 // one that is gone is gone, in the middle of folding too
-        most = max(city.wrecks, shown)
+        most = max(city.wrecks, shown, Means.affords(12_000_000) ? 2 : 0)      // it takes two to crash: never one bent and the other as new
         var soon: [String: Float] = [:]
         var list: [(Guest, Float)] = []
         let wild = traffic.autos.filter { $0.state == .sliding || $0.state == .folding }
@@ -56,7 +56,7 @@ final class Pileup {
             // Its finer mesh takes a while to cut, so that is asked for while there are still seconds to go.
             let gap = simd_distance(a.at, p) - a.make.length / 2 - 2.5, fast = simd_length(v - a.going)
             if gap < 45, fast > 4 || gap < 6 { let k = a.kind.rawValue; soon[k] = min(soon[k] ?? 99, gap / max(fast, 4)) }
-            if let g = guests[a.id] { if far != nil || g.metal.awake { list.append((g, g.metal.awake ? -1 : far!)) } }
+            if let g = guests[a.id] { if g.auto === a, far != nil || g.metal.awake { list.append((g, g.metal.awake ? -1 : far!)) } }
             else if let far, let g = guest(a) { list.append((g, far)) }
         }
         tend(soon)
@@ -109,10 +109,11 @@ final class Pileup {
     /// Each tick of the crash: those still stiff drive on; those that fold stand on their tyres.
     private func tick(_ dt: Float) {
         for c in smash.cars where c !== me {
-            if c.awake { tyres(c, dt); continue }
+            if c.awake { c.tyres(dt, on: ground); continue }
             let w = c.turning.z * dt
             c.stand(at: c.place + c.velocity * dt, abs(w) > 1e-7 ? simd_normalize(simd_quatf(angle: w, axis: V3(0, 0, 1)) * c.pose) : c.pose, velocity: c.velocity, turning: c.turning)
             guard simd_length_squared(c.velocity) > Smash.from * Smash.from else { continue }
+            if let v = c.trips(on: ground) { c.wake(hard: v); continue }
             // One that was knocked away and now meets a wall.
             let s = c.bones.shape, n = s.rows.count - 1
             for (j, x) in [(0, Float(1)), (0, -1), (n, 1), (n, -1), (0, 0), (n, 0)] {
@@ -122,25 +123,6 @@ final class Pileup {
             }
         }
     }
-    /// Four springs that can only push, weight, and tyres that hold as much as wet tar lets them.
-    private func tyres(_ c: Crush, _ dt: Float) {
-        let s = c.bones.shape, m = s.mass, g: Float = 9.81, q = c.pose, back = q.inverse
-        let long = s.rows.last! - s.rows[0], wide = s.half.max()! * 2, high: Float = 1.2, I = V3(long * long + high * high, wide * wide + high * high, long * long + wide * wide) * (m / 12)
-        var du = V3(0, 0, -g * dt), dw = V3()
-        for h in s.hubs {
-            let r = q.act(V3(h.x, h.y, 0.02) - s.middle), p = c.place + r, deep = ground.height(V2(p.x, p.y)) + 0.02 - p.z
-            guard deep > -0.08, q.act(V3(0, 0, 1)).z > 0.3 else { continue }
-            let u = c.velocity + simd_cross(c.turning, r), k = m * g / 4
-            let up = simd_clamp(k * (1 + deep / 0.08) - u.z * m * 1.6, 0, k * 6) * dt
-            let flat = V3(u.x, u.y, 0), l = simd_length(flat)
-            var j = V3(0, 0, up)
-            if l > 1e-3 { j -= flat / l * min(up * 0.55, l * m * 0.12) }
-            du += j / m
-            dw += q.act(back.act(simd_cross(r, j)) / I)
-        }
-        c.push(du, dw)
-    }
-
     /// After the cars have moved: the traffic learns where the metal took its cars.
     func after(_ dt: Float) {
         for g in guests.values {

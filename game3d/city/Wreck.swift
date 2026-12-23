@@ -23,7 +23,7 @@ final class Wreck {
     private var clock: Float = 0
 
     init(_ metal: Crush, lamps: [V3], own: Bool = true) {
-        self.metal = metal; places = lamps
+        self.metal = metal; places = lamps; self.own = own
         let s = metal.bones.shape, r = s.roof.keys.sorted()
         core = V3(s.half[1] * 0.4, s.rows[1] + 0.17, 0.55)
         guard !own, let a = r.first, let b = r.last, a > 0, b + 1 < s.rows.count else { return }
@@ -34,7 +34,7 @@ final class Wreck {
         panes = [pane([low(a - 1, -1), low(a - 1, 1), high(a, -1), high(a, 1)]), pane([low(a, 1), low(min(b, a + 2), 1), high(a, 1), high(min(b, a + 2), 1)]), pane([low(a, -1), low(min(b, a + 2), -1), high(a, -1), high(min(b, a + 2), -1)]),
                  pane([low(b + 1, -1), low(b + 1, 1), high(b, -1), high(b, 1)])]
     }
-    private let core: V3
+    private let core: V3, own: Bool
     /// While the story runs one headlamp always goes on burning, weakly: somebody has to find the way.
     var spare = false
     var untouched: Bool { metal.version == 0 }
@@ -46,7 +46,13 @@ final class Wreck {
     private func limit(_ i: Int) -> Float { i < 2 ? 0.16 : 0.12 }
     private func side(_ i: Int) -> V3 { places[i / 2] * V3(i % 2 == 0 ? 1 : -1, 1, 1) }
     /// Where a lamp is now, in the car's own space.
-    func lamp(_ i: Int) -> V3 { let p = side(i); return p + V3(metal.moved(p).x, metal.moved(p).y, metal.moved(p).z) }
+    func lamp(_ i: Int) -> V3 { put(side(i)) }
+    /// The same for anything else screwed to its nose or tail.
+    func put(_ at: V3) -> V3 {
+        var p = at
+        if !own { let r = metal.bones.shape.rows, m = metal.moved(V3(p.x, p.y < 0 ? r[0] : r[r.count - 1], p.z)); p += V3(m.x, m.y, m.z); return p }      // nose and tail go as one: Bent.h
+        return p + V3(metal.moved(p).x, metal.moved(p).y, metal.moved(p).z)
+    }
 
     var told: String { (0..<10).map { let m = metal.moved(side($0)); return String(format: "%.2f/%.2f/%.2f", simd_length(V3(m.x, m.y, m.z)), m.w, metal.rubbed(side($0))) }.joined(separator: "  ") }
     /// Once a picture.

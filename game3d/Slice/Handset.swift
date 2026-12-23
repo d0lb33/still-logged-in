@@ -39,6 +39,7 @@ import simd
 
     /// 64 MB of hands and the two phones, read away from the picture.
     func open() {
+        Task.detached(priority: .utility) { for (n, s) in [("birthday", 900), ("birthday", 40), ("park", 900), ("park", 40)] as [(String, CGFloat)] { _ = Art.image(n, max: s) } }          // the first look at a picture decodes it
         let r = renderer, folder = r.shelf.folder.deletingLastPathComponent().appendingPathComponent("city/things/hands_jules")
         if r.phones == nil { r.phones = try? HeldScreen(file: r.shelf.folder.appendingPathComponent("phone/held.bin"), device: r.device, library: r.library, color: r.hdr, samples: r.samples) }
         guard r.hands == nil, !loading else { return }
@@ -50,7 +51,7 @@ import simd
             h?.glow = V3(0.18, 0.24, 0.33); h?.wet = 0.4; h?.goods = false; r.hands = h
         }
     }
-    func close() { renderer.hands = nil; renderer.phones = nil; renderer.soft.much.x = 0; slice.stage?.city?.hud.drive.onPhone = nil; slice.stage?.city?.hud.hushed = false; slice.stage?.city?.hud.told = false; jules = nil; maya = nil; pose = .away; spot.quad = []; up = false; parked = false }
+    func close() { Kept.letGo(); renderer.hands = nil; renderer.phones = nil; renderer.soft.much.x = 0; slice.stage?.city?.hud.drive.onPhone = nil; slice.stage?.city?.hud.hushed = false; slice.stage?.city?.hud.told = false; jules = nil; maya = nil; pose = .away; spot.quad = []; up = false; parked = false }
 
     /// What the story wants on somebody's screen, and where. How fast the car goes has no say in it: what Jules has picked up stays in the hand until it is put down.
     private var wanted: (Pose, HeldScreen.Kind) {
@@ -229,6 +230,7 @@ import simd
         clock += dt
         if let p = pending { waited += dt; if waited > 0.6 { pending = nil; p() } }        // whatever the hand does, what was touched happens
         follow(dt); attend(dt)
+        if slice.black { _ = ready([.maya, .jules], dark: true) }
         let car = roam?.cabin, still = Tried.calm, h = renderer.hands
         inCar = car != nil; renderer.indoors = roam == nil
         let wheel = roam?.way == .driving; if wheel != atWheel { atWheel = wheel }
@@ -278,7 +280,11 @@ import simd
         guard let m else { focus *= exp(-dt * 6); renderer.soft.much.x = focus; renderer.phones?.items = desk(roam); show([], up: false, parked: false); h?.screen = nil; h?.glow = V3(); return }
         let g = glass(kind), lit = pose == .cradle && slice.line == .idle ? Float(0.16) : kind == .jules ? 0.68 : 0.72
         let low = parkedNow || pose == .corner, w = self.want(kind, far: low)
-        g.want(dots(low, dt, seen0, rests: parkedNow || pose == .corner && carry >= 1 || holds && carry >= 1 && simd_length(goal - at) < 0.02)); g.refresh(clock, w, LiveNow(slice)) { face(kind, low) }
+        let k = dots(low, dt, seen0, rests: parkedNow || pose == .corner && carry >= 1 || holds && carry >= 1 && simd_length(goal - at) < 0.02)
+        if low || wide || ready([kind], at: k) {
+            g.want(k)
+            if !low, !wide, shell(kind).lock.at == 1, shell(kind).pad.at > 0 || shell(kind).rests { _ = ready([kind], at: k, dark: true) }          // what lies behind the lock, before it is wanted
+            g.refresh(clock, w, LiveNow(slice)) { face(kind, low) } }
         if let p = Self.proof, g.shows(self.want(kind, far: low)) { p("\(kind) \(low ? "far" : shell(kind).layer)") { g.wrong { face(kind, low) } } }
         _ = kind == .maya ? desk(roam) : []
         renderer.phones?.items = (kind == .jules ? desk(roam) : []) + [.init(kind: kind, m: m, close: holds || !parkedNow, screen: g.texture, bright: lit, wet: wet)]
@@ -301,7 +307,7 @@ import simd
         guard !away, g.room == "upstairs", let b = q.bounds(of: "booth.phone") else { return [] }
         var m = float4x4(simd_quatf(angle: .pi / 2 - 0.22, axis: V3(0, 0, 1))); m.columns.3 = V4((b.lo.x + b.hi.x) / 2, (b.lo.y + b.hi.y) / 2, b.hi.z - 0.0026, 1)          // its glass a millimetre and a half over the plain one of the room, which it covers
 
-        let l = glass(.maya); l.want(2.5); var w = self.want(.maya, far: false); w.often = 2; w.free = false; l.refresh(clock, w, LiveNow(slice)) { face(.maya, false) }
+        let l = glass(.maya); l.want(likely); var w = self.want(.maya, far: false); w.often = 2; w.free = false; if ready([.maya]) { l.refresh(clock, w, LiveNow(slice)) { face(.maya, false) } }
         return [.init(kind: .maya, m: m, close: false, screen: l.texture, bright: 0.72, wet: 0)]
     }
     /// At the wheel the phone's button lies with the others there. It brings the phone up and sends it back, in every view of the car.
@@ -354,13 +360,26 @@ import simd
     private func dots(_ far: Bool, _ dt: Float, _ box: [CGPoint]?, rests: Bool) -> CGFloat {
         let most: CGFloat = tall ? 4.4 : wide ? 4.6 : 3.8, p = (far ? 1 : 0) + (wide ? 2 : 0) + (tall ? 4 : 0) + (rolling ? 8 : 0) + (atWheel ? 16 : 0) + (pose == .corner ? 32 : 0) + Int(slice.game.aspect * 100) * 64
         if p != place0 { place0 = p; plenty = 0 }
-        guard rests, let q = box, q.count == 4, let d = slice.stage?.layer.drawableSize else { plenty = 0; return min(most, fine[p] ?? (far ? 1.9 : most)) }
+        guard rests, let q = box, q.count == 4, let d = slice.stage?.layer.drawableSize else { plenty = 0; return min(most, fine[p] ?? (far ? 1.9 : wide ? most : likely)) }
         func long(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot((a.x - b.x) * d.width, (a.y - b.y) * d.height) }
-        let need = max(long(q[0], q[1]), long(q[1], q[2]), long(q[2], q[3]), long(q[3], q[0])) / Self.glass.height * 1.12, step = [1, 1.4, 1.9, 2.5, 3.1].first { $0 >= need } ?? most, now = min(most, fine[p] ?? most)
-        if step != now { plenty += dt; if plenty > 0.4 { plenty = 0; fine[p] = step } } else { plenty = 0 }
+        let need = max(long(q[0], q[1]), long(q[1], q[2]), long(q[2], q[3]), long(q[3], q[0])) / Self.glass.height * 1.12, step = [1, 1.4, 1.9, 2.5, 3.1].first { $0 >= need } ?? most, now = min(most, fine[p] ?? (far || wide ? most : likely))
+        if step != now { plenty += dt; if plenty > 0.4, far || wide || ready([kind], at: step) { plenty = 0; fine[p] = step } } else { plenty = 0 }
         return min(most, fine[p] ?? now)
     }
     private var tall: Bool { box.width < box.height }
+    /// The same step, before the phone is up: from where it will be held. So a page is not drawn too fine first and then once more.
+    private var likely: CGFloat {
+        let most: CGFloat = tall ? 4.4 : 3.8, need = seat.long * (slice.stage?.layer.contentsScale ?? 3) / Self.glass.height * 1.12
+        return min(most, [1, 1.4, 1.9, 2.5, 3.1].first { $0 >= need } ?? most)
+    }
+    /// What costs most on the pages is drawn while the screen is dark, one part a picture, or else in the first pictures of lifting the phone. True when nothing is missing.
+    private func ready(_ ks: [HeldScreen.Kind], at size: CGFloat? = nil, dark: Bool = false) -> Bool {
+        guard box.width > 10, !Kept.off else { return true }
+        let z = size ?? likely
+        for k in ks { let s = shell(k); if s.lock.at > 0.004 || dark && k == .maya && !slice.s.unlocked { for part in KeptParts.lock { if part.missing(k, self, z) { part.draw(k, self, slice, s, z); return false } } }
+            if s.lock.at < 0.98 || dark, KeptParts.home.missing(k, self, z) { KeptParts.home.draw(k, self, slice, s, z); return false } }
+        return true
+    }
     /// For the test: the glass, whenever nothing on it should be older than what is wanted.
     static var proof: ((String, () -> Double) -> Void)?
 

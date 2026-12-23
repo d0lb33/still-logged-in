@@ -369,6 +369,8 @@ struct Credits: View {
 }
 
 struct SettingsForm: View {
+    @AppStorage("reduceFlashes") private var chose: Bool?                       // nil: as the phone has it, now and later
+    private var fewer: Binding<Bool> { Binding(get: { chose ?? Lightning.fewer }, set: { chose = $0 }) }
     @ObservedObject var stage: Stage
     @ObservedObject var game: Game
     var body: some View {
@@ -388,7 +390,8 @@ struct SettingsForm: View {
             Section {
                 VStack(alignment: .leading) { Text("Brightness"); Slider(value: $game.settings.bright, in: 0.6...2.2) { Text("Brightness") } }
                 Picker("Picture", selection: $stage.quality) { ForEach(Governor.Mode.allCases, id: \.self) { Text($0.rawValue) } }
-            } footer: { Text("Automatic lowers the picture a little when the phone warms up. Coolest runs at 30 frames a second.") }
+                Toggle("Reduce flashes", isOn: fewer)
+            } footer: { Text("Reduce flashes makes lightning one soft glow. Automatic lowers the picture a little when the phone warms up. Coolest runs at 30 frames a second.") }
             Section { NavigationLink("Measurements") { MeasuresPage(stage: stage) } }
             Section { NavigationLink("Credits") { Credits() } } footer: { Text("Built with Fish Audio") }
         }

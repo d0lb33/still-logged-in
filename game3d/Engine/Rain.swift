@@ -7,6 +7,7 @@ private struct RainU {
     var eye = V4(), step = V4(), ahead = V4(), go = V4(), lid = V4(), height = V4(), pond = V4(), was = V4(), near = V4(), far = V4(), map = V4(), gust = V4()
     var count = SIMD4<UInt32>(), more = SIMD4<UInt32>()
     var burst0 = V4(), burst1 = V4()
+    var wave = (V4(), V4(), V4(), V4(), V4(), V4()), wall = (V4(), V4(), V4(), V4(), V4(), V4()), brew = V4()
 }
 private struct Poke { var a: V4, b: V4 }
 private struct Thrower { var at: V4, go: V4 }
@@ -18,7 +19,12 @@ private struct Cloud { var at: V4, go: V4, how: V4 }
 /// Drops live on the chip in one buffer. Each falls, meets the lid, breaks, and if there is water under it leaves a ring.
 final class Rain {
     /// Fewer drops that jump, no gusts: for people whom moving pictures make ill.
-    var calm = false
+    var calm = false { didSet { weather.calm = calm } }
+    /// The state of the sky and the wind.
+    let weather = Weather()
+    /// Metres a second at a place, gusts included; and how much of a gust it is there, 0 to 1.
+    func wind(at p: SIMD2<Float>) -> SIMD2<Float> { weather.wind(at: p) }
+    func gust(at p: SIMD2<Float>) -> Float { weather.gust(at: p) }
     private let device: MTLDevice
     private var draws: [String: MTLRenderPipelineState] = [:], sums: [String: MTLComputePipelineState] = [:]
     private let write: MTLDepthStencilState
@@ -36,9 +42,12 @@ final class Rain {
     private static let lidSize: Float = 38, pondSize: Float = 24, nearSize: Float = 5.4, farSize: Float = 18
 
     private var last: Float = -1, picture: UInt32 = 0, lidAt = V3(repeating: 1e6), seen: Set<String> = [], lidAge: Float = 0
+    /// How many posts, kiosks and lamps lie on the ground. When one falls the picture from above is taken anew at once, or its old edge would go on dripping in the air.
+    var fallen = 0 { didSet { if fallen != oldValue { lidAge = 7 } } }
     private var carried = SIMD2<Float>(), pondAt = SIMD2<Float>(repeating: 1e6)
     private struct Track { var thing: String, at: V3, wheels: [V3] }
     private var tracks: [Track] = [], steps: [(at: V3, count: Int)] = [], heard: Float = -1, debt: Float = 0, slot = 0
+    let splash: Splash
     private var throwers: [Thrower] = [], pokes: [Poke] = []
     private struct Mist { var at = V3(), go = V3(), born: Float = -100, strength: Float = 0 }
     private var mist = [Mist](repeating: Mist(), count: 480), nextMist = 0
@@ -98,6 +107,7 @@ final class Rain {
             }
             draws[n] = try device.makeRenderPipelineState(descriptor: d)
         }
+        splash = try Splash(device: device, library: library, hdr: hdr, samples: samples)
         try state("lid", "lidVertex", nil, .invalid, 1, depth: true)
         try state("folk", "folkLidVertex", nil, .invalid, 1, depth: true)
         try state("ring", "ringVertex", "ringFragment", .rg16Float, 1, depth: false)
@@ -106,6 +116,9 @@ final class Rain {
         try state("thrown", "thrownVertex", "sparkFragment", hdr, samples, depth: true)
         try state("fall", "fallVertex", "sparkFragment", hdr, samples, depth: true)
         try state("cloud", "cloudVertex", "cloudFragment", hdr, samples, depth: true)
+        try state("surf", "surfVertex", "surfFragment", hdr, samples, depth: true)
+        try state("droplet", "dropletVertex", "sparkFragment", hdr, samples, depth: true)
+        try state("runoff", "runoffVertex", "sparkFragment", hdr, samples, depth: true)
 
         let c = queue.makeCommandBuffer()!, b = c.makeBlitCommandEncoder()!
         for x in [drops, rims, beads] + sheets { b.fill(buffer: x, range: 0..<x.length, value: 0) }
@@ -127,6 +140,11 @@ final class Rain {
         mist[nextMist] = Mist(at: p, go: v, born: now, strength: strength)
         nextMist = (nextMist + 1) % mist.count
     }
+    /// A wave breaks against the quay here: the top of the wall, the way out to the water, how hard 0…1. City/Surge.swift
+    /// A wave breaks against a wall: the middle of it on the edge, the way out to the water, 0 to 1, half its length.
+    func surge(_ p: V3, _ out: SIMD2<Float>, _ hard: Float, _ wide: Float, now: Float) { waves.removeAll { now - $0.born > 3.6 || now < $0.born }; if waves.count == 6 { waves.removeFirst() }; waves.append((p, out, hard, wide, now)) }
+    private var waves: [(at: V3, out: SIMD2<Float>, hard: Float, wide: Float, born: Float)] = []
+    private var each: Int { calm ? 300 : 3600 }                                   // drops in one wave
     /// Somebody breathes out: from the mouth, the way they face. For a face seen close; people in the street do it by themselves.
     func breathe(_ mouth: V3, _ way: V3, now: Float) { breaths.append((mouth, way, now)); if breaths.count > 8 { breaths.removeFirst() } }
     /// Tail pipes: the mouth, the way it points, how hard the engine works 0…1. Set every frame.
@@ -149,6 +167,8 @@ final class Rain {
     // MARK: each picture
 
     /// Everything but the drawing. `above` draws the solid things into the lid: what never moves (true), what does (false).
+    /// Somebody else's sums, done in the same go: a second go would make the chip run empty before and after it. Asked before the go begins; what it returns is called within.
+    var also: (() -> ((MTLComputeCommandEncoder) -> Void)?)?
     func prepare(_ c: MTLCommandBuffer, _ frame: MTLBuffer, _ f: Frame, _ shot: Shot, city: City, blocks: Set<String>, moving go: V3, inCar: Bool, amount: Float, drops wanted: Int,
                  above: (MTLRenderCommandEncoder, inout float4x4, MTLRenderPipelineState, MTLRenderPipelineState, Bool) -> Void) {
         turn = (turn + 1) % 3; used = 0
@@ -158,9 +178,8 @@ final class Rain {
         last = now
         let ahead = V3(sin(shot.yaw), cos(shot.yaw), 0)
 
-        // the wind: never still, never sudden
-        let g = 0.5 + 0.28 * sin(now * 0.37) + 0.22 * sin(now * 0.83 + 1.7) + 0.12 * sin(now * 1.9 + 0.4), blow = calm ? Float(0.6) : 0.35 + 1.5 * max(0, g)
-        let wind = SIMD2<Float>(-0.93, -0.30) * blow
+        // the wind, as it is round the lens: Weather.swift
+        let wind = weather.wind(at: SIMD2(eye.x, eye.y))
         carried += wind * dt
 
         track(city, eye, now, dt, fresh)
@@ -211,6 +230,10 @@ final class Rain {
         u.pond = V4(mid.x, mid.y, pc, 1 / Self.pondSize)
         let open = jets.sorted { simd_distance_squared($0.at, eye) < simd_distance_squared($1.at, eye) }.map { V4($0.at.x, $0.at.y, $0.age, $0.hard) }
         u.burst0 = open.first ?? V4(); u.burst1 = open.count > 1 ? open[1] : V4()
+        waves.removeAll { shot.time - $0.born > 3.6 || shot.time < $0.born - 1 }
+        withUnsafeMutableBytes(of: &u.wave) { let s = $0.bindMemory(to: V4.self); for i in 0..<6 { s[i] = i < waves.count ? V4(waves[i].at.x, waves[i].at.y, waves[i].born, waves[i].hard) : .zero } }
+        withUnsafeMutableBytes(of: &u.wall) { let s = $0.bindMemory(to: V4.self); for i in 0..<6 { s[i] = i < waves.count ? V4(waves[i].out.x, waves[i].out.y, waves[i].wide, waves[i].at.z) : V4(0, 1, 1, 0) } }
+        u.brew = V4(Weather.brews ? 1 : 0, Float(waves.count), 0, 0)
         u.was = V4(pondAt.x, pondAt.y, abs(pondAt.x) > 1e5 || fresh ? -1 : 0, Float(Self.pondCells / 2))
         if abs(pondAt.x) > 1e5 { u.was.x = 0; u.was.y = 0 }
         pondAt = mid
@@ -228,6 +251,7 @@ final class Rain {
         if who != nil { slot = (slot + throwers.count) % Self.thrown }
         gather(city, eye, ahead, now, wind)
 
+        let guests = also?() ?? nil
         let e = c.makeComputeCommandEncoder(descriptor: Meter.compute("rain"))!
         e.label = "Rain"
         for (i, t) in [hill, edge, roof, renew ? still : lid, under, water, pond].enumerated() { e.setTexture(t, index: i) }
@@ -254,12 +278,14 @@ final class Rain {
             e.setBuffer(who.0, offset: who.1, index: 2)
             e.dispatchThreads(MTLSize(width: throwers.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
         }
+        splash.measure(e, &u)
         e.setComputePipelineState(sums["rainLand"]!)
         e.setBuffer(drops, offset: 0, index: 0)
         e.setBuffer(frame, offset: 0, index: 1)
         e.setBytes(&u, length: MemoryLayout<RainU>.stride, index: 2)
         for (i, x) in [tally, sparks, rings, rims, rimTally].enumerated() { e.setBuffer(x, offset: 0, index: 3 + i) }
         e.dispatchThreads(MTLSize(width: Int(u.count.x) + Self.edges, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
+        guests?(e)
         e.endEncoding()
 
         for (t, w) in [(near, u.near), (far, u.far)] {
@@ -289,7 +315,7 @@ final class Rain {
     func bind(_ e: MTLRenderCommandEncoder) {
         e.setFragmentBytes(&u, length: MemoryLayout<RainU>.stride, index: 10)
         e.setFragmentTexture(far, index: 13)                 // the sea near the quay is rained on too
-        for (i, t) in [pond, near, far, edge, noise].enumerated() { e.setFragmentTexture(t, index: 20 + i) }
+        for (i, t) in [pond, near, far, edge, noise, roof].enumerated() { e.setFragmentTexture(t, index: 20 + i) }
     }
     func draw(_ e: MTLRenderCommandEncoder, air: MTLTexture, mirror: MTLTexture) {
         e.setVertexTexture(mirror, index: 10)
@@ -307,6 +333,17 @@ final class Rain {
             e.setVertexBuffer(b, offset: at, index: 4)
             e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: n)
         }
+        if !waves.isEmpty {
+            e.setRenderPipelineState(draws["surf"]!)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 128 * 20 * 6, instanceCount: waves.count)
+            var n = UInt32(each)
+            e.setRenderPipelineState(draws["droplet"]!)
+            e.setVertexBytes(&n, length: 4, index: 2)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: each * waves.count)
+            e.setRenderPipelineState(draws["runoff"]!)
+            e.setVertexBuffer(rims, offset: 0, index: 2)
+            e.drawPrimitives(type: .triangleStrip, indirectBuffer: rimTally, indirectBufferOffset: 0)
+        }
         e.setRenderPipelineState(draws["fall"]!)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: falls)
         e.setRenderPipelineState(draws["drip"]!)
@@ -319,6 +356,7 @@ final class Rain {
         e.setVertexBuffer(drops, offset: 0, index: 2)
         e.setVertexBuffer(sparks, offset: 0, index: 3)
         e.drawPrimitives(type: .triangleStrip, indirectBuffer: tally, indirectBufferOffset: 0)
+        splash.draw(e, mirror: mirror, now: u.eye.w)
         var no: UInt32 = 0
         e.setVertexBytes(&no, length: 4, index: 2)            // rooms read there whether they are drawn for the mirror
     }
@@ -351,6 +389,7 @@ final class Rain {
         func foot(_ p: V3, _ go: SIMD2<Float>, _ hard: Float) {
             guard simd_distance(p, eye) < 14 else { return }
             if pokes.count < 48 { pokes.append(Poke(a: V4(p.x, p.y, 0.12, hard), b: V4(p.x, p.y, 0.25 * hard, 1))) }
+            splash.land(p, go == .zero ? SIMD2(u.ahead.x, u.ahead.y) : go, go, hard, now: now)
             for _ in 0..<(calm ? 0 : 26) where throwers.count < 384 { throwers.append(Thrower(at: V4(p, 0), go: V4(go.x, go.y, 0, 1))) }
         }
         var walked: [(at: V3, count: Int)] = []
@@ -392,15 +431,16 @@ final class Rain {
             }
         }
         // where it comes down hardest the ground smokes
-        let step: Float = 3.1
-        for i in -7...7 { for j in -7...7 {
+        let step: Float = 3.1, falls = min(1.6, weather.now.rain)                       // none when it is dry, more in a downpour
+        if falls > 0.05 { for i in -7...7 { for j in -7...7 {
             let x = (eye.x + ahead.x * 9) / step, y = (eye.y + ahead.y * 9) / step, cx = Int(x.rounded(.down)) + i, cy = Int(y.rounded(.down)) + j, h = hash(cx &* 7349 &+ cy &* 9151), h2 = hash(cx &* 919 &+ cy &* 3571)
             let p = SIMD2((Float(cx) + h) * step, (Float(cy) + h2) * step), d = p - SIMD2(eye.x, eye.y), far = simd_length(d)
             guard far < 24, far > 1.6, simd_dot(d, SIMD2(ahead.x, ahead.y)) > -1, !city.sheltered(V3(p.x, p.y, city.height(p) + 0.3)) else { continue }
             let surge = 0.5 + 0.5 * sin(now * 0.55 + p.x * 0.21 + p.y * 0.13 + 2 * h)
-            a.append(Cloud(at: V4(p.x, p.y, 0.10, 0), go: V4(0, 0, 0, (calm ? 0.05 : 0.10) * (0.35 + 0.65 * surge) * simd_smoothstep(24, 15, far)), how: V4(0.52 + 0.2 * h2, 0, h * 5 + h2, 2)))
-        } }
+            a.append(Cloud(at: V4(p.x, p.y, 0.10, 0), go: V4(0, 0, 0, (calm ? 0.05 : 0.10) * falls * (0.35 + 0.65 * surge) * simd_smoothstep(24, 15, far)), how: V4(0.52 + 0.2 * h2, 0, h * 5 + h2, 2)))
+        } } }
         // breath
+        let cold = Weather.brews ? simd_clamp(1 + 0.09 * (7 - weather.now.warm), 0.4, 1.5) : 1
         func puffs(_ at: V3, _ way: V3, _ t: Float, _ seed: Int) {
             guard t > 0, t < 1.7 else { return }
             for j in 0..<4 {
@@ -410,24 +450,25 @@ final class Rain {
                 a.append(Cloud(at: V4(at + way * (0.05 + out) + V3(wind.x * s * 0.22, wind.y * s * 0.22, 0.05 * s), k), go: V4(0, 0, 0, 0.16 * (1 - k) * simd_smoothstep(0, 0.12, s)), how: V4(0.035 + 0.17 * k, at.z - 9, hash(seed + j * 13), 3)))
             }
         }
+        // close to somebody it stays thin and a little below the mouth: the face comes first
         for (n, w) in city.folk.enumerated() where simd_distance(w.at, eye) < 9 {
             // one breath in two or three shows; each is as long and as strong as it likes. It is let go bit by bit, hangs where it was let go, and thins out unevenly
             let who = w.figure * 71 + n * 13, every = 2.9 + 0.9 * hash(who), x = w.time / every + 0.18 * sin(w.time * 0.31 + Float(n)), k = Int(x.rounded(.down)), big = hash(who + k * 7)
             guard big > 0.42 else { continue }
-            let m = city.jules?.mouth(w) ?? (1.50, 0.13, 1.1), way = V3(sin(w.yaw), -cos(w.yaw), 0), side = V3(way.y, -way.x, 0), t = (x - Float(k)) * every, long = 0.55 + 0.6 * hash(who + k * 11), life: Float = 0.75 + 0.35 * big
+            let m = city.jules?.mouth(w) ?? (1.50, 0.13, 1.1), way = V3(sin(w.yaw), -cos(w.yaw), 0), side = V3(way.y, -way.x, 0), t = (x - Float(k)) * every, open = simd_smoothstep(0.6, 2.4, simd_distance(w.at + V3(0, 0, m.up), eye)), long = 0.55 + 0.6 * hash(who + k * 11), life: Float = 0.75 + 0.35 * big
             for j in 0..<6 {
                 let r = hash(who + k * 5 + j * 17), r2 = hash(who + k * 3 + j * 29), born = (Float(j) + 0.7 * r) / 6 * long, s = t - born
                 guard s > 0, s < life else { continue }
                 let q = s / life, out = (1 - exp(-3.4 * s)) * (0.13 + 0.11 * r), fall = 0.45 + 0.55 * sin(.pi * min(1, (born + 0.12) / long))
-                let ahead = m.ahead + 0.015 + out - m.speed * s, p = w.at + V3(0, 0, m.up) + way * ahead + side * ((r2 - 0.5) * 0.16 * q) + V3(wind.x * s * 0.16, wind.y * s * 0.16, (0.09 * r - 0.03) * s)
-                a.append(Cloud(at: V4(p, q), go: V4(0, 0, 0, 0.34 * big * fall * simd_smoothstep(m.ahead * 0.35, m.ahead + 0.03, ahead) * (0.55 + 0.45 * r2) * simd_smoothstep(0, 0.10, q) * pow(1 - q, 1.6)), how: V4(0.018 + (0.055 + 0.05 * r) * sqrt(q), p.z - 9, r + r2 * 3, 3)))
+                let ahead = m.ahead + 0.015 + out - m.speed * s, p = w.at + V3(0, 0, m.up - 0.045 * (1 - open)) + way * ahead + side * ((r2 - 0.5) * 0.16 * q) + V3(wind.x * s * 0.16, wind.y * s * 0.16, (0.09 * r - 0.03) * s)
+                a.append(Cloud(at: V4(p, q), go: V4(0, 0, 0, 0.34 * (0.3 + 0.7 * open) * cold * big * fall * simd_smoothstep(m.ahead * 0.35, m.ahead + 0.03, ahead) * (0.55 + 0.45 * r2) * simd_smoothstep(0, 0.10, q) * pow(1 - q, 1.6)), how: V4(0.018 + (0.055 + 0.05 * r) * sqrt(q), p.z - 9, r + r2 * 3, 3)))
             }
         }
         for (i, e) in pipes.enumerated() where simd_distance(e.at, eye) < 24 {
             for j in 0..<12 {                                            // cold, wet air: it shows for a second and a half, and lies low
                 let life: Float = 1.5, x = now / life + (Float(j) + 0.6 * hash(i * 61 + j)) / 12, k = x - x.rounded(.down), t = k * life, s = hash(i * 17 + j * 29 + Int(x) * 13)
                 let out = (1 - exp(-2.6 * t)) * (0.30 + 0.45 * e.load), p = e.at + e.way * out + V3(wind.x * t * t * 0.16 + (s - 0.5) * 0.10 * t, wind.y * t * t * 0.16, 0.05 * t + 0.10 * t * t)
-                a.append(Cloud(at: V4(p, k), go: V4(0, 0, 0, (0.20 + 0.16 * e.load) * (0.65 + 0.35 * s) * simd_smoothstep(0, 0.08, k) * pow(1 - k, 1.4)), how: V4(0.035 + 0.34 * k, p.z - 9, s, 1)))
+                a.append(Cloud(at: V4(p, k), go: V4(0, 0, 0, cold * (0.20 + 0.16 * e.load) * (0.65 + 0.35 * s) * simd_smoothstep(0, 0.08, k) * pow(1 - k, 1.4)), how: V4(0.035 + 0.34 * k, p.z - 9, s, 1)))
             }
         }
         for (i, e) in steam.enumerated() where simd_distance(e.at, eye) < 40 {
@@ -451,6 +492,16 @@ final class Rain {
             for j in 0..<22 {                                            // and what it beats out of the road
                 let life: Float = 0.7, x = now / life + (Float(j) + hash(i * 43 + j)) / 22, k = x - x.rounded(.down), n = i * 11 + j * 47 + Int(x) * 23, s = hash(n), a2 = 6.283 * hash(n + 5), r = 0.3 + 1.5 * s.squareRoot()
                 a.append(Cloud(at: V4(e.at + V3(cos(a2) * r, sin(a2) * r, 0.05 + 0.5 * k), k), go: V4(0, 0, 0, 0.16 * e.hard * (1 - k) * simd_smoothstep(0, 0.15, k)), how: V4(0.16 + 0.4 * k, e.at.z - 0.02, s, 0)))
+            }
+        }
+        // what the wind takes off a broken wave: thin, and gone in two seconds
+        for (i, e) in waves.enumerated() where e.hard > 0.25 && simd_distance(e.at, eye) < 60 {
+            let age = now - e.born, side = SIMD2(e.out.y, -e.out.x), seed = Int(e.born * 60) &+ i * 97
+            for j in 0..<(calm ? 6 : 34) {
+                let s = hash(seed &+ j * 37), z = hash(seed &+ j * 37 + 7), t = age - 0.35 - 0.5 * hash(seed &+ j * 37 + 13), life: Float = 2.2
+                guard t > 0, t < life else { continue }
+                let k = t / life, up = e.hard * (0.2 + 2.6 * z * z) + 0.3 * t - 0.55 * t * t, along = (s - 0.5) * 1.6 * e.wide
+                a.append(Cloud(at: V4(e.at.x + side.x * along + wind.x * t * 0.55, e.at.y + side.y * along + wind.y * t * 0.55, max(e.at.z + up, e.at.z - 0.6), k), go: V4(0, 0, 0, 0.040 * e.hard * simd_smoothstep(0, 0.35, t) * pow(1 - k, 1.4)), how: V4(0.7 + 1.9 * k, e.at.z - 0.9, s, 0)))
             }
         }
         for (i, b) in breaths.enumerated() { puffs(b.at, b.way, now - b.born, i * 19 + Int(b.born * 10)) }

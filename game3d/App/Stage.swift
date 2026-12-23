@@ -11,6 +11,7 @@ import simd
     @Published var failure: String?
     @Published var stats = ""
     @Published private(set) var game: Game?
+    private var care = FaceCare()
     private var lighter = false                          // the faces, while the phone is hot
     @Published private(set) var city: CityPlay?
     @Published private(set) var slice: Slice?
@@ -197,9 +198,15 @@ import simd
         doorway.step(dt)
         slice?.update(dt)
         guard let game else { return }
+        if let s = slice { city?.roam.crowd.talk.taken = s.subtitle != nil || s.speech != nil || s.choices || s.playing }
         if act == .city { city?.update(dt, t, game.settings) } else { game.update(dt, t) }
         doorway.follow(dt)
+        if let s = slice, s.passing != (act == .city ? city?.said : nil) { s.passing = act == .city ? city?.said : nil }
         if let s = slice, let x = shot { s.handset.tick(x, dt, roam: act == .city ? city?.roam : nil) }     // the phones, once everything has moved
+        if Measures.wanted, let now = self.game {
+            let room = now.room, front = Entrance.all.contains { $0.room == room }
+            measures.watch(CACurrentMediaTime(), out: act == .city, there: city != nil, dark: slice?.black == true || act == .city && (city.map { $0.roam.black > 0.95 } ?? true) || act == .playing && now.hud.loading, front: act == .playing && front, room: room)
+        }
     }
     var shot: Shot? { act == .playing ? game?.shot() : city?.roam.shot() ?? game?.shot() }
 
@@ -336,7 +343,9 @@ import simd
             if let c = city?.roam.city {                             // a hot phone gives up hairs and pores before it gives up speed; back only once it has cooled well down
                 if governor.tier >= 4 || governor.heat.rawValue >= ProcessInfo.ThermalState.serious.rawValue { lighter = true } else if governor.tier <= 2, governor.heat.rawValue <= ProcessInfo.ThermalState.fair.rawValue { lighter = false }
                 if c.jules?.finished == lighter { c.jules?.finished = !lighter }
-                let q = lighter || Means.size == .small ? FaceQuality.light : FaceQuality(); if let f = c.beside, f.quality != q { f.quality = q }
+                c.jules?.wheelLevel = governor.effort.wheel
+                care.second(small: Means.size == .small, late: governor.behind, inView: c.beside?.inView ?? false)
+                let q = lighter || care.light ? FaceQuality.light : Means.size == .small ? .lean : FaceQuality(); if let f = c.beside, f.quality != q { f.quality = q }
             }
             let place = act == .city ? "\(city?.roam.here ?? "") \(city.map { $0.paused ? "paused" : $0.roam.way == .walking ? "on foot" : "\($0.roam.rig.view)" } ?? "")" : game.room
             if kept { measures.review(now, governor, place: place, size: layer.drawableSize, device: layer.device!); measures.stand(place, tier: governor.tier, heat: governor.heat.word, graphics: layer.device!.currentAllocatedSize / 1_000_000) }
@@ -349,6 +358,7 @@ import simd
         let t2 = CACurrentMediaTime()
         // Behind the phone the room only needs to breathe.
         var e = governor.effort
+        if let s = game.sound { LiveSound.of(s).thrift = e.thrift }
         if (act != .city ? game.hud.phone : city?.paused == true) { e.scale = min(e.scale, 0.6) }
         r.draw(shot ?? game.shot(), effort: e, to: drawable.texture, commands: c) { [governor, weak measures] b in let ms = (b.gpuEndTime - b.gpuStartTime) * 1000; governor.finished(ms); if kept { DispatchQueue.main.async { MainActor.assumeIsolated { measures?.finished(ms) } } } }
         if kept { measures.waited(t2 - t1); measures.laid(CACurrentMediaTime() - t2) }
@@ -464,6 +474,7 @@ final class LensView: UIView {
             if f.job == .door { g.letGo() }
             gap = 0
             if tap, stage.act == .playing, f.moved < 12, t.timestamp - f.began < 0.45 { g.tap(at(t.location(in: self))) }
+            if tap, stage.act == .city, f.moved < 12, t.timestamp - f.began < 0.45, let r = stage.city?.roam { let p = at(t.location(in: self)); if !r.tap(p) { r.speak(to: p) } }
         }
         if fingers.values.filter({ $0.job == .look }).isEmpty, g.zoomGoal < 1.15 { g.zoomGoal = 1 }
     }

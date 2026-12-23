@@ -56,9 +56,9 @@ import UIKit
             let i = ProcessInfo.processInfo
             text += "\n== \(device.name), \((i.physicalMemory + 500_000_000) / 1_000_000_000) GB, system \(i.operatingSystemVersion.majorVersion).\(i.operatingSystemVersion.minorVersion), build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"), carries \(Means.size), granted \(granted) MB at the start, runs \(Self.runs)\n"
         }
-        text += String(format: "%5.0f s  %@  %.0fx%.0f  %.0f of %d a second  tier %d (%d%%)  %@%@  chip %.1f, worst twentieth %.1f  step %.1f, worst %.1f  laying out %.1f, worst %.1f  waited %.1f  memory for %@: %d MB held, %d left of %d granted, %d graphics, %d warnings  late %d\n",
+        text += String(format: "%5.0f s  %@  %.0fx%.0f  %.0f of %d a second  tier %d (%d%%)  %@%@  chip %.1f, worst twentieth %.1f  step %.1f, worst %.1f  laying out %.1f, worst %.1f  waited %.1f  memory for %@: %d MB held, %d left of %d granted, %d graphics, %d the game's own, %d the driver and the rest, %d warnings  late %d\n",
                        t - began, place, size.width, size.height, Double(pictures) / (t - since), e.fps, g.tier, Int(e.scale * 100), g.heat.word, ProcessInfo.processInfo.isLowPowerModeEnabled ? ", saving power" : "", at(chip, 0.5), at(chip, 0.95), at(step, 0.5), step.max() ?? 0, at(lay, 0.5), lay.max() ?? 0, wait / Double(pictures),
-                       "\(Means.size)", Means.held / 1_000_000, Means.free / 1_000_000, granted, device.currentAllocatedSize / 1_000_000, warnings, late)
+                       "\(Means.size)", Means.held / 1_000_000, Means.free / 1_000_000, granted, device.currentAllocatedSize / 1_000_000, own, Means.held / 1_000_000 - device.currentAllocatedSize / 1_000_000 - own, warnings, late)
         if sampled > 0 { text += "         " + passes.sorted { $0.value > $1.value }.prefix(12).map { String(format: "%@ %.2f", $0.key, $0.value / Double(sampled)) }.joined(separator: ", ") + "\n" }
         for h in hitches.sorted(by: { $0.ms > $1.ms }).prefix(4) { text += String(format: "         hitch %.0f ms (step %.0f, laying out %.0f, waited %.0f)", h.ms, h.step, h.lay, h.wait) + (h.why.isEmpty ? "" : ": " + h.why.joined(separator: ", ")) + "\n" }
         now = String(format: "%.0f pictures a second, %.1f ms on the chip, sharpness %d%%, %@, longest hitch %.0f ms", Double(pictures) / (t - since), at(chip, 0.5), Int(e.scale * 100), g.heat.word, worst?.ms ?? 0)
@@ -88,16 +88,40 @@ import UIKit
         return String(decoding: d.suffix(300_000), as: UTF8.self)
     }
 
+    // MARK: the theatre doors, and the dark
+    private var dark = -1.0, darkIn = "", darkThere = false, frontAt = -1.0, cityAt = -1.0, wasOut: Bool?, wasThere = false, wasFront = false
+    /// Every picture. out: in the city; there: the city is open, seen or not; front: in a room with doors to the street.
+    func watch(_ t: Double, out: Bool, there: Bool, dark black: Bool, front: Bool, room: String) {
+        func say(_ s: String) { Self.write(String(format: "%5.0f s  ", t - began) + s + "\n") }
+        let from = wasOut == false ? "the rooms" : "the city"
+        if front, !wasFront { frontAt = t; cityAt = there ? t : -1; if wasOut == true { say("in through the theatre doors, the rooms \(black ? "not there yet" : "there")") } }
+        if front, there, cityAt < 0 { cityAt = t; say(String(format: "the city stood behind the doors %.1f s after the front room was entered", t - frontAt)) }
+        if wasOut == false, out || !there && black && wasFront && !front {
+            say("out into the city, the city \(wasThere ? "there in time" : "NOT there in time")" + (wasFront ? String(format: ", %.1f s after the front room was entered", t - frontAt) : ""))
+        }
+        if black, dark < 0 { dark = t; darkIn = wasOut == nil ? "the start" : from; darkThere = there }
+        if !black, dark >= 0 {
+            if t - dark > 0.3 { say(String(format: "dark for %.1f s, from %@ to %@, the city %@", t - dark, darkIn, out ? "the city" : room, darkThere ? "there" : there ? "read meanwhile" : "away")) }
+            dark = -1
+        }
+        wasOut = out; wasThere = there; wasFront = front
+    }
+
     // MARK: if the system closes the game
     /// Where things stood a second ago. It says "in front" for as long as the game is on the screen; a start that still finds that word knows that nobody put the game away.
     private static let mark = file.deletingLastPathComponent().appendingPathComponent("measurements-last.txt")
     private let granted = (Means.held + Means.free) / 1_000_000          // what the system let the game have when it began
+    private var own = 0                                                  // MB the game took for itself, as of a second ago
     private var warnings = 0, asked = false, front = false, lately = ""
     func warned() { warnings += 1; Self.write(String(format: "%5.0f s  the system says memory is short: %d MB held, %d free\n", CACurrentMediaTime() - began, Means.held / 1_000_000, Means.free / 1_000_000)) }
     /// Once a second.
     func stand(_ place: String, tier: Int, heat: String, graphics: Int) {
         if !asked { asked = true; ask() }
-        lately = String(format: "%.0f s after the start, %@, tier %d, %@, memory for %@: %d MB held, %d left of %d granted, %d MB graphics, %d warnings from the system", CACurrentMediaTime() - began, place, tier, heat, "\(Means.size)", Means.held / 1_000_000, Means.free / 1_000_000, granted, graphics, warnings)
+        lately = String(format: "%.0f s after the start, %@, tier %d, %@, memory for %@: %d MB held, %d left of %d granted, %d MB graphics, %d the game's own, %d the driver and the rest, %d warnings from the system", CACurrentMediaTime() - began, place, tier, heat, "\(Means.size)", Means.held / 1_000_000, Means.free / 1_000_000, granted, graphics, own, Means.held / 1_000_000 - graphics - own, warnings)
+        Self.line.async { [weak self] in
+            var m = malloc_statistics_t(); malloc_zone_statistics(nil, &m); let n = Int(m.size_allocated) / 1_000_000          // a millisecond, so not here
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.own = n } }
+        }
         front = true; keep("in front")
     }
     /// The game goes behind another app, or away.

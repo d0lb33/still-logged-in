@@ -9,6 +9,7 @@ extension Tour {
         if let from, let b = Slice.Beat(rawValue: from) {
             var s = Slice.Saved(); s.beat = b; s.down = true; s.rang = true; s.declined = true; s.crossed = true; s.dark = true; s.unlocked = b != .marlow && b != .booth
             if b != .marlow, b != .booth { s.heard = ["fall", "back", "speakers"]; s.t = 990 }
+            if UserDefaults.standard.string(forKey: "driveTest") == "acting" { s.caught = true; s.done = Set(Slice.Statement.allCases); s.said = Set(Slice.sights.map { $0.0 } + ["s.gentle", "s.away", "s.lookout", "s.anyway"]) }
             try? FileManager.default.createDirectory(at: Slice.file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? JSONEncoder().encode(s).write(to: Slice.file)
         }
@@ -27,20 +28,25 @@ extension Tour {
             print("doors:", stage.city!.door)
             stage.enterMarlow()
         } else { stage.startSlice() }
+        if UserDefaults.standard.bool(forKey: "talk") { await runTalk(); return }
         guard let s = stage.slice, let g = stage.game else { print("no story"); exit(1) }
         game = g
         g.settings.sound = false
         var clock = 0.0, said = ""
         s.log = { print(String(format: "%6.1f %@", clock, $0)) }
         if let kind = UserDefaults.standard.string(forKey: "driveTest") { if kind.hasPrefix("f.") { await runFault(kind, s, g) }; await runDrive(kind, s, g) }
+        let sky = UserDefaults.standard.bool(forKey: "sky") ? SkyTour(s, g.renderer) : nil, pace = UserDefaults.standard.string(forKey: "pace") ?? ""       // -pace slow: dawdles in every scene; hasty: waits for nothing it need not
+        var scene = s.s.beat, dawdle = 0
         func tick(_ t: Thumbs = Thumbs()) async {
             let dt: Float = 1 / 30
-            stage.advance(dt, t); clock += Double(dt)
+            stage.advance(dt, t); clock += Double(dt); sky?.step(clock)
+            if pace == "slow", s.s.beat != scene { scene = s.s.beat; dawdle = 30 * 150 }
+            while dawdle > 0 { dawdle -= 1; stage.advance(dt, Thumbs()); clock += Double(dt); sky?.step(clock); if dawdle % 3 == 0 { await Task.yield() }; if dawdle % 30 == 0 { try? await Task.sleep(for: .milliseconds(2)) } }
             await Task.yield(); await Task.yield()
             if Int(clock * 30) % 12 == 0 { try? await Task.sleep(for: .milliseconds(2)) }
             if let h = s.hint, h != said { said = h; print(String(format: "%6.1f   > %@", clock, h)) }
         }
-        func pass(_ seconds: Double) async { for _ in 0..<Int(seconds * 30) { await tick() } }
+        func pass(_ seconds: Double) async { for _ in 0..<Int(seconds * 30 * (pace == "hasty" ? 0.35 : 1)) { await tick() } }
         @discardableResult func until(_ what: String, _ most: Double, _ ready: () -> Bool) async -> Bool {
             let end = clock + most, real = Date()
             while !ready() { if clock > end { if stage.act == .city && stage.city == nil || g.hud.loading, Date().timeIntervalSince(real) < 90 { try? await Task.sleep(for: .milliseconds(20)) } else { print(String(format: "%6.1f ! never: %@", clock, what)); return false } }; await tick(); if stage.act == .city && stage.city == nil || g.hud.loading { try? await Task.sleep(for: .milliseconds(15)) } }

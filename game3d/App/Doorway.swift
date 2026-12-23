@@ -89,8 +89,9 @@ import simd
         let open = here.map { g.stands(open: $0.door, in: $0.room) } ?? 0
         c.roam.follow(dt, g.hand(), seen: g.seesStreet, open: g.isStreet ? 1 : open)
         if let e = here, let s = g.sound, g.room == e.room {
-            if !raining { raining = true; s.emit(id: "door.rain", sound: "loop_rain_door", at: V3(e.at, 1.5), volume: 0.9) }
+            if !raining { raining = true; if !LiveSound.of(s).on { s.emit(id: "door.rain", sound: "loop_rain_door", at: V3(e.at, 1.5), volume: 0.9) } }
             s.muffle(id: "door.rain", amount: 0.8 * (1 - open))
+            let d = V3(e.at, 0) - g.at; LiveSound.of(s).door(open, way: atan2(d.x, d.y))
         } else { hush() }
     }
     private func hush() { if raining { raining = false; game?.sound?.stop(id: "door.rain", fade: 1.2) } }

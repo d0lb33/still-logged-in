@@ -203,6 +203,15 @@ final class Street {
     var blind = false
     func look(_ a: V3, _ b: V3) { eye = a; shown = blind ? nil : sight?.seen(a, b); drawn = 0; calls = 0 }
 
+    /// For a lamp's look round: all of it, at its lighter version.
+    func standing(_ e: MTLRenderCommandEncoder) {
+        for p in parts where Self.chunks.contains(p.name) {
+            let (list, at, count) = light == nil || p.lite.isEmpty ? (mesh!, p.indices, p.count) : (light!, p.lite[0].at, p.lite[0].count)
+            guard count > 0 else { continue }
+            e.setVertexBuffer(mesh, offset: p.vertices, index: 0)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: count, indexType: .uint32, indexBuffer: list, indexBufferOffset: at)
+        }
+    }
     // MARK: drawing
 
     func prepare(_ c: MTLCommandBuffer, _ frame: MTLBuffer) {

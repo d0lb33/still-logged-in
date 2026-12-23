@@ -35,6 +35,7 @@ final class SoundStage: @unchecked Sendable {
 
     /// Cross-fades to the sound of another place.
     func enter(zone name: String, fade: Float = 2.2) {
+        gate.withLock { zoned = name }; entered?(name)
         queue.async {
             guard let place = self.zones[name == "upstairs" ? "stairs" : name] else { return self.complain("zone " + name) }
             self.place = place
@@ -43,6 +44,15 @@ final class SoundStage: @unchecked Sendable {
             self.caption(place.bed)
         }
     }
+
+    /// For LiveSound: the places keep their beds, without the rain in them, wherever there is such a bed.
+    var dry: Bool { get { gate.withLock { drier } } set { gate.withLock { drier = newValue } } }
+    var entered: ((String) -> Void)?
+    var zone: String { gate.withLock { zoned } }
+    var isDry: Bool { let z = zone; return dry && (zones[z == "upstairs" ? "stairs" : z].map { catalogue[$0.bed + "_dry"] != nil } ?? false) }
+    var heardFrom: (SIMD3<Float>, Float) { gate.withLock { ear } }
+    /// Where a file of the catalogue is.
+    func path(of file: String) -> URL? { find(file) }
 
     /// Call every frame. Only the newest value is used.
     func listener(position: SIMD3<Float>, yaw: Float) {
@@ -109,6 +119,9 @@ final class SoundStage: @unchecked Sendable {
         queue.async { self.muffles[id] = simd_clamp(amount, 0, 1) }
     }
 
+    /// How loud the bed of a place is: the beds were recorded in the rain, so they draw back when it stops. 1 is as made.
+    func rain(_ level: Float) { queue.async { self.bedRain = simd_clamp(level, 0, 1) } }
+
     /// Pulls the whole world back while a recording is being listened to. 0 is off, 1 is silence.
     func hush(_ amount: Float) { queue.async { self.quiet = simd_clamp(amount, 0, 1) } }
 
@@ -124,7 +137,7 @@ final class SoundStage: @unchecked Sendable {
     private let gate = NSLock()
     private var captioner: ((String) -> Void)?
     private var ear: (SIMD3<Float>, Float) = (.zero, 0)
-    private var wanted = true, restless = true
+    private var wanted = true, restless = true, drier = false, zoned = ""
 
     private let folder: URL?
     private let offline: Bool
@@ -140,6 +153,7 @@ final class SoundStage: @unchecked Sendable {
     private var fear: Float = 0, fearNow: Float = 0, quiet: Float = 0, quietNow: Float = 0, master: Float = 0
     private var score: String?, scoreFade: Float = 3, scoreDone = false
     private var muffles: [String: Float] = [:], bedMuffle: Float = 0
+    private var bedRain: Float = 1, bedRainNow: Float = 1
     private var expected: [String: Int] = [:], ticket = 0
     private var foot = false
     private var reverb = "", reverbLevel: Float = -40
@@ -605,7 +619,9 @@ final class SoundStage: @unchecked Sendable {
 
         // The room. As dread rises the ordinary sound of the place draws back.
         ease(&fearNow, fear, 0.25)
-        blend(beds, place?.bed, bedFade, 1 - 0.35 * fearNow, dt) { .random(in: 0..<1) }
+        ease(&bedRainNow, bedRain, 0.12)
+        let bare = place.flatMap { p in dry && catalogue[p.bed + "_dry"] != nil ? p.bed + "_dry" : nil }          // a bed without rain does not draw back when the rain stops
+        blend(beds, bare ?? place?.bed, bedFade, (1 - 0.35 * fearNow) * (bare == nil ? bedRainNow : 1), dt) { .random(in: 0..<1) }
         ease(&bedMuffle, muffles["bed"] ?? 0, 3)
         let cut = 20000 * pow(260 / 20000, bedMuffle)
         for s in beds where s.busy && s.cut != cut {

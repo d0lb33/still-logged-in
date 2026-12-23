@@ -2,15 +2,15 @@
  "name": "Passer-by 5",
  "age": 72,
  "head": {
-  "shape": {"blend": 14, "uneven": 63, "far": 0.8, "age": 1, "full": -0.25, "ears": 3, "measures": {"face_long": 7, "jaw_wide": -4, "chin_wide": -2, "cheek_wide": -4, "nose_long": 4.5, "nose_out": 5, "nose_hump": 2, "nose_wide": 1, "eye_apart": -1.5, "eye_open": 1.2, "brow_ridge": 1, "brow_up": 1, "chin_out": 4, "lip_out": -1.5, "skull_wide": -4, "upper_lip": -1, "lower_lip": -1}},
-  "eyes": {"colour": "grey", "lower": 0.3},
+  "shape": {"blend": 41, "uneven": 91, "far": 1.0, "age": 1.0, "full": 0.15, "ears": 5, "measures": {"face_long": -5, "jaw_wide": -1, "chin_wide": -2.5, "cheek_wide": 4, "chin_long": -4, "chin_out": -2.5, "nose_long": -3, "nose_out": -2, "nose_wide": 3.5, "nose_tip": 2.5, "nose_hump": -1, "bridge": -1.5, "eye_apart": 3.5, "eye_open": -1.4, "eye_slant": -2, "brow_ridge": -1.5, "mouth_wide": 3.5, "upper_lip": -0.6, "lower_lip": -0.4, "skull_wide": 3, "ear_long": 5}},
+  "eyes": {"colour": "brown", "lower": 0.3},
   "wear": {"glasses": false, "collar": "body"},
-  "skin": {"seed": 55, "cracks": 0.6, "lip_soft": 0.65, "hidden": 6, "thin_nose": 0.6, "lips": [0.92, 0.68, 0.69], "sallow": 0.3, "blotch": 1.1, "skin": [0.53, 0.335, 0.25], "red": 0.6, "age": 0.9, "lines": 1.1, "freckle": 0.35, "tired": 0.5, "pores": 1.0, "stubble": 0.2},
-  "hair": {"style": "locks", "gloss": 0.33, "part_wide": 0.8, "part_wander": 0.3, "ragged": 0.65, "down": 900, "roots": 0.45, "root_colour": [0.52, 0.42, 0.35], "line_rough": 2.6, "loose_wide": 0.6, "loose_full": 0.1, "colour": [1.55, 1.52, 1.45], "grey": 0.98, "line": [[0, 12, 24, 34, 44, 54, 62, 68, 73, 84, 87, 104, 109, 120, 140, 160, 180], [130, 130, 130, 130, 120, 90, 46, 14, -4, -6, 18, 20, -4, -34, -48, -52, -54], 0.96], "part": -60, "part_full": 0, "top": 30, "side": 30, "back": 34, "volume": 5, "wave": 2, "length": 44, "clump": 0.25, "seed": 35, "root": {"hair": 0.036}},
-  "brows": {"count": 750, "mess": 0.8, "wide": 1.3, "rise": -0.4, "long": 1.6, "sparse": 0.5, "grey": 0.9},
-  "lashes": {"upper": 100, "lower": 40},
+  "skin": {"dots": 1024, "seed": 55, "cracks": 0.6, "lip_soft": 0.65, "hidden": 6, "thin_nose": 0.6, "lips": [0.92, 0.68, 0.69], "sallow": 0.75, "blotch": 1.7, "contrast": 1.5, "calm": 0.38, "grain": 1.0, "skin": [0.40, 0.268, 0.196], "red": 1.15, "age": 0.9, "lines": 1.1, "freckle": 0.8, "tired": 0.85, "pores": 1.5, "stubble": 0.95},
+  "hair": {"style": "locks", "gloss": 0.33, "part_wide": 0.8, "part_wander": 0.3, "ragged": 0.65, "down": 900, "roots": 0.45, "root_colour": [0.52, 0.42, 0.35], "line_rough": 2.6, "many": 16000, "fine": 0.72, "loose_wide": 0.6, "loose_full": 0.1, "colour": [0.38, 0.44, 0.53], "grey": 0.98, "line": [[0, 12, 24, 34, 44, 54, 62, 68, 73, 84, 87, 104, 109, 120, 140, 160, 180], [130, 130, 130, 130, 120, 90, 46, 14, -4, -6, 18, 20, -4, -34, -48, -52, -54], 0.96], "part": -60, "part_full": 0, "top": 16, "side": 15, "back": 17, "volume": 3, "wave": 1.6, "length": 17, "clump": 0.42, "seed": 35, "root": {"hair": 0.036}},
+  "brows": {"count": 820, "mess": 0.5, "wide": 1.35, "rise": 0.5, "long": 1.2, "sparse": 0.2, "grey": 0.45},
+  "lashes": {"upper": 100, "lower": 36, "upper_long": 5.0, "lower_long": 2.6},
   "rest": {"eyeBlink": 0.15, "browDown": 0.1},
-  "beard": {"stubble": true, "grey": 0.95}
+  "beard": {"stubble": true, "grey": 0.55}
  },
  "body": {
   "tall": 1.7,
@@ -18,10 +18,13 @@
   "trousers": "suit",
   "shoes": "shoes",
   "hat": "flatcap",
-  "walk": {
-   "Depressed": 0.7,
-   "Neutral": 0.3
-  },
+  "collar": true,
+  "walk": {"Depressed": 0.6, "Neutral": 0.4},
+  "stride": 1.0,
+  "swing": 1.0,
+  "run": {"Neutral": 0.8, "Rushed": 0.2},
+  "stretch": 0.88,
+  "more": {"run": 32},
   "stand": {
    "Neutral": 0.5,
    "Depressed": 0.5
@@ -36,7 +39,7 @@
    "coat": [0.17, 0.125, 0.075],
    "trousers": [0.045, 0.042, 0.038],
    "shirt": [0.2, 0.24, 0.28],
-   "hat": [0.075, 0.062, 0.045],
+   "hat": [0.056, 0.051, 0.044],
    "shoes": [0.05, 0.025, 0.012]
   },
   "build": {

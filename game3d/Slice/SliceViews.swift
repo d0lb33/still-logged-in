@@ -67,16 +67,19 @@ struct SliceView: View {
     private var below: CGFloat { let s = self.set.seat; return max(14, (box.height - s.mid.y - s.long / 2 - 64) / 2 - edge.bottom) }
 
     /// What is said, heard and advised. Beside the phone while one is up, never on it.
+    /// Upright in the street the phone's button stands at the height of the words: they end before it.
+    private var beside: Bool { city && !wide && !held && !slice.choices && !slice.watching && slice.canPhone && !self.set.atWheel && !slice.incoming && slice.line != .calling && box.width < 680 }
     private var words: some View {
         VStack(spacing: 8) {
             if !side { Spacer() }
             if let c = slice.caption { Text(c).font(.footnote).foregroundStyle(Ink.cream.opacity(0.85)).padding(.horizontal, 10).padding(.vertical, 4).background(.black.opacity(0.5), in: Capsule()) }
             if let q = slice.subtitle ?? (slice.choices ? slice.standing : nil) { Said(q: q) }
-            if held, slice.playing, let l = slice.maya.line(at: slice.t) { Said(q: .init(who: l.who, text: l.text, on: "on the recording")) }
+            if slice.subtitle == nil, !slice.choices, !slice.playing, let q = slice.passing { Said(q: q) }
+            else if held, slice.playing, let l = slice.maya.line(at: slice.t) { Said(q: .init(who: l.who, text: l.text, on: "on the recording")) }
             else if slice.subtitle == nil, !slice.choices, let h = slice.tip, !high { Text(h).font(.system(.callout, weight: .medium)).foregroundStyle(Ink.cream.opacity(0.92)).shadow(color: .black, radius: 3).shadow(color: .black.opacity(0.8), radius: 10).transition(gone) }
             if side { Spacer() }
         }
-        .multilineTextAlignment(.center).frame(maxWidth: side ? 560 : held && (wide || self.set.atWheel) ? min(330, self.set.seat.mid.x - self.set.seat.long * 0.25 - edge.leading - 34) : 520).padding(.leading, side ? 60 : wide ? (held ? 16 : slice.choices ? 74 : box.width * 0.18) : held && self.set.atWheel ? 14 : 28).padding(.trailing, side ? 60 : wide ? (held ? 0 : slice.choices ? dash : box.width * 0.18) : held && self.set.atWheel ? 0 : 28).padding(.top, side ? 14 : 0)
+        .multilineTextAlignment(.center).frame(maxWidth: side ? 560 : held && (wide || self.set.atWheel) ? min(330, self.set.seat.mid.x - self.set.seat.long * 0.25 - edge.leading - 34) : 520).padding(.leading, side ? 60 : wide ? (held ? 16 : slice.choices ? 74 : box.width * 0.18) : held && self.set.atWheel ? 14 : 28).padding(.trailing, side ? 60 : wide ? (held ? 0 : slice.choices ? dash : box.width * 0.18) : held && self.set.atWheel ? 0 : beside ? 78 : 28).padding(.top, side ? 14 : 0)
         .padding(.bottom, side ? 0 : slice.choices && !slice.showing ? (wide ? 142 : 294) + (held && self.set.seat.mid.x - self.set.seat.long * 0.25 - (wide ? 74 : 14) < 290 ? 76 : 0) : held && self.set.atWheel ? max(wide ? 96 : 226, foot + 10) : held ? max(wide ? 96 : below, foot > 0 ? foot + 10 : 0) : city ? (wide ? 26 : 168) : 84)
         .frame(maxWidth: .infinity, alignment: held && (wide || self.set.atWheel) && !side ? .leading : .center)
         .allowsHitTesting(false)

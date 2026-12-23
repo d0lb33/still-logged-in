@@ -25,7 +25,21 @@ import simd
 // In the city: sam.ride(...) instead of prepare; it does all of that, and turns the street lamps into sam.lamps. Uses buffer 28 so that the city's own buffer 1 stays.
 
 /// One lamp. color: what a white wall facing it at one metre sends back.
-struct FaceLamp { var at: V3, color: V3, size: Float = 0.1, on = true, inside = false }       // inside: shines within the car, and nothing much stands between it and the face
+struct FaceLamp { var at: V3, color: V3, size: Float = 0.1, on = true, inside = false, beam = false
+    /// Off, for the tests: another car's lamps as they were, white and with hard edges.
+    static var soft = true
+    /// Another car's headlamps on a face, or nil if they don't reach it. m: the car. A car close behind would bleach dark skin; no more than about `most` arrives, whatever the distance.
+    static func beam(_ m: float4x4, _ on: Float, on here: V3, lift: Float = 1) -> FaceLamp? {
+        let at = m.columns.3.xyz + m.columns.2.xyz * 0.68 - m.columns.1.xyz * 2.2, d = here - at, far = simd_length(d), k = simd_dot(d / max(far, 0.1), -m.columns.1.xyz)
+        guard on > 0, far < 60, k > 0.5 else { return nil }
+        var c = 60 * on * pow((k - 0.5) * 2, 6) * (1 - far / 60) * lift
+        if soft { let e = c / (far * far + 1); if e > most { c *= most * (1 + 0.35 * log(e / most)) / e } }
+        return FaceLamp(at: at, color: V3(1, 0.88, 0.70) * c, size: 0.5, beam: soft)
+    }
+    static let most: Float = 0.9
+    /// From the city's list: w 1 a tall lamp, 0 an old lantern, below 0 lightning, -w its strength.
+    static func color(_ p: V4) -> V3 { p.w < 0 ? V3(0.68, 0.79, 1.0) * (-p.w * 900) : p.w > 0.5 ? V3(1, 0.5, 0.17) * 47 : V3(1, 0.36, 0.085) * 24 }
+}       // inside: shines within the car, and nothing much stands between it and the face
 /// Broad light from one side. broad: 0 a small sky, 1 half of it.
 struct FaceGlow { var way: V3, color: V3, broad: Float = 1, outside = false }
 struct FaceView { var viewProj: float4x4, eye: V3, pixel: Float }                              // pixel: how wide one is at a metre
@@ -38,8 +52,13 @@ struct FaceQuality: Equatable {
     var thinnest: Float = 1.4      // no hair is drawn narrower than this many pixels; it is let fade instead
     var detail = 0                 // 1 halves every picture on the skin, 2 quarters them
     var drops = true, creases = true
-    /// iPhone 12 and its like.
+    var edges = true               // soft edges where the seat or a window's frame shades another car's lamps
+    /// Little memory and nothing else: what only costs time stays, until heat or late pictures ask for `light`.
+    static let lean = FaceQuality(gather: 512, shadow: 768, detail: 1)
+    /// For a hot phone, or one that is late.
     static let light = FaceQuality(scatter: 1, gather: 512, shadow: 768, shadows: 2, hair: 0.45, hairShadow: 0.1, thinnest: 1.0, detail: 1, drops: false, creases: true)
+    /// Jules at the wheel, behind wet glass: 2 all that can be told from there, 1 less of it.
+    static func wheel(_ level: Int) -> FaceQuality { FaceQuality(scatter: 1, gather: 512, shadow: 512, shadows: level > 1 ? 2 : 1, hair: level > 1 ? 0.45 : 0.28, hairShadow: level > 1 ? 0.10 : 0.05, thinnest: 1.4, detail: 0, drops: false, creases: true) }
 }
 
 private struct FaceFile: Decodable {
@@ -188,13 +207,13 @@ final class FaceModel {
 
     let device: MTLDevice
     private let file: FaceFile, data: MTLBuffer, at: [String: Int], queue: MTLCommandQueue
-    private let bend, fine, mouth, lid, airPipe: MTLComputePipelineState
+    private let bend, fine, mouth, lid, airPipe, farPipe: MTLComputePipelineState
     private var draw: [String: MTLRenderPipelineState] = [:]
     private let cagePosed, posed, lids, sh: MTLBuffer
     private var ring: [MTLBuffer] = [], slot = 0, u = FaceU(), lit = 0
     private var skin: [String: FacePicture] = [:]
     private let write, read, near: MTLDepthStencilState
-    private var dark: MTLTexture!, gathered: MTLTexture!, half: MTLTexture!, metric: MTLTexture!, made = FaceQuality(shadow: 0), measured = false
+    private var dark: MTLTexture!, away: MTLTexture!, gathered: MTLTexture!, half: MTLTexture!, metric: MTLTexture!, made = FaceQuality(shadow: 0), measured = false
     private var cabin: MTLTexture, seated = false
     private let noProbe: MTLTexture, noAir: MTLTexture
     private var strips: [Int: (MTLBuffer, Int)] = [:]
@@ -220,7 +239,7 @@ final class FaceModel {
             guard let f = library.makeFunction(name: n) else { throw PackFault.damaged(n) }
             return try device.makeComputePipelineState(function: f)
         }
-        (bend, fine, mouth, lid, airPipe) = (try compute("faceBend"), try compute("faceFine"), try compute("faceMouth"), try compute("faceLids"), try compute("faceAir"))
+        (bend, fine, mouth, lid, airPipe, farPipe) = (try compute("faceBend"), try compute("faceFine"), try compute("faceMouth"), try compute("faceLids"), try compute("faceAir"), try compute("faceAway"))
         func private_(_ n: Int) -> MTLBuffer { device.makeBuffer(length: n, options: .storageModePrivate)! }
         (cagePosed, posed, lids, sh) = (private_(file.cage * 16), private_(file.points * 48), private_(file.balls.reduce(0) { $0 + $1.count } * 8), private_(9 * 16))
         for _ in 0..<3 { ring.append(device.makeBuffer(length: 4096, options: .storageModeShared)!) }
@@ -322,6 +341,21 @@ final class FaceModel {
             weights[q.x] = max(0, y * s) / 34; weights[q.y] = max(0, -y * s) / 34; weights[q.z] = max(0, v) / 27; weights[q.w] = max(0, -v) / 30
         }
     }
+    /// One moment of a face that Acting.swift plays: shapes by name as in `take`, but head and eyes are given, in degrees to the person's left and up. head: yaw, pitch, roll against the chest; eyes: against the head. near: how far off what they look at is.
+    func act(_ a: [Float], channels: [String], head h: V3, eyes g: SIMD2<Float>, near: Float) {
+        if routed != channels.count {
+            let own = ["headYaw": -2, "headPitch": -3, "headRoll": -4, "meet": -5, "breath": -6]
+            route = channels.map { index[$0] ?? own[$0] ?? -1 }; routed = channels.count
+        }
+        var breath: Float = 0; let d = Float.pi / 180
+        for i in 0..<min(a.count, route.count) { if route[i] >= 0 { weights[route[i]] = a[i] } else if route[i] == -6 { breath = a[i] } }
+        played = (simd_quatf(angle: h.x * d, axis: V3(0, 0, 1)) * simd_quatf(angle: -h.y * d, axis: V3(1, 0, 0)) * simd_quatf(angle: h.z * d, axis: V3(0, 1, 0)), 0.0012 * breath)
+        turn = neck.turn * played.turn; shift = neck.shift + V3(0, 0, played.rise)
+        for (i, b) in file.balls.prefix(2).enumerated() {
+            let q = i == 0 ? eyesL : eyesR, s: Float = i == 0 ? 1 : -1, y = simd_clamp(g.x - atan2(b.at.x, max(0.25, near)) / d, -38, 38)
+            weights[q.x] = max(0, y * s) / 34; weights[q.y] = max(0, -y * s) / 34; weights[q.z] = max(0, g.y) / 27; weights[q.w] = max(0, -g.y) / 30
+        }
+    }
     private lazy var eyesL = eyeShapes("_L")
     private lazy var eyesR = eyeShapes("_R")
     private func eyeShapes(_ q: String) -> SIMD4<Int> { SIMD4(shape("eyeLookOut" + q), shape("eyeLookIn" + q), shape("eyeLookUp" + q), shape("eyeLookDown" + q)) }
@@ -349,13 +383,14 @@ final class FaceModel {
     func eyeNear(_ p: V3) -> Float { file.balls.map { simd_distance($0.at, p) }.min() ?? 1 }
 
     /// What this takes just now, in bytes.
-    var memory: Int { ([data, cagePosed, posed, lids, sh] + ring).reduce(0) { $0 + $1.allocatedSize } + [dark, gathered, half, metric, cabin].reduce(0) { $0 + ($1?.allocatedSize ?? 0) } + skin.values.reduce(0) { $0 + $1.bytes } }
+    var memory: Int { ([data, cagePosed, posed, lids, sh] + ring).reduce(0) { $0 + $1.allocatedSize } + [dark, away, gathered, half, metric, cabin].reduce(0) { $0 + ($1?.allocatedSize ?? 0) } + skin.values.reduce(0) { $0 + $1.bytes } }
 
     private func resize() {
         if made.shadow != quality.shadow || made.gather != quality.gather || made.shadows != quality.shadows {
             let s = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: quality.shadow, height: quality.shadow, mipmapped: false)
             s.textureType = .type2DArray; s.arrayLength = max(1, min(2, quality.shadows)); s.usage = [.renderTarget, .shaderRead]; s.storageMode = .private
             dark = device.makeTexture(descriptor: s)!
+            if away == nil { let f = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: 64, height: 64, mipmapped: false); f.textureType = .type2DArray; f.arrayLength = 2; f.usage = [.shaderRead, .shaderWrite]; f.storageMode = .private; away = device.makeTexture(descriptor: f)! }
             let g = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: quality.gather, height: quality.gather, mipmapped: false); g.usage = [.renderTarget, .shaderRead]; g.storageMode = .private
             (gathered, half, metric) = (device.makeTexture(descriptor: g)!, device.makeTexture(descriptor: g)!, device.makeTexture(descriptor: g)!)
             measured = false; made = quality
@@ -370,6 +405,9 @@ final class FaceModel {
         a.columns.3 = V4(file.pivot + shift, 1); b.columns.3 = V4(-file.pivot, 1)
         return a * float4x4(turn) * b
     }
+
+    /// Whether the head was in the last picture, or close to its edge.
+    var inView: Bool { let p = view.viewProj * place * V4(0, 0.08, 0, 1); return p.w > 0.05 && abs(p.x) < p.w * 1.6 && abs(p.y) < p.w * 1.6 }
 
     func prepare(_ c: MTLCommandBuffer, view v: FaceView, time: Float) {
         resize()
@@ -441,17 +479,17 @@ final class FaceModel {
         for k in 0..<maps where best[k] >= 0 {
             let x = next > 0 ? hold((power[k] / next - 1) / (maps == 1 ? 0.15 : 0.6)) : 1, f = x * x * (3 - 2 * x), l = lamps[best[k]], p = (inv * V4(l.at, 1)).xyz
             left[k] = 1 - f
-            let (m, d) = Self.beam(from: p, to: mid + V3(0, 0.01, -0.03))
+            var (m, d) = Self.beam(from: p, to: mid + V3(0, 0.01, -0.03)); d.w = l.beam ? quality.edges ? 1 : 2 : 0
             if lit == 0 { (u.lampM.0, u.depth.0) = (m, d) } else { (u.lampM.1, u.depth.1) = (m, d) }
             set(lit, p, l.size, l.color * f, lit); lit += 1
         }
         let shadowed = lit
         for l in lamps where l.on && l.inside && lit < 4 { set(lit, (inv * V4(l.at, 1)).xyz, l.size, l.color, -1); lit += 1 }
+        for g in glows { lobe(simd_normalize((inv * V4(g.way, 0)).xyz), g.color, g.broad, g.outside) }          // first: there is room for eight, and a street has more lamps
         for (i, l) in lamps.enumerated() where l.on && !l.inside {
             let f: Float = i == best.x ? left.x : i == best.y ? left.y : 1, d = (inv * V4(l.at, 1)).xyz - mid, n = simd_length_squared(d)
             if f > 0 { lobe(d / sqrt(n), l.color * f / n, 0.1, true) }
         }
-        for g in glows { lobe(simd_normalize((inv * V4(g.way, 0)).xyz), g.color, g.broad, g.outside) }
         air.even = V4(even, 0)
         air.count = V4(Float(lobes), 0, airMap == nil ? 0 : 1, airMap?.power ?? 0)
         if let a = airMap { air.grid = a.grid; air.at = V4((place * V4(mid, 1)).xyz, a.ground) }
@@ -459,7 +497,7 @@ final class FaceModel {
         u.probe = probes.map { V4(Float($0.i), Float($0.j), $0.mix, 1) } ?? .zero
         u.inside = V4(cabinLight, seated ? 1 : 0)
         used = fineness * 0.09 > 0.42 && quality.gather > 512 ? 0.5 : 1                                      // a dot of the screen is wider than two of the picture of light
-        u.sheer = V4(cut, used, 0, 0)
+        u.sheer = V4(cut, used, 0, FaceLamp.soft ? 1 : 0)
 
         let b = ring[slot], o = b.contents()
         o.copyMemory(from: &u, byteCount: MemoryLayout<FaceU>.stride)
@@ -497,6 +535,11 @@ final class FaceModel {
         e.endEncoding()
 
         for k in 0..<shadowed { shadow(c, k) }
+        if (0..<shadowed).contains(where: { ($0 == 0 ? u.depth.0.w : u.depth.1.w) == 1 }) {
+            let e = c.makeComputeCommandEncoder(descriptor: Meter.compute("face lamp edges"))!; e.label = "Face lamp edges"
+            e.setComputePipelineState(farPipe); e.setBuffer(b, offset: 0, index: 28); e.setTexture(dark, index: 3); e.setTexture(away, index: 0)
+            e.dispatchThreads(MTLSize(width: away.width, height: away.height, depth: shadowed), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1)); e.endEncoding()
+        }
         if quality.scatter == 2 { spread(c) }
     }
 
@@ -539,7 +582,7 @@ final class FaceModel {
         func flat(_ e: MTLRenderCommandEncoder, _ name: String) {
             e.setRenderPipelineState(draw[name]!)
             e.setVertexBuffer(posed, offset: 0, index: 0); e.setVertexBuffer(ring[slot], offset: 0, index: 28); e.setVertexBuffer(data, offset: at["fixed"]!, index: 2); e.setVertexBuffer(sh, offset: 0, index: 3)
-            e.setFragmentBuffer(ring[slot], offset: 0, index: 28); e.setFragmentTexture(dark, index: 3)
+            e.setFragmentBuffer(ring[slot], offset: 0, index: 28); e.setFragmentTexture(dark, index: 3); e.setFragmentTexture(away, index: 8)
             list(e, "skin"); list(e, "neck")
             e.endEncoding()
         }
@@ -602,7 +645,7 @@ final class FaceModel {
         e.setVertexBuffer(b, offset: 0, index: 28); e.setFragmentBuffer(b, offset: 0, index: 28)       // 1 is the city's own, and stays
         e.setFragmentBytes(&a, length: MemoryLayout<RoomU>.stride, index: 2); e.setFragmentBytes(&q, length: MemoryLayout<RoomU>.stride, index: 7)
         e.setFragmentBuffer(sh, offset: 0, index: 3)
-        e.setFragmentTexture(dark, index: 3); e.setFragmentTexture(cabin, index: 6)
+        e.setFragmentTexture(dark, index: 3); e.setFragmentTexture(away, index: 8); e.setFragmentTexture(cabin, index: 6)
         e.setFragmentTexture(probes?.a.probes ?? noProbe, index: 9); e.setFragmentTexture(probes?.b.probes ?? noProbe, index: 15)
     }
 
@@ -633,7 +676,7 @@ final class FaceModel {
         e.setVertexBuffer(data, offset: at["stiff"]!, index: 0)
         stiff(e, glasses ? ["wire", "tip", "pad"] : [], ["tee"])
 
-        e.setRenderPipelineState(draw["hair"]!); e.setVertexTexture(dark, index: 3)
+        e.setRenderPipelineState(draw["hair"]!); e.setVertexTexture(dark, index: 3); e.setVertexTexture(away, index: 8)
         strands(e, eye: eyeIn, shadow: false)
     }
 
@@ -691,10 +734,18 @@ final class FaceModel {
         cabin = t; seated = true
     }
     func stand() { seated = false }
+    /// Out of the car again. The owner puts back its own `occluders`.
+    var riding: Bool { rides != nil }
+    func leave() { stand(); rides = nil; occluders = nil; chest = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1) }
+    /// At the wheel and not beside it: the dash and the lamps of the car are on the other side.
+    var drives = false
+    /// How much of the car's own light this face gets: pale skin needs less of it than Sam's to look lit the same.
+    var tone: Float = 1
 
     /// Everything a person needs to know when riding through the city, once a picture, before the render pass. This is where street lamps become light on a face.
     /// car: the car in the world. seat: where the middle between the eyes is, in the car. posts: every street lamp, w > 0.5 for the tall ones. inner: light of the car's own inside.
     /// others: cars with their headlamps on, in the world, and how bright those are.
+    var chest = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)          // how the chest under his neck has turned in the seat: Sit.twist
     func ride(_ r: Renderer, _ c: MTLCommandBuffer, view: FaceView, time: Float, car room: Room, at car: float4x4, seat: V3, posts: [V4], air: (map: MTLTexture, grid: V4), ground: Float, probes q: (a: Room, i: Int, b: Room, j: Int, mix: Float), inner: Float, others: [(float4x4, Float)] = []) {
         if let w = soaked { wet = w; soaked = nil }
         var s = matrix_identity_float4x4; s.columns.3 = V4(seat, 1)
@@ -703,24 +754,21 @@ final class FaceModel {
             let back = s.inverse
             occluders = { [unowned room] e, m in r.geometry(room, e, m, level: 1, base: back) { $0.look == .solid } }
         }
-        place = car * s
+        place = car * s * float4x4(chest)
         let here = place.columns.3.xyz
         lamps.removeAll(keepingCapacity: true)
         for p in posts where simd_distance_squared(p.xyz, here) < 45 * 45 {
             let f = 1 - simd_smoothstep(30, 45, simd_distance(p.xyz, here))                                // none of them comes or goes with a jump
-            lamps.append(FaceLamp(at: p.xyz, color: (p.w > 0.5 ? V3(1, 0.5, 0.17) * 47 : V3(1, 0.36, 0.085) * 24) * f, size: p.w > 0.5 ? 0.3 : 0.2))
+            lamps.append(FaceLamp(at: p.xyz, color: FaceLamp.color(p) * f, size: p.w > 0.5 ? 0.3 : 0.2))
         }
-        for (m, on) in others where on > 0 {
-            let at = m.columns.3.xyz + m.columns.2.xyz * 0.68 - m.columns.1.xyz * 2.2, d = here - at, far = simd_length(d), k = simd_dot(d / max(far, 0.1), -m.columns.1.xyz)
-            if far < 60, k > 0.5 { lamps.append(FaceLamp(at: at, color: V3(1, 0.88, 0.70) * 60 * on * pow((k - 0.5) * 2, 6) * (1 - far / 60), size: 0.5)) }
-        }
-        lamps.append(FaceLamp(at: (place * V4(0.28, -0.70, -0.36, 1)).xyz, color: V3(0.55, 0.85, 0.75) * 0.056 * dash, size: 0.14, inside: true))
+        lamps.append(FaceLamp(at: (place * V4(drives ? -0.10 : 0.28, -0.70, -0.36, 1)).xyz, color: V3(0.55, 0.85, 0.75) * 0.056 * dash * tone, size: 0.14, inside: true))
         let roof = max(roof, (inner - 0.03) / 0.16)                                                         // the city says how bright it is inside; the bulb adds 0.16
-        if roof > 0 { lamps.append(FaceLamp(at: (place * V4(0.30, -0.10, 0.27, 1)).xyz, color: V3(1, 0.70, 0.40) * 0.10 * roof, size: 0.06, inside: true)) }
+        if roof > 0 { lamps.append(FaceLamp(at: (place * V4(drives ? -0.30 : 0.30, -0.10, 0.27, 1)).xyz, color: V3(1, 0.70, 0.40) * 0.10 * roof * tone, size: 0.06, inside: true)) }
         let seen = simd_smoothstep(0.06, 0.12, inner)                                                      // looked at from outside: a little light along the edge of his hair and ears
-        if seen > 0 { lamps.append(FaceLamp(at: (place * V4(0.10, 0.20, 0.30, 1)).xyz, color: V3(1, 0.80, 0.58) * 0.34 * seen, size: 0.08, inside: true)) }
-        cabinLight = V3(1, 0.75, 0.45) * (inner * 0.5) + V3(repeating: 0.004) + V3(1, 0.80, 0.55) * (0.12 * roof)
+        if seen > 0 { lamps.append(FaceLamp(at: (place * V4(drives ? -0.10 : 0.10, 0.20, 0.30, 1)).xyz, color: V3(1, 0.80, 0.58) * 0.34 * seen * tone, size: 0.08, inside: true)) }
+        cabinLight = (V3(1, 0.75, 0.45) * (inner * 0.5) + V3(repeating: 0.004) + V3(1, 0.80, 0.55) * (0.12 * roof)) * tone
         for i in lamps.indices where !lamps[i].inside { lamps[i].color *= lift }
+        for (m, on) in others { if let l = FaceLamp.beam(m, on, on: here, lift: lift) { lamps.append(l) } }
         airMap = (air.map, air.grid, ground, lift); probes = q
         prepare(c, view: view, time: time)
     }
@@ -730,6 +778,11 @@ final class FaceModel {
         let m = chest.inverse * skull
         neck = (simd_quatf(float3x3(m.columns.0.xyz, m.columns.1.xyz, m.columns.2.xyz)), (m * V4(file.pivot, 1)).xyz - file.pivot); turn = neck.turn; shift = neck.shift
     }
+    /// The same for somebody whose head Acting.swift moves as well: what it plays stays on top.
+    private var played = (turn: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), rise: Float(0))
+    /// Where the neck turns the head by itself, in degrees to the left and up.
+    var bent: SIMD2<Float> { let f = neck.turn.act(V3(0, -1, 0)); return SIMD2(atan2(f.x, -f.y), atan2(f.z, simd_length(SIMD2(f.x, f.y)))) * 180 / .pi }
+    func carry(_ chest: float4x4, _ skull: float4x4) { bow(chest, skull); turn = neck.turn * played.turn; shift.z += played.rise }
     func straighten() { bow(matrix_identity_float4x4, matrix_identity_float4x4) }
     /// How much lamplight a face in the street gets, and how wet he was before he went out into the rain.
     static var most: Float = 0.37
@@ -741,11 +794,8 @@ final class FaceModel {
         stand(); rides = nil; occluders = nil; shirt = false; place = m * chest
         let here = place.columns.3.xyz
         lamps.removeAll(keepingCapacity: true)
-        for p in posts where simd_distance_squared(p.xyz, here) < 45 * 45 { lamps.append(FaceLamp(at: p.xyz, color: (p.w > 0.5 ? V3(1, 0.5, 0.17) * 47 : V3(1, 0.36, 0.085) * 24) * (1 - simd_smoothstep(30, 45, simd_distance(p.xyz, here))), size: p.w > 0.5 ? 0.3 : 0.2)) }
-        for (o, on) in others where on > 0 {
-            let at = o.columns.3.xyz + o.columns.2.xyz * 0.68 - o.columns.1.xyz * 2.2, d = here - at, far = simd_length(d), k = simd_dot(d / max(far, 0.1), -o.columns.1.xyz)
-            if far < 60, k > 0.5 { lamps.append(FaceLamp(at: at, color: V3(1, 0.88, 0.70) * 60 * on * pow((k - 0.5) * 2, 6) * (1 - far / 60), size: 0.5)) }
-        }
+        for p in posts where simd_distance_squared(p.xyz, here) < 45 * 45 { lamps.append(FaceLamp(at: p.xyz, color: FaceLamp.color(p) * (1 - simd_smoothstep(30, 45, simd_distance(p.xyz, here))), size: p.w > 0.5 ? 0.3 : 0.2)) }
+        for (o, on) in others { if let l = FaceLamp.beam(o, on, on: here) { lamps.append(l) } }
         // Close to a lamp there is so much of its light that dark skin goes pale and black hair ginger. A cameraman would close the lens a little: no more than this reaches him.
         let sum = lamps.reduce(Float(0)) { $0 + $1.color.x / (simd_distance_squared($1.at, here) + 1) }, calm = sum > Self.most ? Self.most * (1 + 0.35 * log(sum / Self.most)) / sum : 1
         self.calm = calm

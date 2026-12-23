@@ -215,7 +215,7 @@ final class Bent {
                     var mid: [UInt64: UInt32] = [:], next: [UInt32] = [], parts: [UInt8] = []
                     next.reserveCapacity(t.count * 2)
                     func half(_ a: UInt32, _ b: UInt32) -> UInt32? {
-                        let A = at[Int(a)], B = at[Int(b)], y = (A.y + B.y) / 2, most: Float = !own ? (y < ends.0 || y > ends.1 ? (painted ? 0.052 : 0.090) : 0.12) * big : lid[Int(a)] && lid[Int(b)] ? 0.026 : flat ? 0.045 : painted ? (y < -0.75 ? 0.036 : y > 1.55 ? 0.050 : 0.080) : y < -0.75 ? 0.070 : 0.110
+                        let A = at[Int(a)], B = at[Int(b)], y = (A.y + B.y) / 2, most: Float = !own ? (y < ends.0 || y > ends.1 ? 0.052 : 0.12) * big : lid[Int(a)] && lid[Int(b)] ? 0.026 : flat ? 0.045 : painted ? (y < -0.75 ? 0.036 : y > 1.55 ? 0.050 : 0.080) : y < -0.75 ? 0.070 : 0.110
                         guard simd_distance_squared(A, B) > most * most else { return nil }
                         let key = UInt64(min(a, b)) << 32 | UInt64(max(a, b))
                         if let m = mid[key] { return m }
@@ -280,9 +280,9 @@ final class Bent {
                     let t = simd_clamp((p.y - r[j]) / (r[j + 1] - r[j]), 0, 1); func at(_ a: Float, _ b: Float) -> Float { a + (b - a) * t }
                     let top = at(shape.top[j], shape.top[j + 1]), roof = at(shape.roof[j]?.y ?? shape.top[j], shape.roof[j + 1]?.y ?? shape.top[j + 1]), wide = at(shape.half[j], shape.half[j + 1]), over = at(shape.roof[j]?.z ?? shape.half[j], shape.roof[j + 1]?.z ?? shape.half[j + 1])
                     let k = simd_clamp((p.z - top) / max(roof - top, 0.05), 0, 1)
-                    return abs(p.x) > wide + (over - wide) * k - 0.17 || p.z > max(roof, top) - 0.12 && p.z > top + 0.1 || p.y < front && (abs(p.x) > 0.48 || p.y < r[shape.cell.lowerBound] + 0.22)
+                    return p.y > r[r.count - 2] - 0.30 || abs(p.x) > wide + (over - wide) * k - 0.17 || p.z > max(roof, top) - 0.12 && p.z > top + 0.1 || p.y < front && (abs(p.x) > 0.48 || p.y < r[shape.cell.lowerBound] + 0.22)
                 }
-                for i in t { soft[Int(i)] = !inside ? 1 : lines(at[Int(i)]) ? 4 : 0 }
+                for i in t { let p = at[Int(i)], end = p.y < shape.rows[0] + 0.12 || p.y > shape.rows.last! - 0.12; soft[Int(i)] = inside ? lines(p) ? 4 : p.y > shape.rows[shape.rows.count - 2] - 1.15 ? 8 : 0 : painted ? 1 : mats[q.paint] == "Black trim" && p.z > 0.62 && (p.y < shape.rows[1] + 0.15 || p.y > shape.rows[shape.rows.count - 2] - 0.15) ? 7 : end && mats[q.paint] != "Black trim" ? 6 : 1 }
             } else if gives { for i in t { soft[Int(i)] = lid[Int(i)] || parts && node == "bonnet" ? 2 : node == "inside" ? 3 : parts && node.hasPrefix("bay") || mats[q.paint] == "Underbody" ? 4 : node == "outside" && bumper.contains(mats[q.paint]) && at[Int(i)].z < 0.578 && abs(at[Int(i)].y) > 1.8 ? 5 : 1 } }
             var o = q
             if gives { o.lo -= V3(repeating: 0.6); o.hi += V3(repeating: 0.6) }
@@ -375,6 +375,7 @@ final class Bent {
         // How much shorter the metal round a joint has become, along the car and across it.
         func short(_ a: Int, _ b: Int) -> Float { let l = simd_distance(bones.at[a], bones.at[b]); return simd_clamp(1 - simd_distance(h.joints[a].xyz, h.joints[b].xyz) / l, 0, 0.92) }
         for i in bones.at.indices { q[i * 2] = V4(h.joints[i].xyz - bones.at[i], h.joints[i].w); q[i * 2 + 1] = V4(0, 0, i < h.rub.count ? h.rub[i] : 0, 0) }
+        if !own { together(q, rows, nx); u.hinge[1] = V4(q[J(nx - 1, 0, 1) * 2].y, q[J(0, 0, 1) * 2].y, 0, u.hinge[1].w) }       // how far each front corner was pushed back: the wing behind it gets a crease
         for k in 0..<4 {
             let list = k < 3 ? Array(0..<rows) : roofs
             for j in list { for i in 0..<nx {
@@ -430,6 +431,24 @@ final class Bent {
             e.dispatchThreads(MTLSize(width: size.0, height: size.1, depth: 1), threadsPerThreadgroup: MTLSize(width: lays.threadExecutionWidth, height: max(1, lays.maxTotalThreadsPerThreadgroup / lays.threadExecutionWidth), depth: 1))
         }
         e.endEncoding()
+    }
+    /// How the thin things at nose and tail follow, for the picture only: the apron hangs on the bumper and goes in with it, and no row is pressed through the one behind it.
+    private func together(_ q: UnsafeMutablePointer<V4>, _ rows: Int, _ nx: Int) {
+        for (row, step) in [(0, 1), (rows - 1, -1)] { let out: Float = step > 0 ? 1 : -1                  // out: the way in, along y
+            for i in 0..<nx {
+                for j in [row, row + step] {
+                    let low = (j * 3) * nx + i, mid = (j * 3 + 1) * nx + i, a = q[low * 2].y * out, b = q[mid * 2].y * out
+                    if b > a { q[low * 2].y = (a + (b - a) * 0.9) * out }
+                }
+                for k in 0..<3 { var j = row
+                    for _ in 0..<2 {                                         // what stands in the way goes along
+                        let a = (j * 3 + k) * nx + i, b = ((j + step) * 3 + k) * nx + i, gap = (bones.at[b].y - bones.at[a].y) * out, now = gap + (q[b * 2].y - q[a * 2].y) * out
+                        if now < gap * 0.35 { q[b * 2].y += (gap * 0.35 - now) * out }
+                        j += step
+                    }
+                }
+            }
+        }
     }
     /// Finer only where it is bent.
     private func show(_ h: Harm) {

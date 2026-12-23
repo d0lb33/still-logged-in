@@ -25,6 +25,15 @@ final class CarVoice {
     var level: Float = 1
     /// Whether the engine runs. start() and stop() change it with the proper noise; set it to change it silently.
     var running = false { didSet { if running != oldValue { fade = running ? 1 : 0; since = 99 } } }
+    /// Engine and tyres worked out while they play, instead of today's files.
+    var live = true
+    /// The gear it is in, 0 for none, and how broken the engine is, 0...1.
+    var gear = 0, harm: Float = 0
+    /// It has stood for a long time.
+    var cold = false
+    /// For tests: how the next start goes.
+    var next: Motor.Start?
+    private var plan = Motor.Start(), tickets = 1
     /// True once the files have been read, about a tenth of a second after init.
     var ready: Bool { core.ready }
 
@@ -53,13 +62,15 @@ final class CarVoice {
         guard !running else { return 0 }
         running = true
         fade = 0; since = 0
+        if live { plan = .any(harm > 0.35 ? .sulky : cold ? .cold : .warm, ticket: plan.ticket + 1); if let next { plan = next; plan.ticket += tickets }; tickets += 1; return Double(plan.caught) + 0.15 }
         hit("car_start")
         return 1.25
     }
     func stop() {
         guard running else { return }
         running = false
-        hit("car_stop")
+        dying = 0; diedAt = lastRpm
+        if !live { hit("car_stop") }
     }
 
     /// One sound of the car's own: "car_gear", "car_kerb", "car_thump", "car_splash", "car_crash_light", "car_crash_heavy", "car_glass",
@@ -91,11 +102,24 @@ final class CarVoice {
             if since > 2.3 || (since > 1.25 && throttle > 0.05) { fade = min(1, fade + dt / 0.35) }
         }
         var g = Goal()
+        g.live = live; g.harm = simd_clamp(harm, 0, 1); g.mesh = gear > 0 && gear < 4 ? 1 : 0.35; g.speed = v; g.slip = slip; g.wet = water
+        lastRpm = rpm
         g.level = level
         g.inside = inside ? 1 : 0
         g.rpm = simd_clamp(rpm, 300, 7000)
         g.pull = simd_clamp(0.25 * throttle + 0.8 * load, 0, 1)
         g[.engine] = fade
+        if live {
+            g[.engine] = running ? 1 : 0
+            g.rough = [.setts: 0.3, .slab: 1.5, .boards: 1.3, .metal: 1.2, .grass: 0.8][surface] ?? 1
+            g.start = plan
+            if running, since < plan.caught { g.pull = 0; g.fire = 0 }
+            if !running, dying < 1.1 {
+                dying += dt
+                g[.engine] = 1 - up(0.75, 1.1, dying); g.fire = 0; g.pull = 0
+                g.rpm = max(20, min(diedAt, 1100) * (1 - up(0, 0.85, dying)))
+            }
+        }
         // Foot off with the engine spinning: fuel goes into a hot pipe for a second or two.
         if g.pull > 0.35 { hot = min(1, hot + dt * 1.2) } else { hot = max(0, hot - dt * 0.55) }
         g.burble = running && g.pull < 0.12 ? hot * up(2000, 3000, rpm) : 0
@@ -120,6 +144,7 @@ final class CarVoice {
         let loose = up(1.05, 2.8, slip)
         g[.skid] = loose * (surface == .grass ? 0.35 : surface == .water ? 0.5 : 1) * (0.35 + 0.65 * up(0.5, 7, v))
         g.rate[Track.skid.rawValue] = 0.88 + 0.012 * min(v, 25)
+        if live { g[.slow] = 0; g[.fast] = 0; g[.skid] *= 0.35; g.burble = 0 }
         g[.squeal] = brake > 0.05 && loose < 0.3 ? up(0.35, 1.2, v) * (1 - up(2.5, 7, v)) * up(0.05, 0.4, brake) * (1 - 0.4 * water) : 0
         g.rate[Track.squeal.rawValue] = 0.94 + 0.015 * v
         g[.scrape] = up(0.15, 5, abs(scrape))
@@ -148,7 +173,7 @@ final class CarVoice {
     private let core = Core(), book: [String: SoundStage.Info]
     private weak var stage: SoundStage?
     private var last: [String: Int] = [:], spoken: [String: Double] = [:], told = false
-    private var fade: Float = 0, since: Float = 99, hot: Float = 0
+    private var fade: Float = 0, since: Float = 99, hot: Float = 0, dying: Float = 9, diedAt: Float = 820, lastRpm: Float = 820
 
     private func caption(_ name: String) {
         let now = CACurrentMediaTime()
@@ -169,6 +194,7 @@ final class CarVoice {
     fileprivate struct Goal {
         var level: Float = 0, inside: Float = 0, rpm: Float = 820, pull: Float = 0, burble: Float = 0
         var left: Float = 0, right: Float = 0, air: Float = 15000
+        var live = false, fire: Float = 1, start = Motor.Start(), harm: Float = 0, mesh: Float = 0, speed: Float = 0, slip: Float = 0, wet: Float = 1, rough: Float = 1
         var gain = Eleven(), rate = Eleven(1)
         subscript(_ t: Track) -> Float { get { gain[t.rawValue] } set { gain[t.rawValue] = newValue } }
     }
@@ -205,6 +231,11 @@ final class CarVoice {
         private let outdoors = UnsafeMutablePointer<Float>.allocate(capacity: block), close = UnsafeMutablePointer<Float>.allocate(capacity: block)
         private let angle = UnsafeMutablePointer<Double>.allocate(capacity: block), echo = UnsafeMutablePointer<Float>.allocate(capacity: line)
         private var live = false
+        private let motor = Motor(), road = Road()
+        private let pipe = UnsafeMutablePointer<Float>.allocate(capacity: block), bonnet = UnsafeMutablePointer<Float>.allocate(capacity: block), tyre = UnsafeMutablePointer<Float>.allocate(capacity: block), seat = UnsafeMutablePointer<Float>.allocate(capacity: block), own = UnsafeMutablePointer<Float>.allocate(capacity: block)
+        private var nearness: Float = 1
+        private var motorPull: Float { motor.pull }
+        private var asleep = true, whine = (Float(0), Float(0), Float(0)), wallB = Two.low(1150, 0.6), floor = Two.low(210, 0.8), hum = Two.band(138, 1.2)
         // The cabin: a lid on the high notes and two resonances, the boom of the floor and the hum of the doors.
         private let shut = Biquad.low(1250, 0.62), boom = Biquad.peak(92, 1.1, 3.0), doors = Biquad.peak(265, 0.9, 3.5)
 
@@ -220,7 +251,7 @@ final class CarVoice {
         deinit {
             now.deinitialize(count: 1); shots.deinitialize(count: Self.slots)
             lock.deallocate(); now.deallocate(); engine.deallocate(); share.deallocate(); track.deallocate(); head.deallocate()
-            shots.deallocate(); pops.deallocate(); outdoors.deallocate(); close.deallocate(); angle.deallocate(); echo.deallocate()
+            pipe.deallocate(); bonnet.deallocate(); tyre.deallocate(); seat.deallocate(); own.deallocate(); shots.deallocate(); pops.deallocate(); outdoors.deallocate(); close.deallocate(); angle.deallocate(); echo.deallocate()
         }
 
         var ready: Bool { os_unfair_lock_lock(lock); defer { os_unfair_lock_unlock(lock) }; return filled }
@@ -286,10 +317,48 @@ final class CarVoice {
             return noErr
         }
 
+        /// The engine and the tyres, worked out. Outside, the pipe is behind and the bonnet in front; inside, the wall and the floor hold back all but the bottom.
+        private var level = (Centre(), Centre())
+        private var startGain: Float = 0.32, tyreGain: Float = 1
+        /// Measured against the recorded car at every speed and foot, so that it is as loud as that was.
+        private static func asBefore(_ pull: Float, _ rpm: Float) -> Float {
+            func line(_ a: Float, _ b: Float, _ u: Float, _ v: Float) -> Float { u + (v - u) * simd_clamp((pull - a) / (b - a), 0, 1) }
+            let foot = pull < 0.105 ? line(0, 0.105, -0.2, -1.7) : pull < 0.315 ? line(0.105, 0.315, -1.7, -3.2) : pull < 0.63 ? line(0.315, 0.63, -3.2, -1.6) : line(0.63, 1, -1.6, 1.6)
+            return pow(10, (foot - 3.0 * simd_smoothstep(2300, 3000, rpm)) / 20)
+        }
+        private func engineLive(_ m: Int, _ all: Float) {
+            let g = now.pointee.goal
+            motor.aim = .init(rpm: g.rpm, pull: g.pull, fire: g.fire, start: g.start, harm: g.harm)
+            let gone = min(1, g.speed / 6)                                      // on the move no louder than the car always was
+            tyreGain += ((1 - 0.24 * gone) - tyreGain) * 0.02
+            if all < 1e-4, g.gain[0] == 0 { asleep = true; startGain = 0.32 } else {
+                if asleep { motor.jump(); asleep = false }
+                motor.run(pipe, bonnet, m)
+                let turn = g.rpm / 60 * 21 / 44100, axle = g.speed * 21.4 / 44100, loud = 0.0024 * g.mesh * min(1, g.speed / 6) * (0.4 + 0.6 * g.pull)
+                // As an ear does it, not a meter: standing still it is nearer than the numbers say, flat out it is further.
+                let hush = 3.3 - 2.45 * max(motorPull, 0.0) - 1.4 * min(1, max(0, g.rpm - 900) / 2600) * (1 - motorPull)
+                nearness += (hush * (1 - 0.24 * gone) * Self.asBefore(motorPull, g.rpm) * (1 - 0.32 * g.harm) - nearness) * 0.004
+                startGain += ((motor.gettingGoing ? 0.32 : 1) - startGain) * 0.004
+                let nearness = nearness * startGain
+                for k in 0..<m {
+                    // An exhaust only ever pushes: what is constant in it is no sound, takes room from the rest and pops when it stops.
+                    let p = level.0.run(pipe[k] * all * nearness), b = level.1.run(bonnet[k] * all * nearness)
+                    own[k] = 0.92 * p + 0.75 * b
+                    whine.0 += turn; if whine.0 > 1 { whine.0 -= 1 }; whine.1 += axle; if whine.1 > 1 { whine.1 -= 1 }
+                    whine.2 += (loud - whine.2) * 0.001
+                    let thrum = floor.run(p + 0.7 * b)
+                    seat[k] = 1.15 * wallB.run(b + 0.9 * p) + 0.08 * thrum + 0.05 * hum.run(p) + 0.12 * b + whine.2 * (sin(whine.0 * 2 * .pi) + 0.7 * sin(whine.1 * 2 * .pi))
+                }
+            }
+            road.aim = .init(speed: g.speed, wet: g.wet, slip: g.slip, rough: g.rough)
+            road.run(tyre, m)
+            for k in 0..<m { outdoors[k] += tyre[k] * 0.55 * tyreGain; close[k] += tyre[k] * 0.020 * tyreGain }
+        }
+
         private func step(_ m: Int, _ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>) {
             let sr = Float(Reel.rate), per = 1 / Float(m), s = now, dt = Float(m) / sr
             @inline(__always) func ease(_ x: inout Float, _ goal: Float, _ tau: Float) -> (Float, Float) { let a = x; x += (goal - x) * (1 - exp(-dt / tau)); return (a, (x - a) * per) }
-            for k in 0..<m { outdoors[k] = 0; close[k] = 0 }
+            for k in 0..<m { outdoors[k] = 0; close[k] = 0; seat[k] = 0; own[k] = 0 }
 
             // One crank. Two gentle lags, so sixty steps a second from the game become a glide.
             _ = ease(&s.pointee.lag, s.pointee.goal.rpm, 0.016)
@@ -301,6 +370,7 @@ final class CarVoice {
 
             _ = ease(&s.pointee.gain[0], s.pointee.goal.gain[0], 0.03)
             let revs = s.pointee.rpm, on = s.pointee.pull, all = s.pointee.gain[0]
+            if s.pointee.goal.live { engineLive(m, all) } else {
             var i = 0
             while i < 3, revs > Self.speeds[i + 1] { i += 1 }
             let x = simd_clamp(log(revs / Self.speeds[i]) / log(Self.speeds[i + 1] / Self.speeds[i]), 0, 1)
@@ -320,6 +390,8 @@ final class CarVoice {
                     outdoors[k] += Reel.read(p, min(y, e.n - 0.001)) * g
                     g += d
                 }
+            }
+
             }
 
             // The road, the weather and the dashboard.
@@ -373,8 +445,8 @@ final class CarVoice {
             var z = s.pointee.z, deaf = s.pointee.deaf, w = s.pointee.echo
             for k in 0..<m {
                 let f = Float(k), o = outdoors[k], c = close[k], inside = inA + inD * f, lv = lv + lvD * f
-                deaf += (o + c - deaf) * air
-                var y = shut.run(o, &z.0, &z.1) + 0.05 * o
+                deaf += (o + own[k] + c - deaf) * air
+                var y = shut.run(o, &z.0, &z.1) + 0.05 * o + seat[k]
                 y = boom.run(y, &z.2, &z.3)
                 y = doors.run(y, &z.4, &z.5) * 0.82 + c
                 // Two short echoes off the glass, different for each ear, are what makes it a room.

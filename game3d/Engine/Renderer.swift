@@ -13,6 +13,8 @@ struct Frame {
     var torchAt = V4(), torchDir = V4(), bounce = V4(), mood = V4()
     var touches: (V4, V4, V4, V4, V4, V4, V4, V4) = (.zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero)
     var drive = V4()
+    var boltProj = matrix_identity_float4x4, bolt = V4(), wet = V4(), gust = V4(), cells = V4(1, 1, 1, 0.01), sky = V4(1, 1, 0, 1), front = V4(), rains = V4(1, 1, 1, 1), more = V4(1, 1, 0, 7), haze = V4()          // the weather: Air.swift
+    var air = MTLResourceID(), boltSeen = MTLResourceID()
 }
 
 struct Beam { var at = V4(), a = V4(), b = V4(), c = V4(), d = V4(), color = V4(0, 0, 0, -1) }
@@ -52,6 +54,16 @@ struct Effort: Equatable {
     var fps = 60
     var wrecks = 4                 // how many cars besides the player's may be bent at one time, if the memory allows it: Means.wrecks
     var grass: Float = 1           // of the distance to which it is drawn
+    var air = 3                    // how fine the grid of wet air is, 0 to 3: Air.swift. 0 is the plain haze
+    var bolts = true               // lightning lights the city: Lightning.swift
+    var life = 3                   // fur, gulls, cats, 0 to 3
+    var splash = 2                 // water under a shoe, 0 to 2
+    var windows = 2                // lamps and people in the houses, 0 to 2: Windows.swift
+    var prints = 2                 // wet soles indoors, 0 to 2: Prints.swift
+    // Not read by anybody yet: each comes to life with its owner's part.
+    var people = 24                // how many may walk about; a slow setting, never 0 in play
+    var thrift = 0                 // what the sound leaves out, 0 to 2
+    var wheel = 2                  // Jules's finished head behind the glass: 2 finely, 1 with fewer hairs and one shadow. Jules.wheelLevel
 }
 
 final class Renderer {
@@ -61,7 +73,8 @@ final class Renderer {
     let hdr = MTLPixelFormat.rg11b10Float, samples = 4
     private(set) var states: [String: MTLRenderPipelineState] = [:]
     private(set) var depthWrite: MTLDepthStencilState!, depthRead: MTLDepthStencilState!, depthNear: MTLDepthStencilState!
-    private var frames: [MTLBuffer] = [], turn = 0
+    private var frames: [MTLBuffer] = [], wets: [MTLBuffer] = [], turn = 0
+    let air: Air?, lightning: Lightning?
     let slots = DispatchSemaphore(value: 3)
 
     /// Drawn in order; the first is where the player stands.
@@ -93,8 +106,11 @@ final class Renderer {
         s.usage = [.renderTarget, .shaderRead]
         s.storageMode = .private
         shadow = device.makeTexture(descriptor: s)!
+        air = Air(device: device, library: library, queue: queue)
+        air?.ready()
+        lightning = Lightning(device: device, library: library)
         try build()
-        for _ in 0..<3 { frames.append(device.makeBuffer(length: MemoryLayout<Frame>.stride, options: .storageModeShared)!) }
+        for _ in 0..<3 { frames.append(device.makeBuffer(length: MemoryLayout<Frame>.stride, options: .storageModeShared)!); wets.append(device.makeBuffer(length: MemoryLayout<Frame>.stride, options: .storageModeShared)!) }
     }
 
     /// Slow; call from a background thread.
@@ -244,9 +260,12 @@ final class Renderer {
     var soft = Soft()
     /// The rooms have the player, though the street may stand behind the doors.
     var indoors = false
+    private(set) lazy var prints = try? Prints(device: device, library: library, hdr: hdr, samples: samples)          // wet soles: Prints.swift
     /// Jules's own hands, or nil.
     var hands: HandModel? { didSet { hands?.shadeOf = self } }
     func draw(_ shot: Shot, effort: Effort, to target: MTLTexture, commands c: MTLCommandBuffer, last: ((MTLCommandBuffer) -> Void)? = nil) {
+        var shot = shot
+        if let w = city?.rain.weather { shot.rain *= w.now.rain }
         resize(target.width, target.height, effort)
         city?.wrecks = min(effort.wrecks, Means.wrecks)
         grass = effort.grass
@@ -282,8 +301,12 @@ final class Renderer {
             let t = raw.bindMemory(to: V4.self)
             for (i, v) in shot.touches.suffix(8).enumerated() { t[i] = v }
         }
-        let uniforms = frames[turn]
+        city?.rain.weather.step(shot.time, eye: SIMD2(f.eye.x, f.eye.y))
+        if let w = city?.rain.weather { lightning?.wanted = effort.bolts; lightning?.forbidden = w.quiet; lightning?.distant = w.distant; lightning?.step(shot.time, eye: f.eye.xyz, weather: w, frame: &f) }
+        air?.tell(&f, effort: effort.air, weather: city?.rain.weather, haze: city?.tiles.values.first?.constants.air ?? rooms.first?.uniforms.air ?? V4())
+        let uniforms = frames[turn], wet = wets[turn]
         uniforms.contents().copyMemory(from: &f, byteCount: MemoryLayout<Frame>.stride)
+        if air?.on == true { var g = f; g.wet.x += 1; wet.contents().copyMemory(from: &g, byteCount: MemoryLayout<Frame>.stride) } else { wet.contents().copyMemory(from: &f, byteCount: MemoryLayout<Frame>.stride) }
 
         func pass(_ t: MTLTexture, load: MTLLoadAction = .dontCare) -> MTLRenderPassDescriptor {
             let d = MTLRenderPassDescriptor()
@@ -306,7 +329,7 @@ final class Renderer {
             d.colorAttachments[0].texture = ms
             d.colorAttachments[0].resolveTexture = resolved
             d.colorAttachments[0].loadAction = .clear
-            d.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+            d.colorAttachments[0].clearColor = MTLClearColor(red: f.wet.x > 0 ? Double(f.haze.x) : 0, green: f.wet.x > 0 ? Double(f.haze.y) : 0, blue: f.wet.x > 0 ? Double(f.haze.z) : 0, alpha: 1)
             d.colorAttachments[0].storeAction = .multisampleResolve
             d.depthAttachment.texture = depth
             d.depthAttachment.loadAction = .clear
@@ -315,6 +338,8 @@ final class Renderer {
             return d
         }
 
+        prints?.level = effort.prints
+        if let city { city.life?.level = effort.life; city.rain.splash.level = effort.splash; city.windows.level = effort.windows }          // each lets go of what is in view slowly, or not at all
         if let city { let p = shot.peek; city.look(p?.0 ?? f.eye.xyz, p?.1 ?? (f.torchAt.w > 0 ? f.torchAt.xyz : f.eye.xyz)); street?.look(f.eye.xyz, f.eye.xyz) }
 
         let glimpsed = city != nil && shot.peek == nil               // the rooms are only seen through the doors, from the street
@@ -338,13 +363,19 @@ final class Renderer {
 
         let outside = shot.street == nil ? nil : street
         outside?.prepare(c, uniforms)
+        var aired = false
+        if !Air.alone { city?.rain.also = { [unowned self] in aired = true; return air?.plan(c, self, uniforms, f, shot, city: city) } }
         city?.prepare(self, c, uniforms, f, shot)
+        city?.rain.also = nil
         if let h = hands { if indoors, let r = rooms.first { h.inside(r) }; h.prepare(c, viewProj: f.viewProj) }
         if let h = guest, city?.stands == true { h.prepare(c, viewProj: f.viewProj) }
+        lightning?.run(c, self, f, city: city)
+        if !aired { air?.run(c, self, uniforms, f, shot, city: city) }                 // no rain here to share the go with
         if shot.mirror != nil {
             let m = c.makeRenderCommandEncoder(descriptor: Meter.mark(scenePass(mirrorMS, mirrorDepth, mirror), "mirror"))!
             m.label = "Mirror"
-            opaque(m, uniforms, f, mirrored: true, outside: outside, glimpsed: glimpsed)
+            air?.use(m); lightning?.use(m)
+            opaque(m, wet, f, mirrored: true, outside: outside, glimpsed: glimpsed)
             city?.solids(self, m, f, mirrored: true)
             m.endEncoding()
             tally("mirror")
@@ -357,6 +388,7 @@ final class Renderer {
 
         let e = c.makeRenderCommandEncoder(descriptor: Meter.mark(scenePass(colorMS, depthMS, color), "picture"))!
         e.label = "Room"
+        air?.use(e); lightning?.use(e)
         opaque(e, uniforms, f, mirrored: false, outside: outside, glimpsed: glimpsed)
         tally("street")
         city?.solids(self, e, f, mirrored: false)
@@ -368,6 +400,7 @@ final class Renderer {
         e.setDepthStencilState(depthRead)
         e.setVertexBuffer(uniforms, offset: 0, index: 1)
         e.setFragmentBuffer(uniforms, offset: 0, index: 1)
+        prints?.watch(shot.touches, shot.time); prints?.draw(e, rooms: rooms, mirror: mirror, plane: shot.mirror, now: shot.time) { bind($0, e) }
         outside?.air(e, rain: city == nil ? shot.rain : 0, drops: effort.drops)
         var flag: UInt32 = 0
         e.setVertexBytes(&flag, length: 4, index: 2)
@@ -442,6 +475,7 @@ final class Renderer {
         e.setVertexBuffer(uniforms, offset: 0, index: 1)
         e.setFragmentBuffer(uniforms, offset: 0, index: 1)
         e.setVertexBytes(&flag, length: 4, index: 2)
+        var none = V4(); e.setVertexBytes(&none, length: 16, index: 7); e.setVertexTexture(shelf.dark, index: 5)       // no ground for the wind to know: the city lends its own
         let tag = mirrored ? "-mirror" : "", m = mirrored ? f.mirrorProj : f.viewProj
         e.setDepthStencilState(depthWrite)
         // From the street the hall is only a glimpse through the doors. Inside it is always whole, or it would change as somebody walks.
@@ -479,7 +513,7 @@ final class Renderer {
     private var grass: Float = 1
     /// eye: skip fine work that is too far from it to be seen. thin: how much sooner than usual.
     func geometry(_ r: Room, _ e: MTLRenderCommandEncoder, _ m: float4x4, paint: Bool = false, skipHeld: Bool = false, eye: V3? = nil, thin: Float = 1, level: Int = 0, base: float4x4? = nil, pose: [float4x4]? = nil, dressed: ((Room.Paint) -> Void)? = nil, _ want: (Room.Paint) -> Bool) {
-        e.setVertexBuffer(r.mesh, offset: 0, index: 0)
+        e.setVertexBuffer(r.moved ?? r.mesh, offset: 0, index: 0)
         if let g = r.gone { e.setVertexBuffer(g, offset: 0, index: 8) }
         let lite = level > 0 && r.lite.count >= level ? r.lite[level - 1] : nil, list = lite?.list ?? r.mesh, from = lite == nil ? r.vertices * 28 : 0
         var last = (-1, -1), run = (first: 0, count: 0)
@@ -520,6 +554,7 @@ final class Renderer {
                     e.setFragmentTexture(shown ?? shelf.dark, index: 7)
                 } else { e.setFragmentTexture(q.color, index: 7) }
                 e.setFragmentBytes(&u, length: MemoryLayout<MatU>.stride, index: 4)
+                if last.1 < 0 || r.paints[last.1].sways != q.sways { var k = q.sways; e.setVertexBytes(&k, length: 4, index: 5) }
                 e.setFragmentTexture(q.shape, index: 8)
                 dressed?(q)
                 last.1 = p.paint

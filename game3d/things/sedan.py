@@ -52,7 +52,7 @@ def fittings(car, plate_, badge):
     car.bumper(f, 0.43, -1.79, black, M("Black trim"))
     car.bumper(r, 0.45, 1.60, black, M("Black trim"))
     for m, z in ((f, 0.445), (r, 0.465)):
-        car.bumper(m, z, -1.79 if m is f else 1.60, [(0.107, 0.012), (0.117, 0.0), (0.107, -0.012)], M("Chrome"), "Bumper strip")
+        car.bumper(m, z, -1.79 if m is f else 1.60, [(0.107, 0.012), (0.117, 0.0), (0.107, -0.012)], M("Chrome"), "Bumper strip", foot=0.020)
     # the front: a dark grille between two square lamps, winkers round the corners
     g = rect(-0.365, 0.365, 0.545, 0.665, 0.018)
     car.fh.append(g)

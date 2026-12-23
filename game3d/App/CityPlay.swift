@@ -13,7 +13,8 @@ import simd
     @Published private(set) var visited: Set<String>
     @Published private(set) var note: String?                // the car was moved: said while it is dark, and a little longer
     private var noteLeft: Float = 0
-    private var foundLeft: Float = 0, saveIn: Float = 5, quiet = false
+    @Published private(set) var said: Slice.Subtitle?        // what somebody in the street says
+    private var foundLeft: Float = 0, saveIn: Float = 5, quiet = false, told: Bool?
     private let bump: (Float) -> Void
     var held = false                                         // the story's own pause menu is up
     var paused: Bool { map || menu || held }
@@ -49,6 +50,7 @@ import simd
     func update(_ dt: Float, _ thumbs: Thumbs, _ settings: Settings) {
         if paused != quiet { quiet = paused; roam.sound?.hush(quiet ? 0.75 : 0); if quiet { roam.horn = false; roam.quietCars(); keep() } }
         guard !paused else { return }
+        roam.sky = Weather.Kind(rawValue: UserDefaults.standard.string(forKey: "weather") ?? "")
         roam.options = .init(steady: settings.steady, look: settings.look, bright: settings.bright)
         hud.drive.lookSpeed = settings.look
         hud.drive.invert = settings.invert
@@ -58,6 +60,7 @@ import simd
         let w = hud.tick(dt, position: position, heading: heading, speed: roam.car.speed)
         roam.hands = .init(steer: w.steer, throttle: w.throttle, brake: w.brake, handbrake: w.handbrake, walk: thumbs.walk, look: roam.way == .driving ? w.look : thumbs.look, holding: w.holding)
         roam.update(dt)
+        let words = roam.crowd.talk.now.map { Slice.Subtitle(who: $0.who, text: $0.text) }; if said != words { said = words }
         if onFoot != (roam.way == .walking) { onFoot = roam.way == .walking }
         if door != roam.atTheMarlow { door = roam.atTheMarlow }
         if noteLeft > 0 { noteLeft -= dt; if noteLeft <= 0 { note = nil } }
@@ -65,6 +68,7 @@ import simd
         saveIn -= dt
         guard saveIn < 0 else { return }
         saveIn = 1
+        if told != roam.own { told = roam.own; roam.life?.phone?.free = !roam.own && Slice.over }
         for p in CityPlace.all where !visited.contains(p.id) && simd_distance(p.at, position) < 13 { reach(p); break }
         if Int(roam.clock) % 10 == 0 { keep() }
     }
@@ -113,6 +117,10 @@ struct CityScreen: View {
                 Spacer()
             }
             .padding(.horizontal, 18).padding(.vertical, 10)
+            if let q = city.said, stage.slice == nil { GeometryReader { box in      // with the story about, SliceView.words shows it
+                Said(q: q).multilineTextAlignment(.center).frame(maxWidth: 520).padding(.horizontal, 28)
+                    .padding(.bottom, city.door ? 92 : box.size.width > box.size.height ? 26 : 168).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            }.allowsHitTesting(false) }
             if let p = city.found, !story { GeometryReader { box in
                 VStack(spacing: 4) {
                     Text(p.name).font(.serif(38, .largeTitle)).foregroundStyle(Ink.cream)
@@ -147,9 +155,14 @@ struct CityPause: View {
     @ObservedObject var city: CityPlay
     @Environment(\.dismiss) private var dismiss
     @State private var settings = false
+    @AppStorage("weather") private var sky = ""
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("Weather", selection: $sky) { Text("As it comes").tag(""); ForEach(Weather.Kind.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) } }
+                        .onChange(of: sky) { _, k in city.roam.sky = Weather.Kind(rawValue: k) }
+                } footer: { Text("It changes slowly, as weather does. Dry streets hold the tires better.") }
                 Section {
                     Button("Map") { city.menu = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { city.map = true } }
                     if city.roam.way == .driving { Button("Put the car back on the road") { city.recover() } }

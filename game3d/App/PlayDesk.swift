@@ -121,11 +121,12 @@ import simd
             let shown = !s.black || s.subtitle != nil
             var line: Slice.Subtitle? = shown ? s.subtitle ?? (s.choices ? s.standing : nil) : nil
             if line == nil, shown, s.handset.raised, s.playing, let l = s.maya.line(at: s.t) { line = .init(who: l.who, text: l.text, on: "on the recording") }
+            if line == nil, shown { line = s.passing }
             new(line.map { $0.name.isEmpty ? $0.text : "\($0.name): \($0.text)" }, &said) { $0.hasPrefix("[") ? "caption  \($0)" : "said  \($0)" }
             new(shown ? s.caption : nil, &caption) { "caption  \($0)" }
             if line == nil { new(shown ? s.hint : nil, &advice) { "hint  \($0)" } }
         } else {
-            new(g.hud.lines.map { $0.lines[$0.index] } ?? g.hud.thought, &said) { "words  \($0)" }
+            new(g.hud.lines.map { $0.lines[$0.index] } ?? stage.city?.said.map { "\($0.who): \($0.text)" } ?? g.hud.thought, &said) { "words  \($0)" }
             new(g.hud.card?.title ?? stage.city?.found?.name, &other) { "title  \($0)" }
         }
         new(g.hud.caption, &heard) { "sound  \($0)" }
