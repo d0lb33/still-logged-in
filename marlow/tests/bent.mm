@@ -4,6 +4,7 @@
 // bent NOTES OUT.png W H [mobile] [whole] [time=frames] [warm=frames]
 #include "roads.hpp"        // before AppKit, which has a global pi of its own
 #include "bent.hpp"
+#include "characters.hpp"
 #define crash carbonCrash     // and a crash
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
@@ -109,6 +110,10 @@ Notes read(const char* path) {
             s>>c.lights>>c.brake>>blink>>c.spin>>c.steer>>c.paint[0]>>c.paint[1]>>c.paint[2]>>c.speed;
             c.steer=-c.steer;c.blink=blink==3?2:blink==1?-1:blink==2?1:0;
             cars.push_back(c);
+        }else if(what=="dead") {
+            crash::V4 l;
+            s>>l.x>>l.y;
+            out.scene.deadLamps.push_back(l);
         }else if(what=="harm") {
             crash::Hurt h;
             std::string kind;
@@ -138,9 +143,12 @@ int main(int argc,char** argv) {
         if(argc<5)return 2;
         bool mobile=false,whole=false;
         int repeats=0,warm=180;     // warm: where the wipers are when the picture is taken
+        characters::Pose pose;      // sam: beside the driver. street: where he waits
         for(int i=5;i<argc;i++) {
             const std::string a=argv[i];
             mobile|=a=="mobile";whole|=a=="whole";
+            if(a=="sam")pose.sam=characters::Sam::passenger;
+            if(a=="street")pose.sam=characters::Sam::street;
             if(a.rfind("time=",0)==0)repeats=std::stoi(a.substr(5));
             if(a.rfind("warm=",0)==0)warm=std::stoi(a.substr(5));
         }
@@ -168,6 +176,7 @@ int main(int argc,char** argv) {
             const float *eye=notes.eye,at=eye[7];
             e.x=eye[0];e.y=eye[1];e.z=eye[2];e.yaw=eye[3];e.pitch=eye[4];e.roll=eye[5];e.fov=eye[6];
             rooms::house(true);
+            characters::set(pose);
             for(int i=0;i<warm;i++)frame(target,at-1+(i-warm)/60.f);        // the panes get wet
             const auto weigh=[&](const char* when) {
                 std::printf("%s: %.1f MB on the chip, bent cars %.1f\n",when,double(device.currentAllocatedSize)/1e6,double(bent::bytes())/1e6);

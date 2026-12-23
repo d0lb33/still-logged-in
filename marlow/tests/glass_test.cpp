@@ -27,19 +27,19 @@ static void sideRunoff(bool mobile) {
     p.init(2,mobile);
     const float dt=1.f/60;
     const auto pull=p.project({0,0,-9.81f});
-    // Shelter is dry. A side-window run starts near the seal, then gets
+    // Shelter is dry. A side-window run gets
     // carried toward the tail by vehicle motion as gravity pulls it down.
     for(int i=0;i<60;++i)p.step(dt,pull,{},0);
     assert(p.rain.empty() && p.trails.empty());
-    p.edgeWater=.99f;
-    p.step(dt,pull,{},.25f);
+    p.land({p.size.x*.5f,p.size.y-8},5);
+    p.step(dt,pull,{},0);
     assert(!p.rain.empty() && p.rain[0].at.y>p.size.y-15);
     const auto start=p.rain[0].at;
     for(int i=0;i<8;++i)p.step(dt,pull,p.project({0,21,0}),0);
     assert(!p.rain.empty() && !p.trails.empty());
     assert(p.rain[0].at.x>start.x && p.rain[0].at.y<start.y);
     p.rain.clear();
-    for(int i=0;i<60;++i)p.step(dt,pull,{},0);
+    for(int i=0;i<60;++i){p.step(dt,pull,{},0);p.painted();}
     assert(p.trails.empty());
 }
 
@@ -66,7 +66,7 @@ static void clearing(int hz) {
     }
     assert(corner && !pane.wipes.empty());
     pane.wipe(1.f/hz,1,1);
-    for(int i=0;i<hz;++i)pane.wipe(1.f/hz,1,0);
+    for(int i=0;i<hz;++i){pane.wipe(1.f/hz,1,0);pane.painted();}
     assert(pane.wipes.empty());
 }
 
@@ -81,6 +81,7 @@ static void cycle(bool mobile) {
         float hits=t<20 ? 1.f+speed*.14f:0.f;
         p.step(dt,{std::sin(t)*4,-6.7f},{0,speed},hits);
         p.wipe(dt,.5f-.5f*std::cos(pi*t/.58f),hits);
+        p.painted();
         assert(p.rain.size()<=p.limit && p.trails.size()<=900 && p.wipes.size()<=256);
         peak=std::max(peak,p.rain.size());
         for(auto& d:p.rain)assert(p.on(d.at) && d.r>0 && d.r<=9.001f && std::isfinite(d.go.x+d.go.y));

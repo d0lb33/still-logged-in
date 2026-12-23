@@ -500,7 +500,8 @@ void lights(Instance& e,bool mine,const Car& driver,const std::vector<Car>& othe
         return;
     }
     glass::blade(0,q.blade[0]);glass::blade(1,q.blade[1]);
-    float flip=!rearPass && c.view==1 && q.weather[2]>0 && s.rear.id ?
+    if(rearPass)q.lamp[2]=0;        // that eye stands outside, before the glass of the mirror
+    float flip=rearPass?2.f:c.view==1 && q.weather[2]>0 && s.rear.id ?
         (sg_query_features().origin_top_left?-1.f:1.f):0.f;
     put(q.cabinState,{c.dome,c.gear?c.lights:0.f,c.door*1.08f},flip);
     // Passing headlights cast moving bands across the dashboard through
@@ -581,7 +582,22 @@ void shadow(const LooseItem& e){
 } // namespace
 
 void cockpit(float handbrake,int station){s.hand=std::clamp(handbrake,0.f,1.f); s.station=station;}
-void rearView(sg_view texture){s.rear=texture;}
+void rearView(sg_view sheet){s.rear=sheet;}
+Looking looking(const Car& c,int glass){
+    // things/halden/cabin.json: the glasses as they were modelled.
+    static constexpr Vec places[3][4]={
+        {{.00164f,-.16111f,1.29175f},{.10731f,-.04525f,0},{.00193f,.00459f,.02854f},{.38281f,.90771f,-.1718f}},
+        {{.90174f,-.47093f,.98589f},{.07435f,.02247f,0},{.00131f,-.00432f,.04339f},{-.28782f,.95209f,.1034f}},
+        {{-.90178f,-.47117f,.98589f},{.06834f,-.0369f,0},{-.00127f,-.00235f,.04355f},{.47424f,.87826f,.06129f}}};
+    Frame f=worldFrame(c);
+    if(glass==1)f=f*rotate({{.8385f,-.588f,0},{0,0,1}},-c.door*1.08f);
+    const auto& g=places[glass];
+    const Vec ways[4]={f.p+f.apply(g[0]),f.apply(g[1]),f.apply(g[2]),f.apply(g[3])};
+    Looking out;
+    float* to[4]={out.center,out.right,out.up,out.out};
+    for(int i=0;i<4;i++){to[i][0]=ways[i].x;to[i][1]=ways[i].y;to[i][2]=ways[i].z;}
+    return out;
+}
 sg_view panoramas(){return s.maps[VIEW_panoramas].view;}
 void wheelContacts(const Car& c,float (&xy)[4][2]){
     auto model=std::find_if(s.models.begin(),s.models.end(),[&](const Model& m){return c.model==m.name;});
@@ -801,7 +817,9 @@ void load(sg_pixel_format hdr,int samples){
     sg_sampler_desc wrap{};
     wrap.mag_filter=wrap.min_filter=wrap.mipmap_filter=SG_FILTER_LINEAR;
     wrap.wrap_u=wrap.wrap_v=SG_WRAP_REPEAT;
+    wrap.max_anisotropy=8;          // the roof lining is seen along its length
     s.wrap=sg_make_sampler(wrap);
+    wrap.max_anisotropy=1;
     wrap.wrap_u=wrap.wrap_v=SG_WRAP_CLAMP_TO_EDGE;
     s.leafed=sg_make_sampler(wrap);
     wrap.mag_filter=wrap.min_filter=wrap.mipmap_filter=SG_FILTER_NEAREST;
@@ -877,13 +895,19 @@ void draw(const float* eye,const float* right,const float* front,const float* up
     }
     else s.shown={};
     glints(mine,others,{eye[0],eye[1],eye[2]});
+    const float far=std::sqrt(front[0]*front[0]+front[1]*front[1]+front[2]*front[2]); // not 1 for a mirror's eye: its near plane is the glass
     auto include=[&](const Car& c,bool player){
         Vec delta{c.x-eye[0],c.y-eye[1],c.z+1.f-eye[2]};
         float d2=delta.dot(delta);
         float z=delta.dot(front);
         float radius=c.model=="bus"?6.f:c.model=="lorry"?4.f:3.f;
-        if(d2>(mirror?110.f*110.f:185.f*185.f) || z < -radius ||
-           std::abs(delta.dot(right))*right[3]>z+radius*(1+right[3])) return;
+        if(d2>(mirror?110.f*110.f:185.f*185.f))return;
+        if(z < -radius*far || std::abs(delta.dot(right))*right[3]>z+radius*(far+right[3])){
+            // Out of sight itself, but the pool of its lamps on the road before it may not be.
+            if(mirror || c.lights<=0 || player)return;
+            const Vec pool=delta+axles(c).y*-(radius+7.f);
+            if(pool.dot(front) < -9*far || std::abs(pool.dot(right))*right[3]>pool.dot(front)+9*(far+right[3]))return;
+        }
         auto model=std::find_if(s.models.begin(),s.models.end(),[&](const Model& m){return c.model==m.name;});
         if(model==s.models.end()) return;
         auto& item=s.visible.emplace_back();
@@ -898,13 +922,13 @@ void draw(const float* eye,const float* right,const float* front,const float* up
         if(ultra && !mirror && !rearPass && d2<24*24)item.light.probes[0]=1;
         if(player && history) item.light.probes[3]=sg_query_features().origin_top_left?-1.f:1.f;
     };
-    if(!rearPass)include(mine,true);
+    include(mine,true);
     for(const auto& c:others) include(c,false);
     s.looseVisible.clear();
     for(const auto& p:props){
         const Vec at{p.at[0],p.at[1],p.at[2]},delta=at-Vec{eye[0],eye[1],eye[2]};
         const float d2=delta.dot(delta),z=delta.dot(front);
-        if(d2>(mirror?40.f*40.f:75.f*75.f) || z<-1 || std::abs(delta.dot(right))*right[3]>z+1+right[3] ||
+        if(d2>(mirror?40.f*40.f:75.f*75.f) || z<-far || std::abs(delta.dot(right))*right[3]>z+far+right[3] ||
            p.kind<0 || p.kind>=int(s.looseModels.size()))continue;
         auto& item=s.looseVisible.emplace_back();
         item.model=&s.looseModels[size_t(p.kind)];item.prop=&p;item.distance=d2;
@@ -935,12 +959,13 @@ void draw(const float* eye,const float* right,const float* front,const float* up
     b.index_buffer=s.indices;
     b.samplers[SMP_wrapped]=s.wrap;
     b.views[VIEW_waterSheet]=glass::waterSheet();
+    b.views[VIEW_waterSmaller]=glass::waterSmaller();
     b.views[VIEW_panoramas]=panoramas();
     auto paint=b;
     for(int i=1;i<5;i++)paint.views[i]=s.maps[i].view;
     paint.views[VIEW_cabins]=s.maps[VIEW_cabins].view;
     paint.views[VIEW_trimNormals]=s.maps[VIEW_trimNormals].view;
-    paint.views[VIEW_rearStreet]=!rearPass && !mirror && s.rear.id ? s.rear:s.maps[VIEW_coach].view;
+    paint.views[VIEW_rearStreet]=!rearPass && !mirror && s.rear.id ? s.rear:s.maps[VIEW_upholstery].view;
     rays::bind(paint,panoramas());
     b.views[VIEW_lastScene]=history?previousScene:s.maps[VIEW_coach].view;
     // A car that is bent, and what shows under its bonnet. Finer where the native

@@ -757,9 +757,14 @@ void mirror(const Walk& w,float time,float aspect,float plane) {
     }
 }
 
-void draw(const Walk& w,float time,float aspect,sg_view reflection) {
+void draw(const Walk& w,float time,float aspect,sg_view reflection,const Sight* other) {
     if (!theatre.ready) return;
-    const auto c=camera(w,time,aspect), lamp=lampCamera(c);
+    auto c=camera(w,time,aspect);
+    if(other){
+        std::copy_n(other->eye,4,c.roomEye);std::copy_n(other->right,4,c.roomRight);
+        std::copy_n(other->front,4,c.roomForward);std::copy_n(other->up,3,c.roomUp);
+    }
+    const auto lamp=lampCamera(c);
     bool lobby=w.z<4.6f || !active();
     bool stair=active() && (w.z>2.5f || player.stair || (w.x>3.5f && w.y>3));
     for (bool glass:{false,true}) {

@@ -144,6 +144,7 @@ layout(binding=1) uniform actor_light {
     vec4 gaze[6];
     vec4 crease;    // brow lift, frown, squint and smile
     vec4 play;       // torch, phone, mirror sign and height
+    vec4 headFrom,headWay,headLeft; // the player's headlamps, as headlamps.glsl has them; z of the last: they fall on this mesh
 };
 @end
 
@@ -315,6 +316,7 @@ void main(){
 
 @fs actor_fs
 @include_block local_rays
+@include_block headlamps
 @include_block beam_light
 @include_block sky_response
 layout(binding=0) uniform texture2DArray actorMaps;
@@ -461,6 +463,7 @@ void main(){
     vec3 v=normalize(viewer.xyz-world);
     vec3 n=normalize(normal+vec3(1e-7));
     vec2 uv=surface.xy;
+    float cloth=0.;
     float sky=clamp(surface.z,.035,1.);
 
     bool skin=k==0 || k==2 || k==14 || k==15;
@@ -594,7 +597,7 @@ void main(){
         }else{
             // Damp twill loses some diffuse colour and catches grazing light.
             base*=.9;
-            rough=.48;gloss=.54;
+            rough=.48;gloss=.54;cloth=.9;
         }
     }else if(k<=18){
         base=k==18 ? (mouth[3].w>.5?surface.xyz:vec3(.48,.33,.22)) : vec3(.22,.047,.034);
@@ -612,6 +615,7 @@ void main(){
             vec3 fabric=textureGrad(sampler2DArray(actorMaps,actorLinear),vec3(uv,layer+1.),du,dv).rgb;
             vec2 slope=fabric.rg*2.-1.;
             n=relief(n,a,b,du,dv,-slope*inversesqrt(max(.12,1.-dot(slope,slope))));
+            cloth=max(fabric.b,.1);        // wool does not shine in them, however damp it looks by lamplight
             float soak=1.-smoothstep(.40,.68,fabric.b);
             if(k==50){
                 soak=max(.45,soak);
@@ -791,6 +795,11 @@ void main(){
     }
     if(!faceSkin && !optical)c+=pow(1.-sat(dot(v,n)),3.)*vec3(.009,.012,.016)*(.2+sat(gloss));
     c*=sky;
+    if(headLeft.z>.5 && headFrom.w>0.){
+        vec3 l=normalize(headFrom.xyz-world);
+        float nl=dot(n,l),power=nl>0.?beamThrough(world+n*.02,headFrom,headWay.xyz,headLeft.xy):0.;
+        if(power>0.)c+=TORCH*power*(nl*base+skinGloss(n,v,l,cloth>0.?cloth:max(rough,.1),0.,.04));
+    }
     if(k==22){
         // Two scales of rain locked to the lens, in the artist's millimetre UVs.
         float wet=0.,rim=0.,footprint=length(abs(du)+abs(dv));

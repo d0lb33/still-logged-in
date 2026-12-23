@@ -8,10 +8,18 @@
 
 #include "characters.hpp"
 #include "assets.hpp"
+#include "rooms.hpp"
 #include "Backdrop.glsl.h"
 
 #include <algorithm>
 #include <cmath>
+
+// The film of the room somebody stands in. Only hands and phones ask for it, and
+// the studio has neither those nor any rooms.
+const float* rooms::film() {
+    static constexpr float plain[9]={1,0,0,0,1,0,0,0,1};
+    return plain;
+}
 
 namespace {
 constexpr auto hdr=SG_PIXELFORMAT_RG11B10F;

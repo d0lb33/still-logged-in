@@ -215,6 +215,12 @@ struct Mesh {
 using ShaderFn = const sg_shader_desc* (*)(sg_backend);
 enum class Geometry { screen, mesh, particles, spray, flare, block, pavement, bare, hull }; // bare, hull: only the places, of a block and of the mesh
 enum class Depth { none, read, write };
+// Where one of the car's mirrors looks from.
+struct Behind {
+    Walk eye;                       // only where it is
+    vertex_frame_t cam;
+    sky_camera_t sky;
+};
 struct State {
     Mesh mesh;
     std::vector<Texture> plates; // parallel to mesh.parts, one per baked surface
@@ -255,7 +261,7 @@ struct State {
     struct Lying {sg_pipeline solid{},glass{},spill{},cloud{};sg_buffer marks{},clouds{};} lying;
     vehicles::Car driver{};
     float level=1; // how much of the live mirror the road shows
-    float mirrorZ=0, lastRear=-1, rearX=0, rearY=0, rearYaw=0;
+    float mirrorZ=0;
     bool ultra=true;
     sg_sampler clamp{}, tiled{}, smooth{};
     sg_pipeline city{}, cityCut{}, glass{}, paving{}, pavingCut{}, // Cut: may leave holes
@@ -267,7 +273,19 @@ struct State {
     // The rain lights its drops from the last frame's blurred mirror. Its vertices
     // would otherwise wait until this frame's is drawn, and the GPU with them.
     Target pastReflection;
-    Target scene, reflection, smaller, softReflection, rear, waves, glow[6];
+    Target scene, reflection, smaller, softReflection, waves, glow[6];
+    // The three mirrors of the car: Engine/Cabin.swift. One is drawn at a time, into rear,
+    // and shrunk into its slice of the sheet.
+    struct Mirrors {
+        static constexpr int w=640,h=224,wide=960;
+        Target rear;
+        sg_image sheet{};
+        sg_view view{},slices[3]{};
+        sg_pipeline shrink{};
+        Behind behind[3]{};
+        int which[3]{},due=0,turn=0,next=0;     // due: how many are drawn for this picture
+        bool seen=false;
+    } glasses;
     float lastX=0,lastY=0,lastStep=-4;
     std::vector<sg_shader> shaders;
     std::vector<sg_pipeline> pipelines;
@@ -381,6 +399,23 @@ template<typename T> void uniforms(int index,const T& block){
 
 // Light in the air, cooked by tools/cook_weather.py: a grid of six directions
 // at two heights, then the lamps that blink or turn over the roofs.
+void loadMirrors(){
+    auto& g=s.glasses;
+    g.rear.create(g.w,g.h,s.hdr,true,s.samples);
+    sg_image_desc d{};
+    d.type=SG_IMAGETYPE_ARRAY;d.width=g.wide;d.height=g.h;d.num_slices=3;
+    d.pixel_format=s.hdr;d.usage.color_attachment=true;d.label="The car's mirrors";
+    g.sheet=sg_make_image(d);
+    sg_view_desc v{};
+    v.texture.image=g.sheet;
+    g.view=sg_make_view(v);
+    for(int i=0;i<3;i++){
+        v={};v.color_attachment.image=g.sheet;v.color_attachment.slice=i;
+        g.slices[i]=sg_make_view(v);
+        require(sg_query_view_state(g.slices[i])==SG_RESOURCESTATE_VALID,"Cannot draw the mirrors");
+    }
+    g.shrink=s.pipeline(mirror_copy_shader_desc,Geometry::screen,Depth::none,s.hdr);
+}
 void loadAir(){
     const auto data=readAsset("airlight.bin");
     require(data.size()>32 && !std::memcmp(data.data(),"AIR1",4),"No airlight.bin. Run tools/cook_weather.py");
@@ -452,7 +487,7 @@ void setup(sg_pixel_format output,bool mobile){
     s.grade=s.pipeline(film_shader_desc,Geometry::screen,Depth::none,output);
     int ringSize=mobile?768:1024;
     s.waves.create(ringSize,ringSize,SG_PIXELFORMAT_RGBA16F,false);
-    s.rear.create(mobile?320:448,mobile?112:160,s.hdr,true,s.samples);
+    loadMirrors();
     s.mesh.load();
     for(const auto& part:s.mesh.parts) {
         s.plates.emplace_back();
@@ -1029,10 +1064,11 @@ void kindle(const Drive& d,const Roads& roads,float time){
     write.dst.buffer=s.flares;
     sg_write_buffer_transient(write);
 }
-void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target,bool mirrored,const Walk* rear=nullptr) {
-    const auto& p=rear?*rear:(rooms::active()?d.camera:d.lens());
+// What one mirror of the car sees.
+void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target,bool mirrored,const Behind* rear=nullptr) {
+    const auto& p=rear?rear->eye:(rooms::active()?d.camera:d.lens());
     target.begin();
-    vertex_frame_t cam=camera(p,time,target,mirrored);
+    vertex_frame_t cam=rear?rear->cam:camera(p,time,target,mirrored);
     const auto eye=cam.eyeTime;
     const float sign=cam.camUp[3];
     if(d.driving) {
@@ -1048,7 +1084,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     // From indoors the street is what both ends of the doorway see. In the car,
     // what the headlamps reach counts too.
     if(rooms::active() && p.y>0)blocks::look(-2.4f,-.5f,2.4f,-.5f);
-    else if(d.driving && !rear)blocks::look(p.x,p.y,d.car.x,d.car.y);
+    else if(d.driving)blocks::look(p.x,p.y,d.car.x,d.car.y);
     else blocks::look(p.x,p.y,p.x,p.y);
     bool dimmed=false;
     auto drawPart=[&](const Part& part,sg_view sheet,float type,float power){
@@ -1091,7 +1127,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         road_frame_t frame{{p.x,p.y,p.z,time},
             {cam.camRight[0],cam.camRight[1],0,cam.camRight[3]},
             {-cam.camRight[1],cam.camRight[0],0,cam.camFront[3]},
-            {cam.extent[2],cam.extent[3],s.orientation,rear?1.f:1-s.level},{rear?1.f:0.f,0,0,0},
+            {cam.extent[2],cam.extent[3],s.orientation,1-s.level},{rear?1.f:0.f,0,0,0},
             {},{0,s.mirrorZ,s.ultra&&!rear?1.f:0.f,rear?0.f:s.storm.impacts[1]},{},{}};
         std::memcpy(frame.roadLamps,s.storm.passing,sizeof frame.roadLamps);
         std::memcpy(frame.roadAxes,s.storm.axes,sizeof frame.roadAxes);
@@ -1144,6 +1180,7 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     std::copy_n(cam.camRight,4,c.skyRight);
     std::copy_n(cam.camFront,4,c.skyFront);
     std::copy_n(cam.camUp,4,c.skyUp);
+    if(rear)c=rear->sky;
     uniforms(UB_sky_camera,c);
     sg_draw(0,3,1);
     if(!mirrored) {
@@ -1158,9 +1195,12 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     if((!rear && rooms::active()) || (theatre && seesDoors(cam))){
         float aspect=float(target.w)/target.h;
         if(mirrored)rooms::mirror(p,time,aspect,s.mirrorZ);
-        else rooms::draw(p,time,aspect,!rear && s.mirrorZ==.16f?s.reflection.color.view:sg_view{});
+        else{
+            const rooms::Sight other{cam.eyeTime,cam.camRight,cam.camFront,cam.camUp};
+            rooms::draw(p,time,aspect,!rear && s.mirrorZ==.16f?s.reflection.color.view:sg_view{},rear?&other:nullptr);
+        }
     }
-    if(!rear)characters::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.mirrorZ);
+    characters::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.mirrorZ,rear!=nullptr);
     vehicles::draw(eye,cam.camRight,cam.camFront,cam.camUp,s.driver,roads.visible,s.mirrorZ,mirrored||rear ? sg_view{}:s.glow[0].color.view,rear!=nullptr,s.ultra);
     if(!s.burning.empty()){
         sg_apply_pipeline(s.flare);
@@ -1216,6 +1256,86 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
     }
     sg_end_pass();
 }
+
+// The street from where the eye would be if it stood behind the glass, with the
+// glass itself as the frame: x and y run from one edge of it to the other, and
+// nothing nearer than the glass is drawn.
+Behind behind(const vehicles::Looking& g,int glass,const Walk& p,float time){
+    using space::V3;
+    const auto vec=[](const float* a){return V3{a[0],a[1],a[2]};};
+    const V3 eye{p.x,p.y,p.z},middle=vec(g.center),n=space::unit(vec(g.out)),x=space::unit(vec(g.right));
+    V3 up=space::cross(n,x);
+    if(space::dot(up,vec(g.up))<0)up=up*-1;
+    // The passenger's one is bowed, so it takes in more.
+    const float wide=glass==2?1.9f:glass==1?1.25f:1,hx=space::len(vec(g.right))*wide,hy=space::len(vec(g.up))*wide;
+    const V3 back=eye-n*(2*space::dot(eye-middle,n)),to=middle-back;
+    const float far=space::dot(to,n),ox=space::dot(to,x)/far,oy=space::dot(to,up)/far;
+    const float k=.045f/(1.02f*far),sx=far/hx,sy=far/hy,w=float(State::Mirrors::w),h=float(State::Mirrors::h);
+    const V3 a=x-n*ox,b=up-n*oy,ahead=n+x*ox+up*oy;
+    Behind out;
+    out.eye.x=back.x;out.eye.y=back.y;out.eye.z=back.z;
+    out.cam={{back.x,back.y,back.z,time},{a.x,a.y,a.z,sx*k},{n.x*k,n.y*k,n.z*k,sy*k},{b.x,b.y,b.z,1},
+             {w,h,1/w,1/h},{s.mirrorZ,0,0,0}};
+    out.sky={{back.x,back.y,back.z,time},{x.x,x.y,x.z,sx},{ahead.x,ahead.y,ahead.z,sy},{up.x,up.y,up.z,1}};
+    return out;
+}
+// Brings one of the mirrors that can be seen up to date, every second picture.
+// Which glasses are drawn for this picture. Sam has to know before he is dressed.
+void glimpses(const Drive& d,float time){
+    auto& g=s.glasses;
+    g.due=0;
+    if(!d.driving || d.view!=1){g.seen=false;return;}
+    const auto& p=d.lens();
+    const auto main=camera(p,time,s.scene,false);
+    const bool first=!g.seen;       // all of them, or the last street would still be in them
+    g.seen=true;
+    if(!first && ++g.turn%2)return;
+    for(int step=1,from=g.next;step<=3;step++){
+        const int i=(from+step)%3;
+        const auto glass=vehicles::looking(s.driver,i);
+        const auto shown=[&](float side){
+            float q[3];
+            for(int j=0;j<3;j++)q[j]=glass.center[j]+glass.right[j]*side-main.eyeTime[j];
+            const auto along=[&](const float* a){return q[0]*a[0]+q[1]*a[1]+q[2]*a[2];};
+            const float z=along(main.camFront);
+            return z>0 && std::abs(along(main.camRight))*main.camRight[3]<z*1.05f && std::abs(along(main.camUp))*main.camFront[3]<z*1.05f;
+        };
+        float before=0;
+        for(int j=0;j<3;j++)before+=(main.eyeTime[j]-glass.center[j])*glass.out[j];
+        if(before<=.05f || !(first || shown(0) || shown(1) || shown(-1)))continue;
+        g.next=i;
+        g.behind[g.due]=behind(glass,i,p,time);
+        g.which[g.due++]=i;
+        if(!first)break;
+    }
+}
+void mirrors(const Drive& d,const Roads& roads,float time){
+    auto& g=s.glasses;
+    if(!g.seen){vehicles::rearView({});return;}
+    for(int k=0;k<g.due;k++){
+        drawWorld(d,roads,time,g.rear,false,&g.behind[k]);
+        sg_pass pass{};
+        pass.attachments.colors[0]=g.slices[g.which[k]];
+        pass.action.colors[0].load_action=SG_LOADACTION_DONTCARE;
+        sg_begin_pass(pass);
+        sg_apply_pipeline(g.shrink);
+        sg_bindings bind{};
+        bind.views[VIEW_sheet]=g.rear.color.view;
+        bind.samplers[SMP_linearSampler]=s.smooth;
+        sg_apply_bindings(bind);
+        for(int level=0,x=0,y=0;level<6;level++){
+            const int w=g.w>>level,h=g.h>>level;
+            sg_apply_viewport(x,y,w,h,s.orientation>0);
+            uniforms(UB_mirror_step,mirror_step_t{{1.f/g.w,1.f/g.h,-s.orientation,float(level?1<<(level-1):0)}});
+            sg_draw(0,3,1);
+            if(level==0)x=w;
+            else if(level==1)y=h;
+            else x+=w;
+        }
+        sg_end_pass();
+    }
+    vehicles::rearView(g.view);
+}
 } // namespace
 
 void configure(sg_desc& desc){
@@ -1261,8 +1381,14 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     s.level=rooms::active()?1.f:std::clamp(5.5f-p.z,0.f,1.f)*std::clamp((252-p.y)*.1f,0.f,1.f);
     auto mainView=camera(p,time,s.scene,false);
     const auto left=vehicles::beams(s.driver);
-    characters::update(d,roads,time,{mainView.camRight,mainView.camFront,mainView.camUp,
-                                    s.mirrorZ,s.driver.dome,s.driver.door,rooms::active(),&left,s.driver.lights});
+    glimpses(d,time);
+    characters::SceneView seen{mainView.camRight,mainView.camFront,mainView.camUp,
+                               s.mirrorZ,s.driver.dome,s.driver.door,rooms::active(),&left,s.driver.lights};
+    for(;seen.glasses<s.glasses.due;seen.glasses++){
+        const auto& cam=s.glasses.behind[seen.glasses].cam;
+        seen.mirrors[seen.glasses]={cam.eyeTime,cam.camRight,cam.camFront,cam.camUp};
+    }
+    characters::update(d,roads,time,seen);
     const float aspect=float(s.scene.w)/s.scene.h;
     if(rooms::active())rooms::prepare(p,time,aspect);
     // Keep nearby blocks resident and complete pending uploads even when
@@ -1384,21 +1510,7 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     shrink(s.smaller,1.35f);
     sg_end_pass();
     }
-    if(d.driving && d.view==1){
-        // One wide, rear-facing picture shared by the three mirrors. No recursion.
-        float interval=s.ultra?(s.mobile?.032f:.015f):.064f;
-        if(time-s.lastRear>=interval || time<s.lastRear || std::abs(car.yaw-s.rearYaw)>.05f ||
-           std::hypot(car.x-s.rearX,car.y-s.rearY)>1.5f){
-            Walk eye;
-            eye.x=car.x-sx;eye.y=car.y-sy;eye.z=car.z+1.23f;
-            eye.yaw=car.yaw+3.14159265f;eye.pitch=-.085f-car.pitch;
-            eye.fov=114.59156f*std::atan(std::tan(55*.017453293f)*s.rear.h/s.rear.w);
-            vehicles::rearView({});
-            drawWorld(d,roads,time,s.rear,false,&eye);
-            s.lastRear=time;s.rearX=car.x;s.rearY=car.y;s.rearYaw=car.yaw;
-            vehicles::rearView(s.rear.color.view);
-        }
-    }else{vehicles::rearView({});s.lastRear=-1;}
+    mirrors(d,roads,time);
     drawWorld(d,roads,time,s.scene,false);
     }
     Target* previous=&s.scene;
@@ -1463,7 +1575,12 @@ int renderWidth() { return s.scene.w; }
 void release() {
     vehicles::rearView({});
     s.scene.clear(); s.reflection.clear(); s.waves.clear();
-    s.rear.clear();s.smaller.clear();s.softReflection.clear();s.pastReflection.clear();s.wind.clear();s.airLight.clear();
+    if(s.glasses.sheet.id){
+        s.glasses.rear.clear();sg_destroy_view(s.glasses.view);
+        for(auto v:s.glasses.slices)sg_destroy_view(v);
+        sg_destroy_image(s.glasses.sheet);
+    }
+    s.smaller.clear();s.softReflection.clear();s.pastReflection.clear();s.wind.clear();s.airLight.clear();
     sg_destroy_buffer(s.instances);sg_destroy_buffer(s.flares);
     s.airLeft.clear();
     if(s.lying.solid.id){sg_destroy_buffer(s.lying.marks);sg_destroy_buffer(s.lying.clouds);}

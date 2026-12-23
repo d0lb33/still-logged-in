@@ -21,7 +21,9 @@ void prepare(const Walk& eye, float time, float aspect);
 // Render the lobby into the scene's reflection pass. The resolved texture
 // is optional when drawing the main pass, e.g. with the low-cost preset.
 void mirror(const Walk& eye, float time, float aspect, float plane);
-void draw(const Walk& eye, float time, float aspect, sg_view reflection={});
+// Another eye than the walker's: a mirror of the car. As the street's cameras are.
+struct Sight {const float *eye,*right,*front,*up;};
+void draw(const Walk& eye, float time, float aspect, sg_view reflection={}, const Sight* other=nullptr);
 
 // 'approach' retains the street pose. All others place the player inside.
 // Forward look/touch to Walk as usual. Call end() to return to street.

@@ -1217,6 +1217,26 @@ void main(){
 @end
 @program down fullscreen down_fs
 
+// A mirror of the car, and beside it the same smaller and smaller: every texel
+// the mean of all it covers. There is nothing here that makes mipmaps.
+@fs mirror_copy_fs
+layout(binding=0) uniform texture2D sheet;
+layout(binding=0) uniform sampler linearSampler;
+layout(binding=1) uniform mirror_step { vec4 how; }; // a texel of the source, its orientation, how many pairs of them each way
+in vec2 screen;
+out vec4 color;
+void main(){
+    vec2 uv=vec2(screen.x,screen.y*how.z)*.5+.5;
+    int n=int(how.w+.5);
+    if(n==0){color=vec4(textureLod(sampler2D(sheet,linearSampler),uv,0.).rgb,1);return;}
+    vec3 sum=vec3(0);
+    for(int y=0;y<n;y++)for(int x=0;x<n;x++)
+        sum+=textureLod(sampler2D(sheet,linearSampler),uv+(vec2(float(x),float(y))*2.+1.-float(n))*how.xy,0.).rgb;
+    color=vec4(sum/float(n*n),1);
+}
+@end
+@program mirror_copy fullscreen mirror_copy_fs
+
 @fs restore_fs
 layout(binding=0) uniform texture2D sheet;
 layout(binding=0) uniform sampler linearSampler;

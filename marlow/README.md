@@ -4,7 +4,7 @@
 
 Choose **Begin** or **Continue** for the story (Enter), or **Explore the city** (X) for the 28-block free roam. Exploring leaves the story checkpoint intact. **Start over** asks for confirmation. Story progress saves at checkpoints in the app’s Library/Application Support/Marlow folder on Apple platforms, LocalAppData/Marlow on Windows and private app storage on Android. Browsers use local storage under `marlow.voicemail.1` for the current origin. Set `MARLOW_SAVE_DIR` on desktop to isolate a test run.
 
-The shared C++17 runtime handles the story, movement, voice timing, film grading, 3D characters and world. Traffic follows authored roads and signal timing. The Halden has a working cluster, opening window, cabin light, radio and synchronized wipers. Its three mirrors share one rear camera, so the angles are approximate.
+The shared C++17 runtime handles the story, movement, voice timing, film grading, 3D characters and world. Traffic follows authored roads and signal timing. The Halden has a working cluster, opening window, cabin light, radio and synchronized wipers. Each of its three mirrors shows what the driver would see in that glass, the inside of the car included. One is drawn again every second picture.
 
 ## Story controls
 

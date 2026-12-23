@@ -60,6 +60,9 @@ struct SceneView {
     bool indoors=false;
     const vehicles::Beams* beams=nullptr; // the player's headlamps
     float lights=0;                       // how much of them burns
+    struct Eye {const float *at,*right,*front,*up;};
+    Eye mirrors[3]{};                     // the car's glasses drawn for this picture
+    int glasses=0;
 };
 void update(const Drive&,const Roads&,float time,SceneView view={});
 // Standalone performance studio. Head origin at the eyes, Z up, looks down -Y.
@@ -79,6 +82,7 @@ void studio(const Studio&,const float* eyeTime,float dt);
 // Everybody on foot or in other cars, into the picture that the player's
 // headlamps have of what is in their way: headlamps.glsl.
 void cast(const vehicles::Lamplight& light);
-void draw(const float* eyeTime,const float* camRight,const float* camFront,const float* camUp,float mirrorZ=0);
+// behind: for a mirror of the car, which shows no hands.
+void draw(const float* eyeTime,const float* camRight,const float* camFront,const float* camUp,float mirrorZ=0,bool behind=false);
 void release();
 }

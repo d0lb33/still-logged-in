@@ -18,6 +18,8 @@ targets:
       - path: ../../src/assets.cpp
       - path: ../../src/drive.cpp
       - path: ../../src/walk.cpp
+      - path: ../../src/crash.cpp
+      - path: ../../src/dark.cpp
       - path: ../../credits
         type: folder
         buildPhase: resources

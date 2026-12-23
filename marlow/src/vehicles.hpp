@@ -37,7 +37,14 @@ inline std::vector<Prop> props;
 Car player(const Drive& drive, float time);
 // Native controls animate the handbrake, radio knobs and tuner.
 void cockpit(float handbrake,int station);
-void rearView(sg_view texture);
+// What the player's three mirrors show: a slice each for the one inside, the
+// left and the right, 960 by 224. Its left 640 are the picture, and beside
+// that lie its copies of 320, 160 ... 20 wide.
+void rearView(sg_view sheet);
+// Where one of them is in the world: its middle, half its width, half its
+// height, and out of the glass. The outer two ride on the doors.
+struct Looking {float center[3],right[3],up[3],out[3];};
+Looking looking(const Car& player,int glass);
 sg_view panoramas();
 void wheelContacts(const Car& car,float (&xy)[4][2]);
 // Front or rear lamp centres, with a signed halo type in the last channel.
@@ -66,7 +73,7 @@ void cast(const Lamplight& light,const std::vector<Car>& others);
 void fold();
 void load(sg_pixel_format hdr, int samples);
 void release();
-// Call after opaque scenery. The rear-view pass omits the player to avoid mirror feedback.
+// Call after opaque scenery. In the pictures for the mirrors (rearPass) the mirrors themselves stay dark.
 void draw(const float* eyeTime, const float* camRight, const float* camFront, const float* camUp,
           const Car& player, const std::vector<Car>& others, float mirrorZ=0, sg_view previousScene={}, bool rearPass=false, bool ultra=false);
 }

@@ -66,13 +66,15 @@ struct Bead {
     float r,seed,age,tail=0,spill=0;
     bool moving=false,dead=false;
 };
-struct Trail {P from,to; float width,life;};
-struct Sweep {Line then,now; float age,worn1,worn2; int blade,angle;};
+// Where a run has gone by, or the rubber, a film stays that thins and breaks up
+// into beads. loss: how much it had lost at the last picture, and now.
+struct Trail {P from,to; float width,was,loss;};
+struct Sweep {Line then,now; float was,loss,worn1,worn2; int blade,angle; bool back;};
 // What is too small to be a drop of its own is painted on a sheet that stays
 // from one picture to the next: spray lands on it, and whatever runs or wipes
 // past takes it off again.
-enum class Fine {bead,run,wipe,beads};
-struct Touch {P a,b,c,d; float r; Fine kind;};
+enum class Fine {bead,run};
+struct Touch {P a,b; float r; Fine kind;};
 struct Blade {
     static constexpr int count=40;
     Line line{};
@@ -101,8 +103,8 @@ struct Pane {
     std::vector<Touch> fine;
     std::array<Blade,2> blades{};
     std::array<float,4096> grip{};
-    float debt=0,spray=0,owed=0,edgeWater=0;
-    bool front=false;
+    float debt=0,spray=0,owed=0;
+    bool front=false,wraps=false;
     float unit(){return dice.unit();}
     bool on(P p) const {
         return p.x>0 && p.y>0 && p.x<size.x && p.y<size.y;
@@ -110,19 +112,23 @@ struct Pane {
     P project(V a) const {return {a.dot(u),a.dot(v)};}
 
     void init(int index,bool mobile) {
-        // Front, rear and both pairs of side windows, all in one 3200x1152
-        // logical sheet. The mullions and frame mask out unused areas.
-        front=index==0;
+        // Front, rear and both pairs of side windows, all in one 3760x1152
+        // logical sheet. The mullions and frame mask out unused areas. The
+        // last is an endless piece of wet glass for everybody else's.
+        front=index==0;wraps=index==4;
         if(front) {
             size={1480,620};origin={60,20};u={1,0,0};v={0,.73054f,.68287f};n={0,-.68287f,.73054f};
         } else if(index==1) {
             size={1440,540};origin={1680,60};u={-1,0,0};v={0,-.64845f,.76126f};n={0,.76126f,.64845f};
+        } else if(wraps) {
+            size={600,600};origin={3224,16};u={1,0,0};v={0,0,1};n={0,-1,0};
         } else {
             float side=index==2?1.f:-1.f;
             size={1580,440};origin={index==2?10.f:1610.f,684};
             u={0,1,0};v={-.352f*side,0,.936f};n={.936f*side,0,.352f};
         }
-        limit=front?(mobile?4500:6000):(mobile?1500:2200);
+        (void)mobile;
+        limit=front?6500:wraps?1300:2200;
         next.resize(limit);
         columns=int(std::ceil(size.x/cell));rows=int(std::ceil(size.y/cell));
         head.resize(columns*rows);
@@ -169,19 +175,12 @@ struct Pane {
         std::fill(head.begin(),head.end(),-1);
         for(int i=0;i<int(rain.size());++i)link(i);
         // A broad distribution of pinned beads with occasional larger hits.
-        // Water collected on the roof seal spills over in intermittent runs.
         debt+=270.f*size.x*size.y*1e-6f*hits*dt;
-        edgeWater+=hits*dt*size.x*(front?.0013f:.0035f);
-        while(edgeWater>=1){
-            edgeWater-=.48f+1.12f*unit();
-            float x=(.03f+.94f*unit())*size.x;
-            land({x,size.y-3-7*unit()},3.6f+1.8f*unit());
-        }
         spray=std::min(spray+900.f*size.x*size.y*1e-6f*hits*dt,700.f);
         for(;spray>=1;--spray){
             P p{unit()*size.x,unit()*size.y};
             float a=unit();
-            touch({p,p,{},{},.45f+.85f*a*a,Fine::bead});
+            touch({p,p,.45f+.85f*a*a,Fine::bead});
         }
         while(debt>=1){
             debt-=1;
@@ -189,8 +188,7 @@ struct Pane {
             float r=1.45f-1.10f*std::log(std::max(.0001f,unit()));
             land(p,std::min(5.2f,r));
         }
-        for(auto& t:trails)t.life-=dt;
-        trails.erase(std::remove_if(trails.begin(),trails.end(),[](auto t){return t.life<=0;}),trails.end());
+        for(auto& t:trails)t.loss+=dt*1.5f;
         P blow=wind*(wind.length()*.105f);
         float part=front?wind.dot(wind)*.05f:0,fade=std::exp(-dt*5);
         spill.clear();
@@ -214,15 +212,15 @@ struct Pane {
             d.go=d.go+(want*(speed/want.length())-d.go)*std::min(1.f,9*dt);
             P from=d.at;
             d.at=d.at+d.go*dt;
+            if(wraps && !on(d.at)){
+                d.at={d.at.x-std::floor(d.at.x/size.x)*size.x,d.at.y-std::floor(d.at.y/size.y)*size.y};
+                continue;
+            }
             if(!on(d.at)){d.dead=true;continue;}
             float pace=d.go.length();
-            touch({from,d.at,{},{},d.r*.92f,Fine::run});
+            touch({from,d.at,d.r*.92f,Fine::run});
             d.tail+=(std::min(2.4f,.5f+pace*.006f)-d.tail)*std::min(1.f,8*dt);
-            if(trails.size()<900 && pace>5){
-                // The contact line lays down a narrow, tapering ribbon.
-                float w=d.r*(.54f+.12f*wiggle);
-                trails.push_back({from,d.at,w,.36f+.22f*d.seed});
-            }
+            if(trails.size()<900)trails.push_back({from,d.at,d.r*.92f,0,0});
             d.spill+=pace*dt;
             float mass=cube(d.r);
             while(d.spill>0){
@@ -236,7 +234,7 @@ struct Pane {
                 } else {
                     float r=.45f+.55f*unit();
                     mass-=.6f*cube(r);
-                    touch({p,p,{},{},r,Fine::bead});
+                    touch({p,p,r,Fine::bead});
                 }
             }
             d.r=std::cbrt(std::max(.7f,mass));
@@ -255,6 +253,13 @@ struct Pane {
         removeDead();
         for(const auto& b:spill)if(rain.size()<limit)rain.push_back(b);
     }
+    // A picture has been made of it: what has broken up by now is on the fine sheet.
+    void painted(){
+        fine.clear();
+        for(auto& t:trails)t.was=t.loss;
+        for(auto& w:wipes)w.was=w.loss;
+        trails.erase(std::remove_if(trails.begin(),trails.end(),[](const auto& t){return t.was>.34f;}),trails.end());
+    }
     void removeDead(){
         rain.erase(std::remove_if(rain.begin(),rain.end(),[](const Bead& b){return b.dead;}),rain.end());
     }
@@ -264,25 +269,22 @@ struct Pane {
         float held=0;
         for(int j=0;j<Blade::count;++j){
             held+=b.water[j];b.water[j]=0;
-            // Water clings to the rubber until local volume overcomes
-            // adhesion, collecting at irregular points along the blade.
-            if(j+1<Blade::count && held<36+65*unit())continue;
-            while(held>14 && rain.size()<limit){
-                float radius=std::min(1.3f+4.2f*unit()*unit()+1.4f*unit(),std::cbrt(held/solid));
+            while(held>14){
+                // It gathers until there is enough for the drop it wants to be.
+                float want=2.2f+4.6f*unit()*unit()+1.2f*unit(),radius=std::min(want,std::cbrt(held/solid));
+                if(radius<want && j+1<Blade::count && unit()<.7f)break;
                 held-=solid*cube(radius);
-                P p=b.line.heel+line*((float(j)+unit())/Blade::count)+frontEdge*(radius*.55f+1+14*unit()*unit());
-                if(on(p))rain.push_back({p,frontEdge*(90+160*unit()),radius,unit(),.05f,0,0,true});
+                P p=b.line.heel+line*((float(j)+unit())/Blade::count)+frontEdge*(radius*.6f+2+7*unit());
+                if(on(p) && rain.size()<limit)rain.push_back({p,frontEdge*(90+160*unit()),radius,unit(),.05f,0,0,true});
             }
         }
     }
     void wipe(float dt,float stroke,float hits) {
-        for(auto& w:wipes){
-            w.age+=dt*1.5f;
-            // The film has thinned until it breaks up, unless the rubber has been by again.
-            if(w.age>=1 && blades[w.blade].elapsed[w.angle]>.5f)
-                touch({w.then.heel,w.then.tip,w.now.heel,w.now.tip,0,Fine::beads});
-        }
-        wipes.erase(std::remove_if(wipes.begin(),wipes.end(),[](auto w){return w.age>=1;}),wipes.end());
+        for(auto& w:wipes)w.loss+=dt*1.5f;
+        // Gone, or the rubber has been by again.
+        wipes.erase(std::remove_if(wipes.begin(),wipes.end(),[&](const auto& w){
+            return w.was>=1 || blades[w.blade].elapsed[w.angle]+.1f<w.loss*(1/1.5f);
+        }),wipes.end());
         for(int k=0;k<2;++k) {
             auto& blade=blades[k];
             Line now=rotor(k,stroke),then=blade.line;
@@ -307,8 +309,8 @@ struct Pane {
                 blade.elapsed[a]=0;
                 for(int j=0;j<Blade::count;++j)
                     blade.water[j]+=std::abs(turn)*(j+.5f)*each*each*film;
-                if(wipes.size()<256)wipes.push_back({then,now,0,blade.worn1,blade.worn2,k,a});
-                touch({then.heel,then.tip,now.heel,now.tip,0,Fine::wipe});
+                if(wipes.size()<256)wipes.push_back({{then.heel-was*3,then.tip+was*1.5f},{now.heel-along*3,now.tip+along*1.5f},
+                                                     -1,0,blade.worn1,blade.worn2,k,a,blade.side<0});
             }
             for(auto& d:rain){
                 if(d.dead)continue;

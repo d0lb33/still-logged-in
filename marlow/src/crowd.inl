@@ -560,7 +560,19 @@ struct Crowd {
             walking(star,time,now);
         }
         if(!view.front || !view.right || (view.indoors && (eye.z>=4 || eye.y>13)))return;
-        const Vec right=vec(view.right),front=vec(view.front);
+        // A little beside and behind too: their shadows and what the puddles show of them.
+        auto unseen=[&](Vec at,float room){
+            auto out=[&](Vec from,const float* right,const float* front){
+                const Vec delta=at-from,f=vec(front);
+                return std::abs(delta.dot(vec(right)))*right[3]>delta.dot(f)+room*std::sqrt(f.squared());
+            };
+            if(!out(eye,view.right,view.front))return false;
+            for(int i=0;i<view.glasses;i++){
+                auto& glass=view.mirrors[i];
+                if(!out(vec(glass.at),glass.right,glass.front))return false;
+            }
+            return true;
+        };
         auto lamps=[&](Visible& one,Vec at){
             float near[4]={1e8,1e8,1e8,1e8};
             for(auto& q:one.lamps)q.z=-10000;
@@ -598,9 +610,7 @@ struct Crowd {
             Visible one;
             one.p=p;one.dist=far;one.model=&closer(p.model,far,false,now);
             walking(one,time,now);
-            const Vec delta=Vec{p.x,p.y,p.z+1}-eye;
-            // A little beside and behind too: their shadows and what the puddles show of them.
-            if(std::abs(delta.dot(right))*view.right[3]>delta.dot(front)+4)continue;
+            if(unseen({p.x,p.y,p.z+1},4))continue;
             const Vec dye=one.model->coats[p.id/10%4];
             one.dye[0]=dye.x;one.dye[1]=dye.y;one.dye[2]=dye.z;
             lamps(one,{p.x,p.y,p.z});light(one);
@@ -628,9 +638,9 @@ struct Crowd {
             for(auto& c:cabins)if(car.model==c.model)cabin=&c;
             if(!cabin)continue;
             const Frame stand=rz(pi-car.yaw);
-            const Vec at=Vec{car.x,car.y,car.z}+stand.apply(cabin->seat+Vec{0,0,.6f}),delta=at-eye;
-            const float far=std::max(.4f,std::sqrt(delta.squared()));
-            if(far>38 || std::abs(delta.dot(right))*view.right[3]>delta.dot(front)+5)continue;
+            const Vec at=Vec{car.x,car.y,car.z}+stand.apply(cabin->seat+Vec{0,0,.6f});
+            const float far=std::max(.4f,std::sqrt((at-eye).squared()));
+            if(far>38 || unseen(at,5))continue;
             const U32 id=U32(car.driverId);
             const int sides=cabin->beside && chance(id*7+3)<.38f?2:1,first=int(chance(id*13+1)*10);
             for(int side=0;side<sides && riding<20;side++,riding++){
@@ -654,12 +664,6 @@ struct Crowd {
         if(starred){lamps(star,{star.p.x,star.p.y,star.p.z});light(star);}
         if(visible.empty() && !starred)return;
         if(!maps.view.id)maps.load("actor_crowd_maps.bin",roads.crowdLayers,512);
-        // The player's own headlamps.
-        beam[3]=0;
-        if(view.beams){
-            put(beam,vec(view.beams->at),view.lights);put(beamWay,vec(view.beams->way),0);
-            beamLeft[0]=view.beams->left;beamLeft[1]=view.beams->right;
-        }
         cast();
         for(auto& v:visible)if(v.seat<0 && v.dist<60 && v.dist>.4f)shadows(v);
         if(starred)shadows(star);

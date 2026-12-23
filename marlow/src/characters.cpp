@@ -962,9 +962,9 @@ struct State {
     sg_pipeline pipe{},lensPipe{};
     sg_shader shader{},strandShader{},beamShader{};
     sg_pipeline strandPipe{},beamPipe{};    // beam: in the headlamps' picture, made for a street only
-    sg_sampler sampler{};
-    sg_image fallback{};
-    sg_view blank{};
+    sg_sampler sampler{},compare{};
+    sg_image fallback{},nothing{};
+    sg_view blank{},unshaded{};     // the last: no headlamps, where there is no street
     bool mobile=false,look=false,ultra=false;
     float sceneHeight=1080,offscreen=0;
     float last=-1,offstage=0,dome=0,door=0;
@@ -1006,6 +1006,8 @@ void paint(Actor& actor,const Mesh& mesh,const Maps& map,const Frame& pose,const
         b.views[VIEW_localField]=s.blank;
         b.views[VIEW_localPanoramas]=s.marquee.view.id?s.marquee.view:map.view;
         b.samplers[SMP_localSampler]=s.sampler;
+        b.views[VIEW_beamDepth]=s.unshaded;
+        b.samplers[SMP_beamSampler]=s.compare;
     }
     lightingMaps(actor,b);
     b.views[VIEW_scattered]=light.rig[1]>.5f?actor.diffusion.energy.texture:s.blank;
@@ -1077,6 +1079,16 @@ void load(sg_pixel_format hdr,int samples,bool mobile,ReflectionBinder reflectio
     sampler.mag_filter=sampler.min_filter=sampler.mipmap_filter=SG_FILTER_LINEAR;
     sampler.wrap_u=sampler.wrap_v=SG_WRAP_REPEAT;
     s.sampler=sg_make_sampler(sampler);
+    if(!reflections){
+        sampler={};
+        sampler.mag_filter=sampler.min_filter=SG_FILTER_LINEAR;sampler.compare=SG_COMPAREFUNC_LESS_EQUAL;
+        s.compare=sg_make_sampler(sampler);
+        sg_image_desc one{};
+        one.width=one.height=4;one.pixel_format=SG_PIXELFORMAT_DEPTH;one.usage.depth_stencil_attachment=true;
+        s.nothing=sg_make_image(one);
+        view.texture.image=s.nothing;
+        s.unshaded=sg_make_view(view);
+    }
     sg_pipeline_desc p{};
     p.shader=s.shader=sg_make_shader(actor_shader_desc(sg_query_backend()));
     check(sg_query_shader_state(p.shader)==SG_RESOURCESTATE_VALID,"Actor shader failed");
@@ -1113,8 +1125,9 @@ void load(sg_pixel_format hdr,int samples,bool mobile,ReflectionBinder reflectio
 
 static void prepareFace(Actor& actor,float time,bool close,const Roads* roads);
 static bool headVisible(Vec sight,const float* right,const float* front,const float* up){
+    const float far=vec(front).squared();  // 1, or less for a mirror's eye
     auto inFrame=[&](Vec axis,float scale){
-        return std::abs(sight.dot(axis))*scale<=sight.dot(vec(front))+.29f*std::sqrt(1+scale*scale);
+        return std::abs(sight.dot(axis))*scale<=sight.dot(vec(front))+.29f*std::sqrt(far+scale*scale);
     };
     return inFrame(vec(right),right[3]) && inFrame(vec(up),front[3]);
 }
@@ -1147,6 +1160,12 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
         lead.load(true);
         if(!lead.coat[0].count)s.walker.load(lead.coat[0]);
         s.crowd.starred=&s.walker.gait;
+    }
+    // The player's own headlamps.
+    s.crowd.beam[3]=0;
+    if(view.beams){
+        put(s.crowd.beam,vec(view.beams->at),view.lights);put(s.crowd.beamWay,vec(view.beams->way),0);
+        s.crowd.beamLeft[0]=view.beams->left;s.crowd.beamLeft[1]=view.beams->right;
     }
     s.crowd.prepare(d,roads,eye,view,time);
     s.car=rz(pi-c.yaw)*rx(-c.pitch)*ry(-c.roll);
@@ -1188,6 +1207,10 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
             reflected.z+=2*(view.mirrorZ-actor.head.p.z);
             bool needed=!view.front || headVisible(sight,view.right,view.front,view.up) ||
                         headVisible(reflected,view.right,view.front,view.up);
+            for(int i=0;i<view.glasses;i++){
+                const auto& glass=view.mirrors[i];
+                needed|=headVisible(actor.head.p-vec(glass.at),glass.right,glass.front,glass.up);
+            }
             actor.performance.animate(s.pose,observer,time,dt,actor.face,needed && observer.squared()<(s.mobile?100:196));
             actor.performance.turn=neck*actor.performance.turn;
             if(needed)actor.details.animate(actor.performance);
@@ -1617,8 +1640,11 @@ static void drawActor(Actor& actor,const float* eyeTime,const float* right,const
     light.finish[2]=s.standalone && s.controls.old?1:0;
     if(actor.visible && !s.standalone){
         frame.mode[1]=seated?1:0;
+        std::copy_n(s.crowd.beam,4,light.headFrom);std::copy_n(s.crowd.beamWay,4,light.headWay);
+        std::copy_n(s.crowd.beamLeft,2,light.headLeft);light.headLeft[2]=1;
         if(actor.performance.leadActor)paint(actor,actor.coat[0],actor.wardrobe,actor.body,{},frame,light,4);
         else paint(actor,actor.coat[s.outfit],actor.wardrobe,actor.body,{},frame,light,1);
+        light.headLeft[2]=0;
     }
     // The passenger stays in the car even looking straight ahead. Avoid
     // submitting millions of groom vertices when only a sleeve is in frame.
@@ -1710,14 +1736,18 @@ void cast(const vehicles::Lamplight& light){
     if(s.pose.sam==Sam::street || s.sam.performance.leadActor)stand(s.sam,s.sam.coat[s.outfit]);
     stand(s.lead,s.lead.coat[0]);
 }
-void draw(const float* eyeTime,const float* right,const float* front,const float* up,float mirrorZ){
+void draw(const float* eyeTime,const float* right,const float* front,const float* up,float mirrorZ,bool behind){
+    // How wide a hair is depends on how many pixels there are, and a mirror has its own.
+    const float pixel=s.crowd.pixel,height=s.sceneHeight;
+    if(behind){s.sceneHeight=224;s.crowd.pixel=2/(s.sceneHeight*front[3]);}
     if(!s.standalone)s.crowd.draw(eyeTime,right,front,up,mirrorZ);
     drawActor(s.sam,eyeTime,right,front,up,mirrorZ);
     if(s.lead.visible)drawActor(s.lead,eyeTime,right,front,up,mirrorZ);
-    if(!s.standalone && up[3]>0){
+    if(!s.standalone && up[3]>0 && !behind){
         s.paint.draw(s.arms,s.armLight,s.skin,s.blank,s.sampler,s.phones,s.armWet,eyeTime,right,front,up);
         s.phones.draw(s.armLight,eyeTime,right,front,up);
     }
+    s.crowd.pixel=pixel;s.sceneHeight=height;
 }
 void release(){
     s.crowd.clear();
@@ -1734,6 +1764,7 @@ void release(){
     if(s.blank.id)sg_destroy_view(s.blank);
     if(s.fallback.id)sg_destroy_image(s.fallback);
     if(s.sampler.id)sg_destroy_sampler(s.sampler);
+    if(s.compare.id){sg_destroy_sampler(s.compare);sg_destroy_view(s.unshaded);sg_destroy_image(s.nothing);}
     s={};
 }
 }
