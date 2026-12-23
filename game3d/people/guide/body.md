@@ -166,6 +166,8 @@ people/app.sh OUT 760 700 stand=-95.6,387.1 turn=150 jam=1 brake=1 bare=1 who=NA
 people/app.sh OUT 760 700 cars=1 make=sedan round=62 near=2.7 high=1.3 aim=1.06 wide=32
 ```
 
+**In memory.** The files are large, but the game does not hold them whole. Everybody in `packs/people/walkers` is kept light: the coarser versions, the first hairs and small pictures, about 5 MB each with the car seat, taken out of the same files by the engine. Whoever comes within 12 m (6 m in a car) is read whole and let go three seconds after they have gone; that is 14 to 30 MB for as long as they are near. `Means.size` decides how many may be whole at once: ten on foot and eight in cars, five and four, or three and two. Nothing has to be packed for this. `report=1` in the test drive says who is read and what it costs, and `-pretend 2400` at the end of the line plays a phone that gives the game 2400 MB.
+
 **Wetness** is not made here. The painted cloth holds where water runs, and the engine wets it with the rain: runs, beads, drops from the hem.
 
 **What it cannot do yet:** skirts, scarves, gloves, coats worn open; children; a woman's measured figure (all come from one body, and a coat hides it); sitting anywhere but in a car, and stairs; an umbrella that is folded, or that keeps the rain off whoever is under it. Say so before you promise one.

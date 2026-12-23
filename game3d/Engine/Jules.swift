@@ -26,11 +26,11 @@ final class Jules {
     func pace(_ id: Int) -> Float? { stranger(id).flatMap { ones[($0 - Self.figure) % 100].file.pace }.map { $0 * (1.05 + Float(id * 37 % 21) * 0.01) } }
     struct File: Decodable {
         struct Part: Decodable { let name: String, material: String, points: Int, look: Int, cloth: Int?, stiff: Int?, index: [[Int]], dye: [Float]?, base: [Float]? }
-        struct Hair: Decodable { let kind: String, first: Int, strands: Int, points: Int, r: [Float], colour: [Float]?, grey: Float?, even: Float? }
+        struct Hair: Decodable { let kind: String; var first: Int, strands: Int; let points: Int, r: [Float], colour: [Float]?, grey: Float?, even: Float?; var all: Int? }          // all: how many there are when only some were taken along
         let name: String, loop: Float, walk: Int, stand: Int, standSeconds: Float
-        let parts: [Part], hair: [Hair], rest: [[Float]], skull: [Float], track: Int, strands: Int
+        var parts: [Part], hair: [Hair]; let rest: [[Float]], skull: [Float]; var track: Int, strands: Int
         let eyes: [Float]?, floor: [Float]?, size: Float?, pace: Float?
-        let drips: [Int], figures: [String: [String]], pictures: [String: [String]], metres: [String: Float], kinds: [String: Int]?
+        var drips: [Int]; let figures: [String: [String]], pictures: [String: [String]], metres: [String: Float], kinds: [String: Int]?
     }
     /// Mirrors JulesU.
     private struct Walker {
@@ -78,8 +78,8 @@ final class Jules {
 
     /// Nil when the file is not there or the library has no such drawing in it; the city then keeps its old figure.
     init?(device: MTLDevice, library: MTLLibrary, folder: URL, name: String = "jules", queue: MTLCommandQueue, hdr: MTLPixelFormat, samples: Int) {
-        var shared: [String: MTLTexture] = [:]
-        guard let first = Self.read(name, folder, device, &shared) else { return nil }
+        let store = Store(folder: folder, device: device, queue: queue); self.store = store
+        guard let first = store.whole(name) else { return nil }
         self.samples = samples
         memory = (0..<3).compactMap { _ in device.makeBuffer(length: Self.room * Self.most, options: .storageModeShared) }
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 1024, height: 1024, mipmapped: false); td.usage = [.renderTarget, .shaderRead]; td.storageMode = .private
@@ -102,30 +102,21 @@ final class Jules {
         let c = d.colorAttachments[0]!; c.isBlendingEnabled = true; (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor) = (.one, .oneMinusSourceAlpha); if d.vertexFunction != nil { states["drip"] = try? device.makeRenderPipelineState(descriptor: d) }
         guard state("cloth-dark", "julesClothDark", nil, 1), state("stiff-dark", "julesStiffDark", nil, 1), state("hair-dark", "julesHairDark", nil, 1) else { return nil }
         wear(folder.deletingLastPathComponent().appendingPathComponent(name), device, queue, library, hdr)
-        // the strangers, once somebody asks for one, while the city goes on; the plain walkers are there until then. Each takes about 16 MB
-        let rest = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".json") && $0 != "\(name).json" }.map { String($0.dropLast(5)) }.sorted().prefix(Means.size == .small ? 4 : 99), have = shared
+        // the strangers, once somebody asks for one, while the city goes on; the plain walkers are there until then. All of them light, 3 MB each: see the end of this file
+        let rest = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".json") && $0 != "\(name).json" }.map { String($0.dropLast(5)) }.sorted()
         fetch = { [weak self] in
-            DispatchQueue.global(qos: .utility).async {
-                var have = have; let all = rest.compactMap { Self.read($0, folder, device, &have) }, cars = all.compactMap { Rider($0, folder.deletingLastPathComponent().appendingPathComponent("riders"), device) }
+            store.line.async {
+                let all = rest.compactMap { n in autoreleasepool { store.light(n) } }, cars = all.compactMap { o in autoreleasepool { Rider(o, store, whole: false) } }
                 DispatchQueue.main.async { guard let self else { return }; for o in all { self.join(o, device) }; self.riders = cars }
             }
         }
     }
+    private let store: Store
+    private var whole: [String: Near] = [:], busts: [String: Near] = [:], last = 0.0          // whoever is near just now, as their file has them; in cars only head and coat
     private var fetch: (() -> Void)?
     // people in cars: see the end of this file
     private var riders: [Rider] = [], sitting: [Int: Sitting] = [:], seated: [(Now, Rider, Rider.Way, Int)] = [], eye = V3(repeating: 1e9), wasAt: Float = 0
     private lazy var seats: [MTLBuffer] = (0..<3).compactMap { _ in memory[0].device.makeBuffer(length: Self.room * Self.places * 2, options: .storageModeShared) }
-    private static func read(_ name: String, _ folder: URL, _ device: MTLDevice, _ shared: inout [String: MTLTexture]) -> One? {
-        guard let j = try? Data(contentsOf: folder.appendingPathComponent("\(name).json")), let f = try? JSONDecoder().decode(File.self, from: j),
-              let b = try? Data(contentsOf: folder.appendingPathComponent("\(name).bin")), let m = b.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: b.count, options: .storageModeShared) }) else { return nil }
-        let loader = MTKTextureLoader(device: device), how: [MTKTextureLoader.Option: Any] = [.textureStorageMode: MTLStorageMode.private.rawValue, .textureUsage: MTLTextureUsage.shaderRead.rawValue]
-        var held: [String: [MTLTexture]] = [:]
-        for (k, l) in f.pictures {                                          // cloth, hands and eyes belong to everybody: read once
-            for p in l where shared[p] == nil { guard let t = try? loader.newTexture(URL: folder.appendingPathComponent(p), options: how) else { return nil }; shared[p] = t }
-            held[k] = l.map { shared[$0]! }
-        }
-        return One(f, m, held)
-    }
     private func join(_ o: One, _ device: MTLDevice) {
         for k in Set(o.file.hair.map(\.points)) where strips[k] == nil {     // sixteen hairs at a time
             var i: [UInt16] = []
@@ -153,12 +144,12 @@ final class Jules {
     /// Once a frame, before anything is drawn. lamps: xyz, 1 = tall sodium, 0 = old lantern; the nearest are picked here. tall: the picture's height in dots; scale: the lens's own (Lens.scale.y). spots: where the loaded blocks took their reflections.
     func prepare(_ c: MTLCommandBuffer, _ folk: [Folk], lamps: [V4], eye: V3, time: Float, rain: Float, scale: Float, tall: Float, spots: [(Room, Int, V3)]) {
         turn = (turn + 1) % memory.count; now = []; drawn = 0; marks = []; self.eye = eye; if off { seated = []; return }
-        sit(lamps, time: time, scale: scale, tall: tall, spots: spots)
+        forget(); sit(lamps, time: time, scale: scale, tall: tall, spots: spots)
         var next: [Gait] = []
         func order(_ w: Folk) -> Float { w.figure == Self.figure ? -1 : simd_distance_squared(w.at, eye) }          // the player's own first: the lamp's shadow and the finished head are theirs
         for w in folk.filter({ $0.figure >= Self.figure && ($0.figure - Self.figure) % 100 < ones.count && simd_distance_squared($0.at, eye) < 125 * 125 }).sorted(by: { order($0) < order($1) }).prefix(Self.most) {
-            let who = (w.figure - Self.figure) % 100, change = (w.figure - Self.figure) / 100, one_ = ones[who], file = one_.file, data = one_.data
-            var u = Walker(); let far = max(0.4, simd_distance(w.at + V3(0, 0, 1.3), eye))
+            let who = (w.figure - Self.figure) % 100, change = (w.figure - Self.figure) / 100, far = max(0.4, simd_distance(w.at + V3(0, 0, 1.3), eye)), one_ = who == 0 ? ones[0] : closer(ones[who], far)?.one ?? ones[who], file = one_.file, data = one_.data
+            var u = Walker()
             u.at = V4(w.at, w.yaw)
             func four(_ x: Float, _ n: Int, _ from: Int) -> (SIMD4<UInt32>, V4) {
                 let y = (x - x.rounded(.down)) * Float(n), i = Int(y), f = y - Float(i)
@@ -357,7 +348,7 @@ final class Jules {
         let file = w.one.file, data = w.one.data
         e.setRenderPipelineState(states["hair" + tag]!); e.setVertexBuffer(data, offset: file.strands, index: 0); defer { if under != nil { e.setVertexBuffer(data, offset: file.strands, index: 0) } }
         for h in file.hair where h.kind == "hair" || brows && tag == "" && w.far < (h.kind == "brow" ? 14 : 5) {
-            let fine = min(1, hairs(w.far) * 4); var n = max(1, Int(Float(h.strands) * (h.kind == "hair" ? share : fine)) / 16)          // brows, lashes and beard thin out later than the hair,
+            let fine = min(1, hairs(w.far) * 4); var n = max(1, min(h.strands, Int(Float(h.all ?? h.strands) * (h.kind == "hair" ? share : fine))) / 16)          // brows, lashes and beard thin out later than the hair,
             var q = Piece(points: UInt32(h.points), material: h.kind == "hair" ? 9 : 8, mirror: mirror ? 1 : 0, first: UInt32(h.first)); let thin = h.kind == "hair" ? 1 : (hairs(w.far) / fine).squareRoot() * (h.kind == "beard" ? 0.8 : 1)          // so each stands in for fewer
             q.hair = V4(h.r[0] * thin, h.r[1] * thin, h.grey ?? -1, h.even ?? 0); if let c = h.colour { q.dye = V4(c[0], c[1], c[2], 0) }
             e.setVertexBytes(&q, length: MemoryLayout<Piece>.stride, index: 5); if tag != "-dark" { e.setFragmentBytes(&q, length: MemoryLayout<Piece>.stride, index: 5) }
@@ -371,13 +362,20 @@ final class Jules {
 // ---------------------------------------------------------------- people in cars
 /// Somebody as they sit: coat and hands from people/sit.py; head, hat and hair are the walker's own.
 private struct Rider {
-    struct Way: Decodable { let parts: [Jules.File.Part], bones: [[[Float]]], joints: [[Float]], eyes: [Float], crown: Float, strands: [Int]? }          // bones: head, neck, chest, from the walkers' file to the seat; joints: skull, neck, pelvis
+    struct Way: Decodable { var parts: [Jules.File.Part]; let bones: [[[Float]]], joints: [[Float]], eyes: [Float], crown: Float; var strands: [Int]? }          // bones: head, neck, chest, from the walkers' file to the seat; joints: skull, neck, pelvis
     private struct File: Decodable { let ways: [String: Way] }
     let one: Jules.One, data: MTLBuffer, wheel: Way, lap: Way
-    init?(_ o: Jules.One, _ folder: URL, _ device: MTLDevice) {
-        guard let j = try? Data(contentsOf: folder.appendingPathComponent("\(o.file.name).json")), let f = try? JSONDecoder().decode(File.self, from: j), let w = f.ways["wheel"], let l = f.ways["lap"],
-              let b = try? Data(contentsOf: folder.appendingPathComponent("\(o.file.name).bin")), let m = b.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: b.count, options: .storageModeShared) }) else { return nil }
-        (one, data, wheel, lap) = (o, m, w, l)
+    /// whole: as near as anybody comes to a car; else only what is seen from a few metres.
+    init?(_ o: Jules.One, _ store: Store, whole: Bool) {
+        let folder = store.folder.deletingLastPathComponent().appendingPathComponent("riders")
+        guard let j = try? Data(contentsOf: folder.appendingPathComponent("\(o.file.name).json")), let f = try? JSONDecoder().decode(File.self, from: j), var w = f.ways["wheel"], var l = f.ways["lap"],
+              let b = try? Data(contentsOf: folder.appendingPathComponent("\(o.file.name).bin"), options: .mappedIfSafe) else { return nil }
+        let m: MTLBuffer? = b.withUnsafeBytes { d in
+            if whole { return store.buffer(d) }
+            var c = Cut(d); func less(_ w: inout Way) { w.parts = w.parts.compactMap { c.part($0, frames: 0, from: 1)?.0 }; w.strands = w.strands.map { let n = min($0[1], 640); return [c.add($0[0], n * 15 * 16), n] } }
+            less(&w); less(&l); return c.out.withUnsafeBytes { store.buffer($0) }
+        }
+        guard let m else { return nil }; (one, data, wheel, lap) = (o, m, w, l)
     }
 }
 /// How the people in one car sit just now: they lean against every change of speed, look where the road goes, and after a hard knock hold on and then look about.
@@ -446,7 +444,7 @@ extension Jules {
                 // whoever fits under the roof: the seat goes down as far as it can
                 func down(_ r: Rider) -> Float { min(i == 0 ? c.wheel.y - 0.375 : 0, c.roof - 0.015 - (i == 0 ? r.wheel : r.lap).crown) }
                 var n = (first + i * 3) % riders.count; for _ in 0..<riders.count where down(riders[n]) < -0.125 && c.roof < 1 { n = (n + 1) % riders.count }
-                let r = riders[n], way = i == 0 ? r.wheel : r.lap, file = r.one.file, look = i == 0 ? s.look.0 : s.look.1
+                let r = closer(riders[n].one, far, seated: true)?.rider ?? riders[n], way = i == 0 ? r.wheel : r.lap, file = r.one.file, look = i == 0 ? s.look.0 : s.look.1
                 var u = Walker(); let car = s.car; u.at = V4(car.columns.3.xyz, atan2(car.columns.0.y, car.columns.0.x)); u.frame = (.zero, .zero); u.share = (V4(1, 0, 0, 0), .zero)
                 func lamp(_ i: Int) -> V4 { i < near.count ? near[i] : V4(0, 0, -1e4, 0) }; u.lamp = (lamp(0), lamp(1), lamp(2), lamp(3))
                 u.info = V4(time, -0.538, 1, 0); u.skull = V4(file.skull[0], file.skull[1], file.skull[2], 1 / thin(far).squareRoot()); u.pixel = V4(2 / (scale * tall), Float(samples), 1, i == 0 ? 1 : 0.4); u.near.x = Float(spot.1); u.near.w = s.kind == "bus" ? 0.11 : 0          // a bus is lit inside
@@ -462,7 +460,7 @@ extension Jules {
                     let p = seats[turn].contents() + at + k * Self.room; p.copyMemory(from: &u, byteCount: MemoryLayout<Walker>.stride); let o = (p + MemoryLayout<Walker>.stride).bindMemory(to: V4.self, capacity: 27)
                     for b in 0..<9 { let m = (b < set.count ? set[b] : base).transpose; (o[b * 3], o[b * 3 + 1], o[b * 3 + 2]) = (m.columns.0, m.columns.1, m.columns.2) }
                 }
-                let change = Int(Self.chance(id * 5 + i) * 4), coat = change == 0 ? nil : Self.lend(riders[(n + change * 3) % riders.count].one.file, to: file)
+                let change = Int(Self.chance(id * 5 + i) * 4), coat = change == 0 ? nil : Self.lend(riders[(n + change * 3) % riders.count].one.file, to: riders[n].one.file)
                 seated.append((Now(at: at, one: r.one, star: false, coat: coat, far: far, dark: Float4x4Box(matrix_identity_float4x4, false), a: spot.0, b: spot.0), r, way, at + Self.room))
             }
         }
@@ -482,5 +480,129 @@ extension Jules {
             pieces(e, w.one.file.parts.filter { ["skin", "neck", "eye"].contains($0.material) || $0.name == "hat" }, w.one.data, w, "", level: w.far < 3.4 && !light ? 0 : w.far < 11 ? 1 : 3, mirror: false)
             hair(e, w, "", share: thin(w.far), mirror: false, brows: w.far < 5, under: way.strands.map { (r.data, $0[0], $0[1]) })
         }
+    }
+}
+
+// ---------------------------------------------------------------- what is in memory
+// Ten strangers whole are 230 MB, and hardly ever is one of them near. So all of them are kept light: the points, hairs and picture sizes that are seen from `close` on, taken out of the same
+// files, so that from there they are dot for dot the same. Whoever comes nearer is read whole before it shows, and let go again when they have gone.
+extension Jules {
+    /// Metres. Below 7 the finest cloth is drawn; the rest is time to read it, 0.02 to 0.1 s.
+    private static let close: Float = 12
+    /// How many may be whole at once, on foot and in cars. Those over the number are the farther ones.
+    private static let most_ = Means.size == .large ? (10, 8) : Means.size == .middle ? (5, 4) : (3, 2)
+    /// Whoever this is as their file has them, if they are near and it has been read. Asks for it if not.
+    private func closer(_ o: One, _ far: Float, seated: Bool = false) -> Near? {
+        let name = o.file.name, now = CACurrentMediaTime(), reach = seated ? Self.close / 2 : Self.close
+        if let n = seated ? busts[name] : whole[name] { if far < reach * 1.3 { n.seen = now }; return n }
+        guard far < reach, (seated ? busts.count : whole.count) < (seated ? Self.most_.1 : Self.most_.0), Means.affords(seated ? 8_000_000 : 30_000_000) else { return nil }
+        let n = Near(now), store = store; if seated { busts[name] = n } else { whole[name] = n }
+        store.line.async { autoreleasepool {
+            let one = seated ? store.bust(name) : store.whole(name), rider = seated ? one.flatMap { Rider($0, store, whole: true) } : nil
+            DispatchQueue.main.async { n.rider = rider; n.one = one }
+        } }
+        return n
+    }
+    private func forget() {
+        let now = CACurrentMediaTime(), before = last; last = now; guard !whole.isEmpty || !busts.isEmpty else { return }
+        let tight = Means.tight; func stays(_ n: Near, _ full: Bool) -> Bool { n.seen >= before || now - n.seen < (tight || full ? 0.2 : 3) }          // whoever the last picture asked for stays, however long it took
+        let a = whole.count >= Self.most_.0, b = busts.count >= Self.most_.1
+        if !whole.isEmpty { whole = whole.filter { stays($0.value, a) } }; if !busts.isEmpty { busts = busts.filter { stays($0.value, b) } }
+    }
+}
+private final class Near { var one: Jules.One?, rider: Rider?, seen: Double; init(_ t: Double) { seen = t } }
+
+/// Reads people out of their files. Everything after the first person happens on `line`, one thing at a time.
+private final class Store {
+    let folder: URL, device: MTLDevice, queue: MTLCommandQueue, line = DispatchQueue(label: "people", qos: .userInitiated)
+    private struct Held { weak var t: MTLTexture? }
+    private var large: [String: Held] = [:], small: [String: MTLTexture] = [:]
+    init(folder: URL, device: MTLDevice, queue: MTLCommandQueue) { (self.folder, self.device, self.queue) = (folder, device, queue) }
+
+    func buffer(_ d: UnsafeRawBufferPointer) -> MTLBuffer? { d.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: d.count, options: .storageModeShared) } }
+    private func open(_ name: String) -> (Jules.File, Data)? {
+        guard let j = try? Data(contentsOf: folder.appendingPathComponent("\(name).json")), let f = try? JSONDecoder().decode(Jules.File.self, from: j), let b = try? Data(contentsOf: folder.appendingPathComponent("\(name).bin"), options: .mappedIfSafe) else { return nil }
+        return (f, b)
+    }
+    /// All there is.
+    func whole(_ name: String) -> Jules.One? {
+        guard let (f, b) = open(name), let m = b.withUnsafeBytes({ buffer($0) }), let p = pictures(f, light: false) else { return nil }
+        return .init(f, m, p)
+    }
+    /// What is seen from Jules.close on.
+    func light(_ name: String) -> Jules.One? { cut(name, from: 1, hairs: 0.12) { _ in true } }
+    /// Head and hat, in full: coat and hands of somebody in a car are in the rider's own file and wear the pictures from here.
+    func bust(_ name: String) -> Jules.One? { cut(name, from: 0, hairs: 0.36) { ["skin", "neck", "eye"].contains($0.material) || $0.name == "hat" } }
+    private func cut(_ name: String, from: Int, hairs: Float, _ keep: (Jules.File.Part) -> Bool) -> Jules.One? {
+        guard var (f, b) = open(name), let p = pictures(f, light: from > 0) else { return nil }
+        let m: MTLBuffer? = b.withUnsafeBytes { d in
+            var c = Cut(d), parts: [Jules.File.Part] = [], drips: [Int] = []
+            let coat = f.parts.first { $0.cloth != nil }?.name, wet = f.drips.count == 2 ? (0..<f.drips[1]).map { d.loadUnaligned(fromByteOffset: f.drips[0] + $0 * 4, as: UInt32.self) } : []
+            for q in f.parts where keep(q) {
+                let mine = q.name == coat ? wet : []; guard let (n, at) = c.part(q, frames: f.walk + f.stand, from: from, also: mine) else { continue }
+                parts.append(n); if !mine.isEmpty { drips = [c.add(mine.map { UInt32(at[Int($0)]) }), mine.count] }
+            }
+            f.track = c.add(f.track, (f.walk + f.stand) * 18 * 16)
+            // the hairs that show most come first in the file
+            let at = c.add(0, 0); var first = 0
+            f.hair = f.hair.map { h in
+                var g = h; g.strands = min(h.strands, (Int(Float(h.strands) * (h.kind == "hair" ? hairs : from > 0 ? 0.5 : 1)) + 15) / 16 * 16); g.all = h.strands; g.first = first
+                c.append(f.strands + h.first * 16, g.strands * h.points * 16); first += g.strands * h.points; return g
+            }
+            (f.parts, f.drips, f.strands) = (parts, drips, at)
+            return c.out.withUnsafeBytes { buffer($0) }
+        }
+        return m.map { .init(f, $0, p) }
+    }
+    /// Cloth, hands and eyes belong to everybody and are read once. Large ones are gone when the last who wears them near by is.
+    private func pictures(_ f: Jules.File, light: Bool) -> [String: [MTLTexture]]? {
+        var out: [String: [MTLTexture]] = [:]
+        for (k, l) in f.pictures {
+            let fine = (f.metres[k] ?? 0.3) < 0.5          // hands and faces: a picture is a hand's breadth across, of cloth a metre and more
+            var t: [MTLTexture] = []; for n in l { guard let x = light ? little(n, k == "eye" ? 128 : fine ? 256 : 512) : full(n, fine ? 1024 : 2048) else { return nil }; t.append(x) }
+            out[k] = t
+        }
+        return out
+    }
+    private func read(_ n: String) -> MTLTexture? { try? MTKTextureLoader(device: device).newTexture(URL: folder.appendingPathComponent(n), options: [.textureStorageMode: MTLStorageMode.private.rawValue, .textureUsage: MTLTextureUsage.shaderRead.rawValue]) }
+    /// side: what a phone without much memory gets. It is a dot of the screen from 1.3 m on, for the hands from 0.4 m.
+    private func full(_ n: String, _ side: Int) -> MTLTexture? {
+        if let t = large[n]?.t { return t }
+        guard let t = read(n) else { return nil }
+        let o = Means.size == .large ? t : smaller(t, side); large[n] = Held(t: o); return o
+    }
+    private func little(_ n: String, _ side: Int) -> MTLTexture? { if let t = small[n] { return t }; small[n] = (large[n]?.t ?? read(n)).map { smaller($0, side) }; return small[n] }
+    /// The same picture without its largest sizes.
+    private func smaller(_ t: MTLTexture, _ side: Int) -> MTLTexture {
+        var k = 0; while max(t.width, t.height) >> k > side, k < t.mipmapLevelCount - 1 { k += 1 }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: t.pixelFormat, width: max(1, t.width >> k), height: max(1, t.height >> k), mipmapped: true); d.mipmapLevelCount = t.mipmapLevelCount - k; d.storageMode = .private; d.usage = .shaderRead
+        guard k > 0, let o = device.makeTexture(descriptor: d), let c = queue.makeCommandBuffer(), let e = c.makeBlitCommandEncoder() else { return t }
+        e.copy(from: t, sourceSlice: 0, sourceLevel: k, to: o, destinationSlice: 0, destinationLevel: 0, sliceCount: 1, levelCount: d.mipmapLevelCount); e.endEncoding(); c.commit(); c.waitUntilCompleted()
+        return c.status == .completed ? o : t
+    }
+}
+/// A smaller file out of a file: some versions of some parts, with only the points those versions use, in their old order.
+private struct Cut {
+    private let d: UnsafeRawBufferPointer; private(set) var out: [UInt8] = []
+    init(_ d: UnsafeRawBufferPointer) { self.d = d }
+    private mutating func even() -> Int { let n = (out.count + 255) & ~255; out.append(contentsOf: repeatElement(0, count: n - out.count)); return n }
+    mutating func append(_ from: Int, _ n: Int) { out.append(contentsOf: d[from..<from + n]) }
+    mutating func add(_ from: Int, _ n: Int) -> Int { let at = even(); append(from, n); return at }
+    mutating func add(_ l: [UInt32]) -> Int { let at = even(); l.withUnsafeBytes { out.append(contentsOf: $0) }; return at }
+    /// The part, and where each old point is now. Versions finer than `from` become that one. Nil if nothing of it is drawn.
+    mutating func part(_ p: Jules.File.Part, frames: Int, from: Int, also: [UInt32] = []) -> (Jules.File.Part, [Int32])? {
+        let from = min(from, p.index.count - 1), lists = p.index[from...].map { i in (0..<i[1]).map { d.loadUnaligned(fromByteOffset: i[0] + $0 * 4, as: UInt32.self) } }
+        guard lists.contains(where: { !$0.isEmpty }) else { return nil }
+        var at = [Int32](repeating: -1, count: p.points), kept: [Int] = []
+        for l in lists { for i in l { at[Int(i)] = 0 } }; for i in also { at[Int(i)] = 0 }
+        for i in 0..<p.points where at[i] == 0 { at[i] = Int32(kept.count); kept.append(i) }
+        func take(_ from: Int, _ size: Int, _ rounds: Int, _ o: inout [UInt8]) -> Int {
+            let start = (o.count + 255) & ~255; o.append(contentsOf: repeatElement(0, count: start + rounds * kept.count * size - o.count))
+            o.withUnsafeMutableBytes { b in var to = start; for r in 0..<rounds { for i in kept { (b.baseAddress! + to).copyMemory(from: d.baseAddress! + from + (r * p.points + i) * size, byteCount: size); to += size } } }
+            return start
+        }
+        let look = take(p.look, 12, 1, &out), cloth = p.cloth.map { take($0, 10, frames, &out) }, stiff = p.stiff.map { take($0, 20, 1, &out) }          // JulesLook, JulesPoint, JulesStiff
+        let index = lists.map { l in [add(l.map { UInt32(at[Int($0)]) }), l.count] }
+        return (.init(name: p.name, material: p.material, points: kept.count, look: look, cloth: cloth, stiff: stiff, index: Array(repeating: index[0], count: from) + index, dye: p.dye, base: p.base), at)
     }
 }
