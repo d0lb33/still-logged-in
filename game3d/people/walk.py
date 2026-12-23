@@ -5,9 +5,9 @@ import csv, math, os, sys
 from pathlib import Path
 import numpy as np
 H = Path(__file__).resolve().parent; sys.path[:0] = [str(H), str(H / "cloth")]
-if __name__ == "__main__": os.environ["PERSON"] = sys.argv[1].split("_idle")[0]
+if __name__ == "__main__": os.environ["PERSON"] = sys.argv[1].split("_")[0]
 import _j_rig as S
-from _j_rig import REST, V, between, unit
+from _j_rig import REST, V, between, hand, unit
 from describe import body as about
 SRC = H.parent / "scans/people/style/files/100STYLE"; M = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float); N = 64
 
@@ -48,13 +48,13 @@ def lay():
     return A
 
 
-def loop(style):
-    """The double step in this take that repeats itself best, walking straight."""
-    G, P = read(style); hip = P["Hips"]; v = np.gradient(smooth(hip[:, :2], 41), axis=0) * 60; head = np.unwrap(np.arctan2(v[:, 0], -v[:, 1])); f = np.stack([np.sin(-head), np.cos(-head)], 1); rel = P["LeftAnkle"][:, :2] - hip[:, :2]; dirn = unit(v); a = smooth((rel * dirn).sum(1), 7); peaks = [i for i in range(2, len(a) - 2) if a[i] > a[i - 1] and a[i] >= a[i + 1] and a[i] > 0.12]
+def loop(style, run=False):
+    """The double step in this take that repeats itself best, going straight."""
+    G, P = read(style, "FR" if run else "FW"); hip = P["Hips"]; v = np.gradient(smooth(hip[:, :2], 41), axis=0) * 60; head = np.unwrap(np.arctan2(v[:, 0], -v[:, 1])); f = np.stack([np.sin(-head), np.cos(-head)], 1); rel = P["LeftAnkle"][:, :2] - hip[:, :2]; dirn = unit(v); a = smooth((rel * dirn).sum(1), 7); peaks = [i for i in range(2, len(a) - 2) if a[i] > a[i - 1] and a[i] >= a[i + 1] and a[i] > 0.12]
     best = []
     for i, j in zip(peaks, peaks[1:]):
-        if not 45 < j - i < 110 or np.ptp(head[max(0, i - 10):j + 10]) > 0.50: continue
-        e = np.mean([ang(turnz(-(head[j] - head[i])) @ G[b][j], G[b][i]) for b in FROM.values()]); sp = np.linalg.norm(v[i:j], axis=1).mean(); best.append((e + abs(j - i - np.median(np.diff(peaks))) * 0.15 + 4 * np.ptp(head[i:j]), i, j, sp))
+        if not (32 < j - i < 64 if run else 45 < j - i < 110) or np.ptp(head[max(0, i - 10):j + 10]) > 0.50: continue
+        e = np.mean([ang(turnz(-(head[j] - head[i])) @ G[b][j], G[b][i]) for b in FROM.values()]); sp = np.linalg.norm(v[i:j], axis=1).mean(); best.append((e + abs(j - i - np.median(np.diff(peaks))) * 0.15 + 4 * np.ptp(head[i:j]) - (8 * sp if run else 0), i, j, sp))          # of those who run, the quick ones
     if not best: raise SystemExit(f"{style}: no straight double step in it; they go {np.median(np.linalg.norm(v, axis=1)):.2f} m/s, too slow for a street. Mix Depressed and Neutral, and stoop them.")
     best.sort(); e, i, j, sp = best[0]; print(style, len(best), "straight double steps; taking", i, j, f"{(j - i) / 60:.2f} s, {sp:.2f} m/s, ends differ {e:.1f} degrees")
     return cut(G, P, i, j, head, sp, True)
@@ -86,7 +86,7 @@ def body(R, pos, k):
         Q["hand" + n] = Rk["hand" + n]; e = unit(J["wrist" + n] - J["elbow" + n]); q = quat(Q["hand" + n] @ Q["fore" + n].T); tw = 2 * math.atan2(q[1:] @ e, q[0]); tw = (tw + math.pi) % (2 * math.pi) - math.pi; Q["turn" + n] = S.about(e, 0.6 * tw) @ Q["fore" + n]
         hip = J["pelvis"] + Q["pelvis"] @ (REST["hip" + n] - REST["pelvis"]); knee = Rk["thigh" + n] @ (REST["knee" + n] - REST["hip" + n]); S.limb(J, Q, n, "leg", pos["ankle" + n][k], knee + V(0, -0.12, 0), Rk["foot" + n])
     if POCKET:                                             # hands in the coat's pockets: the wrist rests at the pocket's mouth, the elbow goes out and back
-        from _j_rig import hand
+
         for n, s in (("L", 1), ("R", -1)):
             if n == "R" and BODY["carry"] == "umbrella": continue
             g = BODY["pockets"][n]; w = V(s * g["wrist"][0], g["wrist"][1], g["wrist"][2]) - REST["pelvis"]; to = Q["pelvis"] @ w * 0.5 + w * 0.5 + J["pelvis"] + V(0, 0, REST["pelvis"][2] - POCKET[1]); S.limb(J, Q, n, "arm", to, V(s * g["elbow"][0], g["elbow"][1], g["elbow"][2]), hand(n, (0.62 * s, -0.78, 0.05), (-0.30 * s, -0.10, -1.0)))
@@ -106,10 +106,10 @@ def ground(R, pos):
 
 
 if __name__ == "__main__":
-    name = sys.argv[1]; w0 = 0; R = None; STAND = "_idle" in name; BODY = about()
-    args = [a.split(":") for a in sys.argv[2:]] or [(k, v) for k, v in BODY["stand" if STAND else "walk"].items()]
+    name = sys.argv[1]; w0 = 0; R = None; STAND, RUN = "_idle" in name, name.endswith("_run"); BODY = about()
+    args = [a.split(":") for a in sys.argv[2:]] or [(k, v) for k, v in BODY["stand" if STAND else "run" if RUN else "walk"].items()]
     for a in args:
-        w = float(a[1]) if len(a) > 1 else 1.0; r, p, sec, sp = idle(a[0]) if STAND else loop(a[0]); w0 += w
+        w = float(a[1]) if len(a) > 1 else 1.0; r, p, sec, sp = idle(a[0]) if STAND else loop(a[0], RUN); w0 += w
         if R is None: R, pos, T, U = r, p, sec, sp
         else: k = w / w0; R = {b: np.array([slerp(R[b][i], r[b][i], k) for i in range(N)]) for b in R}; pos = {b: pos[b] * (1 - k) + p[b] * k for b in pos}; T, U = T * (1 - k) + sec * k, U * (1 - k) + sp * k
     for b, k in (("pelvis", 0.60), ("mid", 0.65), ("chest", 0.62), ("neck", 0.55), ("head", 0.75), ("clavL", 0.6), ("clavR", 0.6), ("upL", 0.35), ("upR", 0.35)):          # stand them up straighter: take out part of the lean they keep the whole time
@@ -118,13 +118,28 @@ if __name__ == "__main__":
         if b == "chest": R["chest_was"] = m
         R[b] = np.array([slerp(np.eye(3), lean.T, k) @ x for x in R[b]])
     R.pop("chest_was")
-    for n, s in (("L", 1), ("R", -1)):                     # a thick coat holds the arms away from the sides
-        for b, k in (("up", 0.34), ("fore", 0.30), ("hand", 0.25)): u, _, v = np.linalg.svd(R[b + n].mean(0)); m = u @ np.diag([1, 1, np.linalg.det(u @ v)]) @ v; R[b + n] = np.array([slerp(x, m, k) for x in R[b + n]])          # tired: the arms swing less
-        d = np.mean([R["up" + n][k] @ unit(REST["elbow" + n] - REST["shoulder" + n]) for k in range(N)], 0); have = math.degrees(math.atan2(d[0] * s, -d[2])); print("arm", n, "stands off by", round(have, 1), "degrees")
-        at = (8.5, 1.5, -1.0) if STAND else (11, 5, 3); on = (0, 7, 5) if STAND else (0, 0, 0)          # standing, they rest against the coat, hands a little before the thighs
-        for b, a, f in zip(("up", "fore", "hand"), at, on): R[b + n] = np.array([S.rx(-f) @ S.ry(-s * (a - have)) @ x for x in R[b + n]])
-        b = np.mean([x @ S.HANDREST[n][:, 1] for x in R["hand" + n]], 0); a = math.degrees(math.atan2(b[0] * s, -b[1])); print("back of hand", n, "faces", round(a), "degrees from ahead"); R["hand" + n] = np.array([S.rz(s * (84 - a)) @ x for x in R["hand" + n]]); b = np.mean([x @ S.HANDREST[n][:, 1] for x in R["hand" + n]], 0); print("   now", round(math.degrees(math.atan2(b[0] * s, -b[1]))))          # palms toward the thighs
-        R["clav" + n] = np.array([S.ry(-s * 7) @ S.rz(-s * 5) @ x for x in R["clav" + n]])          # shoulders up against the rain, and a little forward
+    if not STAND:                                          # longer steps than were recorded in a small hall: feet farther out before and behind, and that much faster over the ground; heel and toe come up with them
+        far = BODY["stretch"] if RUN else BODY["stride"]; U *= far
+        for n in "LR":
+            pos["ankle" + n][:, 1] *= far; pos["toe" + n][:, 1] *= far
+            if RUN: pos["ankle" + n][:, 1] -= 0.075; pos["toe" + n][:, 1] -= 0.075          # they came down under themselves; a step at this speed reaches out
+            if not RUN: u, _, v = np.linalg.svd(R["foot" + n].mean(0)); m = u @ np.diag([1, 1, np.linalg.det(u @ v)]) @ v; R["foot" + n] = np.array([slerp(x, m, -0.5 * (far - 1)) for x in R["foot" + n]])
+    for n, s in (("L", 1), ("R", -1)):                     # a thick coat holds the arms away from the sides; they swing as they were recorded
+        for b, k in (("up", 0.15 if RUN else 0.30 if STAND else 1 - BODY["swing"]), ("fore", 0.15 if RUN else 0.30 if STAND else 1 - BODY["swing"])): u, _, v = np.linalg.svd(R[b + n].mean(0)); m = u @ np.diag([1, 1, np.linalg.det(u @ v)]) @ v; R[b + n] = np.array([slerp(x, m, k) for x in R[b + n]])
+        d = np.mean([R["up" + n][k] @ unit(REST["elbow" + n] - REST["shoulder" + n]) for k in range(N)], 0); have = math.degrees(math.atan2(d[0] * s, -d[2]))
+        at = (8.5, 1.5) if STAND else (9.5, 3.5); on = (0, 7) if STAND else (0, 0) if RUN else (-7, -3)          # standing, they rest against the coat, hands a little before the thighs
+        for b, a, f in zip(("up", "fore"), at, on): R[b + n] = np.array([S.rx(-f) @ S.ry(-s * (a - have)) @ x for x in R[b + n]])
+        if RUN:                                            # the fists go forward past the hips, not across the coat
+            for k in range(N): e = R["fore" + n][k] @ unit(REST["wrist" + n] - REST["elbow" + n]); a, b_ = math.atan2(e[0] * s, -e[1] + 1e-6), math.hypot(e[0], e[1]); R["fore" + n][k] = S.rz(s * math.degrees((0.25 * a - 0.02) - a) * min(1, max(0, -e[1] / 0.35)) if abs(a) < 2.4 else 0) @ R["fore" + n][k]
+        if not STAND and not RUN and not (BODY["carry"] == "umbrella" and n == "R"):          # swinging, they pass close by the coat: what goes out to the side in one picture and not in the next is what made the elbow stick out
+            for b, l, a, keep in (("up", ("shoulder", "elbow"), 7.5, 0.30), ("fore", ("elbow", "wrist"), 1.5, 0.35)):
+                e = np.array([x @ unit(REST[l[1] + n] - REST[l[0] + n]) for x in R[b + n]]); side = np.degrees(np.arcsin(np.clip(e[:, 0] * s, -1, 1))); want = a + keep * (side - side.mean())
+                for k in range(N): t = V(math.sin(math.radians(want[k])) * s, *(e[k, 1:] / np.linalg.norm(e[k, 1:]) * math.cos(math.radians(want[k])))); R[b + n][k] = S.between(e[k], t) @ R[b + n][k]
+        # the hand hangs from the end of the forearm: it goes on where that points, its weight pulls it down and it comes a little late; the back of it looks forward and out, as it does on anybody who does not think of it
+        e = np.array([x @ unit(REST["wrist" + n] - REST["elbow" + n]) for x in R["fore" + n]]); late = np.roll(e, 3, 0); f = unit(0.62 * e + 0.20 * late + V(0, 0, -(0.04 if RUN else 0.18)) + V(-s * (0.10 if RUN else 0.02), 0, 0)); out = math.radians({"L": 58, "R": 66}[n] + (22 if RUN else 0)); twist = 0.10 * (e[:, 1] - e[:, 1].mean())          # as the arm goes back the thumb turns in a little
+        b = np.stack([s * np.sin(out + s * 0 + twist), -np.cos(out + twist), np.full(N, 0.10)], 1); R["hand" + n] = np.array([hand(n, b[k], f[k]) @ S.HANDREST[n].T for k in range(N)])
+        x = np.array([R["fore" + n][k] @ (S.HANDREST[n][:, 2]) for k in range(N)]); print("hand", n, "bent at the wrist by", round(float(np.degrees(np.arccos(np.clip((e * f).sum(1), -1, 1))).mean()), 1), "degrees; elbow", np.degrees(np.arccos(np.clip([R["up" + n][k] @ unit(REST["elbow" + n] - REST["shoulder" + n]) @ e[k] for k in (0, 16, 32, 48)], -1, 1))).round())
+        R["clav" + n] = np.array([S.ry(-s * 3) @ S.rz(-s * 3) @ x for x in R["clav" + n]])          # shoulders a little up against the rain
     BODY["carry"] == "umbrella" and print("holds an umbrella")
     if "pocket" in name or BODY["walk_pockets"] and not STAND: POCKET = (1, REST["pelvis"][2])
     for b, a in BODY["stoop"].items(): R[b] = np.array([S.rx(a) @ x for x in R[b]])
@@ -137,7 +152,19 @@ if __name__ == "__main__":
         for i, n in enumerate("LR"): pos["ankle" + n][:, 2] += np.maximum(sole - low[:, i], 0) + min(0, sole - low[:, i].min())
         if it == 0: pos["pelvis"][:, 2] += sole - 0.5 * low.min(0).sum()
     from scipy.ndimage import gaussian_filter1d
-    up = ground(R, pos).min(1); drop = gaussian_filter1d(up, 1.2, mode="wrap"); drop = np.minimum(drop, up); print("both feet off the ground by at most, mm", round(up.max() * 1000, 1))
+    if not STAND:                                          # our hips and ankles sit otherwise than theirs: the pelvis comes up until the legs are as straight as they were in the recording, and dips where a leg could not reach
+        long = S.THIGH + S.SHIN
+        def hips(): return np.array([[pos["pelvis"][k] + R["pelvis"][k] @ (REST["hip" + n] - REST["pelvis"]) - pos["ankle" + n][k] for n in "LR"] for k in range(N)])
+        def low_(): g = ground(R, pos); return g < 0.022
+        if RUN:
+            for _ in range(8): h = hips(); r = np.linalg.norm(h, axis=2) / long; st = low_(); pos["pelvis"][:, 2] += (0.955 - np.percentile(r[st], 80)) * long * 0.9
+        h = hips(); room = np.sqrt(np.maximum((0.9955 * long) ** 2 - (h[..., :2] ** 2).sum(-1), 0)) - h[..., 2]; room = np.where(low_(), room, 1).min(1)          # how far it could still come up over the feet that stand
+        if RUN: dip = np.minimum(room, 0); dip = np.minimum(gaussian_filter1d(np.minimum.reduce([np.roll(dip, a) for a in (-2, -1, 0, 1, 2)]), 1.6, mode="wrap"), 0); pos["pelvis"][:, 2] += dip
+        else: z = pos["pelvis"][:, 2] + room; z = np.where(room > 0.5, z.min() + 0.06, z); lo = z.min(); z = lo + 0.052 * np.tanh((z - lo) / 0.052); z = np.minimum(gaussian_filter1d(np.minimum.reduce([np.roll(z, a) for a in (-1, 0, 1)]), 2.2, mode="wrap"), z + 0.004); pos["pelvis"][:, 2] = gaussian_filter1d(z, 1.0, mode="wrap")          # over a straight leg it rides highest, with both feet down lowest
+        print("pelvis from", pos["pelvis"][:, 2].min().round(3), "to", pos["pelvis"][:, 2].max().round(3))
+    up = ground(R, pos).min(1); drop = gaussian_filter1d(up, 1.2, mode="wrap"); drop = np.minimum(drop, up)
+    if RUN: print("off the ground", (up > 0.012).mean().round(2), "of the time"); drop = np.zeros(N)
+    print("both feet off the ground by at most, mm", round(up.max() * 1000, 1))
     for b in pos: pos[b][:, 2] -= drop
     J, Q = zip(*[body(R, pos, k) for k in range(N)]); st = [max(np.linalg.norm(pos["ankle" + n][k] - J[k]["ankle" + n]) for n in "LR") for k in range(N)]; print("legs too short by at most", round(max(st) * 1000, 1), "mm; loop jump", round(max(np.linalg.norm(J[0][j] - 2 * J[-1][j] + J[-2][j]) for j in J[0]) * 1000, 1), "mm against", round(max(np.linalg.norm(J[k + 1][j] - 2 * J[k][j] + J[k - 1][j]) for j in J[0] for k in range(1, N - 1)) * 1000, 1), "inside the loop")
     o = {"J_" + j: np.array([x[j] for x in J]) for j in J[0]}; o.update({"R_" + b: np.array([x[b] for x in Q]) for b in S.NAMES}); np.savez(H.parent / f"build/people/walk_{name}.npz", seconds=T, speed=U, **o); print(name, f"{T:.2f} s, {U:.2f} m/s, eyes at", np.round(np.mean([S.eyes(a, b) for a, b in zip(J, Q)], 0), 3))

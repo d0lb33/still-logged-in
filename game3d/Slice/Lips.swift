@@ -30,11 +30,11 @@ struct Lips {
     /// Listening. 24 seconds that end as they begin.
     func idle(at t: Double) -> [Float] { still.isEmpty ? [Float](repeating: 0, count: channels.count) : read(still, t * fps, loop: true) }
     /// A line being said: `zero` is when its sound starts, `cut` when it was broken off, on the same clock as `now`.
-    struct Talk { var id: String, zero: Double, cut: Double? }
+    struct Talk { var id: String, zero: Double, cut: Double?, from = 0.0 }
     /// The whole face at this moment: listening, gliding into the line and out of it again.
     func face(_ talk: Talk?, now: Double) -> [Float] {
         let calm = idle(at: now); guard let k = talk, tracks[k.id] != nil else { return calm }
-        let u = now - k.zero, stop = k.cut.map { $0 - k.zero + 0.3 } ?? end(k.id), a = Float(max(0, min(1, (u + 0.35) / 0.3, (stop - u) / 0.4))), e = a * a * (3 - 2 * a)
+        let u = now - k.zero, stop = k.cut.map { $0 - k.zero + 0.3 } ?? end(k.id), a = Float(max(0, min(1, (u - k.from + 0.35) / 0.3, (stop - u) / 0.4))), e = a * a * (3 - 2 * a)
         return e == 0 ? calm : zip(calm, pose(k.id, at: u)).map { $0 + ($1 - $0) * e }
     }
 

@@ -23,14 +23,18 @@ final class Rig {
 
     private(set) var look = V2()
     private var looked: Float = 9          // the finger's part: yaw, pitch; seconds since it let go
-    private var arm: Float = 0, armSpeed: Float = 0, back: Float = 0, backing: Float = 0, turned = false
+    private var arm: Float = 0, armSpeed: Float = 0, back: Float = 0, backing: Float = 0, turned = false, stay = false
     private var long: Float = 6.2, short: Float = 1, lift: Float = 0, sink = V2(), lead: Float = 0, wide: Float = 0
     private var head = V3(), headSpeed = V3(), glance: Float = 0, tilt = V2()
     private var time: Float = 0, jolt: Float = 0, joltAge: Float = 9
+    private var swerve: Float = 0, swerveSpeed: Float = 0, aside: Float = 0, shortSpeed: Float = 0, fingers: Float = 0, looking: Float = 0, push = V2()      // round the car, away from a wall behind it: now, and where to
+    private static let feelers: [Float] = [0.09, -0.09, 0.18, -0.18, 0.27, -0.27, 0.36, -0.36]
     private var fresh = true, round: Float = 0          // round: the side it must swing by
 
     /// Somewhere worth looking at, as radians right and up. The eye goes there by itself, and a finger always wins.
     var toward: V2?
+    /// A finger lies on the free part of the screen, moving or not: the view stays where it was turned.
+    var held = false
     /// A finger drags the view: radians to the right, radians up.
     func drag(_ by: V2) {
         look.x = Self.wrap(look.x + by.x)
@@ -46,10 +50,11 @@ final class Rig {
         guard dt > 0 else { return }
         let d = min(dt, 0.1)
         time += d; joltAge += d; looked += d
-        // The view comes back by itself, sooner when moving.
-        let wait: Float = abs(car.speed) > 2 ? 1.3 : 3.5
+        // The view comes back by itself, a while after the finger has gone. From behind the car it is needed for driving, so sooner there.
+        if held { looked = 0 }
+        let wait: Float = view == .chase && abs(car.speed) > 2 ? 1.6 : 4
         if let t = toward { if looked > 1.2 { look += (t - look) * min(1, d * (steady ? 1.2 : 2.0)) } }
-        else if looked > wait { look *= exp(-d * 3.2 * min(1, (looked - wait) * 2)) }
+        else if looked > wait { look *= exp(-d * 3.2 * min(1, looked - wait)) }
         switch view {
         case .chase: chase(d, car, ground)
         case .cabin: inside(d, car, seat, 1)
@@ -77,17 +82,18 @@ final class Rig {
         // Reversing on purpose (not rolling out of a handbrake turn): after a moment the arm swings round to look back, and comes round again when the car goes forward.
         backing = !car.reversing || car.speed > 0.3 ? 0 : car.speed < -1.2 ? backing + dt : backing
         let was = turned
-        turned = backing > 0.8
+        if backing == 0 { stay = false }
+        turned = backing > 0.8 && !stay
         // Behind the car, but leaning toward where it is really going when it slides.
-        var goal = atan2(f.x, f.y) + (turned ? .pi : 0)
-        if car.speed > 4 { goal += simd_clamp(car.slide, -0.9, 0.9) * 0.45 * Self.smooth(4, 10, car.speed) }
         if turned != was, !fresh {
-            // Swing round on the side with room. Between walls there is none: then cut.
+            // Swing round on the side with room. Between walls there is none: then it stays where it is.
             let from = V3(at.x, at.y, 0)
             func side(_ s: Float) -> Float { [Float(0.4), 0.8, 1.2, 1.6, 2.0, 2.4, 2.8].map { let a = arm + s * $0; return Self.free(from, V3(-sin(a), -cos(a), 0), long, ground) }.min()! }
             let l = side(-1), r = side(1)
-            if max(l, r) < long - 0.3 { fresh = true } else { round = abs(l - r) < 0.5 ? 0 : l > r ? -1 : 1 }
+            if max(l, r) < 3.2 { if turned { turned = false; stay = true } } else { round = abs(l - r) < 0.5 ? 0 : l > r ? -1 : 1 }
         }
+        var goal = atan2(f.x, f.y) + (turned ? .pi : 0)
+        if car.speed > 4 { goal += simd_clamp(car.slide, -0.9, 0.9) * 0.45 * Self.smooth(4, 10, car.speed) }
         if fresh { arm = goal; armSpeed = 0; lift = 0; lead = 0; short = 1; long = reach; sink = V2(at.z, 0) }
         // A spring that is never late by more than a glance: stiffer with speed, softer when it has a long way to go.
         let k: Float = turned || abs(Self.wrap(goal - arm)) > 1.6 ? 2.1 : 4.2 + 2.6 * Self.smooth(2, 16, v)
@@ -120,17 +126,66 @@ final class Rig {
         let slope = simd_clamp(f.z * (turned ? -1 : 1), -0.35, 0.35)
         back += (slope - back) * min(1, dt * 3)
 
-        let way = arm + look.x, up = simd_clamp(-look.y, -0.22, 0.6)
-        let out = V3(-sin(way), -cos(way), 0), hub = V3(at.x, at.y, sink.x + aim)
+        // Where a wall leaves no room behind the car, the eye goes round to the nearest side that has some: never onto the roof.
+        fingers = simd_clamp(Self.wrap(look.x - looking) / dt, -5, 5); looking = look.x
+        let here = arm + look.x, hub = V3(at.x, at.y, sink.x + aim)
+        let body = car.spec.body / 2, faces = atan2(f.x, f.y)
+        /// From the middle of the car to its skin, that way.
+        func skin(_ a: Float) -> Float { let s = abs(sin(a - faces)), c = abs(cos(a - faces)); return min(body.x / max(s, 0.01), body.y / max(c, 0.01)) }
+        func open(_ a: Float) -> Float { Self.free(hub, V3(-sin(a), -cos(a), 0), long, ground) }
+        /// How bad it is to stand there: no room behind the car's skin.
+        func bad(_ a: Float) -> Float { max(0, 1 - (open(a) - skin(a) - 0.4) / 1.6) }
+        if fresh { swerve = 0; swerveSpeed = 0; aside = 0 }
+        let need = bad(here)
+        if aside == 0 ? need > 0.35 : true {
+            // Every 0.2 radians to both sides; what it already does counts for something, and so does what lies on the way there.
+            var best: Float = aside == 0 ? need * 4 : need * 4 + 0.5, pick: Float = 0
+            for s in [Float(1), -1] {
+                for k in 1...14 {
+                    let a = s * Float(k) * 0.2, cost = bad(here + a) * 4 + abs(a) * 0.5 + abs(a - swerve) * 0.35 - (abs(a - aside) < 0.1 && aside != 0 ? 0.8 : 0)
+                    if cost < best { best = cost; pick = a }
+                }
+            }
+            if aside != 0, need < 0.05 { pick = 0 }
+            aside = pick
+        }
+        if fresh { swerve = aside }
+        if aside != 0 || swerve != 0 {
+            let k: Float = abs(aside) > abs(swerve) ? 6 : 2.6
+            for _ in 0..<n { swerveSpeed = simd_clamp(swerveSpeed + ((aside - swerve) * k * k - swerveSpeed * 2 * k) * h, -3.2, 3.2); swerve += swerveSpeed * h }
+            if aside == 0, abs(swerve) < 0.002, abs(swerveSpeed) < 0.01 { swerve = 0; swerveSpeed = 0 }
+        }
+        let way = Self.wrap(here + swerve), up = simd_clamp(-look.y, -0.22, 0.6)
+        let out = V3(-sin(way), -cos(way), 0)
         let high = (height - 0.22 * wide + (tall ? 0.25 : 0) - aim) / reach + up * 0.9 - back * 0.9
         // Walls: draw the eye in when something solid stands between, or where it would be. A post passing by does not count.
-        let soon = way + armSpeed * 0.12
-        let free = min(Self.free(hub, out, long, ground), abs(armSpeed) > 0.5 ? Self.free(hub, V3(-sin(soon), -cos(soon), 0), long, ground) : long)
-        let want = free / max(long, 0.1)
-        short += (want - short) * min(1, dt * (want < short ? 45 : 1.6))
-        if fresh { short = want }
-        let d = long * min(short, 1), close = 1 - Self.smooth(1.6, 3.4, d)
-        var p = hub + out * d + V3(0, 0, high * d + close * 0.75)
+        // It is drawn in before the corner comes: by feeling where car and eye will be in a moment, and to both sides,
+        // where a wall counts more the nearer it is in angle.
+        let straight = open(way), turning = armSpeed + swerveSpeed + (fresh ? 0 : fingers)
+        var free = straight
+        for t in [Float(0.08), 0.16, 0.24] {
+            let a = way + turning * t, h = hub + V3(car.velocity.x, car.velocity.y, 0) * t
+            free = min(free, Self.free(h, V3(-sin(a), -cos(a), 0), long, ground))
+        }
+        for (i, a) in Self.feelers.enumerated() { let spare = Float(i / 2 + 1) * 0.09 * 13; if spare < long { free = min(free, open(way + a) + spare) } }
+        free = max(free, min(straight, skin(way) + 0.6))                       // what may come is no reason to come over the car
+        let want = min(free, long) / max(long, 0.1)
+        // In quickly and out slowly, and never from one picture to the next.
+        for _ in 0..<n { let k: Float = want < short ? 15 : 2.4; shortSpeed += ((want - short) * k * k - shortSpeed * 2 * k) * h; short += shortSpeed * h }
+        if fresh { short = want; shortSpeed = 0 }
+        let d = long * min(short, 1)
+        // No room at all, whichever way: then it rises beside the car, little by little.
+        let tight = 1 - Self.smooth(0.05, 0.9, d - skin(way))
+        var p = hub + out * d + V3(0, 0, high * d + tight * 0.6)
+        // Beside a wall it slides along it, while it is still on its way in.
+        var off = V2()
+        for _ in 0..<3 { let c = ground.clear(V2(p.x, p.y) + off); if c.distance < 0.45, d > 1.2 { off += c.away * (0.45 - c.distance) } }
+        if simd_length(off) > 0.7 { off = V2() }
+        let shove = off - push, far = simd_length(shove)
+        push = fresh ? off : far < 0.0001 ? off : push + shove * min(1, min(dt * 24, dt * 4.5 / far))
+        p.x += push.x; p.y += push.y
+        // Easing or not, a hand's breadth of air always stays.
+        let air = ground.clear(V2(p.x, p.y)); if air.distance < 0.2 { let o = air.away * min(0.12 - air.distance > 0 ? 9 : (0.2 - air.distance) * dt * 30, 0.2 - air.distance); p.x += o.x; p.y += o.y; push += o }
         // Never under the road, nor through the brow of a hill.
         let floor = ground.height(V2(p.x, p.y)) + 0.45
         lift += (max(0, floor - p.z) - lift) * min(1, dt * (floor - p.z > lift ? 18 : 3))
@@ -146,22 +201,31 @@ final class Rig {
         fov = (tall ? 60 : 47) + 9 * wide
     }
 
-    /// How far the eye can go out along `way` before it is in, or behind, something wide.
+    /// How far the eye can go out along `way` before it is in, or behind, something wide. A post does not count, and the
+    /// corner of a house counts little by little, the more of it is in the way: so this never leaps when the eye swings past.
     private static func free(_ from: V3, _ way: V3, _ long: Float, _ ground: Ground) -> Float {
-        let skin: Float = 0.28
-        var t: Float = 1.0, blocked: Float? = nil
+        let skin: Float = 0.45
+        var t: Float = 1.0, blocked: Float? = nil, far = long
+        func end(_ b: Float, _ c: Float) {
+            // thick, or thin but going on to both sides, as a garden wall does and a post does not
+            let m = b + c / 2, across = V2(way.y, -way.x) * 0.8, q = V2(from.x + way.x * m, from.y + way.y * m)
+            let wide = max(ground.clear(q + across).distance, ground.clear(q - across).distance)
+            far = min(far, b + (long - b) * (1 - max(smooth(0.9, 1.9, c), 1 - smooth(0.2, 0.6, wide))))
+        }
         while t < long + 0.01 {
             let c = ground.clear(V2(from.x + way.x * t, from.y + way.y * t)).distance
             if c < skin {
                 if blocked == nil { blocked = t }
-                if t - blocked! > 0.80 || t + 0.12 > long { return max(blocked! - 0.10, 0.9) }
-                t += 0.12
+                if t - blocked! > 1.9 { break }
+                t += 0.10
             } else {
+                if let b = blocked { end(b, t - b) }
                 blocked = nil
-                t += max(c - skin, 0.12)
+                t += max(c - skin, 0.10)
             }
         }
-        return blocked.map { max($0 - 0.05, 0.9) } ?? long
+        if let b = blocked { far = min(far, b - 0.05) }
+        return max(far, 0.9)
     }
 
     // MARK: inside

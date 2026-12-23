@@ -76,6 +76,9 @@ final class CarVoice {
         if volume > 0.15 { caption(name) }
     }
 
+    /// Silent within a moment, while the game is paused. The next update() brings it all back.
+    func rest() { core.send { $0.level = 0 } }
+
     /// Call every frame.
     /// throttle, load: 0...1. speed: metres a second. slip: 1 is the most grip there is, above it the tyres slide (the largest of Car.wheels).
     /// inside: whether the listener sits in it. wet: 0 is a dry road, 1 a soaked one.
@@ -414,6 +417,9 @@ final class PassingCars {
             engine.connect(node, to: out, format: Reel.stereo)
         }
     }
+
+    /// As CarVoice.rest.
+    func rest() { for i in 0..<4 { core.change(i) { $0.moving = 0; $0.standing = 0 } } }
 
     /// Call every frame with every car near enough to matter, in any order. ear and yaw as for SoundStage.listener.
     /// inside: the listener sits in a car. wet: 0 dry road, 1 soaked.

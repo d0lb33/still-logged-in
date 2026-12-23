@@ -35,6 +35,14 @@ final class Smash {
             let m = near(c, d, dt)
             if !m.isEmpty { meets.append((c, d, m)) }
         } }
+        // It brushed something first, and now comes the real thing: then it folds like the real thing.
+        for (k, c) in live.enumerated() where c.tough > 1 {
+            var v: Float = 0
+            for w in walls[k] where abs(w.n.z) < 0.5 { v = max(v, -simd_dot(c.velocity, w.n)) }
+            for e in edges[k] where !posts[e.post].broken { v = max(v, simd_dot(c.velocity, e.n)) }
+            for m in meets where m.0 === c || m.1 === c { let u = m.0.velocity - m.1.velocity; for x in m.2 { v = max(v, abs(simd_dot(u, x.n)) * 0.8) } }
+            c.loosen(v)
+        }
         let h = dt / Float(Self.looks), was = live.map(\.velocity)
         for _ in 0..<Self.looks {
             for k in posts.indices { posts[k].left = posts[k].hold * h }
@@ -56,7 +64,7 @@ final class Smash {
                     let l = back.act(V3(q.at.x + q.gone.x, q.at.y + q.gone.y, c.place.z) - c.place) + m, u = back.act(c.velocity)
                     for ring in c.bones.rings {
                         let e = Self.edge(ring, V2(l.x, l.y)) { V2(c.rest[$0].x, c.rest[$0].y) }
-                        if e.gap - q.r < reach, simd_dot(V2(u.x, u.y), e.n) > Self.from { c.wake(); break }
+                        if e.gap - q.r < reach, simd_dot(V2(u.x, u.y), e.n) > Self.from { c.wake(hard: simd_dot(V2(u.x, u.y), e.n)); break }
                     }
                     if c.awake { break }
                 }
@@ -65,20 +73,20 @@ final class Smash {
                 let far = simd_distance_squared(c.place, d.place), u = c.velocity - d.velocity
                 let from = c.awake || d.awake ? 0.6 : Self.from           // what is soft already pushes softly at anything
                 guard far < max(36, (c.bones.long + d.bones.long + 0.5) * (c.bones.long + d.bones.long + 0.5)), simd_length_squared(u) > from * from else { continue }
-                if Self.near(c, d, u, dt, from) || Self.near(d, c, -u, dt, from) { c.wake(); d.wake() }
+                if let v = Self.near(c, d, u, dt, from) ?? Self.near(d, c, -u, dt, from) { c.wake(hard: v * 0.8); d.wake(hard: v * 0.8) }       // each takes its share
             }
         }
     }
-    /// Would a corner of c be at the outline of d within the next tick, and coming in?
-    private static func near(_ c: Crush, _ d: Crush, _ u: V3, _ dt: Float, _ from: Float) -> Bool {
+    /// How fast a corner of c comes in, if it would be at the outline of d within the next tick.
+    private static func near(_ c: Crush, _ d: Crush, _ u: V3, _ dt: Float, _ from: Float) -> Float? {
         let there = d.pose.inverse, m = d.bones.shape.middle, reach = simd_length(u) * dt * 1.5 + 0.02, way = there.act(u), ring = c.bones.rings[1], other = d.bones.rings[1]
         for i in ring {
             let s = c.rest[Int(i)], w = c.place + c.pose.act(V3(s.x, s.y, s.z) - c.bones.shape.middle), l = there.act(w - d.place) + m
             guard abs(l.x) < 1.6, abs(l.y) < max(3.6, d.bones.long + 1) else { continue }
             let e = edge(other, V2(l.x, l.y)) { V2(d.rest[$0].x, d.rest[$0].y) }
-            if e.gap < reach, simd_dot(V2(way.x, way.y), e.n) < -from { return true }
+            if e.gap < reach, simd_dot(V2(way.x, way.y), e.n) < -from { return -simd_dot(V2(way.x, way.y), e.n) }
         }
-        return false
+        return nil
     }
 
     // MARK: what is close
@@ -91,9 +99,13 @@ final class Smash {
         for i in 0..<c.n {
             let q = Int32(i), s = c.point(i), g = V2(s.x, s.y)
             if wide {
-                let w = ground.clear(g)
+                let w = ground.wall(g)
                 if w.distance < reach, simd_length_squared(w.away) > 0.25, !close.contains(where: { abs(simd_distance(g, $0.at) - $0.r - w.distance) < 0.17 }) {       // a post is not a wall: it answers for itself
-                    let n = simd_normalize(V3(w.away.x, w.away.y, 0)); out.append(Wall(i: q, n: n, gap: w.distance - simd_dot(c.spot(i), n))) }
+                    var n = simd_normalize(V3(w.away.x, w.away.y, 0)), far = w.distance
+                    // Something thin that has got between this point and the middle of the car: the nearest way out would draw the car on through it. The way out is the way it came.
+                    let r = c.rest[i], m = c.place + c.pose.act(V3(r.x * 0.2, simd_clamp(r.y, -1.2, 1.2), r.z) - c.bones.shape.middle), home = V2(m.x, m.y) - g, l = simd_length(home)
+                    if l > 0.1, simd_dot(home, V2(n.x, n.y)) < -0.15 * l, let deep = Self.behind(ground, g, V2(n.x, n.y)) { n = -n; far = -deep }
+                    out.append(Wall(i: q, n: n, gap: far - simd_dot(c.spot(i), n))) }
             }
             if s.z < floor + 0.5 {                        // the road, for a car on its side or a bumper on the ground
                 let z = ground.height(g)
@@ -101,6 +113,16 @@ final class Smash {
             }
         }
         return out
+    }
+    /// How far it is from p, against n, to the other side of a thin wall; nothing if it is not thin.
+    private static func behind(_ ground: Ground, _ p: V2, _ n: V2) -> Float? {
+        var t: Float = 0, least = Float.infinity                              // a fence is thinner than the cells of the plan: there it only gets near to nothing
+        while t < 0.8 {
+            let d = ground.wall(p - n * t).distance
+            if d > max(least, 0) + 0.05, least < 0.2 { return t - 0.05 }
+            least = min(least, d); t += 0.04
+        }
+        return nil
     }
     /// The nearest place on an outline: which edge, how far along it, the way out, and how far outside (less than none: inside).
     @inline(__always) private static func edge(_ ring: [Int32], _ p: V2, _ at: (Int) -> V2) -> (a: Int32, b: Int32, t: Float, n: V2, gap: Float) {

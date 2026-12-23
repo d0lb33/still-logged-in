@@ -67,6 +67,9 @@ for q in sorted((HERE / "build/city").glob("*/raise.npz")):              # groun
     a, b = np.gradient(hill, 0.5); steep = np.hypot(a, b)[j, i] > 1.1; steep &= ~q["way"]; n = round(0.5 / F)
     for y, x in zip(j[steep], i[steep]):
         solid[y * n:(y + 1) * n, x * n:(x + 1) * n] = True
+if not globals().get("LEAVES_STAY"):                                      # one brushes through bushes; what stands in them stays solid
+    sys.path.insert(0, str(HERE / "city")); import plants
+    solid = plants.open_(solid, tiles, X0, Y0, hill)
 open_ = ~solid & land & ~water
 lab, n = nd.label(open_)                                                 # rooms nobody can get into, and the sea, count as solid
 keep = np.unique(lab[road & open_]); keep = keep[keep > 0]

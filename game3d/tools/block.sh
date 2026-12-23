@@ -12,7 +12,7 @@ if [ $MODEL = 1 ]; then
   for n in "$@"; do
     f="city/blocks/$n.py"; [ -f "$f" ] || f=city/blocks/_box.py
     SHOT= AROUND= $B -b --factory-startup -P "$f" -- "$n" > "build/city/log/$n.log" 2>&1
-    if grep -qE "^[A-Za-z]*Error|^Traceback" "build/city/log/$n.log" || [ ! -f "build/city/$n/scene.blend" ]; then echo "FAILED: $n would not model, see build/city/log/$n.log"; else grep -E "^ROOM" "build/city/log/$n.log"; fi
+    if grep -qE "^[A-Za-z]*Error|^Traceback" "build/city/log/$n.log" || [ ! -f "build/city/$n/scene.blend" ]; then echo "FAILED: $n would not model, see build/city/log/$n.log"; else grep -E "^ROOM" "build/city/log/$n.log"; tools/stands.sh "city/$n" | grep -E "STANDS|rror" | head -20; fi
   done
 fi
 if [ $BAKE = 1 ]; then

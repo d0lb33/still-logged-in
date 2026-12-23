@@ -81,7 +81,7 @@ import simd
                     link?.invalidate()
                     await Tour(stage: self, game: g, device: device, folder: folder).runStory()
                 }
-                if Touches.wanted { Touches.run(self) } else if UserDefaults.standard.bool(forKey: "city") { enterCity() } else if let debug {
+                if PhoneTest.wanted { PhoneTest.run(self) } else if Touches.wanted { Touches.run(self) } else if UserDefaults.standard.bool(forKey: "city") { enterCity() } else if let debug {
                     store.send(.start)
                     for q in story.story.questions.prefix(UserDefaults.standard.integer(forKey: "solved")) {
                         for id in q.solutions[0] { store.find(record: id); store.send(.pin(id)); store.send(.select(id)) }
@@ -158,6 +158,7 @@ import simd
             (k > 0.35 ? self?.hard : self?.soft)?.impactOccurred(intensity: CGFloat(min(1, k)))
         }
         p.hud.walker = lens
+        roam.onHit = { [weak self] k in self?.slice?.struck(k) }
         withAnimation(.easeInOut(duration: 0.8)) { city = p }
         doorway.opened(p)
     }
@@ -190,6 +191,8 @@ import simd
     }
     /// One frame of everything, in order. The picture is then `shot`.
     func advance(_ dt: Float, _ t: Thumbs) {
+        city?.held = slice?.menu == true
+        city?.hud.drive.veil = slice?.watching != true ? 0 : city?.roam.held == true ? 2 : 1
         doorway.step(dt)
         slice?.update(dt)
         guard let game else { return }
@@ -270,7 +273,22 @@ import simd
     private var shortOfMemory: NSObjectProtocol?
     func startOver() { game?.store.send(.reset); game?.showTitle(); act = .title }
 
+    /// A test drives the game by itself, often behind other windows: nothing may open there unasked.
+    private static let tested = ["tour", "cityTour", "crashTour", "storyTour", "walkTour", "playBeat", "startAt"].contains { UserDefaults.standard.string(forKey: $0) != nil }
+    /// A call, the app switcher, the Control Centre: the game waits behind its own pause menu, with every voice where it was.
+    @discardableResult func stepAside() -> Bool {
+        guard let game, !game.hud.loading else { return false }
+        if let s = slice {
+            guard act == .city || act == .playing, !s.menu, !s.black, !s.title, !s.closing, city?.paused != true else { return false }
+            s.menu = true; s.update(0)                                       // now, for there may be no next picture
+        } else if act == .city, let c = city {
+            guard !c.paused else { return false }
+            c.menu = true
+        } else { return false }
+        return true
+    }
     func run(_ on: Bool) {
+        if PlayDesk.wanted { PlayDesk.run(self); return }                     // somebody plays at the desk (App/PlayDesk.swift): time is theirs
         if shortOfMemory == nil {
             shortOfMemory = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.doorway.lighten(); self?.doorway.lighten() } }
         }
@@ -282,6 +300,7 @@ import simd
             link = l
             game?.sound?.on = game?.settings.sound ?? true
         } else if !on {
+            if !Self.tested { stepAside() }
             link?.invalidate()
             link = nil
             game?.sound?.on = false

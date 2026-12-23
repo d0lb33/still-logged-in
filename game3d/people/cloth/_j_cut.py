@@ -99,8 +99,10 @@ def shell(ua, wide, hem, flare, EXT, wrist, cuff, top, tuck=0.0, vent=0.0, deepn
 def blouson(): return shell(-0.295, 0.302, -0.660, -0.006, 0.010, 0.128, (0.094, 0.060), (0.056, 0.050))                  # short, zipped, ribbed at the hem and wrists, a small collar
 def wool(): return shell(-0.305, 0.302, -1.010, 0.030, 0.052, 0.138, (0.136, 0.040), (0.092, 0.078), tuck=0.004, vent=0.330)          # to the knee, single-breasted, its collar turned up against the rain
 def hoodie(): return shell(-0.290, 0.296, -0.690, -0.010, 0.010, 0.120, (0.086, 0.064), "hood")
-COATS = dict(parka=parka, blouson=blouson, wool=wool, hoodie=hoodie); HEM = dict(parka=-0.800, blouson=-0.660, wool=-1.010, hoodie=-0.690)
-SHUT = dict(parka=(-0.180, -0.690), blouson=(-0.105, -0.655), wool=(-0.120, -0.660), hoodie=(-0.125, -0.688))          # from where to where it is done up
+def overshirt(): return shell(-0.295, 0.292, -0.705, -0.004, 0.016, 0.122, (0.112, 0.056), (0.074, 0.070))          # a shirt cut as a jacket: straight, poppers down the front, its collar folded down and open at the throat
+ROLL = dict(overshirt=0.026)          # how high a collar stands before it folds over
+COATS = dict(parka=parka, blouson=blouson, wool=wool, hoodie=hoodie, overshirt=overshirt); HEM = dict(parka=-0.800, blouson=-0.660, wool=-1.010, hoodie=-0.690, overshirt=-0.705)
+SHUT = dict(parka=(-0.180, -0.690), blouson=(-0.105, -0.655), wool=(-0.120, -0.660), hoodie=(-0.125, -0.688), overshirt=(-0.375, -0.640))          # from where to where it is done up. The overshirt: its two upper poppers hang open, as on Sam in the seat (things/_sam_drape.py)
 
 
 def trousers(knee=0.0, hem=0.0):
@@ -200,6 +202,13 @@ def oval(s, a, b):
     t = np.linspace(0, 2 * np.pi, 721); p = np.stack([a * np.sin(t), -b * np.cos(t)], 1); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; q = np.mod(s / l[-1], 1) * l[-1]; return np.interp(q, l, p[:, 0]), np.interp(q, l, p[:, 1])
 
 
+def fold(c, X, m, a, v):
+    """A collar that is worn turned down: up as far as the roll, round it, and down on the outside."""
+    if c.kind not in ROLL: return X
+    h, r = ROLL[c.kind], 0.007; t = np.clip((v - h) / r, 0, np.pi); past = np.maximum(v - h - r * np.pi, 0); rr = 0.088 + r * (1 - np.cos(t)) + 0.55 * past; z = np.minimum(v, h) + r * np.sin(t) - 0.83 * past
+    X[m] = np.stack([-rr * np.sin(a), 0.010 + rr * 0.95 * np.cos(a), HPS - 0.004 - 0.028 * (1 - np.cos(a)) + z], 1); return X
+
+
 def hang(c):
     u, v = c.uv.T; X = np.zeros((len(u), 3)); J = REST
     def trunk(p, back, a, b, top, y0):
@@ -220,7 +229,7 @@ def hang(c):
             L = HOODL; a = np.clip(q, 0, L) / L * np.pi * 0.93; over = ramp(vv, 0.20, 0.33); rr = 0.090 + 0.035 * np.sin(np.pi * np.clip(vv / 0.34, 0, 1)); x = s * (rr * np.sin(a) * (1 - over) + x0 * ramp(vv + np.maximum(-q, 0), 0.02, 0.10)); y = 0.010 + rr * 0.95 * np.cos(a) + np.maximum(-q, 0); z = np.minimum(vv, 0.28 + 0.3 * (vv - 0.28)); base = HPS - 0.004 - 0.028 * (1 - np.cos(a)); th = 0 * vv if up else 2.65 * ramp(vv, 0.0, 0.09); dy = y - 0.085
             if up: return np.stack([x, y - 0.034 * ramp(vv, 0.02, 0.16), base + z], 1)          # worn: round the head
             return np.stack([x, 0.085 + dy * np.cos(th) + z * np.sin(th) + HANG[0] * ramp(vv, 0, 0.09), base + HANG[1] * ramp(vv, 0, 0.09) - dy * np.sin(th) + z * np.cos(th)], 1)
-        if "collar" in c.names: m = c.of("collar"); a = u[m] / HOODL * np.pi * 0.93; rr = 0.086 + 0.10 * v[m]; X[m] = np.stack([-rr * np.sin(a), 0.010 + rr * 0.95 * np.cos(a), HPS - 0.004 - 0.028 * (1 - np.cos(a)) + v[m]], 1); return X
+        if "collar" in c.names: m = c.of("collar"); a = u[m] / HOODL * np.pi * 0.93; rr = 0.086 + 0.10 * v[m]; X[m] = np.stack([-rr * np.sin(a), 0.010 + rr * 0.95 * np.cos(a), HPS - 0.004 - 0.028 * (1 - np.cos(a)) + v[m]], 1); return fold(c, X, m, a, v[m])
         for n, s in (("L", 1), ("R", -1)): m = c.of("hood" + n); X[m] = hood(-u[m] * s, v[m], s, 0.062)
         m = c.of("hoodM"); top = c.P["hoodR"]["top"][::-1]; l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(top, axis=0), axis=1))]; q, vv = (np.interp(v[m], l, top[:, k]) for k in (0, 1)); Y = hood(q, vv, 1, 0.062); X[m] = np.c_[-u[m] * 0.9, Y[:, 1:]]
     elif c.name == "shirt":

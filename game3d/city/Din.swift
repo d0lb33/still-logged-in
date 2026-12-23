@@ -58,6 +58,8 @@ final class Din {
         ears[k] = nil
         for n in ["rub", "hiss", "stuck"] { stage?.stop(id: "\(n) \(k)", fade: 0.6) }
     }
+    /// While the game is paused. What goes on after it is started again by the next update().
+    func rest() { for k in ears.keys { for n in ["rub", "hiss", "stuck"] { stage?.stop(id: "\(n) \(k)", fade: 0.2) } } }
     /// Out of the city.
     func close() { for k in ears.keys { quiet(k) }; for i in jets { stage?.stop(id: "jet \(i)") }; jets = [] }
 

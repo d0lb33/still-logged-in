@@ -241,6 +241,9 @@ final class Crush {
     var scraped: Float = 0                   // m/s of metal dragged along something
     var peak: Float = 0                      // hardest slowing down of this crash, m/s2
     private(set) var torn = 0
+    /// How stubborn the metal is this time. A knock at town speed leaves dents, not a folded nose; from about 26 mph on it is 1 and everything goes as it goes.
+    private(set) var tough: Float = 1
+    static func tough(_ v: Float) -> Float { let t = simd_clamp((v - 8.9) / 2.7, 0, 1); return t >= 1 ? 1 : 1 + 2.2 * (1 - t * t * (3 - 2 * t)) }
     private var calm: Float = 0, age: Float = 0, up: Float = 0
 
     init(_ b: Bones) {
@@ -263,8 +266,10 @@ final class Crush {
     // MARK: from a stiff car to a soft one, and back
 
     /// at: the centre of mass, in the world.
-    func wake(at p: V3, _ q: simd_quatf, velocity u: V3, turning w: V3) {
-        awake = true; calm = 0; age = 0; up = 0; peak = 0; struck = 0; struckAt = V3()
+    func loosen(_ v: Float) { tough = min(tough, Self.tough(v)) }
+    /// hard: how fast it runs into something, m/s.
+    func wake(at p: V3, _ q: simd_quatf, velocity u: V3, turning w: V3, hard: Float = 99) {
+        tough = Self.tough(hard); awake = true; calm = 0; age = 0; up = 0; peak = 0; struck = 0; struckAt = V3()
         home = V3(p.x.rounded(), p.y.rounded(), p.z.rounded())
         let c = p - home, m = bones.shape.middle
         for i in 0..<n {
@@ -276,7 +281,7 @@ final class Crush {
     }
     /// Where the stiff car is, while it is one: Smash looks whether it is about to meet something.
     func stand(at p: V3, _ q: simd_quatf, velocity u: V3, turning w: V3) { if !awake { (pose, place, velocity, turning) = (q, p, u, w) } }
-    func wake() { if !awake { wake(at: place, pose, velocity: velocity, turning: turning) } }
+    func wake(hard: Float = 99) { if !awake { wake(at: place, pose, velocity: velocity, turning: turning, hard: hard) } else { tough = min(tough, Self.tough(hard)) } }
     /// What wheels, wind and weight did in this tick, as a change of speed of the whole.
     func push(_ du: V3, _ dw: V3) {
         guard simd_length_squared(du) + simd_length_squared(dw) > 1e-14 else { return }
@@ -356,6 +361,8 @@ final class Crush {
         velocity = u / bones.total
         awake = false
     }
+    /// Enough: it keeps the shape it has now. For a car that is put somewhere else in the middle of it.
+    func settle() { awake = false; velocity = V3(); turning = V3() }
     /// Something outside pushed joint i with j N s, while it slid past at l m/s.
     func felt(_ i: Int, _ j: Float, _ l: Float) {
         struckAt = (struckAt * struck + point(i) * j) / max(struck + j, 1e-6)
@@ -419,7 +426,7 @@ final class Crush {
             d /= l
             var u = v[b] - v[a]; u.w = 0
             var now = bars[q].now, e = k * (l - now)
-            let long = bars[q].long, press = bars[q].press, pull = bars[q].pull
+            let long = bars[q].long, press = bars[q].press * tough, pull = bars[q].pull * tough
             if e < -press {
                 // Folded short. It gives most at first, and gets hard when there is little left to fold.
                 let s = max(0, 1 - now / long), firm = press * (s < 0.5 ? 1 + 0.35 * s : 1.175 + 16 * (s - 0.5) * (s - 0.5) / max(0.06, 1 - s))

@@ -165,8 +165,8 @@ fragment half4 glassFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]]
     // A leaf that has swung away from where the pictures were taken would drag them out into streaks.
     float swung = r.door.w > 0 ? smoothstep(0.02, 0.3, distance(in.world, in.home)) : 0;
     float3 c = reflection(in.world, bent, in.probe, mix(m.rough.x, 0.5, swung), r, probes) * fr * mix(1.6, 0.7, swung);
-    if (r.door.w > 0 && n.y < -0.5 && abs(in.world.y - r.door.x) < 0.1) {   // from the street it is the street that shows in it
-        c = float3(0.004, 0.007, 0.012);
+    if (r.door.w > 0 && n.y < -0.5 && in.world.y - r.door.x > -0.1 && in.world.y - r.door.x < 0.6) {   // from the street it is the street that shows in it
+        float3 inner = c; c = float3(0.004, 0.007, 0.012);
         if (bent.z > 0.02) {
             float3 q = in.world + bent * (r.bulbs.w - in.world.z) / bent.z;
             float2 edge = smoothstep(0.0, 0.1, q.xy - r.roof.xz) * smoothstep(0.0, 0.1, r.roof.yw - q.xy), row = fract(float2((q.x - r.roof.x) / 0.36, (q.y - r.roof.z) / 0.26)) - 0.5;
@@ -175,7 +175,7 @@ fragment half4 glassFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]]
             float2 q = in.world.xy + bent.xy * (r.wet.w - in.world.z) / min(bent.z, -0.01), edge = smoothstep(0.0, 1.2, q - r.ground.xz) * smoothstep(0.0, 1.2, r.ground.yw - q);
             c += r.wet.rgb * edge.x * edge.y;
         }
-        c *= fr;
+        c = mix(c * fr, inner, smoothstep(0.08, 0.6, in.world.y - r.door.x));
     }
     if (wet > 0) c += reflection(in.world, normalize(-v + n.yzx * tilt.x + float3(0, 0, -tilt.y)), in.probe, 0.2, r, probes) * wet * 0.10;
     float3 e = 0;

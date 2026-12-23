@@ -582,14 +582,14 @@ def tidy(o):
 
 
 def ear_of(who):
-    """What was learned. Nobody in the game ever says "oy": it is put together from its two halves."""
-    z = np.load(OUT / "ear.npz"); n = "Sam" if who == "Sam" else "all"; v = [z[f"{n}_{a}"][:PI["OY"] * 3] for a in ("mu", "var", "w")]; k = [PI["AO"] * 3, PI["AO"] * 3 + 2, PI["IY"] * 3 + 1]; return Ear(*(np.concatenate([a, a[k]]) for a in v))
+    """What was learned, from everybody together: the ear of the first Sam is still in the file, but nobody speaks with his voice now. Nobody in the game ever says "oy": it is put together from its two halves."""
+    z = np.load(OUT / "ear.npz"); n = "all"; v = [z[f"{n}_{a}"][:PI["OY"] * 3] for a in ("mu", "var", "w")]; k = [PI["AO"] * 3, PI["AO"] * 3 + 2, PI["IY"] * 3 + 1]; return Ear(*(np.concatenate([a, a[k]]) for a in v))
 
 
 def sounds(ID):
     """-> sound, phrases, [dict(w, p, a, b, m1, m2, st, ph)] with times in seconds; w is the word's number in its phrase, ph the phrase's."""
     x, phr, final = line(ID); f = VO.CLEAN / f"{ID}.wav" if final else OUT / f"clean/{ID}.wav"; o = []; ear = ear_of(LINES[ID][0])
-    ws = [w for p, _, _ in phr for w in words(p)]; sp = spans_of(hear([f])[f], ws) if ws else None; k = 0
+    sp = None; k = 0                                                                        # the words are known and voices.json has every phrase's place: no recogniser
     for i, (p, a, b) in enumerate(phr):
         w = words(p); i0 = int(a * SR); q = x[i0:int(b * SR) + 1]
         if not w: continue
@@ -602,13 +602,13 @@ def sounds_of(f, text, who):
     """The same for any recording of any sentence. Phrases are found by listening: a new direction, or a third of a second of quiet, starts one."""
     x = VO.load(f); bits = [(d, words(t), t) for d, t in re.findall(r"((?:\[[^\]]*\]\s*)*)([^\[]*)", text) if words(t) or d]; W0 = [(w, i) for i, (_, ws, _) in enumerate(bits) for w in ws]; T = len(x) / SR
     if not W0: return x, [(text, 0, T)], [], [], []
-    got = VO.heard([f]).get(str(f), {}).get("words", []); g = [(w, q["a"] + (q["b"] - q["a"]) * i / n, q["a"] + (q["b"] - q["a"]) * (i + 1) / n) for q in got for ws in [words(q["w"])] for n in [len(ws)] for i, w in enumerate(ws)]; import difflib
+    got = []; g = [(w, q["a"] + (q["b"] - q["a"]) * i / n, q["a"] + (q["b"] - q["a"]) * (i + 1) / n) for q in got for ws in [words(q["w"])] for n in [len(ws)] for i, w in enumerate(ws)]; import difflib
     sp = [None] * len(W0)
     for a, b, n in difflib.SequenceMatcher(None, [w for w, _ in W0], [q[0] for q in g], False).get_matching_blocks():
         for k in range(n): sp[a + k] = g[b + k][1:]
     for i in range(len(sp)):                                                                 # a word he misheard lies between the ones he got
         if sp[i] is None: lo = max([q[1] for q in sp[:i] if q] + [0]); hi = min([q[0] for q in sp[i + 1:] if q] + [T]); sp[i] = (min(lo, hi), max(lo, hi)) + (0,)
-    ways = [said(w) for w, _ in W0]; X = features(x); r = align(X, [q[0] for q in ways], ear_of(who).score(X), [q[:2] for q in sp], 0.18)[0]; o = []; phr = []; n = -1; cur = None; end = -9
+    ways = [said(w) for w, _ in W0]; X = features(x); r = align(X, [q[0] for q in ways], ear_of(who).score(X), None)[0]; o = []; phr = []; n = -1; cur = None; end = -9
     for wi, s, st, *t in r:
         t = [q * HOP / SR for q in t]
         if s == "sil": o.append(dict(w=-1, p=s, st=st, ph=max(n, 0), a=t[0], m1=t[1], m2=t[2], b=t[3])); continue
@@ -930,7 +930,7 @@ def one(f, text, out, who="Sam"):
 def make(ids=None):
     for w in ("Sam", "Jules", "Maya", "Officer", "Dispatch"):
         v = [loud(tone(x)[0], o) for x, _, o, _ in (sounds(i) for i in LINES if LINES[i][0] == w) if o]; REF[w] = float(np.median([a for a in v if a is not None]))
-    (OUT / "ref.json").write_text(json.dumps(REF)); ids = ids or list(LINES); book = {i: track(act_line(i)[1]) for i in ids}; step = FINE // FPS
+    (OUT / "ref.json").write_text(json.dumps(REF)); f = G / "Slice/lips.json"; book = json.loads(f.read_text())["lines"] if ids else {}; book.update({i: track(act_line(i)[1]) for i in ids or LINES}); step = FINE // FPS
     I = idle()[::step]; out = dict(fps=FPS, lead=LEAD, unit=4095, channels=CH, top=[TOP.get(c, 1.0) for c in CH], idle=dict(n=len(I), d=pack(I)), lines=book); f = G / "Slice/lips.json"; f.write_text(json.dumps(out, separators=(",", ":"))); print(len(book), "lines,", len(CH), "channels,", f.stat().st_size // 1024, "KB"); return out
 
 
@@ -942,4 +942,4 @@ if __name__ == "__main__":
     if "learn" in a or not (OUT / "ear.npz").exists(): learn()
     if a[:1] == ["one"]: one(a[1], a[2], a[3], *(a[4:5]))
     elif a[:1] == ["look"]: [look(i) for i in a[1:]]
-    else: make()
+    else: make(a[1:] if a[:1] == ["only"] else None)

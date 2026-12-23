@@ -332,6 +332,23 @@ def hidden(o):
         return todo[ok]
     t = time.time()
     seen[ask(np.flatnonzero(~seen), eyes, tree, 7, 5)] = True
+    if THING:
+        # A big face mostly behind a bumper or a number plate still shows at a corner: two looks at it miss that, and then there is a hole. So look at all of it.
+        for i in np.flatnonzero(~seen & (who == 0) & (size > 0.004)):
+            to = eyes - cen[i]; front = np.flatnonzero(np.abs(to @ nor[i]) > 0.02 * np.linalg.norm(to, axis=1))
+            if not len(front):
+                continue
+            for _ in range(int(np.clip((size[i] / 0.015) ** 2, 12, 160))):
+                w, e = rng.dirichlet((1, 1, 1)), eyes[front[rng.integers(0, len(front), 6)]]
+                p0 = w @ tri[i]
+                for q in e:
+                    u = q - p0; l = np.linalg.norm(u); u /= l
+                    if tree.ray_cast(Vector(p0 + u * 0.002), Vector(u), l)[0] is None:
+                        seen[i] = True
+                        (fore if nor[i] @ u > 0 else aft)[i] += 1
+                        break
+                if seen[i]:
+                    break
     under = np.flatnonzero(~seen & (nor[:, 2] < -0.3) & (cen[:, 2] > 0.1))
     if len(under):
         seen[ask(under, low, above, 5, 2)] = True

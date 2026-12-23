@@ -146,6 +146,20 @@ def jet(k):
     return n(up) + 0.8 * n(down) + 0.4 * n(drops)
 
 
+def leaves(k):
+    """Something heavy goes through a wet bush: twigs whip back, leaves slap, drops come down."""
+    s = (0.85, 0.7, 1.0, 0.78)[k % 4]
+    rise = U(0.10, 0.2)
+    body = L.unit(L.scrape(s, 1100, 7600, [(0, 0), (rise, 1), (s * 0.55, 0.45), (s, 0)], 1900))
+    low_ = L.unit(L.scrape(s, 260, 1500, [(0, 0), (rise, 1), (s * 0.45, 0.35), (s, 0)], 700))
+    twigs = np.zeros(N(s))
+    for _ in range(16):
+        at = s * 0.75 * U(0, 1) ** 1.3
+        L.put(twigs, L.click(0.05, 900, 5200, 5, 0.007, 0.2, 0.7), at, U(0.15, 1) ** 1.8)
+    wet = litter(s, [(0, 0), (rise, 0.6), (s * 0.7, 0.5), (s, 0)], 2600, 9000)
+    return open_air(L.lay(s, (0, body, 1), (0, low_, 0.6), (0, L.unit(twigs), 0.35), (0.05, L.unit(wet), 0.18)), 0.08, 0.25, 5200)
+
+
 C = lambda make, about, caption=None, takes=1, gain=-6, near=3.0, group="car", **kw: dict(make=make, about=about, caption=caption, takes=takes, gain=gain, near=near, group=group, **kw)
 SOUNDS = {
     "car_crunch": C(crunch, "One bite of a crash", None, 6, gain=-2, level=-13, near=8.0),
@@ -159,5 +173,6 @@ SOUNDS = {
     "post_hit": C(post_hit, "A street lamp is struck", "[A lamp post rings.]", 3, gain=-2, level=-13, near=9.0, group="knock"),
     "post_fall": C(post_fall, "A steel post comes down on the road", "[A post crashes down.]", 3, gain=-2, level=-13, near=9.0, group="knock"),
     "post_iron": C(iron, "Cast iron snaps and falls", "[Iron breaks.]", 2, gain=-2, level=-13, near=9.0, group="knock"),
+    "leaves_brush": C(leaves, "Through a wet bush", None, 4, gain=-9, near=2.5, group="knock"),
     "loop_jet": C(jet, "A broken water main", "[Water roars out of the ground.]", gain=-2, near=6.0, group="knock", loop=True),
 }

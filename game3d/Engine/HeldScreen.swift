@@ -29,7 +29,7 @@ final class HeldScreen {
     private var meshes: [String: (v: MTLBuffer, i: MTLBuffer, n: Int)] = [:]
     private(set) var triangles = 0
 
-    init(device: MTLDevice, library: MTLLibrary, color: MTLPixelFormat, samples: Int) throws {
+    init(file: URL, device: MTLDevice, library: MTLLibrary, color: MTLPixelFormat, samples: Int) throws {
         let d = MTLRenderPipelineDescriptor()
         d.label = "phones"; d.vertexFunction = library.makeFunction(name: "heldVertex"); d.fragmentFunction = library.makeFunction(name: "heldFragment")
         d.colorAttachments[0].pixelFormat = color; d.depthAttachmentPixelFormat = .depth32Float; d.rasterSampleCount = samples
@@ -39,83 +39,23 @@ final class HeldScreen {
         dark.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8](arrayLiteral: 1, 1, 2, 255), bytesPerRow: 4)
         let t = MTLTextureDescriptor(); t.textureType = .type2DArray; t.pixelFormat = .rg11b10Float; (t.width, t.height, t.arrayLength) = (1, 1, 12); noAir = device.makeTexture(descriptor: t)!
         crack = Self.broken(device)
-        for (n, m) in [("jules", Self.phone(cased: false)), ("maya", Self.phone(cased: true)), ("cradle", Self.holder())] {
-            meshes[n] = (device.makeBuffer(bytes: m.v, length: m.v.count * MemoryLayout<Vert>.stride, options: .storageModeShared)!, device.makeBuffer(bytes: m.i, length: m.i.count * 4, options: .storageModeShared)!, m.i.count)
-        }
+try read(file, device)
     }
 
     // MARK: how they are made
 
-    private struct Mesh {
-        var v: [Vert] = [], i: [UInt32] = []
-        /// A rounded plate's edge carried along a profile (how far in, how high). Corners sharper than 35 degrees stay sharp.
-        mutating func loft(_ hx: Float, _ hy: Float, _ R: Float, _ profile: [SIMD2<Float>], _ kind: Float, at c: V3 = V3(), cap: Bool = false, capKind: Float? = nil, uv: Bool = false, sky: [Float]? = nil, turn: float3x3 = matrix_identity_float3x3) {
-            let n = 9; var o: [(SIMD2<Float>, SIMD2<Float>)] = []                          // direction of a corner's middle, and its way out
-            for q in 0..<4 { let sx: Float = q == 0 || q == 3 ? 1 : -1, sy: Float = q < 2 ? 1 : -1; for k in 0..<n { let a = Float(q) * .pi / 2 + Float(k) / Float(n - 1) * .pi / 2; o.append((SIMD2(sx, sy), SIMD2(cos(a), sin(a)))) } }
-            func ring(_ p: SIMD2<Float>) -> [V3] { let r = max(0.0002, R - p.x * 0.75), x = hx - p.x - r, y = hy - p.x - r; return o.map { V3($0.0.x * x + $0.1.x * r, $0.0.y * y + $0.1.y * r, p.y) } }
-            var way: [SIMD2<Float>] = []; for k in 1..<profile.count { let d = profile[k] - profile[k - 1]; way.append(simd_normalize(SIMD2(d.y, d.x) + SIMD2(1e-9, 0))) }   // out, up
-            for k in 1..<profile.count {
-                let a = way[k - 1], b = k > 1 && simd_dot(way[k - 2], a) > 0.82 ? simd_normalize(way[k - 2] + a) : a, e = k < way.count && simd_dot(way[k], a) > 0.82 ? simd_normalize(way[k] + a) : a, base = UInt32(v.count)
-                for (pr, w, s) in [(profile[k - 1], b, sky?[k - 1] ?? 1), (profile[k], e, sky?[k] ?? 1)] { for (j, p) in ring(pr).enumerated() { v.append(.init(p: turn * p + c, n: turn * V3(o[j].1 * w.x, w.y), uv: SIMD2(p.x, p.y) * 1000, kind: kind, sky: s)) } }
-                let m = UInt32(o.count); for j in 0..<m { let q = (j + 1) % m; i += [base + j, base + q, base + m + q, base + j, base + m + q, base + m + j] }
-            }
-            if cap {
-                let r = ring(profile.last!), base = UInt32(v.count), up = turn * V3(0, 0, 1), m = UInt32(r.count)
-                for p in r { v.append(.init(p: turn * p + c, n: up, uv: uv ? SIMD2(p.x / (2 * hx) + 0.5, 0.5 - p.y / (2 * hy)) : SIMD2(p.x, p.y) * 1000, kind: capKind ?? kind, sky: 1)) }
-                v.append(.init(p: turn * V3(0, 0, profile.last!.y) + c, n: up, uv: uv ? SIMD2(0.5, 0.5) : .zero, kind: capKind ?? kind, sky: 1))
-                for j in 0..<m { i += [base + j, base + (j + 1) % m, base + m] }
-            }
+    /// phones/make.py models them in Blender: Jules's phone, Maya's in its case, and the holder.
+    private func read(_ file: URL, _ device: MTLDevice) throws {
+        let raw = try Data(contentsOf: file); var at = 0
+        func number() throws -> Int { guard at + 4 <= raw.count else { throw PackFault.damaged(file.lastPathComponent) }; defer { at += 4 }; return Int(raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: at, as: UInt32.self) }) }
+        for _ in 0..<(try number()) {
+            guard at + 8 <= raw.count else { throw PackFault.damaged(file.lastPathComponent) }
+            let name = String(decoding: raw[at..<at + 8].prefix { $0 != 0 }, as: UTF8.self); at += 8
+            let v = try number(), i = try number(), vb = v * MemoryLayout<Vert>.stride
+            guard at + vb + i * 4 <= raw.count, let a = raw.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress! + at, length: vb, options: .storageModeShared) }), let b = raw.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress! + at + vb, length: i * 4, options: .storageModeShared) }) else { throw PackFault.damaged(file.lastPathComponent) }
+            meshes[name] = (a, b, i); at += vb + i * 4
         }
-        /// A box with its edges broken.
-        mutating func block(_ half: V3, _ c: V3, _ kind: Float, _ round: Float = 0.0012, turn: float3x3 = matrix_identity_float3x3, sky: Float = 1) {
-            let b = min(0.0006, half.z * 0.5), s = [Float](repeating: sky, count: 6)
-            loft(half.x, half.y, round, [SIMD2(half.x * 0.6, -half.z), SIMD2(b, -half.z), SIMD2(0, -half.z + b), SIMD2(0, half.z - b), SIMD2(b, half.z)], kind, at: c, cap: true, sky: s, turn: turn)
-        }
-        /// A round bar from a to b with rounded ends.
-        mutating func bar(_ a: V3, _ b: V3, _ r: Float, _ kind: Float, sky: Float = 1) {
-            let z = simd_normalize(b - a), x = simd_normalize(simd_cross(abs(z.z) > 0.9 ? V3(1, 0, 0) : V3(0, 0, 1), z)), y = simd_cross(z, x), l = simd_length(b - a), R = float3x3(x, y, z)
-            var pr: [SIMD2<Float>] = []; for k in 0...5 { let t = Float(k) / 5 * .pi / 2; pr.append(SIMD2(r * (1 - sin(t)), -r * cos(t) * 0.5)) }; for k in 0...5 { let t = Float(k) / 5 * .pi / 2; pr.append(SIMD2(r * (1 - cos(t)), l + r * sin(t) * 0.5)) }
-            loft(r, r, r, pr, kind, at: a, sky: [Float](repeating: sky, count: pr.count), turn: R)
-        }
-    }
-    // kinds: 0 metal frame, 1 black glass, 2 the picture, 3 soft case, 4 hard plastic, 5 rubber, 6 a small lens, 7 steel
-    private static func phone(cased: Bool) -> Mesh {
-        var m = Mesh(); let hx: Float = 0.03575, hy: Float = 0.0734, hz: Float = 0.00395, R: Float = 0.0098
-        var side: [SIMD2<Float>] = []; for k in 0...6 { let t = Float(k) / 6 * .pi / 2; side.append(SIMD2(0.0023 * (1 - sin(t)), -hz + 0.0023 * (1 - cos(t)))) }
-        for k in 0...6 { let t = Float(k) / 6 * .pi / 2; side.append(SIMD2(0.0023 * (1 - cos(t)), hz - 0.0023 + 0.0023 * sin(t))) }
-        m.loft(hx, hy, R, [SIMD2(0.03, -hz)] + side, cased ? 3 : 0)
-        // the glass stands a hair proud, with a seam round it
-        m.loft(hx, hy, R, [SIMD2(0.0023, hz), SIMD2(0.00236, hz - 0.00016), SIMD2(0.00252, hz - 0.00016), SIMD2(0.00256, hz + 0.00002), SIMD2(0.0030, hz + 0.00012), SIMD2(0.0036, hz + 0.00016)], 1, sky: [0.8, 0.2, 0.2, 1, 1, 1])
-        m.loft(hx - 0.0036, hy - 0.0036, 0.0066, [SIMD2(0, hz + 0.00016), SIMD2(0.0000001, hz + 0.000161)], 1, cap: true, capKind: 2, uv: true)
-        m.loft(0.0016, 0.0016, 0.0016, [SIMD2(0, hz + 0.00018), SIMD2(0.00001, hz + 0.0002)], 6, at: V3(0, 0.0625, 0), cap: true)
-        for (x, y, l) in [(hx, Float(0.018), Float(0.0095)), (-hx, 0.030, 0.0052), (-hx, 0.016, 0.0052)] { m.block(V3(0.0013, l, 0.0005), V3(x * 1.004, y, 0), cased ? 3 : 0, 0.0013, turn: float3x3(V3(0, 0, -1), V3(0, 1, 0), V3(1, 0, 0) * (x > 0 ? 1 : 1))) }
-        guard cased else { return m }
-        // a soft case, thumbed for a couple of years: a lip that stands over the glass
-        var c: [SIMD2<Float>] = [SIMD2(0.03, -hz - 0.0016)]
-        for k in 0...6 { let t = Float(k) / 6 * .pi / 2; c.append(SIMD2(0.0030 * (1 - sin(t)), -hz - 0.0016 + 0.0030 * (1 - cos(t)))) }
-        for k in 0...5 { let t = Float(k) / 5 * .pi / 2; c.append(SIMD2(0.0011 * (1 - cos(t)), hz + 0.0001 + 0.0011 * sin(t))) }
-        c += [SIMD2(0.0021, hz + 0.0012), SIMD2(0.0027, hz + 0.0009), SIMD2(0.0030, hz + 0.0001)]
-        m.loft(hx + 0.0017, hy + 0.0017, R + 0.0016, c, 3, sky: [Float](repeating: 1, count: c.count - 1) + [0.45])
-        for (x, y, l) in [(hx + 0.0017, Float(0.018), Float(0.0098)), (-hx - 0.0017, 0.030, 0.0056), (-hx - 0.0017, 0.016, 0.0056)] { m.block(V3(0.0017, l, 0.0006), V3(x, y, 0), 3, 0.0017, turn: float3x3(V3(0, 0, -1), V3(0, 1, 0), V3(1, 0, 0))) }
-        return m
-    }
-    /// A cheap clamp somebody bought at a petrol station: a sticky foot on the dash, a ball joint, a back and two sprung jaws.
-    private static func holder() -> Mesh {
-        var m = Mesh()
-        m.loft(0.026, 0.040, 0.007, [SIMD2(0.02, -0.0150), SIMD2(0.0012, -0.0150), SIMD2(0, -0.0138), SIMD2(0, -0.0092), SIMD2(0.0012, -0.0080)], 4, cap: true, sky: [0.5, 0.5, 0.6, 0.7, 0.3])
-        m.loft(0.020, 0.033, 0.004, [SIMD2(0, -0.0080), SIMD2(0, -0.0066), SIMD2(0.0006, -0.0061)], 5, cap: true, sky: [0.3, 0.3, 0.3])
-        for s: Float in [1, -1] {                                                            // the jaws, and the rubber in them
-            m.block(V3(0.0060, 0.0150, 0.0016), V3(s * 0.0330, 0.004, -0.0125), 4, sky: 0.6)
-            m.block(V3(0.0086, 0.0150, 0.0016), V3(s * 0.0400, 0.004, -0.0032), 4, 0.003, turn: float3x3(V3(0, 0, -1), V3(0, 1, 0), V3(1, 0, 0)))
-            m.block(V3(0.0066, 0.0136, 0.0007), V3(s * 0.0380, 0.004, -0.0024), 5, 0.002, turn: float3x3(V3(0, 0, -1), V3(0, 1, 0), V3(1, 0, 0)), sky: 0.5)
-            m.block(V3(0.0021, 0.0146, 0.0010), V3(s * 0.0384, 0.004, 0.0062), 4, 0.001)
-        }
-        for s: Float in [1, -1] { m.block(V3(0.0050, 0.0012, 0.0080), V3(s * 0.014, -0.0762, -0.0050), 4); m.block(V3(0.0050, 0.0036, 0.0010), V3(s * 0.014, -0.0738, 0.0056), 4); m.block(V3(0.0046, 0.0165, 0.0011), V3(s * 0.014, -0.0560, -0.0126), 4, sky: 0.5) }
-        m.bar(V3(0, -0.012, -0.0170), V3(0, -0.012, -0.0230), 0.0105, 7, sky: 0.6)                 // the ring of the ball joint
-        m.bar(V3(0, -0.012, -0.0230), V3(0, -0.058, -0.0420), 0.0050, 4, sky: 0.6)
-        m.bar(V3(0, -0.058, -0.0420), V3(0, -0.082, -0.0440), 0.0072, 4, sky: 0.6)
-        m.loft(0.024, 0.024, 0.024, [SIMD2(0, 0), SIMD2(0, 0.003), SIMD2(0.002, 0.005), SIMD2(0.012, 0.0085)], 4, at: V3(0, -0.092, -0.045), cap: true, sky: [0.3, 0.5, 0.7, 0.8], turn: float3x3(V3(1, 0, 0), V3(0, 0.26, -0.966), V3(0, 0.966, 0.26)))
-        return m
+        guard ["jules", "maya", "cradle"].allSatisfy({ meshes[$0] != nil }) else { throw PackFault.damaged(file.lastPathComponent) }
     }
     /// How Jules's glass broke: one blow near the upper right corner. Red: the cracks. Green, blue: which way each splinter leans.
     private static func broken(_ device: MTLDevice) -> MTLTexture {

@@ -946,13 +946,15 @@ def driver(x, y, z, wheel_at, s=1.0):
 
 
 def steering(x, y, z, r=0.19, lean=0.42):
+    """The wheel, its top leaning away from the driver, as a part that turns about its column. The parked copy has none."""
     if LOW:
         return
     m = M("Black trim")
-    R = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.pi / 2 - lean, 4, "X")
-    stick(tube([(r * math.cos(a), r * math.sin(a), 0) for a in np.linspace(0, 2 * math.pi, 20, endpoint=False)], 0.013, m, "Steering wheel", True, res=1), R)
-    stick(box(0, 0, -0.02, 0.15, 0.09, 0.03, m, 0.012, "Wheel boss", 1), R)
-    stick(box(0, 0, -0.01, r * 1.9, 0.03, 0.012, m, 0.004, "Wheel spoke", 1), R)
+    R = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.pi / 2 + lean, 4, "X")
+    o = [stick(tube([(r * math.cos(a), r * math.sin(a), 0) for a in np.linspace(0, 2 * math.pi, 20, endpoint=False)], 0.013, m, "Steering wheel", True, res=1), R),
+         stick(box(0, 0, -0.02, 0.15, 0.09, 0.03, m, 0.012, "Wheel boss", 1), R),
+         stick(box(0, 0, -0.01, r * 1.9, 0.03, 0.012, m, 0.004, "Wheel spoke", 1), R)]
+    part("steering", o, (x, y, z), (0, math.cos(lean), math.sin(lean)))
 
 
 def cabin(y0, y1, w, floor, dash_y, dash_z, seats, wheel_x=0.36, seat_z=None, person=True, tall=1.0, shelf=None):

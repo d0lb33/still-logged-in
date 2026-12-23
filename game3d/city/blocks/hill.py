@@ -36,7 +36,16 @@ P_lodge = line([(-12, 249.5), (-22, 248.6), (-34, 248.4), (-39.4, 248.8), (-41.5
 T_WALL = line([(-103.4, 369.4), (-104, 365.5), (-101, 361.6), (-95, 359.4), (-86, 358.6), (-77, 359.2), (-70, 361.8), (-66.6, 366.0), (-66.8, 369.6)], 1.5, 2)
 terrace = [tuple(q) for q in line([(-100, 378.5), (-103.5, 372), (-104, 366), (-101, 361.6), (-95, 359.4), (-86, 358.6), (-77, 359.2), (-70, 361.8), (-66.5, 366.5), (-67.5, 372), (-73, 376.6), (-86, 379.5), (-100, 378.5)], 1.6, 1)][:-1]
 flags = beside(T_WALL, 0.1) + beside(T_WALL, -4.6)[::-1]
-way = band(line([(-86.2, 362.4), (-87.5, 370), (-90, 378.6)], 1.6, 2), 2.6)
+way = band(line([(-86.0, 362.4), (-86.0, 371.5), (-87.7, 378.6)], 1.6, 2), 4.4)          # wide enough to drive up: the car stops at (-86, 371) and looks south over the city
+def parking(x, y):
+    """Where the car comes in and stands, and room to walk round it: nothing may grow or stand here."""
+    a, b = np.array((-86.0, 371.0)), np.array((-88.0, 380.6)); q = np.array((x, y)); t = np.clip((q - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+    return np.linalg.norm(q - a) < 3.5 or np.linalg.norm(q - a - t * (b - a)) < 2.6
+_clump = H.clump
+def _only_bushes(x, y, kind="bracken", *a, **k):
+    """Grass is not modelled here: city/sow.py puts it into the finished mesh, in the light of the ground it stands on."""
+    return None if kind in ("long", "turf") or parking(x, y) else _clump(x, y, kind, *a, **k)
+H.clump = _only_bushes
 court = [(-12.6, 244.0), (-3.4, 244.0), (-3.4, 249.4), (2.6, 251.2), (2.6, 258.2), (-18.6, 258.2), (-18.6, 251.2), (-12.6, 249.4)]
 paths = [(P_west, 2.0), (P_up, 1.8), (P_north, 1.9), (P_east, 1.9), (P_lodge, 1.4)]
 promenade = oval(60.0, 22.35)
@@ -73,8 +82,8 @@ T = np.array([t[:2] for t in trees])
 
 
 def soft(cen, near_, names):
-    d = np.min(np.linalg.norm(cen[:, None] - T[None], axis=2), 1); w = np.array([H.noise(x, y, 2.4, 4) for x, y in cen])
-    names[d < 2.5 + 0.9 * w] = "Leaf litter"
+    d = np.min(np.linalg.norm(cen[:, None] - T[None], axis=2), 1); w = np.array([H.noise(x, y, 2.4, 4) + 0.9 * H.noise(x, y, 0.8, 5) for x, y in cen])
+    names[d < 2.1 + 0.9 * w] = "Leaf litter"
 
 
 def sunk(P):
@@ -85,7 +94,7 @@ def sunk(P):
 
 
 promenade_ = [("Path gravel", promenade, -0.01)]
-H.terrain(lot, [rim_out], [("Paving", flags, 0.0), ("Paving", way, -0.005), ("Paving", court, 0.0)] + promenade_ + [("Path gravel", band(p, w), -0.015) for p, w in paths], soft=soft, lift=lambda P: sunk(P) + H.bench(P, lot, paths[:4]), step=4.4)
+H.terrain(lot, [rim_out], [("Paving", flags, 0.0), ("Paving", way, -0.005), ("Paving", court, 0.0)] + promenade_ + [("Path gravel", band(p, w), -0.015) for p, w in paths], soft=soft, lift=lambda P: sunk(P) + H.bench(P, lot, paths[:4]), step=4.4, near=(T, 1.2, 4.0))
 
 s = Soup(4)
 n = sum(H.steps(s, p, w + 0.25) for p, w in paths[:4]); print("steps on the paths", n)
@@ -347,7 +356,7 @@ with s.turn(x, y, z, 2):
     s.prism("Dressed stone", [(-0.30, 0.86), (0.34, 1.05), (0.34, 1.13), (-0.30, 0.94)], -0.95, 0.95, axis="x", ends=2)
     s.picture("view", (0.88, 0.32, 1.137), (-0.88, 0.32, 1.137), (-0.88, -0.27, 0.962), (0.88, -0.27, 0.962))
 works(s.flush("Terrace"))
-for x, y, a in ((-100.2, 366.2, -50), (-70.6, 365.4, 48)):
+for x, y, a in ((-100.2, 366.2, -50), (-70.6, 365.4, 48), (-94.5, 364.5, -4), (-78.0, 364.5, 5)):
     with at(x, y, height(x, y) + G, a): works(S.bench(1.8, True, None, int(-x) % 5))
 with at(-68.4, 368.9, height(-68.4, 368.9) + G, 70): works(S.bin_cast())
 lantern(-103.6, 370.6, 90); lantern(-67.0, 371.0, 270)
@@ -399,6 +408,29 @@ for i in range(230):                                                 # tufts at 
     else:
         q, w = R.choice(paths); a = R.choice(q[2:-2]); x, y = a[0] + R.choice((-1, 1)) * R.uniform(w / 2 + 0.25, w / 2 + 0.9), a[1] + R.uniform(-0.3, 0.3)
         if min(math.dist((x, y), z) for z in q) > w / 2 + 0.2 and H.far_from([(x, y)], H.ROADS)[0] > 1.8 and y > 246 and not H.within([(x, y)], promenade)[0]: H.clump(x, y, "long", R.uniform(0.5, 0.85), reach=45)
+G2 = __import__("random").Random(77); n = 0                          # its own dice, so that everything after it stays where it was
+def bare(x, y, gap):
+    return H.within([(x, y)], lot)[0] and (free(x, y, gap) or H.within([(x, y)], terrace)[0] and H.far_from([(x, y)], [low])[0] > 0.6 and math.dist((x, y), (-86, 362.5)) > 2) and not H.within([(x, y)], flags)[0] and not H.within([(x, y)], way)[0] and H.far_from([(x, y)], H.ROADS)[0] > 1.9
+def tussock(x, y, k, reach, kind="long", gap=0.35):
+    if not bare(x, y, gap): return 0
+    H.clump(x, y, kind, k, reach=reach); return 1
+for x, y in T:                                                       # grass grows into the needles from all sides
+    for _ in range(13):
+        a, d = G2.uniform(0, 6.28), G2.uniform(1.7, 3.3); n += tussock(x + d * math.cos(a), y + d * math.sin(a), G2.uniform(0.4, 0.75), 45)
+for _ in range(2300):                                                # wet grass left to stand, in drifts: thick by the terrace and the paths, thin on the open slope
+    x, y = (G2.uniform(-124, -44), G2.uniform(322, 381)) if G2.random() < 0.55 else (G2.uniform(-168, 172), G2.uniform(247, 378))
+    if G2.random() < 0.25 + 1.5 * H.noise(x, y, 6, 9) and H.far_from([(x, y)], H.ROADS)[0] > 1.9:
+        for _k in range(G2.randrange(1, 5)): n += tussock(x + G2.gauss(0, 0.8), y + G2.gauss(0, 0.8), G2.uniform(0.3, 0.85), 40)
+for _ in range(9000):                                                # low turf between them, wherever the player is likely to stand
+    if G2.random() < 0.6: x, y = G2.uniform(-124, -44), G2.uniform(340, 381)
+    else: q, w = G2.choice(paths); a = G2.choice(q); x, y = a[0] + G2.gauss(0, 4), a[1] + G2.gauss(0, 4)
+    n += tussock(x, y, G2.uniform(0.7, 1.25), 26, "turf", 0.15)
+for _ in range(1500): n += tussock(G2.uniform(-108, -64), G2.uniform(360, 381), G2.uniform(0.6, 1.1), 26, "turf", 0.15)
+for o in (flags, way):                                               # and over the edge of the paving
+    for a, b in zip(o, list(o[1:]) + [o[0]]):
+        for i in range(max(1, int(math.dist(a, b) / 0.45))):
+            t = G2.random(); n += tussock(a[0] + (b[0] - a[0]) * t + G2.gauss(0, 0.22), a[1] + (b[1] - a[1]) * t + G2.gauss(0, 0.22), G2.uniform(0.5, 0.9), 26, "turf", 0.1)
+print("tussocks", n)
 for i in range(22):
     x, y = R.uniform(-160, 165), R.uniform(262, 372)
     if free(x, y, 1.0) and open_view(x, y, height(x, y) + 0.7, 0.5): H.rock(i, x, y, height(x, y) - 0.25, R.uniform(0.7, 2.2), R.uniform(0, 6), (R.uniform(-0.2, 0.2), 0), 160)
@@ -414,6 +446,6 @@ shot("terrace", z(-88, 371), (-86, 330, 16.5), 22); shot("terraceside", z(-106.5
 shot("table", z(-82.4, 363.0), (-82.0, 360.4, height(-82, 360.5) + 1.0), 30); shot("scopeclose", z(-92.0, 361.9, 1.5), (-90.6, 360.4, height(-90.6, 360.4) + 1.35), 40); shot("bridge", (-8, 270.2, TOP + 1.6), (-8, 283, 11), 22); shot("stairs", z(-13.2, 255.4), (-13.1, 268, 8), 24)
 shot("dam", (-20, 239.5, 1.5), (-6, 262, 4.6), 24); shot("damfront", z(CX, 246.8), (CX, 268, 5.2), 24); shot("street", (-60, 235, 1.35), (-20, 254, 4.0), 24); shot("lodge", z(-33, 246.4), (-41.5, 252, 2.4), 26)
 shot("promenade", (-30, 270.6, TOP + 1.6), (0, 284, 11), 24); shot("tower", (4.5, 270.4, TOP + 1.6), (-8, 283, 13.4), 24); shot("north", (30, 339.5, 17.3), (-8, 290, 10), 26); shot("eastroad", (174, 291, 5.7), (164, 318, 8), 24)
-shot("above", (-8, 205, 95), (-8, 296, 6), 26); shot("abovewest", (-190, 250, 70), (-90, 330, 12), 26); shot("aboveeast", (190, 240, 70), (100, 305, 8), 26); shot("path", z(-117.6, 249), (-104, 278, 4), 24); shot("top", (0, 310, 330), (0, 310.1, 0), 34)
+shot("firs", z(-120, 300), (-134, 300, height(-134, 300) + 1), 24); shot("lawn", z(-100, 352), (-112, 330, height(-112, 330) + 1), 24); shot("above", (-8, 205, 95), (-8, 296, 6), 26); shot("abovewest", (-190, 250, 70), (-90, 330, 12), 26); shot("aboveeast", (190, 240, 70), (100, 305, 8), 26); shot("path", z(-117.6, 249), (-104, 278, 4), 24); shot("top", (0, 310, 330), (0, 310.1, 0), 34)
 import _lamps; _lamps.night()
 finish()

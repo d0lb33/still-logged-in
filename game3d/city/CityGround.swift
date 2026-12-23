@@ -5,6 +5,7 @@ import simd
 final class CityGround: Ground {
     private let hill: [Float], hw: Int, hh: Int, hs: Float
     private var cells: Data
+    private let plants: Data?
     private let w: Int, h: Int, cs: Float
     private let from: SIMD2<Float>, kerb: Float
     let reach: Float = 5.0
@@ -18,6 +19,7 @@ final class CityGround: Ground {
         (hw, hh) = size(a)
         (w, h) = size(b)
         guard hw > 1, w > 1, a.count == 8 + hw * hh * 2, b.count == 8 + w * h * 3 else { throw PackFault.damaged("the city's ground") }
+        plants = (try? Data(contentsOf: folder.appendingPathComponent("plants.bin"))).flatMap { [w, h] d in size(d) == (w, h) && d.count == 8 + w * h ? d : nil }
         let n = hw * hh
         hill = a.withUnsafeBytes { p in (0..<n).map { Float(Float16(bitPattern: p.loadUnaligned(fromByteOffset: 8 + $0 * 2, as: UInt16.self))) } }
         cells = b
@@ -50,6 +52,11 @@ final class CityGround: Ground {
     func surface(_ p: SIMD2<Float>) -> Surface {
         let q = simd_clamp((p - from) / cs, SIMD2(0, 0), SIMD2(Float(w) - 1, Float(h) - 1))
         return Surface(rawValue: cells[cells.startIndex + 8 + (Int(q.y) * w + Int(q.x)) * 3 + 2]) ?? .tar
+    }
+    func leaves(_ p: SIMD2<Float>) -> Float {
+        guard let plants else { return 0 }
+        let q = (p - from) / cs, i = Int(q.x), j = Int(q.y)
+        return q.x >= 0 && q.y >= 0 && i < w && j < h ? Float(plants[plants.startIndex + 8 + j * w + i]) / 255 : 0
     }
     /// Something that stood here stands no more: at, how thick. What is left round it is worked out aside and put in a moment later.
     func forget(_ at: SIMD2<Float>, _ r: Float) {
@@ -89,5 +96,26 @@ final class CityGround: Ground {
             if most > v + 3 { break }
         }
         return (d, best)
+    }
+    /// How far a cell is from being free, m, as less than nothing; free ones as they are.
+    private func depth(_ i: Int, _ j: Int, _ b: UnsafeRawBufferPointer) -> Float {
+        let v = b[8 + (j * w + i) * 3]
+        if v > 0 { return Float(v) * 0.02 }
+        var best: Float = 1.5
+        for r in 1...6 where Float(r) * cs < best + 0.25 {
+            for y in max(0, j - r)...min(h - 1, j + r) { for x in stride(from: i - r, through: i + r, by: abs(y - j) == r ? 1 : 2 * r) where x >= 0 && x < w {
+                let k = b[8 + (y * w + x) * 3]
+                if k > 0 { best = min(best, simd_length(SIMD2(Float(x - i), Float(y - j))) * cs - Float(k) * 0.02) }
+            } }
+        }
+        return -max(best, 0)
+    }
+    func wall(_ p: SIMD2<Float>) -> (distance: Float, away: SIMD2<Float>) {
+        let (v, _) = read(p, 0)
+        if v >= 14 { return clear(p) }                                       // no cell round it is inside anything
+        let q = simd_clamp((p - from) / cs - 0.5, SIMD2(0, 0), SIMD2(Float(w) - 1.001, Float(h) - 1.001)), i = Int(q.x), j = Int(q.y), u = q.x - Float(i), t = q.y - Float(j)
+        let c = cells.withUnsafeBytes { b in SIMD4(depth(i, j, b), depth(i + 1, j, b), depth(i, j + 1, b), depth(i + 1, j + 1, b)) }
+        let d = (c.x * (1 - u) + c.y * u) * (1 - t) + (c.z * (1 - u) + c.w * u) * t, g = SIMD2((c.y - c.x) * (1 - t) + (c.w - c.z) * t, (c.z - c.x) * (1 - u) + (c.w - c.y) * u), l = simd_length(g)
+        return l > 0.02 ? (d, g / l) : (d, clear(p).away)
     }
 }

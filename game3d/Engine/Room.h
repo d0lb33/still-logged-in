@@ -91,23 +91,26 @@ static float sheetLight(float3 p, float3 n, float4 s, float h, int rows, constan
 static float3 streetLight(float3 p, float3 n, constant RoomU &r, bool rough, thread float3 &way) {      // rough: only for a reflection
     float d = p.y - r.door.x;
     if (r.door.w <= 0) return 0;
-    if (d < 0.03) {              // the outer side of a shut door stands right under the bulbs
+    float out = d < 0.03 ? 1.0 : n.y > -0.2 ? 0.0 : 1 - smoothstep(0.03, 0.75, d);          // the outer side of a door stands right under the bulbs, and leaves them bit by bit as it swings in
+    float3 under = 0;
+    if (out > 0) {
         if (n.y > -0.2) return 0;
-        float3 e = 0;
+        float3 e = 0, o = 0;
         for (int k = 0; k < 9; k++) {
             float2 s = float2(k % 3 + 0.5, k / 3 + 0.5) / 3;
             float3 q = float3(mix(r.roof.x, r.roof.y, s.x), mix(r.roof.z, r.roof.w, s.y), r.bulbs.w) - p, g = float3(mix(r.ground.x, r.ground.y, s.x), mix(r.ground.z, r.ground.w, s.y), r.wet.w) - p;
             float q2 = dot(q, q) + 0.3, g2 = dot(g, g) + 0.3, a = saturate(dot(n, q)) * abs(q.z) / (q2 * q2), b = saturate(dot(n, g)) * abs(g.z) / (g2 * g2);
             e += r.bulbs.rgb * a * (r.roof.y - r.roof.x) * (r.roof.w - r.roof.z) / 9 + r.wet.rgb * b * (r.ground.y - r.ground.x) * (r.ground.w - r.ground.z) / 9;
-            way += normalize(q) * a * r.bulbs.g * 3;
+            o += normalize(q) * a * r.bulbs.g * 3;
         }
-        return e;
+        way += o * out; under = e * out;
+        if (out >= 1) return e;
     }
     float3 w = 0, e = r.bulbs.rgb * sheetLight(p, n, r.roof, r.bulbs.w, rough ? 2 : 4, r, w);
-    way += w * r.bulbs.g; w = 0;
+    way += w * r.bulbs.g * (1 - out); w = 0;
     e += r.wet.rgb * sheetLight(p, n, r.ground, r.wet.w, 1, r, w);
-    way += w * r.wet.g;
-    if (rough) return e;
+    way += w * r.wet.g * (1 - out);
+    if (rough) return under + e * (1 - out);
     for (int k = 0; k < int(r.door.z); k++) {
         float3 q = r.lamp[k].xyz - p;
         float t = d / -q.y, x = p.x + t * q.x, z = p.z + t * q.z, soft = 0.004 + 0.11 * t, k1 = 1 / soft;
@@ -116,9 +119,9 @@ static float3 streetLight(float3 p, float3 n, constant RoomU &r, bool rough, thr
         float3 a = saturate((x - r.from[0].xyz) * k1 + 0.5) * saturate((r.to[0].xyz - x) * k1 + 0.5) + saturate((x - r.from[1].xyz) * k1 + 0.5) * saturate((r.to[1].xyz - x) * k1 + 0.5), b = saturate((x - r.from[2].xyz) * k1 + 0.5) * saturate((r.to[2].xyz - x) * k1 + 0.5);
         float by = dot(a, float3(1)) * up.x + dot(b, float3(1)) * up.y + saturate((x - r.gap.x) * k1 + 0.5) * saturate((r.gap.y - x) * k1 + 0.5) * up.z;
         float q2 = dot(q, q), inv = rsqrt(q2), g = min(by, 1.0) * r.lamp[k].w * saturate(dot(n, q) * inv) / q2;
-        e += r.sodium.rgb * g; way += q * inv * g * r.sodium.g;
+        e += r.sodium.rgb * g; way += q * inv * g * r.sodium.g * (1 - out);
     }
-    return e;
+    return under + e * (1 - out);
 }
 static float3 reflection(float3 p, float3 d, uint k, float rough, constant RoomU &r, texturecube_array<half> probes) {
     // Send the ray to the walls of its box, so the picture sits still as you walk.

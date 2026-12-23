@@ -21,6 +21,11 @@ static float3 airAt(float3 p, float3 n, constant CityU &u, texture2d_array<half>
     return c;
 }
 
+/// Whoever sits at the wheel keeps room for their head: what was close to the eye when the car was new hardly moves, for this eye only. e: the eye, in the car's own space.
+static float3 roomy(float3 home, float3 gone, float3 e) {
+    float sits = smoothstep(0.85, 0.62, abs(e.x)) * smoothstep(-0.9, -0.6, e.y) * smoothstep(1.3, 1.0, e.y) * smoothstep(0.85, 1.0, e.z) * smoothstep(1.46, 1.33, e.z);
+    return gone * mix(1.0, smoothstep(0.55, 1.45, distance(home, e)), sits);
+}
 struct CabinIn {
     float4 position [[position]];
     float3 world, n, car, cn;
@@ -38,7 +43,7 @@ vertex CabinIn cabinVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)
                              texture2d_array<half> air [[texture(14)]]) {
     CabinIn o;
     float3 p = v[i].p;
-    if (CREASED) p += float3(half3(gone[i]));
+    if (CREASED) p += roomy(p, float3(half3(gone[i])), (k.inv * float4(f.eye.xyz, 1)).xyz);
     o.world = (node.m * float4(any(sits != 0) ? sitting(p, sits) : p, 1)).xyz;
     o.n = (node.m * float4(float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0, 0)).xyz;
     o.position = f.viewProj * float4(o.world, 1);

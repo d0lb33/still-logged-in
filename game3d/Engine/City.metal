@@ -268,6 +268,9 @@ fragment half4 thingFragment(ThingIn in [[stage_in]], constant Frame &f [[buffer
     if (BENT) ng = bentNormal(in.home, in.made, ng, harm, skin);
     if (dot(ng, v) < -0.02) ng = -ng;
     float3 n = bend(ng, (float2(s.rg) * 2 - 1) * m.rough.w, in.world, in.t);
+    if (q.level.w < 0) {                                                      // somebody who has stood in the rain: wet cloth is darker and has a shine, most on the shoulders
+        float soak = mix(0.35, 1.0, smoothstep(-0.2, 0.7, ng.z)); base *= 1 - 0.40 * soak; rough = mix(rough, 0.40, 0.65 * soak);
+    }
     float3 dn = fwidth(n);
     rough = sqrt(min(1.0, rough * rough + min(0.18, 0.4 * dot(dn, dn))));
     float nv = saturate(abs(dot(n, v))) + 1e-4;
@@ -302,7 +305,7 @@ fragment half4 thingFragment(ThingIn in [[stage_in]], constant Frame &f [[buffer
     float wet = 0;
     if (coat > 0) {
         float2 tilt = 0;
-        float close = saturate(1.6 - distance(in.world, f.eye.xyz) * 0.16) * q.level.w;
+        float close = saturate(1.6 - distance(in.world, f.eye.xyz) * 0.16) * max(0.0, q.level.w);
         if (close > 0) {                                                      // rain standing on the lacquer
             float3 flat = normalize(cross(dfdx(in.home), dfdy(in.home)));
             float2 g = abs(flat.z) > 0.6 ? in.home.xy : abs(flat.x) > abs(flat.y) ? in.home.yz : in.home.xz;
@@ -474,9 +477,11 @@ fragment half4 thingGlassFragment(In in [[stage_in]], constant Frame &f [[buffer
         }
         x = normalize((node.m * float4(x, 0)).xyz + 1e-6); y = normalize((node.m * float4(y, 0)).xyz + 1e-6);
     }
-    float cover = saturate(w.a), film = saturate(w.b) * (1 - cover);
-    float2 s = w.xy / max(cover, 0.06);
-    float3 c = around(in.world, reflect(-v, n), 0.03, q, r, rb, probes, probes2) * fr * shut * 1.4 * (1 - cover * 0.7);
+    // Our own car from the street, with somebody in it: the panes give back less, and one sees who sits there.
+    float seen = which >= 0 && dist > 1.8 ? smoothstep(0.06, 0.12, q.probe.w) : 0.0;
+    float cover = saturate(w.a) * (1 - 0.45 * seen), film = saturate(w.b) * (1 - cover);
+    float2 s = w.xy / max(saturate(w.a), 0.06);
+    float3 c = around(in.world, reflect(-v, n), 0.03, q, r, rb, probes, probes2) * fr * shut * 1.4 * (1 - cover * 0.7) * (1 - 0.6 * seen);
     float veil = fr * 0.6 + (1 - m.color.g) * 0.9;
 
     if (cover > 0.01) {                                                      // a lens: the street upside down in it, and every lamp a point
@@ -652,7 +657,7 @@ vertex FlareOut flareVertex(uint i [[vertex_id]], uint k [[instance_id]], consta
     float3 p = b[k].at.xyz;
     if (dot(b[k].color.rgb, float3(1)) < 1e-4) { o.position = float4(2, 2, 2, 1); return o; }
     float d = distance(p, f.eye.xyz);
-    float4 c = (mirror ? f.mirrorProj : f.viewProj) * float4(p + normalize(f.eye.xyz - p) * 0.25, 1);
+    float4 c = (mirror ? f.mirrorProj : f.viewProj) * float4(p + normalize(f.eye.xyz - p) * clamp(d * 0.03, 0.05, 0.25), 1);   // in front of its glass, but not of a bonnet between
     float2 s = float2((i & 1) ? 1.0 : -1.0, (i & 2) ? 1.0 : -1.0);
     float size = max(b[k].color.w, c.w * 2.4 / (f.ahead.w * f.size.y));    // never smaller than a couple of pixels, or it would sparkle
     c.xy += s * size * float2(f.right.w, f.ahead.w);

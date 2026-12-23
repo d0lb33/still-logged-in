@@ -864,21 +864,34 @@ def cards(quads, cell, name="Leaves"):
 def hydrant(colour="red"):
     def build():
         c, cap = P(colour), P("cream" if colour == "red" else "steel")
-        turned([(0.165, -0.02), (0.165, 0.025), (0.158, 0.032), (0.112, 0.034), (0.108, 0.06), (0.102, 0.085), (0.098, 0.10)], c, 16)
-        turned([(0.098, 0.10), (0.095, 0.30), (0.096, 0.43)], c, 20, 10, 0.05)
-        turned([(0.096, 0.43), (0.106, 0.445), (0.142, 0.45), (0.142, 0.475), (0.140, 0.48), (0.140, 0.503), (0.118, 0.506), (0.116, 0.54), (0.108, 0.60), (0.088, 0.65), (0.058, 0.682), (0.036, 0.694), (0.034, 0.715)], c, 16)
-        turned([(0.024, 0.712), (0.022, 0.752), (0.016, 0.757)], c, 5, smooth=20)
-        lie(turned([(0.072, 0.07), (0.066, 0.125), (0.080, 0.13), (0.080, 0.148)], c, 14), "-y", (0, 0, 0.345))          # pumper nozzle, facing the road
-        lie(turned([(0.074, 0.146), (0.074, 0.178), (0.060, 0.19), (0.028, 0.192), (0.026, 0.215), (0.020, 0.218)], cap, 12, smooth=30), "-y", (0, 0, 0.345))
-        for s in ("+x", "-x"):
-            lie(turned([(0.048, 0.07), (0.046, 0.118), (0.056, 0.122), (0.056, 0.134)], c, 12), s, (0, 0, 0.375))
-            lie(turned([(0.050, 0.132), (0.050, 0.156), (0.036, 0.166), (0.018, 0.168), (0.017, 0.186), (0.012, 0.188)], cap, 10, smooth=30), s, (0, 0, 0.375))
+        turned([(0.165, -0.02), (0.165, 0.022), (0.161, 0.030), (0.114, 0.034), (0.109, 0.044), (0.106, 0.062), (0.101, 0.085), (0.098, 0.10)], c, 28, smooth=35)
+        turned([(0.098, 0.10), (0.0955, 0.20), (0.095, 0.30), (0.096, 0.43)], c, 28, smooth=35)
+        turned([(0.096, 0.43), (0.104, 0.442), (0.138, 0.447), (0.142, 0.451), (0.142, 0.472), (0.139, 0.476)], c, 28, smooth=35, cap=False)       # two flanges, a dark line of gasket between
+        turned([(0.134, 0.474), (0.134, 0.482)], M("rubber"), 28, cap=False)
+        turned([(0.139, 0.480), (0.142, 0.484), (0.142, 0.500), (0.138, 0.505), (0.120, 0.508), (0.117, 0.520), (0.116, 0.54), (0.114, 0.565), (0.107, 0.600), (0.095, 0.632), (0.078, 0.660), (0.056, 0.682), (0.038, 0.692), (0.036, 0.713), (0.032, 0.717)], c, 28, smooth=38)
+        for k in range(6):                                     # ribs over the bonnet
+            a = math.radians(60 * k + 7); rod([(r * math.cos(a), r * math.sin(a), z) for r, z in ((0.1155, 0.532), (0.112, 0.578), (0.094, 0.636), (0.064, 0.679), (0.040, 0.694))], (0.0055, 0.0065, 0.0065, 0.006, 0.005), c, 4)
+        turned([(0.025, 0.712), (0.022, 0.750), (0.017, 0.757)], c, 5, smooth=20)
+        for r0, z1, ax, zc, n in ((0.072, 0.0, "-y", 0.345, 24), (0.048, -0.012, "+x", 0.375, 20), (0.048, -0.012, "-x", 0.375, 20)):
+            k = r0 / 0.072
+            lie(turned([(r0 * 1.16, 0.07 + z1 * 0.5), (r0 * 1.03, 0.092 + z1), (r0 * 0.95, 0.125 + z1), (r0 * 1.10, 0.130 + z1), (r0 * 1.12, 0.134 + z1), (r0 * 1.12, 0.146 + z1)], c, n, smooth=40), ax, (0, 0, zc))
+            lie(turned([(r0 * 1.02, 0.146 + z1), (r0 * 1.05, 0.149 + z1), (r0 * 1.05, 0.172 + z1), (r0 * 0.98, 0.180 + z1), (r0 * 0.80, 0.187 + z1), (r0 * 0.40, 0.191 + z1), (r0 * 0.37, 0.194 + z1)], cap, n, smooth=40), ax, (0, 0, zc))
+            lie(turned([(0.0175 * k ** 0.4, 0.190 + z1), (0.0165 * k ** 0.4, 0.213 + z1), (0.012, 0.217 + z1)], cap, 5, smooth=20), ax, (0, 0, zc))
         with fine(30):
             for k in range(8):
-                a = math.radians(45 * k + 22); bolt(0.137 * math.cos(a), 0.137 * math.sin(a), 0.032, 0.012, c, h=0.014); bolt(0.128 * math.cos(a), 0.128 * math.sin(a), 0.503, 0.010, c, h=0.014)
-                bolt(0.128 * math.cos(a), 0.128 * math.sin(a), 0.452, 0.009, c, h=-0.012)
-            for s in (-1, 1):                                  # chains hold the caps
-                rod([(s * 0.15, -0.03, 0.40), (s * 0.155, -0.055, 0.335), (s * 0.12, -0.085, 0.28), (s * 0.075, -0.07, 0.31)], 0.005, M("zinc"), 3)
+                a = math.radians(45 * k + 22)
+                for r, z, q, h in ((0.137, 0.029, 0.0125, 0.013), (0.128, 0.504, 0.0105, 0.012), (0.128, 0.448, 0.0095, -0.012)):
+                    x, y = r * math.cos(a), r * math.sin(a); bolt(x, y, z, q, c, h=h); bolt(x, y, z + h, q * 0.55, c, h=0.006 if h > 0 else -0.006)
+            for ax, zc, r0, z1 in (("-y", 0.345, 0.072, 0.0), ("+x", 0.375, 0.048, -0.012), ("-x", 0.375, 0.048, -0.012)):      # lugs a spanner takes
+                for k in range(3):
+                    a = 2.1 * k + 0.5; q = r0 * 1.10
+                    lie(bx(q * math.cos(a), q * math.sin(a), 0.152 + z1, 0.012, 0.012, 0.016, cap, 0.002), ax, (0, 0, zc))
+            for s in (-1, 1):                                  # chains hold the caps, in links
+                pts = [(s * 0.150, -0.030, 0.345), (s * 0.158, -0.052, 0.305), (s * 0.140, -0.082, 0.270), (s * 0.105, -0.098, 0.262), (s * 0.078, -0.100, 0.285)]
+                for i, (a, b) in enumerate(zip(pts, pts[1:])):
+                    for t in (0.0, 0.5):
+                        u, w = Vector(a).lerp(Vector(b), t), Vector(a).lerp(Vector(b), t + 0.56); m_ = (u + w) / 2; d = (w - u).cross(Vector((0, 0, 1)) if (i * 2 + int(t * 2)) % 2 else Vector((1, 1, 0))).normalized() * 0.0055
+                        rod([u, m_ + d, w, m_ - d, u], 0.0021, M("zinc"), 3, caps=False)
     return cast("hydrant " + colour, build)
 
 
@@ -1188,46 +1201,100 @@ def kiosk(colour="teal", light_=True):
 
 def mailbox(colour="blue"):
     def build():
-        c = P(colour); w, d, n = 0.52, 0.50, 9
+        c = P(colour); w, d = 0.52, 0.50; F = -d / 2
         for x in (-1, 1):
-            for y in (-1, 1):
-                bx(x * (w / 2 - 0.035), y * (d / 2 - 0.035), -0.01, 0.045, 0.045, 0.20, c, 0.004); bx(x * (w / 2 - 0.035), y * (d / 2 - 0.035), -0.004, 0.09, 0.09, 0.012, c, 0.002)
-        sec = [(-d / 2, 0.17), (d / 2, 0.17), (d / 2, 0.90)] + [(d / 2 * math.cos(a), 0.90 + 0.27 * math.sin(a)) for a in np.linspace(0, math.pi, n)][1:-1] + [(-d / 2, 0.90)]
-        k = len(sec); v = [(s * w / 2, y, z) for s in (-1, 1) for y, z in sec]
+            for y in (-1, 1):                                  # folded angle legs on feet bolted down
+                X, Y = x * (w / 2 - 0.012), y * (d / 2 - 0.012)
+                bx(X - x * 0.020, Y, -0.004, 0.046, 0.006, 0.20, c, 0.001); bx(X, Y - y * 0.020, -0.004, 0.006, 0.046, 0.20, c, 0.001)
+                bx(X - x * 0.022, Y - y * 0.022, -0.006, 0.085, 0.085, 0.012, c, 0.002)
+        def outline(o):                                        # the side seen flat: square below, half a drum above
+            r = d / 2 + o; return [(-r, 0.17 - o), (r, 0.17 - o)] + [(r * math.cos(a), 0.90 + (0.27 + o) * math.sin(a)) for a in np.linspace(0, math.pi, 25)]
+        sec = outline(0); k = len(sec); v = [(s * w / 2, y, z) for s in (-1, 1) for y, z in sec]
         mesh(v, [tuple(range(k)), tuple(range(k, 2 * k))[::-1]] + [(i, k + i, k + (i + 1) % k, (i + 1) % k) for i in range(k)], c, "Box", smooth=35)
-        for s in (-1, 1):                                      # rolled seams at both ends
-            strap([(y * 1.015, 0.17 + (z - 0.17) * 1.008) for y, z in sec[2:] + [sec[0]]], 0.018, 0.012, c, s * (w / 2 - 0.004))
-        a0, a1 = math.radians(98), math.radians(152)           # the hatch, on the front of the curve, with its long handle
-        strap([(-abs(d / 2 * math.cos(a)) * 1.03, 0.90 + 0.278 * math.sin(a)) for a in np.linspace(a0, a1, 5)], w - 0.10, 0.014, c, 0)
-        rod([(-0.15, -0.225, 1.04), (-0.15, -0.265, 1.035), (0.15, -0.265, 1.035), (0.15, -0.225, 1.04)], 0.011, M("zinc"), 6)
-        bx(0, -d / 2 - 0.004, 0.24, w - 0.09, 0.012, 0.50, c, 0.004)
-        pic(0, -d / 2 - 0.0115, 0.795, 0.40, 0.10, "letters")
+        for s in (-1, 1):                                      # the ends are caps folded over the drum: a rounded lip standing proud all round
+            rings = [outline(o) for o in (-0.030, -0.004, 0.005, 0.007, 0.005, 0.0)]; xs = [0.0015, 0.0015, 0.0, -0.004, -0.016, -0.0165]
+            v = [(s * (w / 2 + x), y, z) for r, x in zip(rings, xs) for y, z in r]
+            q = [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(5) for i in range(k)]
+            mesh(v, q if s < 0 else [f[::-1] for f in q], c, "Lip", smooth=50)
+            # a pressed panel in each side stiffens it
+            pts = [(-0.185, 0.235), (0.185, 0.235), (0.185, 0.88)] + [(0.185 * math.cos(a), 0.88 + 0.19 * math.sin(a)) for a in np.linspace(0.15, math.pi - 0.15, 9)] + [(-0.185, 0.88), (-0.185, 0.235)]
+            rod([(s * (w / 2 + 0.0005), y, z) for y, z in pts], 0.0042, c, 4, caps=False)
+        # the hatch: its own curved sheet, 3 mm of dark round it, a rolled lower edge and a wide pull
+        def on(a, o): return ((d / 2 + o) * math.cos(a), 0.90 + (0.27 + o) * math.sin(a))
+        A = np.linspace(math.radians(100), math.radians(158), 12); hw = w / 2 - 0.045
+        strap([on(a, 0.0012) for a in np.linspace(A[0] - 0.02, A[-1] + 0.02, 12)], 2 * hw + 0.010, 0.0015, M("zinc"), 0)
+        strap([on(a, 0.0055) for a in A], 2 * hw, 0.007, c, 0)
+        y, z = on(A[-1], 0.010); rod([(-hw, y, z), (hw, y, z)], 0.0085, c, 8)
+        y, z = on(A[0], 0.006); rod([(-hw, y, z), (hw, y, z)], 0.0065, M("zinc"), 6)                # its hinge
+        y, z = on(A[-3], 0.009); y1, z1 = on(A[-3], 0.045); g = 0.155
+        rod([(-g, y, z), (-g, y1 + 0.008, z1), (-g + 0.012, y1, z1 - 0.002), (g - 0.012, y1, z1 - 0.002), (g, y1 + 0.008, z1), (g, y, z)], 0.0095, M("zinc"), 8)
+        # the door the postman opens: proud of the front, edges folded back
+        bx(0, F - 0.0005, 0.235, w - 0.082, 0.004, 0.518, M("zinc"), 0); bx(0, F - 0.005, 0.24, w - 0.09, 0.011, 0.508, c, 0.004)
+        rod([(-0.185, F - 0.0105, 0.275), (0.185, F - 0.0105, 0.275), (0.185, F - 0.0105, 0.715), (-0.185, F - 0.0105, 0.715), (-0.185, F - 0.0105, 0.275)], 0.0032, c, 4, caps=False)
+        pic(0, F - 0.0032, 0.795, 0.40, 0.10, "letters")
         with fine(30):
-            pic(-0.0, -d / 2 - 0.0112, 0.50, 0.135, 0.18, "collect"); bolt(0.17, -d / 2 - 0.010, 0.50, 0.012, M("zinc"), "-y", 0.008)
-            for z in (0.30, 0.66):
-                rod([(-w / 2 + 0.055, -d / 2 - 0.010, z), (-w / 2 + 0.055, -d / 2 - 0.010, z + 0.05)], 0.008, M("zinc"), 5)
-            for x in (-0.2, 0.2):
-                bolt(x, -0.225, 0.985, 0.006, M("zinc"), "-y", 0.012)
+            pic(-0.0, F - 0.0125, 0.50, 0.135, 0.18, "collect")
+            for a, b, ww, hh in ((0, 0.493, 0.150, 0.007), (0, 0.680, 0.150, 0.007), (-0.0715, 0.50, 0.007, 0.18), (0.0715, 0.50, 0.007, 0.18)):
+                bx(a, F - 0.013, b, ww, 0.006, hh, M("zinc"), 0.0015)
+            for x in (-0.0715, 0.0715):
+                for z in (0.4965, 0.6835): bolt(x, F - 0.016, z, 0.0030, M("zinc"), "-y", 0.0015)
+            lie(turned([(0.0165, 0), (0.0160, 0.004), (0.0120, 0.0062), (0.0115, 0.005)], M("zinc"), 14, smooth=30), "-y", (0.158, F - 0.0105, 0.50))
+            bx(0.158, F - 0.0162, 0.4945, 0.0022, 0.002, 0.011, M("zinc"), 0)
+            for z in (0.29, 0.47, 0.65):                       # three knuckles of hinge
+                for t in (0, 0.021, 0.042): rod([(-w / 2 + 0.040, F - 0.0075, z + t), (-w / 2 + 0.040, F - 0.0075, z + t + 0.0195)], 0.0070, M("zinc"), 8)
+            for s in (-1, 1):                                  # rivets round each cap
+                for a in np.linspace(0.12, math.pi - 0.12, 9):
+                    y, z = on(a, -0.018); bolt(s * (w / 2 + 0.001), y, z, 0.0052, M("zinc"), "x" if s > 0 else "-x", 0.003)
+                for z in (0.22, 0.36, 0.50, 0.64, 0.78):
+                    for y in (-1, 1): bolt(s * (w / 2 + 0.001), y * (d / 2 - 0.018), z, 0.0052, M("zinc"), "x" if s > 0 else "-x", 0.003)
+                for y in (-1, 1): bolt(s * (w / 2 + 0.006), y * (d / 2 + 0.006), 0.004, 0.009, M("zinc"), "z", 0.009)
     return cast("mailbox " + colour, build)
 
 
 def paper_box(colour="red", taken=False):
     """One newspaper box. The row is newspaper_boxes()."""
     def build():
-        c = P(colour); w, d = 0.44, 0.40
-        bx(0, 0, -0.01, 0.30, 0.30, 0.018, M("zinc"), 0.004); bx(0, 0, 0.0, 0.09, 0.09, 0.36, M("zinc"), 0.006)
-        bx(0, 0, 0.35, w, d, 0.56, c, 0.014)
-        prism([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)], 0.91, 0.92, c)
-        bx(0, 0.06, 0.915, w, d - 0.12, 0.20, c, 0.014)        # coin housing, sloped shoulder
-        mesh([(-w / 2 + .01, -d / 2 + .01, 0.915), (w / 2 - .01, -d / 2 + .01, 0.915), (w / 2 - .01, -0.08, 1.05), (-w / 2 + .01, -0.08, 1.05)], [(0, 1, 2, 3)], c, "Slope")
-        pic(0, -d / 2 - 0.004, 0.45, 0.31, 0.40, "paper") if not taken else bx(0, -d / 2 + 0.002, 0.45, 0.31, 0.01, 0.40, M("rubber"), 0)
-        quad([(-0.165, -d / 2 - 0.010, 0.44), (0.165, -d / 2 - 0.010, 0.44), (0.165, -d / 2 - 0.010, 0.86), (-0.165, -d / 2 - 0.010, 0.86)], M("glass"))
-        for a, b, ww, hh in ((0, 0.42, 0.37, 0.022), (0, 0.858, 0.37, 0.022), (-0.175, 0.42, 0.022, 0.46), (0.175, 0.42, 0.022, 0.46)):
-            bx(a, -d / 2 - 0.008, b, ww, 0.016, hh, c, 0.004)
-        rod([(-0.09, -d / 2 - 0.016, 0.885), (-0.09, -d / 2 - 0.045, 0.885), (0.09, -d / 2 - 0.045, 0.885), (0.09, -d / 2 - 0.016, 0.885)], 0.007, M("zinc"), 5)
+        c, Z, R = P(colour), M("zinc"), M("rubber"); w, d = 0.44, 0.40; F = -d / 2
+        bx(0, 0, -0.01, 0.30, 0.30, 0.018, Z, 0.004); bx(0, 0, 0.0, 0.09, 0.09, 0.36, Z, 0.008)
+        for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)):        # gussets, welded
+            p = [(0.044, 0.006), (0.105, 0.006), (0.044, 0.085)]; t = 0.003
+            v = [(a * r - b * s * t, b * r + a * s * t, z) for s in (-1, 1) for r, z in p]; mesh(v, [(0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)], Z, "Gusset")
+        # the case in one folded outline: straight front, sloping shoulder, housing, a roof that falls to the back
+        def side(o): return [(F - o, 0.35 - o), (-F + o, 0.35 - o), (-F + o, 1.105 + o), (-F - 0.012 + o, 1.117 + o), (-0.076 - o, 1.128 + o), (-0.090 - o, 1.118 + o), (-0.094 - o, 1.045 + o * 0.3), (F + 0.012 - o, 0.925 + o), (F - o, 0.910 + o)]
+        k = 9; v = [(s * w / 2, y, z) for s in (-1, 1) for y, z in side(0)]
+        mesh(v, [tuple(range(k)), tuple(range(k, 2 * k))[::-1]] + [(i, k + i, k + (i + 1) % k, (i + 1) % k) for i in range(k)], c, "Case", smooth=32)
+        for s in (-1, 1):                                      # folded edge all round each side
+            rod([(s * (w / 2 - 0.003), y, z) for y, z in side(0.0005) + side(0.0005)[:1]], 0.0062, c, 6, caps=False)
+            rod([(s * (w / 2 + 0.0005), y, z) for y, z in ((-0.145, 0.42), (0.145, 0.42), (0.145, 0.83), (-0.145, 0.83), (-0.145, 0.42))], 0.0038, c, 4, caps=False)
+        strap([(-F + 0.004, 1.112), (-0.075, 1.1335), (-0.105, 1.133), (-0.112, 1.126)], w + 0.016, 0.004, c, 0)                                  # rain lip
+        if taken: bx(0, F + 0.002, 0.45, 0.31, 0.01, 0.40, R, 0)
+        else: pic(0, F - 0.004, 0.45, 0.31, 0.40, "paper")
+        quad([(-0.165, F - 0.0075, 0.44), (0.165, F - 0.0075, 0.44), (0.165, F - 0.0075, 0.86), (-0.165, F - 0.0075, 0.86)], M("glass"))
+        # the door: a frame of folded sheet with rounded corners, inside it the seal
+        def frame(hw, z0, z1, r, n=5):
+            out = []
+            for x, z, a in ((hw - r, z0 + r, -90), (hw - r, z1 - r, 0), (-hw + r, z1 - r, 90), (-hw + r, z0 + r, 180)):
+                out += [(x + r * math.cos(math.radians(a + 90 * i / n)), z + r * math.sin(math.radians(a + 90 * i / n))) for i in range(n + 1)]
+            return out
+        rings = [(frame(0.194, 0.402, 0.894, 0.014), F - 0.001), (frame(0.194, 0.402, 0.894, 0.014), F - 0.014), (frame(0.191, 0.405, 0.891, 0.012), F - 0.0165), (frame(0.162, 0.440, 0.862, 0.022), F - 0.0165), (frame(0.159, 0.443, 0.859, 0.020), F - 0.0145), (frame(0.158, 0.444, 0.858, 0.020), F - 0.006)]
+        n = len(rings[0][0]); v = [(x, y, z) for r, y in rings for x, z in r]
+        mesh(v, [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(5) for i in range(n)], c, "Door", smooth=35)
+        rod([(x, F - 0.0085, z) for x, z in rings[4][0] + rings[4][0][:1]], 0.0030, R, 4, caps=False)
+        rod([(-0.085, F - 0.014, 0.878), (-0.085, F - 0.040, 0.880), (-0.074, F - 0.050, 0.880), (0.074, F - 0.050, 0.880), (0.085, F - 0.040, 0.880), (0.085, F - 0.014, 0.878)], 0.0075, Z, 8)
         with fine(25):
-            bx(0.10, -0.085, 1.00, 0.10, 0.012, 0.085, M("zinc"), 0.003); bx(0.10, -0.093, 1.05, 0.004, 0.006, 0.026, M("rubber"), 0); lie(turned([(0.016, 0), (0.016, 0.018)], M("zinc"), 8, smooth=30), "-y", (-0.06, -0.082, 1.04))
-            bolt(0, -0.10, 0.008, 0.01, M("zinc")); bolt(0.0, 0.11, 0.008, 0.01, M("zinc"))
+            y = -0.095                                         # the works: a plate with a slot, a window for the price, a return button and cup
+            bx(0.085, y - 0.0015, 1.050, 0.150, 0.004, 0.066, Z, 0.0015); bx(0.118, y - 0.004, 1.071, 0.0032, 0.004, 0.027, R, 0)
+            bx(0.118, y - 0.0045, 1.066, 0.018, 0.003, 0.037, Z, 0.001); bx(0.118, y - 0.0065, 1.071, 0.0032, 0.0015, 0.027, R, 0)
+            lie(turned([(0.0120, 0), (0.0120, 0.006), (0.0085, 0.009), (0.0080, 0.007)], Z, 12, smooth=30), "-y", (0.072, y - 0.003, 1.086))
+            bx(-0.085, y - 0.001, 1.050, 0.085, 0.003, 0.050, Z, 0.001); bx(-0.085, y - 0.003, 1.055, 0.070, 0.002, 0.038, R, 0)
+            for x in (0.016, 0.154):
+                for z in (1.056, 1.110): bolt(x, y - 0.0035, z, 0.0034, Z, "-y", 0.0018)
+            for x in (-0.145, 0.105):                          # the door hangs on its lower edge
+                for t in (0, 0.0145, 0.029): rod([(x + t, F - 0.010, 0.398), (x + t + 0.0135, F - 0.010, 0.398)], 0.0062, Z, 7)
+            for a in (-1, 1):
+                for b in (-1, 1): bolt(a * 0.12, b * 0.12, 0.008, 0.011, Z, h=0.009); bolt(a * 0.12, b * 0.12, 0.017, 0.0055, Z, h=0.008)
+            for s in (-1, 1):
+                for yy, z in ((-0.17, 0.375), (0.17, 0.375), (0.17, 0.90), (-0.17, 0.885), (0.17, 1.08), (-0.065, 1.09)): bolt(s * w / 2, yy, z, 0.0048, Z, "x" if s > 0 else "-x", 0.0026)
     return cast(f"paper box {colour} {taken}", build)
 
 
@@ -1240,18 +1307,29 @@ def newspaper_boxes(n=3, seed=0):
 
 def parking_meter(two=False):
     def build():
-        c = P("steel")
-        turned([(0.055, -0.02), (0.055, 0.015), (0.034, 0.03), (0.030, 0.06), (0.030, 1.06), (0.040, 1.07), (0.040, 1.10)], c, 10)
+        c, Z, R = P("steel"), M("zinc"), M("rubber")
+        turned([(0.062, -0.02), (0.062, 0.010), (0.058, 0.015), (0.038, 0.022), (0.034, 0.045), (0.0305, 0.055), (0.0300, 0.30), (0.0300, 1.045), (0.0335, 1.050), (0.0345, 1.058), (0.0345, 1.078), (0.0400, 1.084), (0.0400, 1.104)], c, 20, smooth=35)
         if two:
-            bx(0, 0, 1.08, 0.26, 0.05, 0.04, c, 0.008)
+            rod([(-0.128, 0, 1.092), (0.128, 0, 1.092)], 0.0215, c, 10)
         for x in ((-0.10, 0.10) if two else (0,)):
-            sec = [(0.072, 0.0), (0.078, 0.10), (0.092, 0.16)] + [(0.092 * math.cos(a), 0.175 + 0.105 * math.sin(a)) for a in np.linspace(0, math.pi, 9)] + [(-0.092, 0.16), (-0.078, 0.10), (-0.072, 0.0)]
-            k = len(sec); v = [(x + a, s * 0.052, 1.10 + b) for s in (-1, 1) for a, b in sec]
-            mesh(v, [tuple(range(k)), tuple(range(k, 2 * k))[::-1]] + [(i, k + i, k + (i + 1) % k, (i + 1) % k) for i in range(k)], c, "Head", smooth=35)
-            pic(x, -0.0535, 1.245, 0.118, 0.105, "meter"); strap([(-0.054, 1.215), (-0.075, 1.25), (-0.078, 1.32), (-0.060, 1.375)], 0.13, 0.004, M("glass"), x)
+            turned([(0.036, 1.080), (0.036, 1.104), (0.046, 1.112)], c, 16, loc=(x, 0, 0), smooth=35)
+            sec = [(0.050, 0.004), (0.066, 0.012), (0.073, 0.030), (0.077, 0.080), (0.080, 0.115), (0.089, 0.150), (0.0925, 0.172)] + [(0.0925 * math.cos(a), 0.175 + 0.106 * math.sin(a)) for a in np.linspace(0.12, math.pi - 0.12, 17)]
+            sec += [(-a, b) for a, b in sec[:7][::-1]]; k = len(sec); cx, cz = 0, 0.15
+            # a casting, not a slab: the edge is rolled right round, front and back
+            rings = [(0.80, -0.0505), (0.90, -0.0500), (0.955, -0.0465), (0.988, -0.0390), (1.0, -0.0280), (1.0, -0.0045), (0.988, -0.0030), (0.988, 0.0000), (1.0, 0.0015), (1.0, 0.0300), (0.985, 0.0430), (0.93, 0.0520), (0.78, 0.0560)]
+            v = [(x + a * f, y, 1.10 + cz + (b - cz) * f) for f, y in rings for a, b in sec]; m_ = len(rings)
+            mesh(v, [tuple(range(k)), tuple((m_ - 1) * k + i for i in range(k))[::-1]] + [(j * k + i, (j + 1) * k + i, (j + 1) * k + (i + 1) % k, j * k + (i + 1) % k) for j in range(m_ - 1) for i in range(k)], c, "Head", smooth=42)
+            pic(x, -0.0520, 1.245, 0.118, 0.105, "meter")
+            g = lambda t: (0.066 * math.cos(t), 0.0 + 0.072 * math.sin(t))                                  # window: a bent pane in a raised lip
+            lip = [(-0.066, 1.205), (0.066, 1.205)] + [(g(t)[0], 1.300 + g(t)[1]) for t in np.linspace(0, math.pi, 13)] + [(-0.066, 1.205)]
+            rod([(x + a, -0.0510, b) for a, b in lip], 0.0050, c, 6, caps=False)
+            strap([(-0.0535, 1.207), (-0.0640, 1.232), (-0.0690, 1.262), (-0.0700, 1.295), (-0.0660, 1.330), (-0.0560, 1.362)], 0.118, 0.003, M("glass"), x)
             with fine(25):
-                lie(turned([(0.020, 0), (0.020, 0.014), (0.012, 0.018)], M("zinc"), 8, smooth=30), "-y", (x, -0.05, 1.17)); bx(x + 0.036, -0.055, 1.155, 0.004, 0.008, 0.028, M("rubber"), 0)
-                bolt(x, 0.05, 1.16, 0.014, M("zinc"), "+y")
+                lie(turned([(0.0225, 0), (0.0225, 0.004), (0.0190, 0.007), (0.0150, 0.009), (0.0140, 0.016), (0.0110, 0.018)], Z, 16, smooth=30), "-y", (x - 0.018, -0.0490, 1.158))
+                bx(x - 0.018, -0.0700, 1.1545, 0.040, 0.008, 0.0075, Z, 0.002)                          # the handle you turn
+                bx(x + 0.036, -0.0510, 1.140, 0.020, 0.005, 0.040, Z, 0.0015); bx(x + 0.036, -0.0540, 1.147, 0.0032, 0.002, 0.026, R, 0)
+                lie(turned([(0.0145, 0), (0.0140, 0.004), (0.0090, 0.006), (0.0085, 0.004)], Z, 12, smooth=30), "+y", (x, 0.0550, 1.165))
+                for a in (-1, 1): bolt(x + a * 0.060, 0.0480, 1.125, 0.0048, Z, "+y", 0.004)
     return cast(f"meter {two}", build)
 
 

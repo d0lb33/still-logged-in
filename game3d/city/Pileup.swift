@@ -118,7 +118,7 @@ final class Pileup {
             for (j, x) in [(0, Float(1)), (0, -1), (n, 1), (n, -1), (0, 0), (n, 0)] {
                 let w = c.place + c.pose.act(V3(s.half[j] * x, s.rows[j], s.mid[j]) - s.middle), g = ground.clear(V2(w.x, w.y))
                 if g.distance < 0.03 + simd_length(c.velocity) * dt * 1.5, simd_length_squared(g.away) > 0.25, simd_dot(V2(c.velocity.x, c.velocity.y), g.away) < -Smash.from,
-                   !smash.posts.contains(where: { !$0.broken && simd_distance_squared($0.at, V2(w.x, w.y)) < 0.36 }) { c.wake(); break }
+                   !smash.posts.contains(where: { !$0.broken && simd_distance_squared($0.at, V2(w.x, w.y)) < 0.36 }) { c.wake(hard: -simd_dot(V2(c.velocity.x, c.velocity.y), g.away)); break }
             }
         }
     }

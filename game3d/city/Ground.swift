@@ -13,7 +13,12 @@ protocol Ground: AnyObject {
     /// Distance to the nearest solid thing at bumper height (walls, posts, parked cars, the edge of the quay), never more than `reach`, and the way out of it. 0 when inside something.
     func clear(_ p: SIMD2<Float>) -> (distance: Float, away: SIMD2<Float>)
     var reach: Float { get }
+    /// The same for metal that is being pressed into it: inside something the distance goes on below 0, and the way out is still the nearest one.
+    func wall(_ p: SIMD2<Float>) -> (distance: Float, away: SIMD2<Float>)
+    /// How thick the bushes are here, 0 to 1: one goes through them, and they hold one back a little (city/plants.py).
+    func leaves(_ p: SIMD2<Float>) -> Float
 }
+extension Ground { func leaves(_ p: SIMD2<Float>) -> Float { 0 }; func wall(_ p: SIMD2<Float>) -> (distance: Float, away: SIMD2<Float>) { clear(p) } }
 
 /// The plan, as city/plan.py writes it into the pack (city.json).
 struct CityPlan: Decodable {

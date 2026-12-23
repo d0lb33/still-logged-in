@@ -6,7 +6,7 @@ You write one small file about a person. One command makes the body, lets the cl
 
 ![Ten strangers from ten descriptions: 68, 55, 30, 35, 72, 45, 18, 27, 42 and 24 years old, from the front, the side and behind](body.jpg)
 
-Somebody who walks and stands in the wet street, in one of four coats, three kinds of trousers and three kinds of shoes, with a hood up, a hat, a bag or an umbrella, drawn by `Engine/Jules.swift` and `Engine/Jules.metal` (the names are those of the first person made this way; they draw everybody). In `packs/people/walkers`:
+Somebody who walks and stands in the wet street, in one of five coats, three kinds of trousers and three kinds of shoes, with a hood up, a hat, a bag or an umbrella, drawn by `Engine/Jules.swift` and `Engine/Jules.metal` (the names are those of the first person made this way; they draw everybody). In `packs/people/walkers`:
 
 | File | Size | What it is |
 |---|---|---|
@@ -105,7 +105,7 @@ What they wear. A word that does not exist stops `body.sh` with the list of thos
 
 | Knob | One of | |
 |---|---|---|
-| `coat` | `parka`, `blouson`, `wool`, `hoodie` | waxed parka to the thigh; short waxed jacket with a zip and a ribbed hem; long wool coat with five buttons, a vent and the collar up; heavy cotton with zip, cords and ribs |
+| `coat` | `parka`, `blouson`, `wool`, `hoodie`, `overshirt` (Sam's: an open collar folded over, snaps, no hood) | waxed parka to the thigh; short waxed jacket with a zip and a ribbed hem; long wool coat with five buttons, a vent and the collar up; heavy cotton with zip, cords and ribs |
 | `hood` | `down`, `up` | only parka and hoodie have one. It pours: most people would have it up. Not together with a hat |
 | `trousers` | `jeans`, `chinos`, `suit` | |
 | `shoes` | `boots`, `trainers`, `shoes` | |
@@ -205,6 +205,9 @@ people/app.sh OUT 760 700 cars=1 make=sedan round=62 near=2.7 high=1.3 aim=1.06 
 | Heads through the roof of a car | hats and hoods were not measured | `crown` in the rider's file, and the roof's height in `cabins` |
 | Everything drawn after a finished face vanished | the face leaves its own data in vertex buffer 2 | see [face.md](face.md) |
 | One stiff piece of hair cost more than the coat | each hair was lit at each dot | light is worked out along the hair; far away fewer, thicker hairs are drawn |
+| A white scrap on the outside of an open collar | the T-shirt is pushed inside the nearest coat, and the inside of a folded collar looks outward | the collar is left out of that (`flap` in `people/send.py`) |
+| Bare skin at the nape under an open collar | the coat lies closer there than the neck does | the light neck has no back below the collar (`gone` in `people/send.py`), nor has the finished one (`high` in `Engine/Face.swift`) |
+| Dark skin pale and black hair ginger under a street lamp | near a lamp a face got many times the light it can show | `most` in `Engine/Face.swift` limits it, for his hands too |
 
 ## 6. Checks before the game
 

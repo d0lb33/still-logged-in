@@ -152,7 +152,7 @@ with lan.at(20.35):
     F.wall_strip(9.6, 2.7, "Brick soot", gaps=[(3.0, 6.6)])
     F.gate(3.4, 2.6, 4.8, 0.15, "iron", open_=74)
 with near(70):
-    with at(-52.6, 50.6, G, YAW + 78):                             # the niche behind the flatiron
+    with at(-52.77, 50.6, G, YAW + 78):                             # the niche behind the flatiron
         S.dumpster("green", 0.8)
 
 # ---------------------------------------------------------------- the yard

@@ -804,7 +804,7 @@
    "stream": false,
    "near": 2.5,
    "about": "Front door falls shut, latch, loose panes",
-   "caption": "[The front door shuts behind you.]",
+   "caption": "[The front door shuts.]",
    "seconds": 1.38
   },
   "door_bar_push": {
@@ -5278,6 +5278,22 @@
    "about": "A broken water main",
    "caption": "[Water roars out of the ground.]",
    "seconds": 5.0
+  },
+  "leaves_brush": {
+   "file": "leaves_brush_1.caf",
+   "files": [
+    "leaves_brush_1.caf",
+    "leaves_brush_2.caf",
+    "leaves_brush_3.caf",
+    "leaves_brush_4.caf"
+   ],
+   "kind": "knock",
+   "gain": -5,
+   "loop": false,
+   "stream": false,
+   "near": 2.5,
+   "about": "Through a wet bush",
+   "seconds": 1.031
   }
  },
  "zones": {

@@ -431,6 +431,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         look(still ? .zero : thumbs.look, dt)
         let free = !still && going == nil && hands == nil && hud.lines == nil
         step(free ? thumbs.walk : .zero, dt)
+        if !attract, going == nil { doorHand.step(dt) } else { doorHand.drop() }
         swing(dt, &at)
         glide = min(1, glide + dt / 0.8)
         hold(dt)
@@ -527,14 +528,27 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         turning = (atan2(d.x, d.y), max(-1.2, min(1.2, asin(d.z))), over)
     }
 
+    /// Held up at an open door: the way round it (World.round), for how long already, and how long until it is looked for again.
+    private var aside: (points: [V3], through: V3)?, held: Float = 0, tired: Float = 0
     private func step(_ w: SIMD2<Float>, _ dt: Float) {
         let l = min(1, simd_length(w)), goal = l < 0.08 ? 0 : l * 1.75 * (1 - 0.25 * dread)
         pace += (goal - pace) * min(1, dt * 8)
-        guard pace > 0.02, l > 0.02 || pace > 0.3 else { bob *= exp(-dt * 6); return }
+        guard pace > 0.02, l > 0.02 || pace > 0.3 else { bob *= exp(-dt * 6); aside = nil; held = 0; return }
         let d = l > 0.02 ? w / max(simd_length(w), 1e-4) : SIMD2(0, 0)
         let way = V3(cos(yaw), -sin(yaw), 0) * d.x + V3(sin(yaw), cos(yaw), 0) * d.y
         heading = SIMD2(way.x, way.y)
-        let (p, floor) = world.walk(at, by: way * pace * dt)
+        var (p, floor) = world.walk(at, by: way * pace * dt)
+        let asked = pace * dt; tired -= dt
+        if var r = aside {                                             // on the way round a door that stands open, as long as they still want to go through
+            while let f = r.points.first, simd_length(V3(f.x - at.x, f.y - at.y, 0)) < 0.09 { r.points.removeFirst() }
+            if let f = r.points.first, simd_dot(way, r.through) > 0.2 {
+                let to = V3(f.x - at.x, f.y - at.y, 0); (p, floor) = world.walk(at, by: simd_normalize(to) * min(asked, simd_length(to)))
+                held = simd_length(V3(p.x - at.x, p.y - at.y, 0)) < asked * 0.3 ? held + dt : 0; aside = held > 0.25 ? nil : r; if aside == nil { held = 0; tired = 0.2 }
+            } else { aside = nil; held = 0 }
+        } else {
+            held = simd_length(V3(p.x - at.x, p.y - at.y, 0) - way * asked) > asked * 0.4 ? held + dt : 0          // stopped, or put off to one side
+            if held > 0.08, tired <= 0 { aside = world.round(at, way, wide: held > 0.25); tired = 0.1; if aside != nil { held = 0 } }
+        }
         let gone = simd_length(V3(p.x - at.x, p.y - at.y, 0))
         at.x = p.x
         at.y = p.y
@@ -782,7 +796,19 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     }
     func use(_ l: Leaf) {
         let key = "\(l.place)/\(l.use)"
-        if touch(thing: key) { return }
+        if touch(thing: key) {                                       // the story has an answer for it, and the hand tries it all the same
+            if l.amount == 0, refusal(l) != nil { _ = doorHand.take(l) { [weak self] in if let self, let k = self.noise(l.info.sound, ["door_", ""], ["_stuck"]) { self.sound?.play(k, at: self.middle(l), volume: 0.5) } } }
+            return
+        }
+        if !doorHand.take(l, then: { [weak self] in self?.work(l) }) { work(l) }
+    }
+    /// Jules's hand on the doors (DoorHand.swift), and what it asks for: a step closer, and the eyes back up afterwards.
+    private(set) lazy var doorHand = DoorHand(self)
+    func nudge(to d: V3) { let p = world.walk(at, by: d).at; at.x = p.x; at.y = p.y; at.z = p.z }
+    var turningDone: Bool { turning == nil || turning!.left < 0 }
+    func level(_ p: Float) { turning = (yaw, p, 0.5) }
+    /// The door is tried: it gives, it sticks, or it is locked.
+    private func work(_ l: Leaf) {
         if let no = refusal(l) {
             think(no.say, first: true)
             if let k = no.sound { play(k, at: middle(l)) } else if let k = noise(l.info.sound, ["door_", ""], ["_stuck"]) ?? noise("door_chain_rattle") { sound?.play(k, at: middle(l)) }
@@ -831,7 +857,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
             let (a, b) = l.line
             guard let q = screen(a + (b - a) * 0.88 + V3(0, 0, 1.1)), abs(q.x - p.x) < 0.16, abs(q.y - p.y) < 0.16 else { return false }
         }
-        dragging = (l, 0)
+        dragging = (l, 0); if !doorHand.busy { _ = doorHand.take(l, dragging: true, then: {}) }
         return true
     }
     func pull(_ d: SIMD2<Float>, _ dt: Float) {
@@ -866,6 +892,7 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
     }
     func letGo() {
         guard let g = dragging else { return }
+        doorHand.held = false
         for q in world.pair(g.leaf) { q.held = false; if q.amount < 0.08 { q.goal = 0 } }
         dragging = nil
     }

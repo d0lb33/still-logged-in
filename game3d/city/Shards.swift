@@ -7,7 +7,7 @@ final class Shards {
     typealias V2 = SIMD2<Float>
     typealias V3 = SIMD3<Float>
     typealias V4 = SIMD4<Float>
-    struct Bit { var node: Int, at: V3, q: simd_quatf, v: V3, w: V3, high: Float, flies = true, age: Float = 0, turned = 0 }
+    struct Bit { var node: Int, at: V3, q: simd_quatf, v: V3, w: V3, high: Float, flies = true, age: Float = 0, turned = 0, light = false }        // light: a leaf, that sails
     /// Crumbs and coolant: a picture on the ground. w of the colour says which.
     struct Stain { var at: V3, yaw: Float, size: Float, much: Float, seed: Float, wet: Bool, grow: Float }
     private struct Shape { var points: [(p: V3, n: V3, rest: (UInt64, UInt32))], parts: [(paint: Int, list: [UInt32])], half: V3 }
@@ -16,7 +16,8 @@ final class Shards {
     private(set) var stains: [Stain] = []
     private static let most = 9000, cap = 160
     private var random = SystemRandomNumberGenerator()
-    private var drip: Float = 0
+    private var drip: Float = 0, leafPaint: Int?
+    private static let greens = [V3(0.030, 0.052, 0.014), V3(0.048, 0.066, 0.020), V3(0.020, 0.036, 0.012), V3(0.085, 0.050, 0.020)]
 
     init?(_ city: City) {
         guard let r = city.things["debris"] else { return nil }
@@ -39,11 +40,26 @@ final class Shards {
             }
             names[n] = shapes.count; shapes.append(s)
         }
+        let flake = names["deb.paint1"].flatMap { shapes[$0].parts.first?.paint }
         for _ in 0..<3 {
             guard let m = r.mesh.device.makeBuffer(length: Self.most * 28 + Self.most * 8, options: .storageModeShared) else { return nil }
             let o = Room(r, bare: city.shelf.white, mesh: m, vertices: Self.most, pieces: [])
             for k in o.paints.indices { o.paints[k].u.emit = .zero; o.paints[k].u.emit.w = -1 }            // no lamp behind them any more
+            // Leaves: three greens and a brown one, in the paint of a flake but dull.
+            if let k = flake {
+                leafPaint = o.paints.count
+                for c in Self.greens { var p = r.paints[k]; p.u.color = V4(c, 0); p.u.rough = V4(0.55, 0.55, 0, 1); p.u.more = .zero; p.u.emit = .zero; p.u.emit.w = -1; o.paints.append(p) }
+            }
             rooms.append(o)
+        }
+        if let l = leafPaint, let f = names["deb.paint1"].flatMap({ shapes[$0].points.first?.rest }) {
+            for i in Self.greens.indices {
+                let a: Float = [0.034, 0.026, 0.040, 0.030][i], b = a * [0.40, 0.50, 0.32, 0.45][i], up = a * 0.35
+                let e = [V3(-a, 0, up), V3(-a * 0.1, b, 0.2 * up), V3(-a * 0.1, -b, 0.2 * up), V3(-a * 0.1, 0, 0), V3(a, 0, up * 0.8)], t: [UInt32] = [0, 3, 1, 0, 2, 3, 3, 4, 1, 3, 2, 4]
+                var s = Shape(points: [], parts: [], half: V3(a, b, 0.004)); var list: [UInt32] = []
+                for side in [Float(1), -1] { let n = UInt32(s.points.count); for p in e { s.points.append((p, simd_normalize(V3(p.x * -4, p.y * 6, 1)) * side, f)) }; for q in stride(from: 0, to: t.count, by: 3) { list += side > 0 ? [t[q] + n, t[q + 1] + n, t[q + 2] + n] : [t[q] + n, t[q + 2] + n, t[q + 1] + n] } }
+                s.parts = [(l + i, list)]; names["leaf\(i)"] = shapes.count; shapes.append(s)
+            }
         }
     }
     private func number(_ a: ClosedRange<Float>) -> Float { .random(in: a, using: &random) }
@@ -56,7 +72,7 @@ final class Shards {
         for _ in 0..<n {
             let s = names[kinds.randomElement(using: &random)!]!
             bits.append(Bit(node: s, at: at + V3(number(-1...1), number(-1...1), number(-0.5...0.5)) * spread, q: simd_quatf(angle: number(0...6.28), axis: simd_normalize(V3(number(-1...1), number(-1...1), number(-1...1)) + V3(0, 0, 0.01))),
-                            v: v * number(0.25...1.0) + V3(number(-1...1), number(-1...1), number(0.1...1.1)) * burst, w: V3(number(-1...1), number(-1...1), number(-1...1)) * 18, high: shapes[s].half.z))
+                            v: v * number(0.25...1.0) + V3(number(-1...1), number(-1...1), number(0.1...1.1)) * burst, w: V3(number(-1...1), number(-1...1), number(-1...1)) * 18, high: shapes[s].half.z, light: what == "leaf"))
         }
         if bits.count > Self.cap { bits.removeFirst(bits.count - Self.cap) }
         stale = 3
@@ -85,6 +101,7 @@ final class Shards {
         for i in bits.indices where bits[i].flies {
             var b = bits[i]
             b.age += dt
+            if b.light { b.v *= exp(-dt * 2.6); b.v.z += 6 * dt }                                // the air carries it
             b.v.z -= 9.81 * dt; b.at += b.v * dt
             let s = simd_length(b.w)
             if s > 1e-3 { b.q = simd_normalize(simd_quatf(angle: s * dt, axis: b.w / s) * b.q) }

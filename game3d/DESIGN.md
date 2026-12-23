@@ -68,7 +68,7 @@ Metres, Z up, one shared coordinate system for the theatre. The front faces -Y. 
 |---|---|---|
 | `street` | the approved exterior, already built | road 0, pavement 0.16 |
 | `alley` | x -13 to -8.5, y -3 to 34 | 0.10, falls to a drain |
-| `lobby` | x -4.4 to 7.8, y 0.9 to 11.0; stairwell bites out x 5.4 to 7.8, y 6 to 11. Photo booth alcove x 5.0 to 7.6, y 1.6 to 4.6 | 0.16 |
+| `lobby` | x -4.4 to 7.8, y 0.9 to 11.0; stairwell bites out x 5.4 to 7.8, y 6 to 11. Photo booth in the corner by the front wall, x 5.63 to 7.73, y 0.97 to 1.79 | 0.16 |
 | `offices` | cash office x -7.8 to -4.6, y 6.5 to 10.8; manager's office x -7.8 to -4.6, y 1.6 to 6.3; doors onto the lobby at x -4.5, y 8.2 and y 4.0 | 0.16 |
 | `passage` | x -8.5 to 7.8, y 11.2 to 12.6: the dark strip between lobby and house. Side exit at x -8.5, y 11.9 opens to the alley | 0.16 |
 | `house` | auditorium x -9 to 9, y 12.8 to 38; ceiling to 9; screen at y 37; stage y 34 to 38, z -0.2 | 0.16 at the back to -1.3 at the front |

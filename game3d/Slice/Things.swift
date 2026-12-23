@@ -87,7 +87,7 @@ struct Touching {
 
 @MainActor extension Slice {
     /// Nobody is talking, nothing rings, and there is nothing in the way of a word.
-    var quiet: Bool { speech == nil && small == nil && line == .idle && !incoming && !playing && !black && !knowing && !choices && screen != .maya }
+    var quiet: Bool { speech == nil && small == nil && !exchanging && line == .idle && !incoming && !playing && !black && !knowing && !choices && screen != .maya }
     /// The story is on, and Jules has something to say about its things.
     private var telling: Bool { !visiting && s.beat != .after }
 

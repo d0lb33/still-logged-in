@@ -261,7 +261,10 @@ def pose(V, W, bend, spread={}, thumb=(0, 0, 0)):
     return O
 
 
+# a hand nobody thinks of, hanging: the model's own rest is bent already, so there is little to add; left and right never quite alike. LOOSE[n] -> bend, spread as a share of how the fingers stand apart, turn of the thumb's root
+LOOSE = dict(L=(dict(index=(10, 22, 10), middle=(13, 25, 12), ring=(16, 28, 13), little=(18, 29, 14), thumb=(8, 12, 14)), 1.15, (-12, -40, 0)), R=(dict(index=(13, 26, 12), middle=(15, 28, 13), ring=(18, 30, 14), little=(20, 31, 15), thumb=(10, 16, 16)), 1.15, (-10, -38, 0)))
 REST = dict(index=(14, 18, 8), middle=(20, 24, 11), ring=(25, 28, 13), little=(28, 28, 13), thumb=(0, 12, 10))
+HOLD = dict(index=(34, 62, 34), middle=(38, 64, 34), ring=(42, 64, 34), little=(46, 62, 32), thumb=(10, 16, 26))          # round a handle
 GRIP = dict(index=(48, 62, 30), middle=(54, 64, 32), ring=(58, 64, 32), little=(60, 62, 30), thumb=(0, 22, 28))
 
 

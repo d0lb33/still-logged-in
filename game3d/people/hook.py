@@ -21,7 +21,7 @@ BREATH = """        for (n, w) in city.folk.enumerated() where simd_distance(w.a
             }
         }
 """
-if "Jules.figure" not in (D / "Engine/City.swift").read_text():                 # already there since the lines went in
+if "jules?.prepare" not in (D / "Engine/City.swift").read_text():                 # already there since the lines went in
     ed("Engine/City.swift",
        ("    private(set) var cabin: Cabin?  ", "    private(set) var jules: Jules?           // drawn in full: Jules.swift. Nil keeps the old figure\n    private(set) var cabin: Cabin?  "),
        ("        cabin = Cabin(device, shelf.queue, library,", "        jules = Jules(device: device, library: library, folder: folder.deletingLastPathComponent().appendingPathComponent(\"people/walkers\"), queue: shelf.queue, hdr: hdr, samples: samples)\n        cabin = Cabin(device, shelf.queue, library,"),
@@ -71,7 +71,7 @@ if "jules?.stranger" not in (D / "City/Roam.swift").read_text():
 ed("Engine/Jules.swift", ("func stranger(_ id: Int) -> Int? { fetch?(); fetch = nil; let n", "static var only: String?\n    func stranger(_ id: Int) -> Int? { fetch?(); fetch = nil; if Self.only == \"-\" { return nil }; if let o = Self.only, let i = ones.firstIndex(where: { $0.file.name == o }) { return Self.figure + i }; let n"))
 ed("Harness/drive.swift", ("portrait(w.at, w.heading + 0.5, 2.9, 1.45, 0.95)", "portrait(w.at, w.heading + (o[\"round\"].flatMap { Float($0) } ?? 29) * .pi / 180, o[\"near\"].flatMap { Float($0) } ?? 2.9, o[\"high\"].flatMap { Float($0) } ?? 1.45, o[\"high\"].flatMap { Float($0) } ?? 0.95)"))
 # sam=1: Sam in the seat beside the driver; nobody=1: no passers-by; old=1: as it was before the "mirror" slot was put back after a face
-ed("Engine/City.swift", ("$0.figure < Jules.figure && $0.figure % people.count == k &&", "!City.nobody && $0.figure < Jules.figure && $0.figure % people.count == k &&"), ("    var inCar = false\n", "    var inCar = false\n    static var nobody = false, old = false\n"))
+ed("Engine/City.swift", ("$0.figure < Jules.friend && $0.figure % people.count == k &&", "!City.nobody && $0.figure < Jules.friend && $0.figure % people.count == k &&"), ("    var inCar = false\n", "    var inCar = false\n    static var nobody = false, old = false\n"))
 p = D / "Engine/City.swift"; t = p.read_text(); assert t.count("var no: UInt32 = 0; e.setV") == 2; p.write_text(t.replace("var no: UInt32 = 0; e.setV", "var no: UInt32 = 0; if !City.old { e.setV").replace("length: 4, index: 2) }         // the face", "length: 4, index: 2) } }         // the face"))
 ed("Harness/drive.swift", ("        roam.black = 0\n", """        roam.black = 0; City.nobody = o["nobody"] != nil; City.old = o["old"] != nil; Jules.only = o["who"]
         if o["sam"] != nil { roam.passenger = Roam.Cast(thing: Roam.seat); city.beside = try FaceModel(folder: folder.deletingLastPathComponent().appendingPathComponent("people/sam"), device: device, queue: renderer.queue, library: renderer.library); city.beside?.shirt = false }
@@ -114,7 +114,7 @@ ed("Harness/drive.swift", ("                if o[\"tally\"] != nil {", """      
 # with jam= and lookin=1 the picture is taken beside the first of those cars and goes along with it: round=, near=, high=, aim=, along=, wide= as for cars=1
 ed("Harness/drive.swift", ("                if o[\"folk\"] != nil {", "                if o[\"lookin\"] != nil { func v(_ k: String, _ d: Float) -> Float { o[k].flatMap { Float($0) } ?? d }; let m = City.first, f = -m.columns.1, q = m.columns.3; portrait(SIMD3(q.x + f.x * v(\"along\", 0), q.y + f.y * v(\"along\", 0), q.z), atan2(f.y, f.x) + v(\"round\", 0) * .pi / 180, v(\"near\", 4), v(\"high\", 1.3), v(\"aim\", 1.05)); shot.fov = v(\"wide\", 40); roam.city.inCar = false; roam.city.blind = true; front?.blind = true; roam.city.look(shot.eye, shot.eye) }\n                if o[\"folk\"] != nil {"))
 # who=NAME also takes the wheel of every car, with somebody beside them
-ed("Engine/Jules.swift", ("let first = Int(Self.chance(id * 13 + 1) * Float(riders.count))", "let first = riders.firstIndex { $0.one.file.name == Self.only } ?? Int(Self.chance(id * 13 + 1) * Float(riders.count))"), ("c.beside && Self.chance(id * 7 + 3) < 0.38", "c.beside && (Self.only != nil || Self.chance(id * 7 + 3) < 0.38)"))
+ed("Engine/Jules.swift", ("let first = me ? 0 : Int(Self.chance(id * 13 + 1) * Float(riders.count))", "let first = me ? 0 : riders.firstIndex { $0.one.file.name == Self.only } ?? Int(Self.chance(id * 13 + 1) * Float(riders.count))"), ("c.beside && Self.chance(id * 7 + 3) < 0.38", "c.beside && (Self.only != nil || Self.chance(id * 7 + 3) < 0.38)"))
 # "-pretend 3000" after the options: as on a phone that gives the game so many MB (Means.swift). report=1: what is read, when, and how large it is
 ed("Harness/drive.swift", ("map(String.init); o[k[0]] = k[1] }", "map(String.init); if k.count > 1 { o[k[0]] = k[1] } }; Jules.tells = o[\"report\"] != nil; print(\"this phone:\", Means.words)"))
 ed("Engine/Jules.swift", ("    static var many: Float = 0.5", "    static var tells = false\n    static var many: Float = 0.5"),

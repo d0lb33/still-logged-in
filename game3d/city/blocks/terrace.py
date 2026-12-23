@@ -109,8 +109,8 @@ with q.turn(0, 0, G):
             v = [(x + w * (a / n - 0.5), y + 0.035 * math.sin(a * 1.7 + j) * (1 - e) - 0.01, zz - h * (1 - e) - (0.03 if a in (0, n) and e == 0 else 0)) for e in (1, 0) for a in range(n + 1)]
             q.add(m, v, [(a, a + n + 1, a + n + 2, a + 1) for a in range(n)]); q.add(m, [(p_[0], p_[1] + 0.004, p_[2]) for p_ in v], [(a, a + 1, a + n + 2, a + n + 1) for a in range(n)])
 q.flush("Yard lines")
-for y, x, yaw, fn in ((14.2, YX1 - 0.75, -90, lambda: S.dumpster("green", False)), (18.0, YX1 - 0.4, -90, lambda: S.sacks(5, 4)), (21.6, YX0 + 0.62, 90, lambda: S.pallets(5, 2)),
-                      (33.4, YX0 + 0.55, 90, lambda: S.crates(5, 3)), (41.2, YX1 - 0.8, -90, lambda: S.dumpster("blue", True)), (39.0, YX0 + 0.45, 90, lambda: S.sacks(3, 6))):
+for y, x, yaw, fn in ((14.2, YX1 - 0.75, -90, lambda: S.dumpster("green", False)), (18.0, YX1 - 0.48, -90, lambda: S.sacks(5, 4)), (21.6, YX0 + 0.62, 90, lambda: S.pallets(5, 2)),
+                      (33.4, YX0 + 0.55, 90, lambda: S.crates(5, 3)), (41.2, YX1 - 0.8, -90, lambda: S.dumpster("blue", True)), (39.0, YX0 + 0.55, 90, lambda: S.sacks(3, 6))):
     with at(x, y, G, yaw):
         fn()
 for x, y in ((27.9, 24.2), (24.3, 14.4)):

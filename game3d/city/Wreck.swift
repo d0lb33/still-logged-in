@@ -89,7 +89,7 @@ final class Wreck {
         for (i, (mid, corners)) in panes.enumerated() {
             let go = corners.map { c -> V3 in let m = metal.moved(c); return V3(m.x, m.y, m.z) }, mean = go.reduce(V3(), +) / 4
             var twist = go.map { simd_length($0 - mean) }.max() ?? 0
-            twist = twist / 0.012 + metal.peak / 9.81 / (i == 0 ? 26 : 80)
+            twist = twist / 0.012 / metal.tough + metal.peak / (metal.tough * metal.tough) / 9.81 / (i == 0 ? 26 : 80)      // stubborn metal stops harder, but it is still only a knock
             guard twist > (i == 0 ? 1 : 2.6), twist > harm.cracks[i].w * 1.15 else { continue }
             let worst = zip(corners, go).max { simd_length($0.1 - mean) < simd_length($1.1 - mean) }!.0
             if harm.cracks[i].w == 0 { harm.cracks[i] = V4(mid + (worst - mid) * 0.36, twist); onEvent?(.glass(i)) } else { harm.cracks[i].w = twist }
