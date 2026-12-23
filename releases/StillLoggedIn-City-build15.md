@@ -28,7 +28,7 @@ The city comes alive: new weather, new sounds, people on the street, and Sam loo
 - A warm phone gives up small things one at a time, so that you hardly see it.
 - The page Pause, Settings, Measurements says more about memory and about dark screens. Please send it after playing.
 
-**Checked** on a Mac, see the end of this page.
+**Checked** on a Mac with this exact build: the whole story in six screen setups, both screens of the iPhone Duo among them, and with three sizes of memory; 95 things to touch, all answered; going in and out of the Marlow. 45 of 47 drives passed at the first try. One was stopped by the Mac before it began and passed when repeated. In the other one the test paused the game in the very moment of a crash and took the lost speed for a fault.
 
 **Not checked:** nothing here has run on a real iPhone or inside LiveContainer. No person has listened to the finished build. The people in the windows were seen only in test pictures.
 
