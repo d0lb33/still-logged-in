@@ -1,3 +1,4 @@
+# E production. Selected composites are defined in Takes.csv and build.py.
 """Every spoken line of the first fifteen minutes, as it is performed: whole runs, cut into the game's lines afterwards.   tools/audio/voices.py records and cuts them.
 RUNS: name, whose voice, where it is heard, then one line each:
   id | [what the actor means] The words.        a line of the game (id@place when it is heard somewhere else than the rest of the run)
@@ -10,25 +11,25 @@ def run(name, who, where, text): RUNS[name] = (who, where, [tuple(p.strip() for 
 
 # ---- Maya
 run("vm", "Maya", "phone", """
-vm | [relaxed, distracted, smiling, recording her voicemail greeting] It's Maya. [offhand] I'm probably recording something, so... [playful, close to the phone] shh.""")
+vm | [playful] Hey, it's Maya! I'm probably recording something, so... [whisper] shh.""")
 run("reel", "Maya", "tape", """
 m.archive | [quietly pleased, to the microphone, a little ceremony] For the sound archive. [fond] One whole reel of the old girl running.""")
 run("out", "Maya", "tape_far", """
-m.pages | [tense, keeping her voice down] I took it out. [firm, shaking] I'll tell them myself.""")
+m.pages | [hushed but firm] I took it out. I'll tell them myself.""")
 run("push", "Maya", "tape_far", """
-m.push | [frightened, struggling] Get your hands off me. [shouting, out of breath] Stop pushing. Stop!""")
+m.push | [frightened] Get your hands off me! Stop pushing! Stop!""")
 run("kitchen", "Maya", "kitchen", """
 m.spare | [brisk, amused] For the spare button. [quick, dry] Sam, cut everything before the click.
 m.kit@dry | [quick, warm, to a full house] All right, Kit.""")
 run("kitchen cat", "Maya", "kitchen", """
-m.stayed@dry | [quick, delighted] Let's see who stayed.
-m.animal | [laughing] <fast>Fine. You're in the movie, you awful little animal.""")
+m.stayed@dry | [bright] Let's see who stayed!
+m.animal | [amused] Fine. You're in the movie, you awful little animal.""")
 # ---- Jules, alone
 run("outside", "Jules", "close", """
-j.inside | [whispering, listening] That's inside. [it sinks in] That's her phone.
-j.who | [puzzled, looking at the phone] Somebody hung up on me. [uneasy] Who is that?""")
+j.inside | [quietly, listening] Wait, that's her phone. It's in there.
+j.who | [quiet disbelief] Who just hung up on me?""")
 run("key", "Jules", "close", """
-j.key | [thinking about her] She gave me a key in the spring. [ashamed, trailing off] I said I'd come by.
+j.key | [rueful] She gave me this key in the spring. I kept saying I'd come by.
 j.lift | [trying to remember how it went] Lift and push. She said lift and push.""")
 run("dark", "Jules", "room", """
 > | [worried, calling from far away] Jules? The lights just went. You okay?
@@ -38,91 +39,91 @@ j.where | [scared, asking nobody] Where are you?
 > | [urgent] Stay there. Keep your phone on!
 j.battery@close | [under the breath, worried] No, no, no. [begging the phone] Come on.""")
 run("fire", "Jules", "close", """
-j.fire | [tired of telling this] I was five. People still ask me if I remember it. [short, done with it] I say no.
-j.seats | [shaking their head] I can't go in there. [tired] Not tonight.""")
+j.fire | [quiet] I was five. People still ask if I remember it. I tell them no.
+j.seats | [shaking their head] I can't go in there. Not tonight.""")
 run("passcode", "Jules", "close", """
-j.name | [surprised, reading it] That's me. [softly, hardly believing it] That's my name.
+j.name | [quiet, unsettled] That's my name.
 j.pass | [tired, a small smile about her] She was terrible at these.
 j.hers | [thinking aloud] Not hers. She'd forget her own.
-j.mine | [it hits them, sad] Oh, Maya. [hardly any voice] It's mine.""")
+j.mine | [it hits them] Oh, Maya. It's mine.""")
 run("marks", "Jules", "close", """
-j.marks | [remembering, a small smile] She measured me here every year. On my birthday. I stopped growing at sixteen. [sad] She didn't stop.
-j.left | [noticing, thinking aloud] She left it running.
+j.marks | [smiling at the memory] She measured me here every year. On my birthday. I stopped growing at sixteen. [sad] She didn't stop.
+j.left | [quietly, puzzled] She left it running.
 j.right | [touched, a little embarrassed] Of course it is. It's me.""")
 run("slip", "Jules", "close", """
-j.slip | [shaken, sure of it] She didn't slip.
-j.stood | [can't believe it] They just stood there.
-j.notnow | [tired, holding back tears] Not now. Not here.""")
+j.slip | [stunned, almost to herself] No. She didn't slip.
+j.stood | [quiet disbelief] They just stood there.
+j.notnow | [tired] Not now. Not here.""")
 run("rain", "Jules", "close", """
-j.rain | [listening, thinking aloud] That's the same rain. [it clicks] He's outside.
-j.alone | [breathing out, making up their mind] All right. The rest of it.""")
+j.rain | [listening] That's the same rain. He's outside.
+j.alone | [breathing out] All right. The rest of it.""")
 run("find", "Jules", "close", """
-j.find7 | [slowly, working it out] Thursday. She made it on Thursday.
-j.three | [thinking aloud] The spare button. There's three of them, downstairs. [it sinks in] So somebody pressed one.""")
+j.find7 | [quiet, catching on] Thursday. She recorded this on Thursday.
+j.three | [putting it together] There are three buttons for the spare downstairs. Somebody pressed one.""")
 # ---- Jules, when something in the Marlow is touched. x.thing the first time, x.thing2 the second, x.thing3 once they have heard the balcony.
 run("lobby 1", "Jules", "lobby", """
 > | [curious, kind] So you two grew up in here? What did you get out of it?
-x.counter2 | [tired, a small smile, talking to themself] Free popcorn for life. That was the whole family fortune.
+x.counter2 | [tired] Free popcorn for life. That was the whole family fortune.
 > | [gently] And that old mirror?
-x.mirror2 | [remembering, a small smile] She waved at that every time she went past. [softer, missing her] Every single time.
+x.mirror2 | [fond] She waved at that every time she went past. Every single time.
 > | [smiling, wanting more] And at closing time?
-x.bell2 | [remembering, a small smile] She'd shout down the stairs. [calling out the way her sister did, not very loud] We're closed, go home!""")
+x.bell2 | [remembering] She'd shout down the stairs. We're closed, go home!""")
 run("lobby 2", "Jules", "lobby", """
-x.counter | [breathing in, a small smile] Still smells like butter.
-x.tv | [relieved] Dead. Good. I know what's on.
-x.tv2 | [a little amused, explaining] Kit keeps the remote in the popcorn scoop.
-x.chute | [tired, used to it] It always jams.
-x.chute2 | [amused, talking to themself] There's a place you kick it. Kit knows the place.""")
+x.counter | [fond] Still smells like butter.
+x.tv | [quiet] Good, it's dead. I know what's on.
+x.tv2 | [a little amused] Kit keeps the remote in the popcorn scoop.
+x.chute | [tired] It always jams.
+x.chute2 | [amused] There's a place you kick it. Kit knows the place.""")
 run("lobby 3", "Jules", "lobby", """
-x.sbuttons | [amused, talking to a friend] Sam puts labels on things for people he doesn't trust. [small shrug] So, everybody.
+x.sbuttons | [amused] Sam puts labels on things for people he doesn't trust. So, everybody.
 x.sbuttons2 | [still a little amused by it] He labeled my coat once.
 x.desk | [saying it the way everybody here says it] Nobody touches Sam's desk.
-x.desk2 | [a little guilty, whispering] I touched Sam's desk.""")
+x.desk2 | [under her breath] I touched Sam's desk.""")
 run("lobby 4", "Jules", "lobby", """
 x.bbutton | [startled] Okay. [relieved, a small laugh] It's alive.
-x.bbutton2 | [looking at old pictures, fond of her] Four pictures. She'd ruin the last one on purpose.
+x.bbutton2 | [smiling] Four pictures. She'd ruin the last one on purpose.
 x.booth | [looking in, missing it] We used to both fit in there.
 x.booth2 | [amused] One of us is blinking in every picture. [admitting it] It's me.""")
 run("lobby 5", "Jules", "lobby", """
-x.reader | [surprised] It's green. [relieved] I'll take it.
-x.reader2 | [matter of fact] I never had a card. [it gets to them] I had her.
+x.reader | [surprised] It's green. I'll take it.
+x.reader2 | [matter of fact] I never had a card. I had her.
 x.manager | [trying the door] Mom's office. Locked.
-x.manager2 | [remembering, a small smile] I did all my homework under that desk.
-x.cash | [trying another door, tired joke] The cash office. Locked, on principle.""")
+x.manager2 | [remembering] I did all my homework under that desk.
+x.cash | [dry] The cash office. Locked, on principle.""")
 run("lobby 6", "Jules", "lobby", """
-x.front | [noticing, a little touched] Somebody dusts this.
-x.paper | [reading, half aloud] An usher. Seventeen. [sorry for her] It was her first night.
+x.front | [surprised] Somebody dusts this.
+x.paper | [reading] An usher. Seventeen. It was her first night.
 x.paper2 | [not wanting to read on] I know how it ends.
 x.patch | [puzzled] There was a picture here.
 x.patch2 | [looking closer] The nail's still in.""")
 run("lobby 7", "Jules", "lobby", """
-x.bell | [embarrassed by the noise] Sorry.
-x.mirror | [small smile, talking to a tiny reflection] Hello, tiny.
+x.bell | [apologetic] Sorry.
+x.mirror | [small smile] Hello, tiny.
 x.bolted | [trying the door] Bolted. [remembering] It's only ever the middle pair.""")
 run("lobby 8", "Jules", "lobby", """
 x.seats2 | [turning away] No.
-x.seats3 | [hurt, thinking about it] They were all in there. Clapping.
+x.seats3 | [hurt] They were all in there. Clapping.
 x.tv3 | [tired and hurt] They'll be saying she fell.
-x.bell3 | [tired, giving up] Nobody's coming.""")
+x.bell3 | [tired] Nobody's coming.""")
 run("stairs 1", "Jules", "stairs", """
 x.latch | [noticing, thinking aloud] They've taped it, so it can't lock.
 x.latch2 | [shaking their head at her, a small smile] All those years she locked herself out. Tape.
 x.hoist | [reading, amused] There hasn't been a hoist since nineteen eighty-two. [small smile] The sign's doing well.
 x.hoist2 | [remembering her, a small smile] She wouldn't let them take it down. She said it was optimistic.""")
 run("stairs 2", "Jules", "stairs", """
-x.well | [telling themself] Do not look down. [annoyed at themself] I looked down.
+x.well | [nervous] Do not look down. I looked down.
 x.well2 | [amused, remembering] She dropped an egg down there once. [a small smile] For science.
-x.sink | [tired, used to it] It's dripped my whole life.
+x.sink | [amused] It's dripped my whole life.
 x.sink2 | [amused, remembering her] She recorded it once. She said it was in B flat.""")
 run("stairs 3", "Jules", "stairs", """
 x.posters | [looking around, impressed] Forty years of posters.
 x.posters2 | [sad, just saying it] She was saving me the one with the shark.
 x.well3 | [looking away] No.""")
 run("booth 1", "Jules", "booth", """
-x.projector | [surprised, quietly] It's still warm.
-x.projector2 | [small smile] She called it the old girl. [pulling the hand back] It bites.
-x.gate | [the way she always said it] Fingers out of the gate. [missing her] First thing she ever taught me.
-x.gate2 | [looking in] Nothing in it. [sad] That was the last one.""")
+x.projector | [surprised] It's still warm.
+x.projector2 | [wry] She called it the old girl. It bites.
+x.gate | [the way she always said it] Fingers out of the gate. First thing she ever taught me.
+x.gate2 | [looking in] Nothing in it. That was the last one.""")
 run("booth 2", "Jules", "booth", """
 x.window2 | [looking down, thinking of her] She used to watch the audience from here. [small smile] She said they were the better movie.
 x.splicer | [proud of her] She could do this in the dark.
@@ -131,22 +132,22 @@ x.trims | [going through them, touched] Every bit she ever cut out. She kept it.
 x.trims2 | [remembering how she said it] You never know, she said. [tired, sad] You do, mostly.""")
 run("booth 3", "Jules", "booth", """
 x.loupe | [looking closely] There's a thumbprint on it. [softly] Hers.
-x.loupe2 | [remembering, a small smile] She'd hold it up to my face. Nope. [the way she said it] Still Jules.
+x.loupe2 | [amused] She'd hold it up to my face. Nope. Still Jules.
 x.radio | [listening] Halfway between two stations. [small smile] She liked it there.
 x.radio2 | [amused, thinking of her] She said it was the only honest channel.""")
 run("booth 4", "Jules", "booth", """
 x.mug | [looking in] Half full. [a small laugh, missing her] She never finished one in her life.
-x.mug2 | [grossed out, amused] That's not a drink. That's an experiment.
-x.cork | [reading a note] No soup near the gate. [admitting it] That was me.
-x.cork2 | [reading a note, half aloud] Pier. Seven A M. Socks. [it hits them] That's Monday.""")
+x.mug2 | [disgusted, laughing] That's not a drink. That's an experiment.
+x.cork | [a little sheepish] No soup near the gate. That was me.
+x.cork2 | [reading softly] Pier. Seven A M. Socks. That's Monday.""")
 run("booth 5", "Jules", "booth", """
-x.buttons | [thinking of her, a small smile] She said goodnight to them from here. Every show.
-x.buttons2 | [softly, to an empty room] Goodnight.
-x.phone | [hopeful, into a telephone] Hello? [of course] Dead.
+x.buttons | [thinking of her] She said goodnight to them from here. Every show.
+x.buttons2 | [tender] Goodnight.
+x.phone | [hopeful] Hello? Dead.
 x.phone2 | [remembering, amused] She used to call down and ask for room service. I was nine. [softly] I'd bring it.""")
 run("booth 6", "Jules", "booth", """
 x.shirt | [breathing in, close to tears] It still smells like her.
-x.shirt2 | [half laughing, close to tears] It's my shirt. She stole it in March.
+x.shirt2 | [half laughing] It's my shirt. She stole it in March.
 x.cans | [reading a label] Snow, forty seconds. [reading her note, touched] Nobody ever asks.
 x.cans2 | [reading, amused] Bad splices. [touched] She's written sorry on it.""")
 run("booth 7", "Jules", "booth", """
@@ -157,32 +158,32 @@ x.cam2 | [explaining, tired] Sam put it up, so people could watch from home.""")
 run("booth 8", "Jules", "booth", """
 x.row | [recognizing it] Row M. [a small smile] We stole these.
 x.row2 | [a little jealous, still] She always got the one that doesn't squeak.
-x.sash | [looking out, tired] It's not letting up.
+x.sash | [looking out] It's not letting up.
 x.sash2 | [thinking of her] She'd have this open. For the sound.
-x.jamb2 | [reading it off the wood] Nine, twenty-eight. Nine, twenty-eight. [a small smile, touched] In case I forgot.""")
+x.jamb2 | [quietly reading] Nine twenty-eight. Nine twenty-eight. In case I forgot.""")
 run("booth 9", "Jules", "booth", """
 x.sheet | [careful, thinking about him] That was Dad's. Nobody's had the sheet off since.
 x.sheet2 | [deciding, gently] Leave it.
 x.recorder | [reading a label] Home. Two thousand and eight. [putting it back] No.
 x.recorder2 | [uneasy, a tired joke] Somebody should tape over that.""")
 run("booth 10", "Jules", "booth", """
-x.lamp | [trying a switch] Nothing.
+x.lamp | [disappointed] Nothing.
 x.lamp2 | [tired] I keep thinking one of them's going to work.
-x.window | [uneasy, looking the other way] I'm not looking at the seats.
-x.window3 | [hurt, thinking about it] They were all looking the other way.""")
+x.window | [uneasy] I'm not looking at the seats.
+x.window3 | [hurt] They were all looking the other way.""")
 run("booth 11", "Jules", "booth", """
-x.bag | [reading] Balcony rail. [hurt] That's all they wrote.
-x.bag3 | [sure of it, upset] They got it wrong.
+x.bag | [reading] Balcony rail. That's all they wrote.
+x.bag3 | [sure of it] They got it wrong.
 x.ribbon | [can't believe it] They put a ribbon on it.
-x.ribbon3 | [sad, looking at it] That's where she was standing.""")
+x.ribbon3 | [sad] That's where she was standing.""")
 run("booth 12", "Jules", "booth", """
-x.balcony | [stopping] No. [uneasy] Not that door.
-x.balcony2 | [listening, uneasy] I can hear the street from here.
-x.balcony3 | [scared, shaking their head] I'm not going out there.
-x.horn@close | [embarrassed, whispering] Sorry. Sorry.""")
+x.balcony | [alarmed] No. Not that door.
+x.balcony2 | [listening] I can hear the street from here.
+x.balcony3 | [scared] I'm not going out there.
+x.horn@close | [embarrassed] Sorry. Sorry.""")
 # ---- The street. Each of them says their side to somebody who answers.
 run("call", "Jules", "line_near", """
-j.sam | [answering the phone, unsure] Sam? Sam, it's me. [softly, to a friend in tears] It's Jules.""")
+j.sam | [urgent, trying to reach him] Sam? Sam, it's me. [softly, to a friend in tears] It's Jules.""")
 run("breath", "Sam", "line", """
 s.breath | [shaky breath]""")
 # ---- The drive
@@ -190,9 +191,9 @@ s.breath | [shaky breath]""")
 run("radio", "Officer", "radio", """
 r.1 | [calm, clipped, radio call] Four two, we're upstairs at the Marlow.
 > | [routine] Four two, copy.
-r.3 | [tired, radio call] Can you get somebody to that van? [weary] The horn's stuck.
+r.3 | [brisk, irritated] Can you get somebody to that van? The horn’s stuck.
 > | [routine] On it now, four two.
-r.5 | [end of a long night] We're done up here. Pulling the door shut.""")
+r.5 | [tired, professional] We’re done up here. Pulling the door shut.""")
 run("radio desk", "Dispatch", "radio", """
 > | [calm, radio call] Four two, we're upstairs at the Marlow.
 r.2 | [routine, awake, kind underneath] Four two, copy.
@@ -226,22 +227,22 @@ TALKS, PLACE, TAKE = {}, {}, {}
 def talk(name, take, text, where=("car", "car_near")): TALKS[name] = [(l.split("|", 1)[0].strip(), l.split("|", 1)[1].strip()) for l in text.strip().splitlines()]; PLACE[name] = where; TAKE[name] = take
 talk("kettle", 0, """
 s.a | [low, tired, looking out of the window] I just wanted to hear the message.
-j.a.go | [soft, tired] Yeah. I called it too.
-s.a.go1 | [dry, tired, half a smile] She was horrible in the mornings. She'd stand there with the headphones on, recording the kettle. You'd say good morning, she'd just hold up a finger.
-j.a.wait | [softly, knowing the answer] And you'd wait for her.
+j.a.go | [small smile] Yeah. I called it too.
+s.a.go1 | [dry, tired, half a smile] She was horrible in the mornings. [dry, tired, half a smile] She'd stand there with the headphones on, recording the kettle. [dry, tired, half a smile] You'd say good morning, she'd just hold up a finger.
+j.a.wait | [tender, teasing] And you'd wait for her.
 s.a.go2 | [plain, quiet] Every day. [very quiet, keeping his voice steady] I'd have waited all day.""")
 talk("street", 1, """
-s.maya | [stunned, barely aloud] Maya?
-~J | [quiet] No, Sam. It's me. It's Jules.
-s.jules | [low, embarrassed, looking away] Jules. God. Sorry.
-s.rang | [low, tired, explaining it to himself] I saw it light up. I thought...
-j.upstairs | [soft, tired] It was upstairs. It was just sitting on the desk.
-s.message | [low, embarrassed] I just wanted to hear the message.
-j.soaked | [quiet, noticing] You're soaked, Sam.
-s.walked | [flat, tired] I walked. I don't know how long.
-j.getin | [tired, kind] Come on. Get in the car.""", ("street", "street_near"))
+s.maya | [startled] Maya?
+j.reply | [gentle] No, Sam. It's Jules.
+s.jules | [mortified] Jules. Sorry.
+s.rang | [stammering] I saw the screen light up and I just...
+j.upstairs | [reassuring him] I found it upstairs. On her desk.
+s.message | [embarrassed] I keep calling just to hear her pick up.
+j.soaked | [suddenly worried] Sam, you're soaked through.
+s.walked | [out of breath] I started walking. I don't know when.
+j.getin | [firm, protective] Come on, get in the car.""", ("street", "street_near"))
 talk("lookout", 1, """
-s.lookout | [low, careful, looking out of the window] Can we go up by the lookout? She used to record there.
+s.lookout | [hesitant] Can, can we go up by the lookout? She used to record there.
 ~J | [quiet] Okay. Yeah, we can do that.
 s.anyway | [low, tired] Whatever way you want. I'm in no hurry.
 ~J | [quiet] Okay. Me neither.
@@ -256,64 +257,64 @@ talk("message play", 0, """
 ~J | [quiet] Then listen to it. Here.
 s.a.play | [low, turning away] Don't. Not out loud.""")
 talk("right go", 0, """
-s.b | [low, a little too casual] We were okay, me and her.
+s.b | [defensive] We were okay, me and her.
 j.b.go | [quiet, leaving it there] Okay, Sam.
 s.b.go | [low, less sure] We were. Mostly.""")
 talk("right press", 0, """
 ~S | [low, a little too casual] We were okay, me and her.
-j.b.press | [soft, not wanting to say it] You split up in June, Sam.
-s.b.press | [low, dry] That's not the same as not okay.""")
+j.b.press | [calling his bluff] You split up in June, Sam.
+s.b.press | [defensive] That's not the same as not okay.""")
 talk("right play", 1, """
 ~S | [low, a little too casual] We were okay, me and her.
-j.b.play | [quiet, level, reading it from a phone] "You signed my name. You even put the little star on the y."
-s.b.play1 | [low, ashamed, plain] It was a release. Harbor wanted the memorial audio, and I was six weeks behind. She was at work, so I signed it.
-s.b.play2 | [low, flat] I sent it back. All of it, tonight. She was going to tell them anyway.
-j.b.fair | [soft, really asking] Was she wrong, though?
-s.b.play3 | [quiet, plain] No. No, she wasn't.""")
+j.b.play | [reading in disbelief] You signed my name. You even put the little star on the y.
+s.b.play1 | [irritated] It was one release. Harbor wanted the memorial audio. I was six weeks behind on rent.
+s.b.play2 | [pleading] I sent the money back tonight. All of it. She was gonna tell them anyway.
+j.b.fair | [angry] What was she supposed to do?
+s.b.play3 | [deflated] I know. She was right.""")
 talk("happy go", 1, """
 s.c | [low, careful, not looking] She sounded happy. At the end.
 j.c.go | [quiet, wanting it to be true] Yeah. She did.
 s.c.go | [low, holding on to it] The whole place stood up. For her.""")
 talk("happy press", 0, """
 ~S | [low, careful, not looking] She sounded happy. At the end.
-j.c.press | [quiet, plain question] When was that?
-s.c.press | [low, a little too quick] Over the speakers. Everybody heard it, Jules.""")
+j.c.press | [confused] When was that?
+s.c.press | [insisting] Over the speakers. Everybody heard it, Jules.""")
 talk("seven", 3, """
-s.c.seven | [hollow, low] That's take seven.
-s.c.spoon | [low, plain] Thursday. In her kitchen. There's a spoon in it. I told her to do it again and she wouldn't.
-j.c.knew | [quiet, it sinks in] So you knew, Sam.
-s.c.mic | [low, slow, plain] I thought the mic had died. That's what the spare is for. I thought, she'll hate that. She'll laugh.
-s.c.time | [low, flat] Then they told us what time they found her.
+s.c.seven | [low, recognizing it] That's take seven.
+s.c.spoon | [quiet] Hear that spoon? Thursday, in her kitchen. I asked her to do it again. She wouldn't.
+j.c.knew | [incredulous] You knew it was a recording?
+s.c.mic | [quick, defensive] I thought her mic went out! That's what the spare's for. [small laugh] I thought, oh, she's gonna kill me for leaving that spoon in.
+s.c.time | [voice drops] Then they told me what time they found her.
 ~J | [quiet, hoping] And you told the police that.""")
 talk("seven b", 2, """
 ~S | [low, flat] Then they told us what time they found her.
-j.c.police | [quiet, hoping] And you told the police that.
-s.c.no | [low, ashamed] No. I cut it, Jules. It's my edit.
-j.c.who | [quiet, thinking] Okay. So who can play it?
+j.c.police | [careful] Sam. Did you tell the police?
+s.c.no | [ashamed] No. That's my edit, Jules. I cut that tape.
+j.c.who | [working it out] Wait. Who could have played it?
 s.c.three | [low, steadier, thinking] There's three buttons. Kit's light board. My desk. And one under the lectern.
-j.c.mom | [quiet, thinking aloud] Mom's lectern.
-s.c.first | [low, matter of fact] First press locks out the other two.""")
+j.c.mom | [taken aback, low] Under Mom's lectern?
+s.c.first | [explaining] Yeah. Whoever hits it first locks the other two out.""")
 talk("fall", 2, """
 ~J | [quiet, tired] There. Did you hear that?
-s.p912 | [low, urgent] Turn it off. Turn it off, please.
-s.p912b | [low, unsteady] What time is that?
-j.p912 | [quiet, plain] That was nine twelve.
-s.p912c | [low, confused] No. She was on the speakers after that. She was...""")
+s.p912 | [scared] Turn it off. Turn it off, please.
+s.p912b | [quiet, frightened] What time is that?
+j.p912 | [careful] That was nine twelve.
+s.p912c | [in disbelief] No. She was on the speakers after that. She was...""")
 talk("back", 2, """
 ~J | [quiet] Listen. There's somebody else.
 s.p913 | [low, puzzled] Who is that? Play it again.
 ~J | [soft] Do you know who it is?
 s.p913b | [low, tired, still listening] I can't tell. That's just somebody in wet shoes.""")
 talk("desk go", 0, """
-j.d | [soft, careful] Where were you, Sam? At nine twelve.
-s.d | [low, a little too quick] At nine twelve? At my desk.
+j.d | [watching him closely] At nine twelve, Sam. Where were you?
+s.d | [too quick] At nine twelve? At my desk.
 ~J | [quiet, waiting] Okay. If you say so.
-s.d.go | [low, to the window] It's really coming down.""")
+s.d.go | [low, changing the subject] It's really coming down.""")
 talk("desk press", 0, """
 ~J | [soft, careful] Where were you, Sam? At nine twelve.
 ~S | [low, a little too quick] At nine twelve? At my desk.
-j.d.press | [soft, wanting to believe him] The whole time?
-s.d.press | [low, closing up] I just said that.
+j.d.press | [skeptical] The whole time?
+s.d.press | [irritated] I just said that.
 ~J | [quiet, tired] It's all on here, Sam. All of it.
 s.d.play | [low, tired] I'm not on there, Jules. You can play it all night.
 ~J | [quiet, tired] Then listen to this part.
@@ -343,26 +344,26 @@ s.hospital | [low, tight] Can we not go by the hospital? Just... any other stree
 s.away | [low, not minding] I think it's the other way. It's okay.
 ~J | [quiet, tired] Sorry. I'll turn around.""")
 talk("road 4", 0, """
-s.hard1 | [low, tense] Hey. Slow down.
+s.hard1 | [startled] Hey. Slow down.
 ~J | [tight] I'm fine, Sam. I'm driving.
-s.hard2 | [low, scared, holding it down] Jules. Please.
+s.hard2 | [scared] Jules. Please.
 ~J | [tight] I said I'm fine.
-s.hard3 | [low, cold] I'm not talking to you like this.""")
+s.hard3 | [angry] I'm not talking to you like this.""")
 talk("road 5", 0, """
 ~J | [quiet, tired] Hold on a second.
-s.hit | [startled, under his breath] Jesus.
+s.hit | [startled] Jesus.
 ~J | [shaken, quiet] Sorry. Sorry. I didn't see it.
-s.horn | [low, dry] Who was that for?
+s.horn | [wry] Who was that for?
 ~J | [quiet, embarrassed] Nobody. I don't know.
-s.stop | [low, wary] Why are we stopping?
+s.stop | [worried] Why are we stopping?
 ~J | [quiet, tired] I just need a minute.
 s.light | [low, quiet] Can you turn that light off?""")
 talk("walk", 3, """
-s.parked | [low, looking at the city] Leave it running a minute. It's warm.
+s.parked | [tired, settling back] Leave it running a minute. It's warm.
 ~J | [quiet] Okay. Take your time.
-s.walk | [low, making up his mind] I'm going to walk from here.
-j.walk | [quiet, worried] Sam, it's miles.
-s.walk2 | [low, plain] I know how far it is. Don't send me that recording. I'd listen to it.""")
+s.walk | [decided] I'm gonna walk from here.
+j.walk | [alarmed] Sam, that's miles.
+s.walk2 | [gently, ashamed] I know how far it is. Hey, don't send me that recording. I'd listen to it.""")
 talk("early", 1, """
 s.early | [low, polite, closed] Right here's fine.
 j.early | [quiet, worried] Sam, it's pouring.
