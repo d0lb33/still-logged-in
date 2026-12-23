@@ -21,17 +21,18 @@ def garment(name, d, g, mat, thick, uv=True, sub=1):
 
 
 def person(k):
-    d = np.load(P / f"coat/dressed_{NAME}_{k:02d}.npz"); before = set(bpy.data.objects); h = C.person(look=(0, 0)); new = [o for o in bpy.data.objects if o not in before]; M = Matrix(d["skull"].tolist()); face = np.unique(np.vstack([h["face_F"], h["neck_F"]]))
+    (P / f"{NAME}_rest.npz").exists() and os.environ.setdefault("FROM", "rest")
+    d = np.load(P / f"coat/dressed_{env('MOVE', NAME)}_{k:02d}.npz"); before = set(bpy.data.objects); h = C.person(look=(0, 0)); new = [o for o in bpy.data.objects if o not in before]; M = Matrix(d["skull"].tolist()); face = np.unique(np.vstack([h["face_F"], h["neck_F"]]))
     for o in new:
         if o.name.startswith("face"): 
             o.data.vertices.foreach_set("co", d["face"][face].ravel()); hide = d["face_hide"][face]; import bmesh; bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[v for v in bm.verts if hide[v.index]], context="VERTS"); bm.to_mesh(o.data); o.data.update()
         elif o.name.startswith("hair"): o.data.position_data.foreach_set("vector", d["hair"].reshape(-1)); o.data.update_tag()
         elif o.name.startswith(("tee", "shirt", "cloth")): bpy.data.objects.remove(o)
         else: o.matrix_world = M @ o.matrix_world
-    garment("parka", d, "jacket", cloth("parka", "jules_parka"), 0.0014); garment("jeans", d, "trousers", cloth("jeans", "jules_jeans", 0.0011, 0.0, 0.15), 0.0012); garment("shirt", d, "shirt", plain("shirt", (0.10, 0.10, 0.105), 0.85, Sheen_Weight=0.3), 0.0010, False)
-    brass = plain("snap", (0.20, 0.17, 0.12), 0.35, Metallic=1.0); mesh("snap", d["snap_V"], d["snap_F"], brass); mesh("tip", d["tip_V"], d["tip_F"], brass); mesh("cord", d["cord_V"], d["cord_F"], plain("cord", (0.055, 0.052, 0.035), 0.75))
+    garment("parka", d, "jacket", cloth("parka", "parka"), 0.0014); garment("jeans", d, "trousers", cloth("jeans", "jeans", 0.0011, 0.0, 0.15), 0.0012); garment("shirt", d, "shirt", plain("shirt", (0.030, 0.030, 0.033), 0.70, Sheen_Weight=0.3), 0.0010, False)
+    F = d["trim_F"]; metal = d["trim_R"][F[:, 0]] < 0.5; mesh("snap", d["trim_V"], F[metal], plain("snap", (0.20, 0.17, 0.12), 0.35, Metallic=1.0)); mesh("cord", d["trim_V"], F[~metal], plain("cord", (0.055, 0.052, 0.035), 0.75))
     hd = np.load(P / f"hand_{NAME}.npz"); m = skin(NAME + "_hand"); nl = skin(NAME + "_hand")
-    for n in "LR": f = lambda q: q[:, ::-1] if n == "L" else q; mesh("hand", d[f"hand{n}_V"], f(hd["F"]), m, hd["UV"], f(hd["FT"])); mesh("nail", d[f"hand{n}_NV"], f(hd["NF"]), nl, hd["NT"])
+    for n in "LR": f = lambda q: q[:, ::-1] if n == "L" else q; see = ~d[f"hand{n}_hide"][hd["F"]].any(1); mesh("hand", d[f"hand{n}_V"], f(hd["F"])[see], m, hd["UV"], f(hd["FT"])[see]); mesh("nail", d[f"hand{n}_NV"], f(hd["NF"]), nl, hd["NT"])
     bt = np.load(P / "boots.npz"); bm = BS.paint("boot")
     for n in "LR":
         for q in ("upper", "sole", "lace", "loop"): F = bt[q + "|F"]; BS.put("boot", d[f"boot{n}_{q}"], F if n == "L" else F[:, ::-1], bt[q + "|C"], bt[q + "|R"], bm)
@@ -48,7 +49,7 @@ def street(kind="night"):
         c = [(1, 0.5, 0.16), (1, 0.62, 0.3), (0.2, 0.6, 0.65), (1, 0.10, 0.06)][rng.choice(4, p=[0.45, 0.25, 0.18, 0.12])]; e = Nodes("bokeh"); e.set(Emission_Color=(*c, 1), Emission_Strength=float(rng.uniform(6, 30)), Base_Color=(0, 0, 0, 1)); y = rng.uniform(12, 34); bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.07, location=(rng.uniform(-0.55, 0.55) * y, -y, rng.uniform(0.02, 0.22) * y)); bpy.context.object.data.materials.append(e.m)
 
 
-VIEW = dict(back=((0.30, 2.75, 1.86), (0.02, -0.4, 1.02), 33, 5.6), three=((-1.75, 2.15, 1.65), (0, 0, 0.92), 36, 5.6), shoulder=((0.55, 1.35, 1.72), (0.0, -0.10, 1.40), 50, 4), side=((-3.0, 0.15, 1.2), (0, 0, 0.88), 40, 8), front=((0.5, -3.1, 1.45), (0, 0, 0.92), 40, 8), bust=((0.35, -1.5, 1.60), (0, -0.05, 1.42), 60, 5.6), feet=((-0.7, 1.7, 0.45), (0, 0, 0.18), 50, 8), hem=((-0.5, 1.6, 1.0), (0, 0.05, 0.92), 55, 8))
+VIEW = dict(hands=((-1.2, 0.9, 1.0), (-0.22, -0.05, 0.86), 85, 8), hood=((0.18, 0.95, 1.95), (0, 0.03, 1.45), 70, 5.6), back=((0.30, 2.75, 1.86), (0.02, -0.4, 1.02), 33, 5.6), three=((-1.75, 2.15, 1.65), (0, 0, 0.92), 36, 5.6), shoulder=((0.55, 1.35, 1.72), (0.0, -0.10, 1.40), 50, 4), side=((-3.0, 0.15, 1.2), (0, 0, 0.88), 40, 8), front=((0.5, -3.1, 1.45), (0, 0, 0.92), 40, 8), bust=((0.35, -1.5, 1.60), (0, -0.05, 1.42), 60, 5.6), feet=((-0.7, 1.7, 0.45), (0, 0, 0.18), 50, 8), hem=((-0.5, 1.6, 1.0), (0, 0.05, 0.92), 55, 8))
 if __name__ == "__main__":
     r = int(env("RES", 1100)); l = env("LIGHT", "night"); X.setup(int(r * 0.72), r, int(env("SAMPLES", 64))); ks = [int(a) for a in env("K", "0").split(",")]; st = False
     for k in ks:

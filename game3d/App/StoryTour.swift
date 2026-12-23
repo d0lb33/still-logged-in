@@ -209,7 +209,7 @@ extension Tour {
                 await pass(1.4); await snap("wrong"); await until("ready", 20) { s.subtitle == nil && s.digits.isEmpty }
                 for d in ["1", "2", "2", "5"] { s.press(d); await pass(0.2) }
                 await pass(2); await snap("wrong again"); await until("ready", 20) { s.subtitle == nil && s.digits.isEmpty }; await pass(1); await snap("the plain hint"); print("still locked:", !s.s.unlocked)
-                s.screen = .none; await pass(1); await snap("phone put down"); _ = await walk(to: SIMD2(-7.3, 8.75), most: 12); g.touch(thing: "upstairs/jamb"); await pass(2.5); await snap("the door frame"); await until("said", 20) { s.quiet }
+                s.screen = .none; await pass(1.5); await snap("phone put down"); let up = g.pitch; g.pitch = -0.85; await pass(0.6); await snap("looking down after it"); print("hands left in the air:", g.renderer.hands?.count ?? 0); g.pitch = up; _ = await walk(to: SIMD2(-7.3, 8.75), most: 12); g.touch(thing: "upstairs/jamb"); await pass(2.5); await snap("the door frame"); await until("said", 20) { s.quiet }
                 g.touch(thing: "upstairs/booth.phone"); await pass(1.5)
             }
             for d in ["0", "9", "2", "8"] { s.press(d); await pass(0.2) }
@@ -242,7 +242,8 @@ extension Tour {
             if UserDefaults.standard.bool(forKey: "sights") {                         // -sights YES: the horn, then past every place he has something to say about
                 await until("quiet", 60) { s.quiet }; r.horn = true; await pass(0.4); r.horn = false; await until("he says so", 6) { s.subtitle?.who == "Sam" }; print("horn:", s.subtitle?.text ?? "nothing"); await snap("horn")
                 let talked = clock + 420                                            // everything else he has to say first
-                while clock < talked, s.s.done.count < 3 || !s.quiet { if s.choices { s.choose(.go) }; if s.hint?.hasPrefix("There is something") == true, !s.s.heard.contains("seven") { s.playSeven(); await pass(14) }; await tick() }
+                var asked = 0
+                while clock < talked, s.s.done.count < Slice.Statement.allCases.count || !s.quiet { if s.choices { asked += 1; if asked == 3 { s.choose(.play); await pass(0.4); s.show(.speakers) } else { s.choose(asked == 4 ? .press : .go) } }; await tick() }
                 print("talked out:", s.s.done.count, "quiet", s.quiet, "beat", s.s.beat)
                 for (id, p, far, name) in Slice.sights {
                     var seen = false
@@ -263,7 +264,7 @@ extension Tour {
                 if s.choices {
                     if k < 6 { await snap("answer \(k)") }
                     let w = plan[k % plan.count]; k += 1
-                    if w == .play { s.choose(.play); await pass(0.4); await snap("exhibits"); s.show(s.s.caught ? .messages : .speakers) } else { s.choose(w) }
+                    if w == .play { s.choose(.play); await pass(0.4); await snap("exhibits"); await pass(1.6); await snap("exhibits at rest"); s.show(s.s.caught ? .messages : .speakers) } else { s.choose(w) }
                 }
                 if s.s.done.count >= 3 || s.hint == "Go on up to the lookout.", simd_distance(SIMD2(r.car.position.x, r.car.position.y), SIMD2(-95.9, 389.3)) > 45 { stage.city!.go(to: .named("lookout")!); await pass(2); await snap("at the top") }
                 if s.hint?.hasPrefix("There is something") == true, !s.s.heard.contains("seven") { await snap("her messages"); s.playSeven(); await pass(14) }

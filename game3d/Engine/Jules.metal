@@ -15,7 +15,7 @@ struct JulesU {                                                                /
     float4 leg[2][2];                                                          // left, right: how far that boot stands from where the picture has it, and its turn; where it turns about, how far the knee comes forward
     float4 bone[9][3];
 };
-struct JulesPart { uint points, material, mirror, first; float4 size; float4 hair; };       // metres across its picture; root and tip radius
+struct JulesPart { uint points, material, mirror, first; float4 size, hair, dye; };       // metres across its picture; root and tip radius, share of light hairs, how alike they are; what its colour is multiplied by (hair: the colour itself)
 struct JulesPoint { packed_short3 p; packed_short2 n; };
 struct JulesStiff { packed_short3 p; packed_short2 n; packed_uchar4 b; packed_uchar4 w; ushort z; };
 struct JulesLook { packed_ushort2 uv; packed_uchar4 c; packed_uchar4 g; };
@@ -125,7 +125,7 @@ fragment half4 julesFragment(JulesIn in [[stage_in]], bool front [[front_facing]
     uint m = part.material;                                                     // 0 waxed cotton, 1 denim, 2 skin, 3 its own colour, 4 an eye
     float2 tilt = 0; float2 q2 = in.uv * part.size.x, wide = fwidth(q2);
     if (m < 3) {
-        base = float3(color.sample(julesCloth, in.uv).rgb); float3 s = float3(shape.sample(julesCloth, in.uv).rgb); rough = s.b;
+        base = float3(color.sample(julesCloth, in.uv).rgb) * part.dye.rgb; float3 s = float3(shape.sample(julesCloth, in.uv).rgb); rough = s.b;
         if (m == 2) base *= in.c.rgb * (part.size.y > 0.5 ? 0.72 : 1.0);           // cold wet hands
         n = bend(ng, (s.rg * 2 - 1) * (m == 2 ? 0.8 : 1.15), in.world, in.uv);
     } else if (m == 4) { base = float3(color.sample(julesCloth, (in.uv - 0.5) * part.size.x + 0.5).rgb); rough = 0.05; coat = 1; }
@@ -143,9 +143,10 @@ fragment half4 julesFragment(JulesIn in [[stage_in]], bool front [[front_facing]
     // broad light
     float3 soft = m == 2 ? normalize(mix(n, ng, 0.7)) : n, e = julesAir(in.world, n, u, air, q.at.z);
     if (m == 2) { float3 g = julesAir(in.world, soft, u, air, q.at.z); e = float3(g.r, mix(g.g, e.g, 0.5), mix(g.b, e.b, 0.8)); }
-    e *= open;
+    e *= open; if (m == 2) e *= 0.72 * mix(0.62, 1.0, open);        // the lamps are added to it below: light from one side is what gives a face its shape, and pale skin would go to white in the even light alone
+    if (m == 4) e *= 0.55;                                                      // an eye lies in the shade of its lids
     // the lamps are in that light already; here is what they lose behind an arm or the hood, and their glint
-    float lit = julesShade(in.world, ng, q, dark); float3 less = 0, glint = 0;
+    float lit = julesShade(in.world, ng, q, dark); float3 less = 0, glint = 0, side = 0;
     float3 nc = coat > 0 && any(tilt != 0) ? bend(ng, clamp(-tilt * float2(1, -1), -0.92, 0.92) * -0.8, in.world, in.uv) : n; float ncv = max(saturate(dot(nc, v)), 0.06);
     for (int i = 0; i < 4; i++) {
         float4 L = q.lamp[i]; float3 l = L.xyz - in.world; float r2 = dot(l, l);
@@ -153,11 +154,13 @@ fragment half4 julesFragment(JulesIn in [[stage_in]], bool front [[front_facing]
         l /= sqrt(r2);
         float3 h = normalize(l + v), E = julesLamp(L.w) * smoothstep(900.0, 500.0, r2) / (r2 + 1.0); float see = saturate(open * 1.7) * (i == 0 ? lit : 1.0);
         float nl = saturate(dot(n, l)), fr = pow(1 - saturate(dot(h, v)), 5.0), rim = pow(1 - nv, 3.0);
-        if (i == 0) less = E * saturate(dot(ng, l)) * 0.32 * (1 - lit);
+        if (m == 2) { float x = dot(soft, l); float3 w = saturate((float3(x) + float3(0.30, 0.13, 0.08)) / float3(1.30, 1.13, 1.08)); side += E * w * w * 0.32 * (i == 0 ? mix(0.12, 1.0, lit) : saturate(open * 1.5)); }          // red light goes round the edge of the shadow, as it does in skin
+        else if (i == 0) less = E * saturate(dot(ng, l)) * 0.32 * (1 - lit);
         glint += E * see * nl * ((0.04 + 0.96 * fr) * ggx(saturate(dot(n, h)), nv, nl + 1e-3, max(rough, 0.16)) * M_PI_F * 0.5 + sheen * rim * base * 1.6);
         if (coat > 0) { float cl = saturate(dot(nc, l)); glint += E * see * cl * coat * (0.022 + 0.978 * fr) * min(ggx(saturate(dot(nc, h)), ncv, cl + 1e-3, slick), 40.0) * M_PI_F * 0.5; }
     }
-    float3 c = base * max(e - less, e * 0.28) + glint;
+    float3 c = base * (max(e - less, e * 0.28) + side * 0.82) + glint;
+    if (m == 2) { float b = dot(c, float3(0.2126, 0.7152, 0.0722)); c *= b > 0.26 ? (0.26 + (b - 0.26) / (1 + (b - 0.26) * 2.4)) / b : 1.0; }          // the brightest skin keeps its colour
     // the street itself, in the wet cloth: the sign, the windows, the sky
     float shut = saturate(open * 1.5); c += julesAround(in.world, reflect(-v, n), rough, q, r, rb, probes, probes2) * envelope(float3(m == 2 ? 0.028 : 0.04), rough, nv) * shut * (m == 2 ? 0.7 : 1.0);
     if (coat > 0) { float fr = (0.022 + 0.978 * pow(1 - ncv, 5.0)) * coat; c = c * (1 - fr) + julesAround(in.world, reflect(-v, nc), slick, q, r, rb, probes, probes2) * fr * shut; }
@@ -184,16 +187,23 @@ static float3 julesHairLight(float3 t, float3 l, float3 v, float3 tint, float ro
     c += pow(tint, float3(0.8 / max(cd, 0.3))) * fr * exp(17 * cp - 16.78) * julesBell(sl + sv - 0.14, max(b * 2, 0.1));
     return c * M_PI_F;
 }
+// what colour one hair is. Dark hair: each keeps its own share of it. hair.z: this share of the hairs is light and the others are dark, below 0 not asked for; hair.w: how alike they all are
+static float3 julesHairColour(constant JulesPart &part, float rnd) {
+    float own = 0.16 + 0.75 * rnd * rnd * rnd, even = 0.75 + 0.25 * rnd; float3 dye = part.dye.rgb * min(1.0, 0.72 / max(part.dye.r, 0.01));          // white hair gives back seven tenths of the light, not more than it gets
+    if (part.hair.z < 0) return dye * mix(own, even, part.hair.w);
+    return mix(float3(0.02, 0.012, 0.008) * own, dye * even, saturate((part.hair.z - fract(rnd * 57.31)) * 5.0 + 0.5));
+}
+static float julesHairOpen(constant JulesPart &part, float open) { return mix(open, sqrt(open), saturate(max(part.hair.z, part.hair.w * 0.6))); }          // light finds its way between pale hairs
 vertex JulesHair julesHairVertex(uint vid [[vertex_id]], uint iid [[instance_id]], constant Frame &f [[buffer(1)]], const device JulesStrand *s [[buffer(0)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]], depth2d<float> dark [[texture(2)]]) {
     JulesHair o; uint k = part.points, n = vid / (2 * k), j = (vid / 2) % k, a = iid * 16 + n, i = part.first + a * k + j; o.across = (vid & 1) ? 1 : -1; float along = float(j) / float(k - 1);
     float rnd = hash1(a + 17), fly = rnd * 6.283; o.rnd = rnd;
     float3 p = julesHairAt(s[i], along, fly, q), up = julesHairAt(s[j + 1 < k ? i + 1 : i], min(1.0, along + 1.0 / float(k - 1)), fly, q), dn = julesHairAt(s[j > 0 ? i - 1 : i], max(0.0, along - 1.0 / float(k - 1)), fly, q);
-    float3 t = normalize(up - dn + 1e-9); o.t = t; float4 sh = max(float4(char4(s[i].sh)) / 127.0, -1.0); o.open = saturate(sh.x); o.root = part.material == 9 ? mix(0.35, 1.0, smoothstep(0.0, 0.4, along)) : 1.0;
+    float3 t = normalize(up - dn + 1e-9); o.t = t; float4 sh = max(float4(char4(s[i].sh)) / 127.0, -1.0); o.open = julesHairOpen(part, saturate(sh.x)); o.root = part.material == 9 ? mix(0.35, 1.0, smoothstep(0.0, 0.4, along)) : 1.0;
     float3 w = f.eye.xyz - p; float far = length(w), r = mix(part.hair.x, part.hair.y, along) * q.skull.w * (0.75 + 0.5 * rnd), least = 0.5 * q.pixel.x * far * (part.mirror ? 2.2 : 1.0); o.faint = min(1.0, r / least);
     float lit = julesShade(p, w / far * 0.5, q, dark); p += normalize(cross(t, w)) * o.across * max(r, least); o.p = p;
     // the lamps, once for each point and side of a hair and not for each dot of it
     float3 v = normalize(f.eye.xyz - p), e = normalize(cross(t, v)), nn = normalize(cross(e, t) + e * o.across * 0.8), c = 0; if (dot(nn, v) < 0) nn = -nn;
-    float3 tint = float3(0.030, 0.0125, 0.0062) * (0.16 + 0.75 * rnd * rnd * rnd);
+    float3 tint = julesHairColour(part, rnd);
     for (int m = 0; m < 4; m++) {
         float4 L = q.lamp[m]; float3 l = L.xyz - p; float r2 = dot(l, l); if (r2 > 900) continue;
         l /= sqrt(r2); float3 h = julesTurn(l, -q.at.w); h = q.bone[0][0].xyz * h.x + q.bone[0][1].xyz * h.y + q.bone[0][2].xyz * h.z;       // the light in the head's own frame
@@ -210,7 +220,7 @@ vertex float4 julesHairDark(uint vid [[vertex_id]], uint iid [[instance_id]], co
 struct JulesHairPixel { half4 c [[color(0)]]; uint mask [[sample_mask]]; };
 fragment JulesHairPixel julesHairFragment(JulesHairIn in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant JulesU &q [[buffer(4)]], constant JulesPart &part [[buffer(5)]], constant JulesCity &u [[buffer(6)]], depth2d<float> shadow [[texture(11)]], texture2d_array<half> air [[texture(14)]]) {
     float3 v = normalize(f.eye.xyz - in.p), t = normalize(in.t), a = normalize(cross(t, v)), n = normalize(cross(a, t) + a * in.across * 0.8); if (dot(n, v) < 0) n = -n;
-    float3 tint = float3(0.030, 0.0125, 0.0062) * (0.16 + 0.75 * in.rnd * in.rnd * in.rnd), c = julesAir(in.p, n, u, air, q.at.z) * in.open * (tint * 0.9 + 0.003) * in.root + float3(in.glow);
+    float3 tint = julesHairColour(part, in.rnd), c = julesAir(in.p, n, u, air, q.at.z) * in.open * (tint * 0.9 + 0.003) * in.root + float3(in.glow);
     float3 l = 0; float to = torchLight(in.p, f, shadow, l); if (to > 0) c += TORCH * to * (tint + julesHairLight(t, l, v, tint, 0.30) * 0.5) * in.root;
     JulesHairPixel o; o.c = half4(half3(fog(c, in.p, r, f)), 1);
     int all = part.mirror ? 2 : int(q.pixel.y); uint k = uint(clamp(in.faint * float(all) + fract(in.rnd * 7.31) - 0.001, 0.0, float(all))), s = uint(in.rnd * 97) % uint(all), m = (1u << k) - 1, full = (1u << all) - 1;

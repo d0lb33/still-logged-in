@@ -115,6 +115,7 @@ struct Walker {
 
 /// Cars and people in the streets round the player. No drawing, no sound: it says where everything is and what it is doing.
 final class Traffic {
+    var paceOf: ((Int) -> Float?)?
     enum Kind: String, CaseIterable { case sedan, hatch, estate, taxi, coupe, pickup, van, bus, lorry, police }
     struct Make {
         var length: Float, width: Float, height: Float, base: Float, front: Float, wheel: Float      // base: between the axles; front: the front axle ahead of the middle
@@ -1104,6 +1105,7 @@ final class Traffic {
     private func feet(_ w: inout Walker, _ me: Int, _ dt: Float) -> Bool {
         var l = paths.links[w.link], p = P2(w.at.x, w.at.y)
         let kerb: Float = l.kind == .mouth ? 0.35 : 1.15
+        if let p = paceOf?(w.id) { w.pace = p }          // some people are slower than others
         var want = w.pace
         if w.rest > 0 {
             w.rest -= dt; want = 0

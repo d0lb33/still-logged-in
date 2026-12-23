@@ -1,0 +1,48 @@
+{
+ "name": "Passer-by 7",
+ "age": 18,
+ "head": {
+  "shape": {"blend": 1, "uneven": 36, "far": 0.8, "full": -0.1, "apple": 0, "measures": {"face_long": -3, "jaw_wide": -9, "chin_wide": -4, "nose_long": -3.5, "nose_tip": 2, "nose_wide": -3, "nose_out": -1, "eye_open": 1.2, "eye_wide": 1.5, "eye_apart": 1.5, "brow_ridge": -4, "upper_lip": 1.2, "lower_lip": 1.2, "mouth_wide": -1, "skull_wide": -3}},
+  "eyes": {"colour": "hazel", "lower": 1.0},
+  "wear": {"glasses": false, "collar": "body"},
+  "skin": {"seed": 57, "cracks": 0.4, "lip_soft": 0.65, "hidden": 6, "thin_nose": 0.6, "lips": [0.93, 0.62, 0.62], "sallow": 0.1, "blotch": 0.8, "skin": [0.62, 0.43, 0.335], "red": 0.75, "age": 0.05, "lines": 0.6, "freckle": 1.6, "pores": 0.45, "tired": 0.2},
+  "hair": {"style": "locks", "gloss": 0.33, "part_wide": 0.8, "part_wander": 0.3, "ragged": 0.65, "down": 1500, "roots": 0.8, "root_colour": [0.2, 0.075, 0.03], "line_rough": 2.6, "loose_wide": 0.6, "loose_full": 0.4, "colour": [0.8, 0.27, 0.07], "even": 0.6, "line": [[0, 12, 24, 34, 44, 54, 62, 68, 73, 84, 87, 104, 109, 120, 140, 160, 180], [62, 63, 63, 58, 48, 34, 22, 8, -8, -8, 20, 22, -2, -34, -50, -56, -58]], "part": -20, "part_full": 6, "top": 175, "side": 140, "back": 160, "volume": 10, "wave": 5, "length": 46, "clump": 0.45, "seed": 37},
+  "brows": {"count": 600, "mess": 0.25, "wide": 0.85, "rise": 0, "sparse": 0.7},
+  "lashes": {"upper": 130, "lower": 55},
+  "rest": {"eyeBlink": 0.1, "browDown": 0.1}
+ },
+ "body": {
+  "tall": 1.71,
+  "coat": "hoodie",
+  "hood": "up",
+  "shoes": "trainers",
+  "carry": "backpack",
+  "walk": {
+   "HandsInPockets": 0.7,
+   "Neutral": 0.3
+  },
+  "stoop": {
+   "mid": 0,
+   "chest": 0,
+   "neck": 0,
+   "head": 0
+  },
+  "dye": {
+   "coat": [0.2, 0.115, 0.02],
+   "trousers": [0.06, 0.085, 0.125],
+   "shirt": [0.05, 0.06, 0.07],
+   "shoes": [0.4, 0.39, 0.37],
+   "backpack": [0.022, 0.028, 0.034]
+  },
+  "build": {
+   "wide": 0.93,
+   "arm": 0.15,
+   "leg": 0.11,
+   "trunk": 0.08,
+   "waist": 0.04,
+   "deep": 0.05,
+   "roomy": 1.0
+  },
+  "walk_pockets": true
+ }
+}

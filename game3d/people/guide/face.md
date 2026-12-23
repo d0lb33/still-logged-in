@@ -42,7 +42,19 @@ All heads share the same numbering of points. That is why a line recorded for on
 
 ### Step 0: the description
 
-Copy the file of whoever is nearest: `people/cast/sam.json` (tight curls, full beard, glasses), `jules.json` (long wet hair), `otto.json` (short grey hair, stubble). The file's name, in small letters, is the name every command takes. Change the numbers; section 4 explains them.
+Copy the file of whoever is nearest: `people/cast/sam.json` (tight curls, full beard, glasses), `jules.json` (long wet hair), `otto.json` (short grey hair, stubble), or one of the ten passers-by:
+
+![Ten passers-by, p01 to p10](ten.jpg)
+
+| | |
+|---|---|
+| `p01` 68, narrow, white bob | `p02` 55, heavy, grey hair and stubble |
+| `p03` 30, long face, beard | `p04` 35, dark skin, tight curls standing up |
+| `p05` 72, gaunt, bald crown with a white wreath | `p06` 45, round flat face, straight bob |
+| `p07` 18, freckles, red hair | `p08` 27, long wavy hair |
+| `p09` 42, broad, short curls and beard | `p10` 24, thin, small chin, blond |
+
+They were made with the wide knobs of section 4 (`far`, `age`, `full`, `grey`). Start from them for anybody new. The file's name, in small letters, is the name every command takes. Change the numbers; section 4 explains them.
 
 At the top: `name`, `age`, and if it is not the same as the name, `voice` ([voice.md](voice.md)). `"safeLines": ["o.late", ...]` lists the lines that give nothing of the story away; all others of theirs hide behind the spoiler switch in the sandbox.
 
@@ -53,9 +65,12 @@ Everything about the head stands in `"head"`. The parts `"body"` and others in t
 ```
 python3 people/facekit.py look NAME              # six blends
 python3 people/facekit.py look NAME 12 40 41 77  # or these
+python3 people/facekit.py row NAME sam p03 p07   # finished choices side by side
 ```
 
 One second. It writes `build/faces/look/NAME.png`: your measures on several base heads, in clay, from the front and from the side. Take the one you believe, and put its number in `shape.blend`. Do this before anything else: no skin saves a skull that is wrong. A blend is a random mix of measured differences. It is nobody. Never tune towards a photograph of a real person.
+
+If they will stand beside others, use `row` before you paint anything. Bald and in clay nobody can hide behind hair: if two of them look like brothers there, they will in the game.
 
 ### Step 2: everything at once
 
@@ -140,7 +155,17 @@ It takes the finished faces by itself too, but not those in `build/faces/try`.
 
 Everything has a sensible default except `shape.measures`, `skin.skin`, `hair.style` and `hair.line`. Millimetres where nothing else is said.
 
-**`shape`**: `blend` any whole number. `uneven` any whole number: which way the two halves differ. `measures`: millimetres added to the average.
+**`shape`**: `blend` any whole number. `uneven` any whole number: which way the two halves differ. `measures`: millimetres added to the average. And how far from the average the whole head goes:
+
+| Knob | Range | What it does |
+|---|---|---|
+| `far` | .45 to 1, use .8 | how much people differ. 1 is as much as measured people do; .45 is what you get without it, and a crowd made with .45 is a family. No single difference ever goes past what was measured, so it stays a believable head |
+| `age` | 0 to 1: .25 is 45, .6 is 55, .85 is 68, 1 is past 72 | what the years do to the shape: heavy upper lids, bags, hollow temples, the folds beside the nose and mouth, jowls, thinner lips, longer nose, loose neck. It deepens the wrinkles of movement too, and the skin gets its lines, folds and spots to match |
+| `full` | -1 gaunt to 1 heavy | cheeks, jaw and under the chin |
+| `ears` | 0 to 4 | ears longer by so many mm. With `age` 1 they grow by themselves |
+| `apple` | 0 to 1 | the bump in the throat. 0 for most women. Left out it is 1 |
+
+Any one of these five switches the newer way of making a head on. It also fits lids and lips to the face, keeps teeth behind them in every movement, and holds neck and shoulders near the average, because clothes are cut for that. A description without any of them comes out exactly as before, to the last bit.
 
 | Measure | Range | |
 |---|---|---|
@@ -149,7 +174,19 @@ Everything has a sensible default except `shape.measures`, `skin.skin`, `hair.st
 | `jaw_wide`, `cheek_wide`, `chin_wide`, `chin_long` | -6 to 6, -4 to 4, -3 to 4, -3 to 5 | slim and young: narrow jaw. Heavy: jaw and cheek up |
 | `brow_up`, `brow_out`, `eye_wide`, `eye_open` | -3 to 2, -2 to 3, -1.5 to 1.5, -1 to 1 | |
 
-You get about three quarters of what you ask: it is weighed against staying a likely face. The `shape` log says how much.
+With `far` (or any of the other four) there are more of them, and the ranges are wider, because that is how much people differ: jaw and cheeks -9 to 10, nose -5 to 8.
+
+| Measure | Range | |
+|---|---|---|
+| `face_long` | -6 to 8 | brow to chin. The first thing one sees from across a street |
+| `skull_wide`, `skull_high`, `skull_deep` | -5 to 5 | |
+| `eye_apart`, `eye_slant` | -3 to 3, -1 to 3 | slant: outer corner up |
+| `nose_tip`, `nose_hump` | -2 to 2, 0 to 3 | tip up; the hump one sees from the side |
+| `jaw_low`, `chin_out` | -4 to 4 | the angle of the jaw under the ear; a chin that recedes or juts |
+| `brow_ridge` | -4 to 4 | flat and smooth, or heavy over the eyes. Does more than any other for man or woman |
+| `cheek_out`, `forehead_back`, `forehead_wide` | -3 to 3 | |
+
+Without `far` you get about three quarters of what you ask: it is weighed against staying a likely face. With it you get nearly all, so ask for what you want. The `shape` log says how much. A measure nobody knows stops with a list of all.
 
 **`skin`**
 
@@ -169,6 +206,7 @@ You get about three quarters of what you ask: it is weighed against staying a li
 | `lips` | three numbers that multiply the skin's colour | `[.95,.63,.64]` fresh, `[.78,.60,.65]` dark |
 | `cracks`, `lip_soft` | 0 to 1 | dry lips; how softly the lip's edge fades |
 | `stubble` | 0 to .8 | dots and a cool shade where a beard would be. Add `beard.stubble` for the hairs |
+| `old` | 0 to 1 | folds, fine crossed lines on cheeks and neck, age spots, paler skin. It follows `shape.age`; give it only to have it otherwise |
 | `hidden`, `thin_nose` | 6, .5 to 1 | how close to the nostril its darkness stays; light through the nose |
 | `seed` | whole number | another skin of the same kind |
 
@@ -176,7 +214,7 @@ You get about three quarters of what you ask: it is weighed against staying a li
 
 **`hair`**: `style` is `coils` (tight curls, short) or `locks` (straight to wavy, any length).
 
-`line` is where hair begins: angles round the head from the forehead (0) over the temple and ear (about 85) to the nape (180), and the height at each. Copy one and lift the first four numbers for a high forehead.
+`line` is where hair begins: angles round the head from the forehead (0) over the temple and ear (about 85) to the nape (180), and the height at each. Copy one and lift the first four numbers for a high forehead. A third number after the two lists, 0 to 1, makes the crown bare and leaves a wreath round the back: `[[angles], [heights], 0.96]`, with the first five heights at 120 or more (see `p05.json`).
 
 | For `locks` | Range | |
 |---|---|---|
@@ -187,15 +225,27 @@ You get about three quarters of what you ask: it is weighed against staying a li
 | `down`, `line_rough`, `roots`, `root_colour` | 1200 to 1700, 2 to 4, .3 to .95, a dark tone of the hair | the fine hairs at the edge, its unevenness, and the shade of roots on the skin |
 | `loose_wide`, `loose_full` | .5 to 1, 0 to 1.5 | single strands stuck to the face |
 
-`colour`: black `[.02,.012,.008]`, dark brown `[.095,.043,.020]`, dark blond `[1,.76,.44]`, grey `[.80,.77,.72]`. Much of the light is lost between strands: give grey and blond lighter than you think (`[.45,.30,.16]` comes out brown). Without `colour` hair is black. `gloss` .3 to .4. `root` and `tip` set a strand's thickness in mm by kind: `{"brow": .033}`.
+`colour`: black `[.02,.012,.008]`, dark brown `[.095,.043,.020]`, dark blond `[1,.76,.44]`, grey `[.80,.77,.72]`. Much of the light is lost between strands: give grey and blond lighter than you think (`[.45,.30,.16]` comes out brown). Without `colour` hair is black. `gloss` .3 to .4.
+
+**Grey, white and blond.** Each hair keeps a random share of its colour, which is right for dark hair and wrong for light. Say what it should be:
+
+| Knob | Range | |
+|---|---|---|
+| `hair.grey` | 0 to 1 | this share of the hairs is light, the others dark. `hair.colour` is then the colour of the light ones. Pepper and salt .45, white .95 |
+| `hair.even` | 0 to 1 | how alike all hairs are. Blond and red .55 |
+| `beard.grey`, `brows.grey` | 0 to 1 | the same for these. Without them they follow the hair. Brows stay darker for longer |
+
+Really white is `[1.55,1.52,1.45]` with `grey` .98; light grey `[1.25,1.21,1.14]`. Yes, above 1: it makes up for the light lost between the hairs. Give white hair a light `root_colour` like `[.52,.43,.36]`, otherwise the scalp looks shaded, and `roots` .45. Blond is `[1,.67,.34]` with `even` .55.
+
+`root` and `tip` set a strand's thickness in mm by kind: `{"brow": .033}`.
 
 **`beard`**: `{"full": true, "long": 1}`, or `{"stubble": true}`, or leave it out. **`brows`**: `count` 800 to 1100, `mess` .2 to .5, `rise`, `wide`, `long`, `sparse` .6 to .7 (thinner towards the nose). **`lashes`**: `upper` 100 to 130, `lower` 40 to 60, and lengths. **`wear`**: `glasses`; `collar` `"body"` for everybody who will have a body.
 
 **`rest`**: how the face hangs when nothing moves it: `eyeBlink` .15 to .20 and `browDown` .1. Leave it out and they stare. Only lids, brows and cheeks reach the engine; gaze and mouth belong to the voice.
 
-**Recipes.** Younger: `age` .1 to .2, `lines` under 1, narrow jaw, `freckle` up. Older: `age` .9, `lines` .75, `blotch` 1, grey hair, thin lips, `brow_up` down, longer nose. Tired: `tired` .75, `eyeBlink` .2, `sallow` .8. Ill: `red` .3, `sallow` 1, pale lips.
+**Recipes.** Younger: `skin.age` .1 to .2, `lines` under 1, narrow jaw, `freckle` up. Older: `shape.age` first, then `skin.age` nearly the same, `lines` 1, `blotch` 1, `lips` paler, `hair.grey`; leave lips and nose alone, the years do that. Heavy: `full` .8, `jaw_wide` 10, `cheek_wide` 7. Gaunt: `full` -.5, `cheek_wide` down. A woman, if nothing else says it: `brow_ridge` -4, `jaw_wide` and `chin_wide` down, `apple` 0, fuller lips, `eye_open` 1. **A crowd**: give every one another face length, nose, jaw, weight, age, skin, hairline and length of hair; two who share three of these look related. Tired: `tired` .75, `eyeBlink` .2, `sallow` .8. Ill: `red` .3, `sallow` 1, pale lips.
 
-**What it cannot do yet:** skin that sags (an old person gets the lines, not the weight), bald heads with a crown, light blond hair (full strength still gives dark blond), plaits, buns, curls longer than a finger's width, moustache without beard, make-up, scars. Say so before you promise one.
+**What it cannot do yet:** pale platinum hair (white works, light blond comes out honey), hair combed over a bald crown, a double chin that hangs free, plaits, buns, curls longer than a finger's width, moustache without beard, make-up, scars. Say so before you promise one.
 
 ## 5. What went wrong before
 
@@ -219,7 +269,12 @@ Jules on the left as they were first, on the right after these cures. If your pi
 | They stare | lids stood as wide as in the measured average | `rest` |
 | Pale eyes dark from two metres | the light through the clear front was missing | `eyes.lower` |
 | Halfway through a blink a black dot on the lid | the eye's clear front stood out further than the lid | the engine lays the lid over the eye (`eyeGap` in `Face.metal`) |
-| Grey hair looked dark brown | the colour was right for one hair, not for many | `colour` .8, not .35 |
+| Grey hair looked dark brown, white hair dark grey | the colour was right for one hair, not for many, and most hairs keep only a tenth of it | `hair.grey` or `hair.even`, and a colour above 1 for white |
+| Ten strangers looked like one family | every head stayed close to the average | `shape.far` .8, and `row` before painting |
+| An old person looked thirty with lines drawn on | the skull under the lines was young | `shape.age` |
+| A jaw like a wooden puppet's | folds beside the mouth cut too sharp and joined to its corners | wider, shallower folds (done in `years.py`). If `age` 1 with `full` under -.5 looks carved, take less of one |
+| A dark red patch under the lower lip, or only when the jaw drops | the inside of the mouth came through a flat chin | done in `meet()` in `facekit.py`, for every description with `far`. If you see it, add the movement that shows it to its list |
+| White specks along the jaw of a young blond | light stubble catches the light | leave `beard` out, `skin.stubble` .2 is enough |
 | Lines like cuts with a knife | `lines` x (.35 + `age`) was 1.7 | keep it near 1 |
 | Skin patches on the bust's white shirt | the shoulders of a broad blend come through | `collar: "body"`. A sliver in an extreme stretch remains on the bust only |
 

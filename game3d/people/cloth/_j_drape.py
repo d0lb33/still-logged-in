@@ -1,12 +1,14 @@
 """(Frozen copy of the "wardrobe" helper's work in things/, fitted to Jules. Improve it there, not here.) Lets Sam's clothes fall on him. /opt/miniconda3/bin/python3 things/_j_drape.py seat|stand|look [quick]
 Sewn and hung on him as he stands with his arms out; then he moves into the pose and the cloth follows; then the same paper cut finer takes over and settles. -> build/people/coat/NAME.npz"""
 import ctypes as C
+import os
 import subprocess
 import sys
 import time
 
 import numpy as np
 
+if __name__ == "__main__": os.environ.setdefault("PERSON", next(a for a in sys.argv[1:] if a != "quick").removeprefix("walk_").split("_idle")[0])
 import _j_cut as K
 import _j_rig as S
 from _j_rig import V, ramp, unit
@@ -111,24 +113,23 @@ def press(P, T, body, bt, gap):
 
 
 # ---------------------------------------------------------------- the fall
-SNAPS = tuple(np.arange(-0.180, -0.690, -0.014))                           # the ones he has done up; the two above hang open
-OPEN = (-0.110, -0.243)
 
 
 def snaps(c):
     """Pairs of points held together where a snap is shut: his left front lies over his right."""
-    fl, fr = c.of("frontL"), c.of("frontR"); s, l = [], []
-    for v in SNAPS:
-        for du, dv in ((-0.020, 0), (0.020, 0)): a = np.where(fl)[0][np.argmin(((c.uv[fl] - (du, v + dv)) ** 2).sum(1))]; b = np.where(fr)[0][np.argmin(((c.uv[fr] - (du, v + dv)) ** 2).sum(1))]; s.append((c.weld[a], c.weld[b])); l.append(0.0024)
+    fl, fr = c.of("frontL"), c.of("frontR"); s, l = [], []; w = min(0.020, 0.65 * -c.P["frontL"]["open"][0, 0])
+    for v in np.arange(*K.SHUT[c.kind], -0.014):
+        for du, dv in ((-w, 0), (w, 0)): a = np.where(fl)[0][np.argmin(((c.uv[fl] - (du, v + dv)) ** 2).sum(1))]; b = np.where(fr)[0][np.argmin(((c.uv[fr] - (du, v + dv)) ** 2).sum(1))]; s.append((c.weld[a], c.weld[b])); l.append(0.0024)
+    if "hoodL" not in c.names: return i4(s), f4(l)
     hl, hr = c.of("hoodL"), c.of("hoodR")                  # the stiff rim of the hood stands open like the mouth of a sack
-    for v, gap in ((0.07, 0.150), (0.12, 0.176), (0.17, 0.186), (0.22, 0.176), (0.27, 0.146), (0.296, 0.118)):
+    for v, gap in ((0.07, 0.120), (0.12, 0.150), (0.17, 0.164), (0.22, 0.158), (0.27, 0.130)) if c.up else ((0.07, 0.150), (0.12, 0.176), (0.17, 0.186), (0.22, 0.176), (0.27, 0.146), (0.296, 0.118)):
         a, b = (np.where(m)[0][np.argmin(((np.abs(c.uv[m]) - (K.HOODL + 0.030, v)) ** 2).sum(1))] for m in (hl, hr)); s.append((c.weld[a], c.weld[b])); l.append(-gap)
     return i4(s), f4(l)
 
 
 def centred(o, slack=1.02, least=0.90):
     """Threads nobody sees, as long on the left as on the right, from the shoulders to the hood's rim, its two corners and its tip: thrown back, it stays in the middle and flops over neither shoulder, in every movement alike."""
-    c = o.cut; near = lambda p, uv: c.weld[np.where(c.of(p))[0][np.argmin(((c.uv[c.of(p)] - uv) ** 2).sum(1))]]; m = c.uv[c.of("hoodM")]; far = m[:, 1].max(); L, R = near("frontL", (0.088, 0)), near("frontR", (-0.088, 0)); s, l = [], []; d = lambda a, b: np.linalg.norm(o.x[a] - o.x[b])
+    c = o.cut; near = lambda p, uv: c.weld[np.where(c.of(p))[0][np.argmin(((c.paper[c.of(p)] - uv) ** 2).sum(1))]]; m = c.paper[c.of("hoodM")]; far = m[:, 1].max(); L, R = near("frontL", (0.088, 0)), near("frontR", (-0.088, 0)); s, l = [], []; d = lambda a, b: np.linalg.norm(o.x[a] - o.x[b])
     side = 1 if o.x[near("hoodM", (0.05, far))][0] > 0 else -1          # which way the strip's own left is
     for v in (far, far * 0.62, far * 0.40):
         a, b = near("hoodM", (0.05 * side, v)), near("hoodM", (-0.05 * side, v))
@@ -136,8 +137,12 @@ def centred(o, slack=1.02, least=0.90):
     o.s, o.sl = i4(np.vstack([o.s, s])), f4(np.r_[o.sl, l])
 
 
-def jacket_soft(pc, mid, names):
-    k = np.ones(len(pc)); u, v = mid.T; k = np.where(np.isin(pc, [names.index("hoodL"), names.index("hoodR"), names.index("hoodM")]), 0.9, k); k = np.where((np.isin(pc, [names.index("hoodL"), names.index("hoodR")]) & (np.abs(u) > K.HOODL + 0.002)) | ((pc == names.index("hoodM")) & (v > 0.40)), 9.0, k); fr = np.isin(pc, [names.index("frontL"), names.index("frontR")]); k = np.where(fr & (np.abs(u) < 0.024), 4.0, k); body = np.isin(pc, [names.index(n) for n in ("frontL", "frontR", "back")]); k = np.where(body & (v < -0.770), 2.5, k); return np.where(np.isin(pc, [names.index("cuffL"), names.index("cuffR")]), 2.0, k)
+def jacket_soft(pc, mid, names, hem=-0.800):
+    k = np.ones(len(pc)); u, v = mid.T; has = "hoodL" in names
+    if not has: k = np.where(pc == names.index("collar"), 6.0, k)
+    if has: k = np.where(np.isin(pc, [names.index("hoodL"), names.index("hoodR"), names.index("hoodM")]), 0.9, k)
+    if has: k = np.where((np.isin(pc, [names.index("hoodL"), names.index("hoodR")]) & (np.abs(u) > K.HOODL + 0.002)) | ((pc == names.index("hoodM")) & (v > 0.40)), 9.0, k)
+    fr = np.isin(pc, [names.index("frontL"), names.index("frontR")]); k = np.where(fr & (np.abs(u) < 0.024), 4.0, k); body = np.isin(pc, [names.index(n) for n in ("frontL", "frontR", "back")]); k = np.where(body & (v < hem + 0.030), 2.5, k); return np.where(np.isin(pc, [names.index("cuffL"), names.index("cuffR")]), 2.0, k)
 
 
 def make(name, h, X=None):
@@ -146,8 +151,15 @@ def make(name, h, X=None):
     elif name == "shirt": o = Cloth(c, X, 0.36, 70, 34, 6.0e-6, h * 0.75, soft=lambda pc, m: np.where(pc == c.names.index("band"), 5.0, 1.0))
     else:
         n = c.names
-        def shrink(pc, m, d): cf = np.isin(pc, [n.index("cuffL"), n.index("cuffR")]); bd = np.isin(pc, [n.index(q) for q in ("frontL", "frontR", "back")]); return np.where(cf & (np.abs(d[:, 0]) > 0.6), 0.93, np.where(bd & (np.abs(m[:, 1] + 0.430) < 0.012) & (np.abs(d[:, 0]) > 0.6), 0.86, 1.0))
-        o = Cloth(c, X, 0.60, 800, 130, 2.6e-5, h * 0.80, soft=lambda pc, m: jacket_soft(pc, m, n), shrink=shrink); o.s, o.sl = snaps(c)
+        RIB = dict(blouson=(0.80, 0.80, 0.052), hoodie=(0.80, 0.78, 0.062)).get(c.kind)          # knitted ribs: how much they draw in at the wrist and at the hem, how deep
+        def shrink(pc, m, d):
+            cf = np.isin(pc, [n.index("cuffL"), n.index("cuffR")]) & (np.abs(d[:, 0]) > 0.6); bd = np.isin(pc, [n.index(q) for q in ("frontL", "frontR", "back")]) & (np.abs(d[:, 0]) > 0.6); k = np.ones(len(pc))
+            if RIB: return np.where(cf, RIB[0], np.where(bd & (m[:, 1] < K.HEM[c.kind] + RIB[2]), RIB[1], k))
+            return k
+        if c.kind == "parka":
+          def shrink(pc, m, d): cf = np.isin(pc, [n.index("cuffL"), n.index("cuffR")]); bd = np.isin(pc, [n.index(q) for q in ("frontL", "frontR", "back")]); return np.where(cf & (np.abs(d[:, 0]) > 0.6), 0.93, np.where(bd & (np.abs(m[:, 1] + 0.430) < 0.012) & (np.abs(d[:, 0]) > 0.6), 0.86, 1.0))
+        w, t, b, s = dict(parka=(0.60, 800, 130, 2.6e-5), blouson=(0.42, 700, 120, 2.2e-5), wool=(0.95, 700, 150, 6.5e-5), hoodie=(0.62, 260, 90, 1.7e-5))[c.kind]          # wet weight, thread along and across, stiffness
+        o = Cloth(c, X, w, t, b, s, h * 0.80, soft=lambda pc, m: jacket_soft(pc, m, n, K.HEM[c.kind]), shrink=shrink); o.s, o.sl = snaps(c)
     return o
 
 
@@ -167,7 +179,7 @@ def ways(pose, man, n, settle):
 
 
 sys.path.append(str(S.ROOT / "people")); import boots as BO
-_b = np.load(S.ROOT / "build/people/boots.npz")["upper|V"].reshape(153, 220, 3)[:150:5, ::5]; _q = BO.grid(*_b.shape[:2]); _t = np.concatenate([_q[:, [0, 1, 2]], _q[:, [0, 2, 3]]]); _c = _b.reshape(-1, 3); _n = np.cross(_c[_t[:, 1]] - _c[_t[:, 0]], _c[_t[:, 2]] - _c[_t[:, 0]]); _t = _t if (_n[:, :2] * (_c[_t].mean(1) - _c.mean(0))[:, :2]).sum() > 0 else _t[:, ::-1]; BT = (_t, _t[:, ::-1])
+_b = np.load(S.ROOT / f"build/people/{S.body()['shoes']}.npz")["upper|V"].reshape(153, 220, 3)[:150:5, ::5]; _q = BO.grid(*_b.shape[:2]); _t = np.concatenate([_q[:, [0, 1, 2]], _q[:, [0, 2, 3]]]); _c = _b.reshape(-1, 3); _n = np.cross(_c[_t[:, 1]] - _c[_t[:, 0]], _c[_t[:, 2]] - _c[_t[:, 0]]); _t = _t if (_n[:, :2] * (_c[_t].mean(1) - _c.mean(0))[:, :2]).sum() > 0 else _t[:, ::-1]; BT = (_t, _t[:, ::-1])
 def boots(pose, n): return BO.stand(_c, *pose, n)
 
 
@@ -177,10 +189,11 @@ def ground(): return np.array([[-3, -3, 0.0], [3, -3, 0.0], [3, 3, 0.0], [-3, 3,
 def fall(pose, quick=False):
     t0 = time.time(); man = Man(); rest = man.at(S.place("rest")); seated = pose.startswith("seat"); say = lambda *a: print(*a, f"{time.time() - t0:.0f}s", flush=True); out = {}
     walk = pose.startswith("walk"); pace = float(np.load(S.ROOT / f"build/people/{pose}.npz")["seconds"]) / 64 if walk else 1 / 60
-    L0 = lead_in(pose); quick = quick or "pocket" in pose; H = 0.0085 if quick else 0.0048; path = ways(pose, man, 80, 30); body = [man.at(p) for p in path]; say("man", len(rest))
+    L0 = lead_in(pose); pocket = "pocket" in pose or S.body()["walk_pockets"]; quick = quick or pocket or S.body()["cloth"] != "fine"; H = 0.0085 if quick else 0.0048; path = ways(pose, man, 80, 30); body = [man.at(p) for p in path]; say("man", len(rest))
     chair = None
     if seated: sp, st = seat_shape(); sp, st = split(sp, st, 0.016); sq, _ = press(sp, st, body[-1], man.T, 0.010); chair = (sp, sq, st); out.update(seat0=sp, seat1=sq, seatT=st); say("seat pressed by", np.abs(sq - sp).max().round(3))
-    fp, ft = ground(); tracks = {}
+    fp, ft = ground(); tracks = {}; hooded = S.body()["hood"] == "up"
+    if hooded: from skull import Skull; skull = Skull(os.environ["PERSON"]); keep = man.W[:, S.NAMES.index("head")] < 0.5
     def surfaces(kind, start):
         """Hulls for one garment, and what moves them each frame."""
         part = man.part; hs = {}
@@ -190,8 +203,9 @@ def fall(pose, quick=False):
             if walk: h("bootL", boots(S.place("rest"), "L"), BT[0], thick=0.003, mu=0.35); h("bootR", boots(S.place("rest"), "R"), BT[1], thick=0.003, mu=0.35)
         elif kind == "shirt": h("body", rest, np.vstack([part["trunk"]]), thick=0.0012, mu=0.40, stick=60.0)
         else:
-            h("trunk", rest, part["trunk"], thick=0.0050, mu=0.25)
-            if "pocket" in pose:
+            h("trunk", rest, np.array([t for t in part["trunk"] if keep[t].all()]) if hooded else part["trunk"], thick=0.0050, mu=0.25)
+            if hooded: h("skull", skull.P, skull.F, thick=0.0030, mu=0.6, stick=10.0)
+            if pocket:
                 for n in "LR": h("deep" + n, rest, part["hand" + n], thick=0.0042, mu=0.3)          # a hand in its pocket, under the front of the coat
             for n in "LR": h("arm" + n, rest, part["arm" + n], thick=0.0030, mu=0.25, stick=6.0); h("hand" + n, rest, part["hand" + n], thick=0.0035, mu=0.3)
             for g in ("shirt", "trousers"): h(g, tracks[g].f[0], tracks[g].T, thick=0.0030, mu=0.30, stick=14.0 if g == "shirt" else 0.0)
@@ -203,6 +217,7 @@ def fall(pose, quick=False):
                 if n in ("shirt", "trousers"): f = tracks[n].f; x.move(f[i if i >= 0 else 0], f[i + 1 if i >= 0 else 0])
                 elif n == "seat":
                     q = lambda j: chair[1] + V(0, 0.30, -0.35) * (1 - float(ramp(j, 45, 80))); x.move(q(i - 1), q(i))
+                elif n == "skull": q = lambda j: skull.P if j < 0 else skull.move(skull.P, *path[j]); x.move(q(i - 1), q(max(i, -1)))
                 elif n[:4] == "deep":                       # it comes up from inside him once the sleeve is in place, so the coat is never caught on the wrong side
                     q = lambda j: body[max(j, 0)] + V(-0.045 if n[-1] == "L" else 0.045, 0.130, 0) * (1 - float(ramp(j, L0 - 25, L0 + 45))); x.move(q(i - 1), q(i))
                 elif n[:4] == "boot": x.move(boots(path[max(i - 1, 0)] if i > 0 else S.place("rest"), n[4]), boots(path[i] if i >= 0 else S.place("rest"), n[4]))
@@ -211,18 +226,20 @@ def fall(pose, quick=False):
     for g in ("trousers", "shirt", "jacket"):
         o = make(g, H if g != "shirt" else H * 0.95); c = o.cut; hs, go = surfaces(g, rest); names = list(hs); bit = lambda *n: sum(1 << names.index(x) for x in n if x in names)
         if g == "jacket":
-            m = np.zeros(o.n, np.uint32); al = bit("trunk", "shirt", "trousers", "seat", "floor"); by = 0          # the hands pass the coat without touching it: when they did, they hauled it up
+            m = np.zeros(o.n, np.uint32); al = bit("trunk", "shirt", "trousers", "seat", "floor", "skull"); by = 0          # the hands pass the coat without touching it: when they did, they hauled it up
             for p in c.names: q = np.unique(c.weld[c.of(p)]); m[q] |= al | (bit("arm" + p[-1]) if p[:-1] in ("sleeve", "cuff") else 0) | (bit("deep" + p[-1]) if p[:-1] == "front" else 0) | (by if p in ("frontL", "frontR", "back") else 0)
             o.meets = m
         if g == "trousers": w = np.unique(np.r_[c.on("frontL.waist"), c.on("frontR.waist"), c.on("backL.waist"), c.on("backR.waist")]); o.hold[w] = 0.02; o.h0 = o.x.copy(); o.h1 = o.x.copy()
-        go(-1); o.gravity, o.selfhit, o.damp, o.push, o.vmax = 0, int(g == "jacket"), 30, 0.0015, 1.5; o.step(list(hs.values()), 25); g == "jacket" and centred(o)          # the hood must feel itself from the first moment: once its layers have crossed they stay crossed
+        go(-1); o.gravity, o.selfhit, o.damp, o.push, o.vmax = 0, int(g == "jacket"), 30, 0.0015, 1.5; o.step(list(hs.values()), 25); g == "jacket" and "hoodM" in c.names and not hooded and centred(o)          # the hood must feel itself from the first moment: once its layers have crossed they stay crossed
         o.gravity, o.damp, o.push = 9.81, 8, 0.0008; o.step(list(hs.values()), 25); o.selfhit = 1; o.step(list(hs.values()), 30); say(g, "hung", o.strain())
         if g == "trousers":                                 # the waistband goes where his waist goes
             from scipy.spatial import cKDTree; _, i = cKDTree(rest).query(o.x[w]); lead = (w, o.x[w].astype(float), man.W[i])
+        if g == "jacket" and hooded: w = np.unique(np.r_[c.on("hoodM.face"), [q for n in "LR" for q in c.on(f"hood{n}.face")[-3:]]]); lead = (w, o.x[w].astype(float)); o.hold[w] = 0.004; o.h0 = o.x.copy(); o.h1 = o.x.copy()          # the cord keeps its edge where it lies over the forehead
         out[g + "_hung"] = o.x.copy(); tr = tracks[g] = Track(o.T); tr.add(o.x); o.damp, o.vmax = 4, 6
         for i in range(len(path)):
             go(i)
             if g == "trousers": o.h0 = o.h1.copy() if i else o.x.copy(); o.h1 = o.h0.copy(); o.h1[lead[0]] = S.skin(lead[1], lead[2], *path[i])
+            if g == "jacket" and hooded: o.h0 = o.h1.copy() if i else o.x.copy(); o.h1 = o.h0.copy(); o.h1[lead[0]] = skull.move(lead[1], *path[i])
             if i == 80 and not walk: o.damp = 8
             if walk: o.damp = 2.5 if i > L0 else 4
             m = 6 if pace > 0.03 and i >= L0 else 1; ends = [(x, x.a.copy(), x.b.copy()) for x in hs.values()]; ha, hb = o.h0.copy(), o.h1.copy()          # standing about is slow: each picture is cut into six

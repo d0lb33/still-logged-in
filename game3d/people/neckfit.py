@@ -1,8 +1,8 @@
 """Bends the base of a FaceKit neck to the ring the clothes were cut to (NAME_body_contract.json, helper wardrobe): the skin passes just inside the ring and goes on under the cloth. Nothing above the middle of the neck moves."""
-import json
+import json, sys
 from pathlib import Path
 import numpy as np
-OUT = Path(__file__).resolve().parents[1] / "build/people"
+sys.path.insert(0, str(Path(__file__).resolve().parent)); from describe import SHARED as OUT
 
 
 def fit(V, F, name, inside=1.5, under=24.0, top=-122.0):

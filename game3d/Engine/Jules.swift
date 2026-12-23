@@ -4,30 +4,48 @@ import MetalKit
 import simd
 
 /// People drawn in full, from a file made by people/send.py: clothes stored picture by picture, head, hands and boots on bones, hair hair by hair.
-/// One file can hold several people; a figure is a list of parts, so heads and clothes can be exchanged.
+/// One file for each person. The first is the one the player walks as; the others are strangers, read afterwards, and stand in for the plain walkers of the street.
 final class Jules {
     /// The number a Folk carries to be drawn here and not with the crowd.
     static let figure = 9000
+    /// The colour of one person's coat on another's: their coats may be of different cloth, painted in different colours.
+    private static func lend(_ a: File, to b: File) -> [Float]? {
+        guard let p = a.parts.first(where: { $0.name == "jacket" }), let q = b.parts.first(where: { $0.name == "jacket" }), let d = p.dye else { return nil }
+        guard let x = p.base, let y = q.base, x.count == 3, y.count == 3, d.count == 3 else { return p.material == q.material ? d : nil }
+        return (0..<3).map { d[$0] * x[$0] / y[$0] }
+    }
+    /// Which of the strangers a walker of the street is, by their number: nobody walks past in the same coat twice in a row. Nil until they have been read.
+    func stranger(_ id: Int) -> Int? { fetch?(); fetch = nil; let n = ones.count - 1; return n > 0 ? Self.figure + 1 + id % n + 100 * (id / n % 4) : nil }
+    /// The mouth of somebody in the street, for their breath: how high, how far before them, metres, and how fast they are going, m/s.
+    func mouth(_ w: Folk) -> (up: Float, ahead: Float, speed: Float)? {
+        let i = w.figure - Self.figure; guard i >= 0, i % 100 < ones.count else { return nil }
+        let f = ones[i % 100].file, k = f.size ?? 1, e = f.eyes ?? [0, -0.07, 1.64]
+        return (e[2] - 0.068 * k, 0.03 * k - e[1], w.still > 0 ? 0 : f.pace ?? 1.1)
+    }
+    /// How fast that stranger walks when nothing hurries them, m/s: as they were recorded or up to a quarter more, for the steps go with it. Nil until they have been read.
+    func pace(_ id: Int) -> Float? { stranger(id).flatMap { ones[($0 - Self.figure) % 100].file.pace }.map { $0 * (1.05 + Float(id * 37 % 21) * 0.01) } }
     struct File: Decodable {
-        struct Part: Decodable { let name: String, material: String, points: Int, look: Int, cloth: Int?, stiff: Int?, index: [[Int]] }
-        struct Hair: Decodable { let kind: String, first: Int, strands: Int, points: Int, r: [Float] }
+        struct Part: Decodable { let name: String, material: String, points: Int, look: Int, cloth: Int?, stiff: Int?, index: [[Int]], dye: [Float]?, base: [Float]? }
+        struct Hair: Decodable { let kind: String, first: Int, strands: Int, points: Int, r: [Float], colour: [Float]?, grey: Float?, even: Float? }
         let name: String, loop: Float, walk: Int, stand: Int, standSeconds: Float
         let parts: [Part], hair: [Hair], rest: [[Float]], skull: [Float], track: Int, strands: Int
-        let eyes: [Float]?, floor: [Float]?
-        let drips: [Int], figures: [String: [String]], pictures: [String: [String]], metres: [String: Float]
+        let eyes: [Float]?, floor: [Float]?, size: Float?, pace: Float?
+        let drips: [Int], figures: [String: [String]], pictures: [String: [String]], metres: [String: Float], kinds: [String: Int]?
     }
     /// Mirrors JulesU.
     private struct Walker {
         var at = V4.zero, frame = (SIMD4<UInt32>.zero, SIMD4<UInt32>.zero), share = (V4.zero, V4.zero), lamp = (V4.zero, V4.zero, V4.zero, V4.zero), dark = matrix_identity_float4x4
         var info = V4.zero, skull = V4.zero, pixel = V4.zero, near = V4.zero, going = V4.zero, leg = (V4.zero, V4.zero, V4.zero, V4.zero)
     }
-    private struct Piece { var points: UInt32, material: UInt32, mirror: UInt32, first: UInt32; var size = V4.zero, hair = V4.zero }
-    private struct Now { let at: Int, far: Float, dark: Float4x4Box, a: Room, b: Room }
+    private struct Piece { var points: UInt32, material: UInt32, mirror: UInt32, first: UInt32; var size = V4.zero, hair = V4.zero, dye = V4(1, 1, 1, 0) }
+    private struct Now { let at: Int, one: One, star: Bool, coat: [Float]?, far: Float, dark: Float4x4Box, a: Room, b: Room }
     private final class Float4x4Box { let m: float4x4, on: Bool; init(_ m: float4x4, _ on: Bool) { (self.m, self.on) = (m, on) } }
 
-    let file: File
+    /// Somebody as they come out of their file.
+    final class One { let file: File, data: MTLBuffer, pictures: [String: [MTLTexture]]; init(_ f: File, _ d: MTLBuffer, _ p: [String: [MTLTexture]]) { (file, data, pictures) = (f, d, p) } }
+    private(set) var ones: [One] = []
     /// Metres in one double step: what Folk.walked is counted against.
-    var loop: Float { file.loop }
+    var loop: Float { ones[0].file.loop }
     /// The lighter version everywhere, for older phones.
     var light = false
     /// Leaves everybody out, to measure what they cost.
@@ -37,7 +55,7 @@ final class Jules {
     /// How somebody goes, from one picture to the next. The walk was recorded going straight on for ever; this is what lets them set off, turn and stop with their boots on the ground.
     private struct Gait {
         struct Foot { var held = true, at = V3.zero, yaw: Float = 0, off = V3.zero, twist: Float = 0, from = V3.zero, bent: Float = 0, t: Float = 1, long: Float = 0.3, high: Float = 0 }
-        var at: V3, time: Float, speed = V3.zero, phase: Float = 0, going = false, feet = (Foot(), Foot()), fresh = true
+        let who: Int; var at: V3, time: Float, speed = V3.zero, phase: Float = 0, going = false, feet = (Foot(), Foot()), fresh = true
     }
     private var gaits: [Gait] = []
     /// The finished head (Face.swift) from the folder beside the walkers, once it has been read; it takes the place of the light one on whoever is nearest, when they are nearer than `reach`.
@@ -52,34 +70,23 @@ final class Jules {
     private var faced = false, pivot = V3()
     /// How many triangles the last picture took.
     private(set) var drawn = 0
-    private let data: MTLBuffer, memory: [MTLBuffer], pictures: [String: [MTLTexture]], shade: MTLTexture, strips: [Int: MTLBuffer]
+    private let memory: [MTLBuffer], shade: MTLTexture; private var strips: [Int: MTLBuffer] = [:]
     private let near: MTLDepthStencilState, samples: Int
     private var states: [String: MTLRenderPipelineState] = [:], turn = 0, now: [Now] = []
-    private static let size = MemoryLayout<Walker>.stride + 27 * 16, room = (size + 255) / 256 * 256, most = 4
+    private static let size = MemoryLayout<Walker>.stride + 27 * 16, room = (size + 255) / 256 * 256, most = 40
     private static let kinds = ["parka": 0, "jeans": 1, "skin": 2, "neck": 2, "hand": 2, "tint": 3, "eye": 4]
 
     /// Nil when the file is not there or the library has no such drawing in it; the city then keeps its old figure.
     init?(device: MTLDevice, library: MTLLibrary, folder: URL, name: String = "jules", queue: MTLCommandQueue, hdr: MTLPixelFormat, samples: Int) {
-        guard let j = try? Data(contentsOf: folder.appendingPathComponent("\(name).json")), let f = try? JSONDecoder().decode(File.self, from: j),
-              let b = try? Data(contentsOf: folder.appendingPathComponent("\(name).bin")), let m = b.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: b.count, options: .storageModeShared) }) else { return nil }
-        (file, data, self.samples) = (f, m, samples)
-        let loader = MTKTextureLoader(device: device), how: [MTKTextureLoader.Option: Any] = [.textureStorageMode: MTLStorageMode.private.rawValue, .textureUsage: MTLTextureUsage.shaderRead.rawValue]
-        var held: [String: [MTLTexture]] = [:]
-        for (k, l) in f.pictures { let t = l.compactMap { try? loader.newTexture(URL: folder.appendingPathComponent($0), options: how) }; guard t.count == l.count else { return nil }; held[k] = t }
-        pictures = held
+        var shared: [String: MTLTexture] = [:]
+        guard let first = Self.read(name, folder, device, &shared) else { return nil }
+        self.samples = samples
         memory = (0..<3).compactMap { _ in device.makeBuffer(length: Self.room * Self.most, options: .storageModeShared) }
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 1024, height: 1024, mipmapped: false); td.usage = [.renderTarget, .shaderRead]; td.storageMode = .private
         let s = MTLDepthStencilDescriptor(); s.depthCompareFunction = .less; s.isDepthWriteEnabled = true
         guard memory.count == 3, let t = device.makeTexture(descriptor: td), let n = device.makeDepthStencilState(descriptor: s) else { return nil }
         (shade, near) = (t, n)
-        // sixteen hairs at a time
-        var strips: [Int: MTLBuffer] = [:]
-        for k in Set(f.hair.map(\.points)) {
-            var i: [UInt16] = []
-            for a in 0..<16 { for q in 0..<k - 1 { let b = UInt16(a * 2 * k + q * 2); i += [b, b + 1, b + 2, b + 2, b + 1, b + 3] } }
-            strips[k] = device.makeBuffer(bytes: i, length: i.count * 2, options: .storageModeShared)
-        }
-        self.strips = strips
+        join(first, device)
         func state(_ n: String, _ v: String, _ p: String?, _ count: Int) -> Bool {
             let d = MTLRenderPipelineDescriptor(); d.label = n; d.depthAttachmentPixelFormat = .depth32Float; d.rasterSampleCount = count
             guard let a = library.makeFunction(name: v) else { return false }
@@ -95,10 +102,42 @@ final class Jules {
         let c = d.colorAttachments[0]!; c.isBlendingEnabled = true; (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor) = (.one, .oneMinusSourceAlpha); if d.vertexFunction != nil { states["drip"] = try? device.makeRenderPipelineState(descriptor: d) }
         guard state("cloth-dark", "julesClothDark", nil, 1), state("stiff-dark", "julesStiffDark", nil, 1), state("hair-dark", "julesHairDark", nil, 1) else { return nil }
         wear(folder.deletingLastPathComponent().appendingPathComponent(name), device, queue, library, hdr)
+        // the strangers, once somebody asks for one, while the city goes on; the plain walkers are there until then. Each takes about 16 MB
+        let rest = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".json") && $0 != "\(name).json" }.map { String($0.dropLast(5)) }.sorted().prefix(Means.size == .small ? 4 : 99), have = shared
+        fetch = { [weak self] in
+            DispatchQueue.global(qos: .utility).async {
+                var have = have; let all = rest.compactMap { Self.read($0, folder, device, &have) }
+                DispatchQueue.main.async { guard let self else { return }; for o in all { self.join(o, device) } }
+            }
+        }
+    }
+    private var fetch: (() -> Void)?
+    private static func read(_ name: String, _ folder: URL, _ device: MTLDevice, _ shared: inout [String: MTLTexture]) -> One? {
+        guard let j = try? Data(contentsOf: folder.appendingPathComponent("\(name).json")), let f = try? JSONDecoder().decode(File.self, from: j),
+              let b = try? Data(contentsOf: folder.appendingPathComponent("\(name).bin")), let m = b.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: b.count, options: .storageModeShared) }) else { return nil }
+        let loader = MTKTextureLoader(device: device), how: [MTKTextureLoader.Option: Any] = [.textureStorageMode: MTLStorageMode.private.rawValue, .textureUsage: MTLTextureUsage.shaderRead.rawValue]
+        var held: [String: [MTLTexture]] = [:]
+        for (k, l) in f.pictures {                                          // cloth, hands and eyes belong to everybody: read once
+            for p in l where shared[p] == nil { guard let t = try? loader.newTexture(URL: folder.appendingPathComponent(p), options: how) else { return nil }; shared[p] = t }
+            held[k] = l.map { shared[$0]! }
+        }
+        return One(f, m, held)
+    }
+    private func join(_ o: One, _ device: MTLDevice) {
+        for k in Set(o.file.hair.map(\.points)) where strips[k] == nil {     // sixteen hairs at a time
+            var i: [UInt16] = []
+            for a in 0..<16 { for q in 0..<k - 1 { let b = UInt16(a * 2 * k + q * 2); i += [b, b + 1, b + 2, b + 2, b + 1, b + 3] } }
+            strips[k] = device.makeBuffer(bytes: i, length: i.count * 2, options: .storageModeShared)
+            // the same hairs with every second point left out, for all but the closest look
+            guard k % 2 == 1 else { continue }; i = []
+            for a in 0..<16 { for q in stride(from: 0, to: k - 1, by: 2) { let b = UInt16(a * 2 * k + q * 2), c = b + 4; i += [b, b + 1, c, c, b + 1, c + 1] } }
+            strips[-k] = device.makeBuffer(bytes: i, length: i.count * 2, options: .storageModeShared)
+        }
+        ones.append(o)
     }
     private struct Neck: Decodable { let pivot: V3 }
     private func wear(_ folder: URL, _ device: MTLDevice, _ queue: MTLCommandQueue, _ library: MTLLibrary, _ hdr: MTLPixelFormat) {
-        guard Means.size != .small, file.eyes?.count == 3, let j = try? Data(contentsOf: folder.appendingPathComponent("face.json")), let n = try? JSONDecoder().decode(Neck.self, from: j) else { return }
+        guard Means.size != .small, ones[0].file.eyes?.count == 3, abs((ones[0].file.size ?? 1) - 1) < 0.001, let j = try? Data(contentsOf: folder.appendingPathComponent("face.json")), let n = try? JSONDecoder().decode(Neck.self, from: j) else { return }
         let samples = samples
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let f = try? FaceModel(folder: folder, device: device, queue: queue, library: library, samples: samples, hdr: hdr) else { return }
@@ -112,7 +151,9 @@ final class Jules {
     func prepare(_ c: MTLCommandBuffer, _ folk: [Folk], lamps: [V4], eye: V3, time: Float, rain: Float, scale: Float, tall: Float, spots: [(Room, Int, V3)]) {
         turn = (turn + 1) % memory.count; now = []; drawn = 0; marks = []; if off { return }
         var next: [Gait] = []
-        for w in folk.filter({ $0.figure == Self.figure && simd_distance_squared($0.at, eye) < 85 * 85 }).sorted(by: { simd_distance_squared($0.at, eye) < simd_distance_squared($1.at, eye) }).prefix(Self.most) {
+        func order(_ w: Folk) -> Float { w.figure == Self.figure ? -1 : simd_distance_squared(w.at, eye) }          // the player's own first: the lamp's shadow and the finished head are theirs
+        for w in folk.filter({ $0.figure >= Self.figure && ($0.figure - Self.figure) % 100 < ones.count && simd_distance_squared($0.at, eye) < 125 * 125 }).sorted(by: { order($0) < order($1) }).prefix(Self.most) {
+            let who = (w.figure - Self.figure) % 100, change = (w.figure - Self.figure) / 100, one_ = ones[who], file = one_.file, data = one_.data
             var u = Walker(); let far = max(0.4, simd_distance(w.at + V3(0, 0, 1.3), eye))
             u.at = V4(w.at, w.yaw)
             func four(_ x: Float, _ n: Int, _ from: Int) -> (SIMD4<UInt32>, V4) {
@@ -120,7 +161,7 @@ final class Jules {
                 return (SIMD4<UInt32>((0..<4).map { UInt32(from + (i + $0 - 1 + n) % n) }), Self.cubic(f))
             }
             // the one from the last picture who stood nearest
-            var g = Gait(at: w.at, time: w.time); let last = gaits.indices.min { simd_distance_squared(gaits[$0].at, w.at) < simd_distance_squared(gaits[$1].at, w.at) }
+            var g = Gait(who: who, at: w.at, time: w.time); let last = gaits.indices.filter { gaits[$0].who == who }.min { simd_distance_squared(gaits[$0].at, w.at) < simd_distance_squared(gaits[$1].at, w.at) }
             if let i = last, simd_distance(gaits[i].at, w.at) < 1, abs(w.time - gaits[i].time) < 0.5 { g = gaits.remove(at: i) }
             let dt = max(0, w.time - g.time), step = V3(w.at.x - g.at.x, w.at.y - g.at.y, 0), far1 = simd_length(step), pace = dt > 0 ? far1 / dt : 0
             if dt > 0 {
@@ -161,9 +202,9 @@ final class Jules {
                 let m = float3x3(simd_quatf(vector: simd_normalize(q))), r = V3(file.rest[b][0], file.rest[b][1], file.rest[b][2]), o = t.xyz - m * r
                 for i in 0..<3 { rows[b * 3 + i] = V4(m.columns.0[i], m.columns.1[i], m.columns.2[i], o[i]) }
             }
-            plant(&g, w, k, dt, rows, &u); g.at = w.at; g.time = w.time; g.fresh = false; next.append(g)
+            plant(&g, file, w, k, dt, rows, &u); g.at = w.at; g.time = w.time; g.fresh = false; next.append(g)
             p.copyMemory(from: &u, byteCount: MemoryLayout<Walker>.stride)
-            now.append(Now(at: at, far: far, dark: Float4x4Box(u.dark, lit), a: one.0, b: two.0))
+            now.append(Now(at: at, one: one_, star: who == 0, coat: change == 0 ? nil : Self.lend(ones[1 + (who - 1 + change * 3) % (ones.count - 1)].file, to: file), far: far, dark: Float4x4Box(u.dark, lit), a: one.0, b: two.0))
             // the ground under them
             func over(_ b: Int, _ p: V3) -> V3 { let q = V4(p - V3(file.rest[b][0], file.rest[b][1], file.rest[b][2]) + V3(file.rest[b][0], file.rest[b][1], file.rest[b][2]), 1), h = V3(simd_dot(rows[b * 3], q), simd_dot(rows[b * 3 + 1], q), simd_dot(rows[b * 3 + 2], q)); let c = cos(w.yaw), s = sin(w.yaw); return V3(c * h.x - s * h.y, s * h.x + c * h.y, h.z) + w.at }
             func flat(_ m: V3, _ along: V3, _ wide: Float, _ long: Float, _ dark: Float) { let d = simd_normalize(V3(along.x, along.y, 0)), s = V3(-d.y, d.x, 0); marks.append(RoadMark(m: float4x4(V4(s * wide, 0), V4(d * long, 0), V4(0, 0, 1, 0), V4(m.x, m.y, w.at.z + 0.010, 1)), color: V4(dark, 0, 0, 0))) }
@@ -185,7 +226,7 @@ final class Jules {
         dark(e, one.dark.m, only: 0); e.endEncoding()
     }
     /// A boot on the ground stays there while the body goes over it. It is lifted when the picture lifts it, or when it has been left too far behind or too far turned; one at a time.
-    private func plant(_ g: inout Gait, _ w: Folk, _ still: Float, _ dt: Float, _ rows: UnsafeMutablePointer<V4>, _ u: inout Walker) {
+    private func plant(_ g: inout Gait, _ file: File, _ w: Folk, _ still: Float, _ dt: Float, _ rows: UnsafeMutablePointer<V4>, _ u: inout Walker) {
         let c = cos(w.yaw), s = sin(w.yaw), fresh = g.fresh
         func out(_ p: V3) -> V3 { V3(c * p.x - s * p.y, s * p.x + c * p.y, p.z) }
         func home(_ p: V3) -> V3 { V3(c * p.x + s * p.y, c * p.y - s * p.x, p.z) }
@@ -227,7 +268,7 @@ final class Jules {
     /// Straight after prepare and before the picture's pass: the finished head on the nearest person's neck, in the light of the same lamps. air and ground: the city's own.
     func head(_ c: MTLCommandBuffer, view: FaceView, time: Float, rain: Float, posts: [V4], air: (map: MTLTexture, grid: V4), ground: Float) {
         let was = faced; faced = false
-        guard finished || was, let f = face, let w = now.first, w.far < reach + (was ? 0.15 : 0), let e = file.eyes else { return }
+        guard finished || was, let f = face, let w = now.first, w.star, w.far < reach + (was ? 0.15 : 0), let e = w.one.file.eyes else { return }
         let u = (memory[turn].contents() + w.at).load(as: Walker.self), eyes = V3(e[0], e[1], e[2]), chest = bone(2), rel = chest.inverse * bone(0)
         var stand = float4x4(simd_quatf(angle: u.at.w, axis: V3(0, 0, 1))), mid = matrix_identity_float4x4
         stand.columns.3 = V4(u.at.xyz, 1); mid.columns.3 = V4(eyes, 1)
@@ -252,7 +293,7 @@ final class Jules {
     private func over(_ e: MTLRenderCommandEncoder, _ m: float4x4) {
         guard let f = face, let w = now.first else { return }
         var m = m * f.place.inverse
-        e.setVertexBytes(&m, length: 64, index: 2); e.setVertexBuffer(memory[turn], offset: w.at, index: 4); parts(e, "-dark", level: 1, mirror: false, head: false)
+        e.setVertexBytes(&m, length: 64, index: 2); e.setVertexBuffer(memory[turn], offset: w.at, index: 4); parts(e, w, "-dark", level: 1, mirror: false, head: false)
     }
 
     /// How many of the hairs are worth drawing from here; those left out make the others wider.
@@ -262,10 +303,10 @@ final class Jules {
     func shadows(_ e: MTLRenderCommandEncoder, _ m: float4x4) { dark(e, m, only: nil) }
     private func dark(_ e: MTLRenderCommandEncoder, _ m: float4x4, only: Int?) {
         var m = m
-        for (i, w) in now.enumerated() where only == nil || only == i {
+        for (i, w) in now.enumerated() where only == nil && w.far < 25 || only == i {
             e.setVertexBytes(&m, length: 64, index: 2); e.setVertexBuffer(memory[turn], offset: w.at, index: 4)
-            parts(e, "-dark", level: only == nil || light ? 1 : 0, mirror: false)
-            hair(e, "-dark", share: 0.12, mirror: false)
+            parts(e, w, "-dark", level: only == nil || light ? 1 : 0, mirror: false)
+            hair(e, w, "-dark", share: 0.12, mirror: false)
         }
     }
 
@@ -273,43 +314,47 @@ final class Jules {
     func draw(_ e: MTLRenderCommandEncoder, mirrored: Bool) {
         guard !now.isEmpty else { return }
         e.setVertexTexture(shade, index: 2); e.setFragmentTexture(shade, index: 2)
-        for (i, w) in now.enumerated() {
+        for (i, w) in now.enumerated() where !mirrored || w.far < 40 {
             let own = !(faced && i == 0 && !mirrored)          // else Face.swift draws the head
             e.setVertexBuffer(memory[turn], offset: w.at, index: 4); e.setFragmentBuffer(memory[turn], offset: w.at, index: 4)
-            let tag = mirrored ? "-mirror" : "", level = mirrored || light ? (w.far < 12 ? 1 : 2) : w.far < 7 ? 0 : w.far < 18 ? 1 : 2
+            let tag = mirrored ? "-mirror" : "", level = w.far > 38 ? 3 : mirrored || light ? (w.far < 12 ? 1 : 2) : w.far < 7 ? 0 : w.far < 18 ? 1 : 2
             var a = w.a.uniforms, b = w.b.uniforms
             e.setFragmentBytes(&a, length: MemoryLayout<RoomU>.stride, index: 2); e.setFragmentBytes(&b, length: MemoryLayout<RoomU>.stride, index: 7); e.setFragmentTexture(w.a.probes, index: 9); e.setFragmentTexture(w.b.probes, index: 15)
-            parts(e, tag, level: level, mirror: mirrored, head: own); if own { hair(e, tag, share: hairs(w.far) * (mirrored ? 0.35 : 1), mirror: mirrored) }
+            parts(e, w, tag, level: level, mirror: mirrored, head: own); if own, !mirrored || w.far < 12 { hair(e, w, tag, share: hairs(w.far) * (mirrored ? 0.35 : 1), mirror: mirrored) }
         }
     }
     /// After everything solid, where the see-through things go; the caller sets a depth state that reads and does not write.
     func drips(_ e: MTLRenderCommandEncoder) {
-        guard let s = states["drip"], let coat = file.parts.first(where: { $0.cloth != nil }), file.drips.count == 2 else { return }
+        guard let s = states["drip"] else { return }
         for w in now where w.far < 9 {
+            let file = w.one.file, data = w.one.data; guard let coat = file.parts.first(where: { $0.cloth != nil }), file.drips.count == 2 else { continue }
             var q = Piece(points: UInt32(coat.points), material: 0, mirror: 0, first: 0), a = w.a.uniforms, b = w.b.uniforms
             e.setRenderPipelineState(s); e.setVertexBuffer(data, offset: coat.cloth!, index: 0); e.setVertexBuffer(data, offset: file.drips[0], index: 3); e.setVertexBuffer(data, offset: coat.look, index: 7); e.setVertexBuffer(memory[turn], offset: w.at, index: 4); e.setVertexBytes(&q, length: MemoryLayout<Piece>.stride, index: 5); e.setFragmentBuffer(memory[turn], offset: w.at, index: 4)
             e.setFragmentBytes(&a, length: MemoryLayout<RoomU>.stride, index: 2); e.setFragmentBytes(&b, length: MemoryLayout<RoomU>.stride, index: 7); e.setFragmentTexture(w.a.probes, index: 9); e.setFragmentTexture(w.b.probes, index: 15)
             e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: file.drips[1] * 3)
         }
     }
-    private func parts(_ e: MTLRenderCommandEncoder, _ tag: String, level: Int, mirror: Bool, head: Bool = true) {
-        var last = ""
+    private func parts(_ e: MTLRenderCommandEncoder, _ w: Now, _ tag: String, level: Int, mirror: Bool, head: Bool = true) {
+        var last = ""; let file = w.one.file, data = w.one.data, pictures = w.one.pictures
         for p in file.parts where head || !["skin", "neck", "eye"].contains(p.material) {
             let i = p.index[min(level, p.index.count - 1)]; guard i[1] > 0, let from = p.cloth ?? p.stiff else { continue }
             let kind = p.cloth == nil ? "stiff" : "cloth"; if kind != last { e.setRenderPipelineState(states[kind + tag]!); last = kind }
-            var q = Piece(points: UInt32(p.points), material: UInt32(Self.kinds[p.material] ?? 3), mirror: mirror ? 1 : 0, first: 0); q.size.x = file.metres[p.material] ?? 1; q.size.y = p.material == "hand" ? 1 : 0
+            var q = Piece(points: UInt32(p.points), material: UInt32(file.kinds?[p.material] ?? Self.kinds[p.material] ?? 3), mirror: mirror ? 1 : 0, first: 0); q.size.x = file.metres[p.material] ?? 1; q.size.y = p.material == "hand" ? 1 : 0; if let d = (p.name == "jacket" ? w.coat : nil) ?? p.dye { q.dye = V4(d[0], d[1], d[2], 0) }
             e.setVertexBuffer(data, offset: from, index: 0); e.setVertexBuffer(data, offset: p.look, index: 3); e.setVertexBytes(&q, length: MemoryLayout<Piece>.stride, index: 5)
-            if tag != "-dark" { e.setFragmentBytes(&q, length: MemoryLayout<Piece>.stride, index: 5); let t = pictures[p.material] ?? pictures["parka"]!; e.setFragmentTexture(t[0], index: 0); e.setFragmentTexture(t[t.count > 1 ? 1 : 0], index: 1) }
+            if tag != "-dark" { e.setFragmentBytes(&q, length: MemoryLayout<Piece>.stride, index: 5); let t = pictures[p.material] ?? pictures.values.first!; e.setFragmentTexture(t[0], index: 0); e.setFragmentTexture(t[t.count > 1 ? 1 : 0], index: 1) }
             e.drawIndexedPrimitives(type: .triangle, indexCount: i[1], indexType: .uint32, indexBuffer: data, indexBufferOffset: i[0]); drawn += i[1] / 3
         }
     }
-    private func hair(_ e: MTLRenderCommandEncoder, _ tag: String, share: Float, mirror: Bool) {
+    private func hair(_ e: MTLRenderCommandEncoder, _ w: Now, _ tag: String, share: Float, mirror: Bool) {
+        let file = w.one.file, data = w.one.data
         e.setRenderPipelineState(states["hair" + tag]!); e.setVertexBuffer(data, offset: file.strands, index: 0)
-        for h in file.hair where h.kind == "hair" || tag == "" {
-            let n = max(1, Int(Float(h.strands) * (h.kind == "hair" ? share : 1)) / 16)
-            var q = Piece(points: UInt32(h.points), material: h.kind == "hair" ? 9 : 8, mirror: mirror ? 1 : 0, first: UInt32(h.first)); q.hair = V4(h.r[0], h.r[1], 0, 0)
+        for h in file.hair where h.kind == "hair" || tag == "" && w.far < (h.kind == "brow" ? 14 : 5) {
+            let fine = min(1, hairs(w.far) * 4), n = max(1, Int(Float(h.strands) * (h.kind == "hair" ? share : fine)) / 16)          // brows, lashes and beard thin out later than the hair,
+            var q = Piece(points: UInt32(h.points), material: h.kind == "hair" ? 9 : 8, mirror: mirror ? 1 : 0, first: UInt32(h.first)); let thin = h.kind == "hair" ? 1 : (hairs(w.far) / fine).squareRoot() * (h.kind == "beard" ? 0.8 : 1)          // so each stands in for fewer
+            q.hair = V4(h.r[0] * thin, h.r[1] * thin, h.grey ?? -1, h.even ?? 0); if let c = h.colour { q.dye = V4(c[0], c[1], c[2], 0) }
             e.setVertexBytes(&q, length: MemoryLayout<Piece>.stride, index: 5); if tag != "-dark" { e.setFragmentBytes(&q, length: MemoryLayout<Piece>.stride, index: 5) }
-            e.drawIndexedPrimitives(type: .triangle, indexCount: 16 * (h.points - 1) * 6, indexType: .uint16, indexBuffer: strips[h.points]!, indexBufferOffset: 0, instanceCount: n); drawn += 32 * (h.points - 1) * n
+            let half = tag != "" || w.far > 1.6 ? strips[-h.points] : nil, long = half == nil ? h.points - 1 : (h.points - 1) / 2
+            e.drawIndexedPrimitives(type: .triangle, indexCount: 96 * long, indexType: .uint16, indexBuffer: half ?? strips[h.points]!, indexBufferOffset: 0, instanceCount: n); drawn += 32 * long * n
         }
     }
 }

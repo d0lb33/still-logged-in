@@ -23,7 +23,7 @@ for n in "LR":
     d = np.load(P / f"coat/dressed_{NAME}_00.npz"); see = ~d[f"hand{n}_hide"][h["F"]].any(1); r = lambda a: a[:, ::-1] if n == "L" else a
     for q, m in (("", 5200), ("2", 700)): thin(f"hand{n}{q}", d[f"hand{n}_V"], r(h["F"])[see], h["UV"], r(h["FT"])[see], m)
     thin(f"nail{n}", d[f"hand{n}_NV"], r(h["NF"]), h["NT"], h["NF"] if False else r(h["NF"]), 320)
-b = np.load(P / "boots.npz")
+b = np.load(P / f"{body()['shoes']}.npz")
 for p, m, m2 in (("upper", 4600, 500), ("sole", 3000, 260), ("lace", 1100, 0), ("loop", 80, 0)):
     thin("boot_" + p, b[p + "|V"], b[p + "|F"], None, None, m); m2 and thin("boot_" + p + "2", b[p + "|V"], b[p + "|F"], None, None, m2)
 np.savez(P / f"thin_{NAME}.npz", **o)

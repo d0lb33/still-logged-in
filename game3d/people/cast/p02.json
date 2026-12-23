@@ -1,0 +1,46 @@
+{
+ "name": "Passer-by 2",
+ "age": 55,
+ "head": {
+  "shape": {"blend": 11, "uneven": 44, "far": 0.8, "age": 0.62, "full": 0.8, "measures": {"face_long": -3, "jaw_wide": 10, "cheek_wide": 7, "skull_wide": 5, "nose_wide": 7, "nose_long": 1.5, "nose_out": 2, "mouth_wide": 5, "upper_lip": 0.5, "lower_lip": 1, "brow_ridge": 3, "eye_apart": 2, "skull_high": -3}},
+  "eyes": {"colour": "dark", "lower": 0.3},
+  "wear": {"glasses": false, "collar": "body"},
+  "skin": {"seed": 52, "cracks": 0.4, "lip_soft": 0.65, "hidden": 6, "thin_nose": 0.6, "lips": [0.82, 0.62, 0.65], "sallow": 0.4, "blotch": 0.95, "skin": [0.27, 0.15, 0.095], "red": 0.35, "age": 0.75, "lines": 1.05, "tired": 0.6, "pores": 1.1, "dark": 0.25, "stubble": 0.5},
+  "hair": {"style": "locks", "gloss": 0.33, "part_wide": 0.8, "part_wander": 0.3, "ragged": 0.65, "down": 1500, "roots": 0.8, "root_colour": [0.1, 0.08, 0.07], "line_rough": 2.6, "loose_wide": 0.6, "loose_full": 0, "colour": [0.85, 0.82, 0.77], "grey": 0.45, "line": [[0, 12, 24, 34, 44, 54, 62, 68, 73, 84, 87, 104, 109, 120, 140, 160, 180], [66, 72, 82, 84, 64, 40, 24, 8, -4, -6, 18, 20, -4, -34, -48, -52, -54]], "part": -34, "part_full": 5, "top": 40, "side": 13, "back": 15, "volume": 5, "wave": 1.5, "length": 40, "clump": 0.3, "seed": 32},
+  "brows": {"count": 1250, "mess": 0.55, "wide": 1.5, "rise": 0, "long": 1.15, "sparse": 0.4, "grey": 0.12},
+  "lashes": {"upper": 100, "lower": 40},
+  "rest": {"eyeBlink": 0.24, "browDown": 0.1},
+  "beard": {"stubble": true}
+ },
+ "body": {
+  "tall": 1.73,
+  "coat": "blouson",
+  "trousers": "jeans",
+  "hat": "cap",
+  "walk": {
+   "Neutral": 0.8,
+   "Depressed": 0.2
+  },
+  "stoop": {
+   "mid": 1,
+   "chest": 2,
+   "neck": 3,
+   "head": 0
+  },
+  "dye": {
+   "coat": [0.075, 0.075, 0.078],
+   "trousers": [0.018, 0.02, 0.026],
+   "shirt": [0.12, 0.045, 0.035],
+   "hat": [0.022, 0.026, 0.045]
+  },
+  "build": {
+   "wide": 1.0,
+   "arm": 0,
+   "leg": 0,
+   "trunk": 0,
+   "deep": 0,
+   "belly": 0.045,
+   "roomy": 1.06
+  }
+ }
+}

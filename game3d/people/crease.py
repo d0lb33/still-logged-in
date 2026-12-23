@@ -4,13 +4,13 @@ import sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
-sys.path.insert(0, str(Path(__file__).parent)); from head import A, ease, smooth_line; from skin import ART, OUT, PEOPLE, Field, fill, raster
+sys.path.insert(0, str(Path(__file__).parent)); from head import A, ease, smooth_line; from skin import ART, OUT, PEOPLE, Field, described, fill, raster
 WHERE = dict(brow=("browInnerUp", "browOuterUp"), frown=("browDown",), eye=("cheekSquint", "eyeSquint", "eyeBlink"), mouth=("mouthSmile", "cheekSquint"))
 
 
 def make(name, size=2048):
     from scipy.ndimage import gaussian_filter1d; from scipy.spatial import cKDTree
-    d = np.load(OUT / f"{name}_head.npz"); at, i = raster(d["FT"], d["UV"], d["VU"], size, size); on = i >= 0; S = Field(at, on); x, f, z = np.abs(at[:, 0]), at[:, 1], at[:, 2]; VU = d["VU"][np.unique(d["FT"])]; tree = cKDTree(VU); rng = np.random.default_rng(PEOPLE[name]["seed"] + 70); deep = 0.7 + 0.8 * PEOPLE[name]["age"]
+    d = np.load(OUT / f"{name}_head.npz"); at, i = raster(d["FT"], d["UV"], d["VU"], size, size); on = i >= 0; S = Field(at, on); x, f, z = np.abs(at[:, 0]), at[:, 1], at[:, 2]; VU = d["VU"][np.unique(d["FT"])]; tree = cKDTree(VU); rng = np.random.default_rng(PEOPLE[name]["seed"] + 70); deep = 0.7 + 0.8 * PEOPLE[name]["age"]; deep *= 1 + 0.35 * float(described(name)("shape.age", 0.0))
     def paint(lines):
         """A fold: a soft valley with a finer crack at the bottom, and the skin on both sides pushed up."""
         L, a, w = [], [], []

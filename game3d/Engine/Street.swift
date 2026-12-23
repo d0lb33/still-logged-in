@@ -48,6 +48,7 @@ final class Street {
             at += v * 20 + i * 4
         }
         mesh = data.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress! + 4 + head, length: at, options: .storageModeShared) }
+        settle()
         if let other { cutUp(); sight = Sight(other.deletingLastPathComponent().appendingPathComponent("street.see"), count: parts.count, sum: parts.reduce(0) { $0 + $1.count } / 3) }
         for k in Self.chunks + ["ground"] { sheets[k] = try ["night", "neon", "house"].map { try shelf.texture("rooms/street/\(k)-\($0).ktx") } }
         for k in ["water", "tar-color", "tar-shape", "slab-color", "slab-shape", "sky"] { textures[k] = try shelf.texture("rooms/street/\(k).ktx") }
@@ -159,6 +160,18 @@ final class Street {
         var e = [V4]()
         for k in 0..<64 { let a = p[k % (p.count - 1)], b = p[k % (p.count - 1) + 1]; e.append(V4(a.x, a.y, b.x, b.y)) }
         edge = buffer(e)
+    }
+
+    /// The front's stones stand on the pavement, and behind the doors their undersides would lie in the very plane of the lobby floor and flash through it.
+    /// Nobody can see them, so they go a little way down into it.
+    private func settle() {
+        for p in parts where p.name == "facade" || p.name == "front" {
+            let at = mesh.contents() + p.vertices
+            for i in 0..<(p.indices - p.vertices) / 20 {
+                let v = at + i * 20, z = v.load(fromByteOffset: 8, as: Float.self)
+                if v.load(fromByteOffset: 14, as: Int8.self) < -120, abs(z - 0.16) < 0.002 { v.storeBytes(of: 0.14, toByteOffset: 8, as: Float.self) }
+            }
+        }
     }
 
     /// In the city it is one block among many, so what is out of the picture must not be drawn: big parts become pieces 12 m across.

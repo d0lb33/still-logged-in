@@ -1,0 +1,40 @@
+{
+ "name": "Passer-by 9",
+ "age": 42,
+ "head": {
+  "shape": {"blend": 4, "uneven": 49, "far": 0.8, "age": 0.12, "full": 0.35, "measures": {"face_long": 4, "jaw_wide": 9, "chin_wide": 5, "nose_wide": 8, "nose_out": 0, "upper_lip": 3, "lower_lip": 3, "mouth_wide": 6, "brow_ridge": 4, "skull_wide": 3, "eye_apart": 3, "skull_high": 4}},
+  "eyes": {"colour": "dark", "lower": 0.3},
+  "wear": {"glasses": false, "collar": "body"},
+  "skin": {"seed": 59, "cracks": 0.4, "lip_soft": 0.65, "hidden": 6, "thin_nose": 0.6, "lips": [0.85, 0.62, 0.66], "sallow": 0.4, "blotch": 0.8, "skin": [0.085, 0.045, 0.029], "red": 0.2, "age": 0.4, "lines": 0.8, "pores": 0.9, "dark": 0.35},
+  "hair": {"style": "coils", "gloss": 0.33, "high": [0.7, 0.5], "line": [[0, 12, 24, 34, 44, 50, 54, 58, 64, 70, 73, 84, 87, 104, 109, 120, 140, 160, 180], [76, 78, 84, 80, 64, 44, 30, 18, 14, 12, 8, 6, 18, 22, 0, -30, -48, -54, -56]], "seed": 19},
+  "brows": {"count": 1000, "mess": 0.3, "wide": 1.1, "rise": 0, "sparse": 0.5},
+  "lashes": {"upper": 100, "lower": 40},
+  "rest": {"eyeBlink": 0.2, "browDown": 0.1},
+  "beard": {"full": true, "long": 0.8, "grey": 0.1}
+ },
+ "body": {
+  "tall": 1.86,
+  "coat": "wool",
+  "trousers": "suit",
+  "shoes": "shoes",
+  "carry": "umbrella",
+  "walk": {
+   "Neutral": 0.9,
+   "Depressed": 0.1
+  },
+  "dye": {
+   "coat": [0.034, 0.033, 0.036],
+   "trousers": [0.02, 0.027, 0.046],
+   "shirt": [0.06, 0.065, 0.055],
+   "umbrella": [0.011, 0.011, 0.013]
+  },
+  "build": {
+   "wide": 1.03,
+   "arm": -0.04,
+   "leg": 0,
+   "trunk": -0.02,
+   "belly": 0.02,
+   "roomy": 1.06
+  }
+ }
+}

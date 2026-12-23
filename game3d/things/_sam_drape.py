@@ -10,6 +10,7 @@ import numpy as np
 import _sam_boots as B
 import _sam_cut as K
 import _sam_rig as S
+B.SIZE = S.FOOT
 from _sam_rig import V, ramp, unit
 
 WORK = S.WORK; SRC = S.ROOT / "things/_sam_cloth.c"; LIB = WORK / "cloth.dylib"
@@ -311,7 +312,7 @@ def fall(pose, quick=False):
             o.step(list(hs.values()), 1, sub=24 if quick else 90, fresh=6 if quick else 15); tr.add(o.x)
         say(g, "fell", o.strain()); out.update({g + "_x": o.x.copy(), g + "_h": np.array(c.h)}); [h.free() for h in hs.values()]
     if "film" in sys.argv: np.savez(WORK / "film.npz", **{f"f{i}": tracks["jacket"].f[i + 1] for i in range(0, len(path), 8)}, **{f"b{i}": body[i] for i in range(0, len(path), 8)}, T=o.T, bT=man.T, s=o.s)
-    [out.update({"boot" + n: x, "bootT" + n: man.bootT if n == "R" else man.bootT[:, ::-1]}) for n, x in zip("LR", shoes[-1])]; out["body"], out["bodyT"] = body[-1], man.T; np.savez(WORK / f"coarse_{pose.replace(' ', '_')}.npz", **out); say("coarse", pose)
+    [out.update({"boot" + n: x, "bootT" + n: man.bootT if n == "R" else man.bootT[:, ::-1]}) for n, x in zip("LR", shoes[-1])]; out["body"], out["bodyT"] = body[-1], man.T; [np.savez(WORK / f"{a}_{pose.replace(' ', '_')}.npz", **out) for a in ("coarse", "base")]; say("coarse", pose)
 
 
 def neck_skin(pose="seat a", top=None):
@@ -323,12 +324,18 @@ def neck_skin(pose="seat a", top=None):
     F = F[(P[F][:, :, 2] < top).all(1)]; T = np.concatenate([F[:, [0, 1, 2]], F[:, [0, 2, 3]]]); u, T = np.unique(T, return_inverse=True); P, T = P[u], T.reshape(-1, 3); q = P[T].mean(1); n = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); return P, T if np.sum(n[:, :2] * (q - q.mean(0))[:, :2]) > 0 else T[:, ::-1]
 
 
+def hand_faces():
+    """The four-cornered faces of a hand's skin."""
+    if (WORK / "hands.npz").exists(): return np.load(WORK / "hands.npz")["F"]
+    G_ = np.load(S.HANDOUT / f"rig_{S.HANDS}.npz")["G"][np.unique(np.load(S.HANDOUT / f"maps/{S.HANDS}_uv.npz")["keep"])]; return np.stack([G_[:, :-1, :-1], G_[:, :-1, 1:], G_[:, 1:, 1:], G_[:, 1:, :-1]], -1).reshape(-1, 4)
+
+
 def held(pose):
     """The skin of the hand with the phone (hands/ found how it holds), its forearm turned to where his elbow is. -> build/wardrobe/hands_POSE.npz"""
     import json; sys.path.insert(0, str(S.ROOT / "hands"))
     import grip as G
     import rig as RIG
-    g = G.Grip(S.HANDS); q = json.loads((S.ROOT / f"build/hands/grip_{S.HANDS}.json").read_text())["ear" if pose == "stand" else "phone"]; x = np.concatenate([np.concatenate([q["fingers"][f] for f in G.DIG[1:]]), q["fingers"]["thumb"], [q["cup"]]]); H, v = S.HOLD[pose][0], S.HOLD[pose][1] * 1000; e = S.place(pose)[0]["elbowR"] * 1000
+    g = G.Grip(S.HANDS); q = json.loads((S.HANDOUT / f"grip_{S.HANDS}.json").read_text())["ear" if pose == "stand" else "phone"]; x = np.concatenate([np.concatenate([q["fingers"][f] for f in G.DIG[1:]]), q["fingers"]["thumb"], [q["cup"]]]); J_, R_ = S.place(pose); H, v = S.HOLD[pose] if pose in S.HOLD else (R_["handR"] @ S.HANDREST["R"], J_["wristR"]); v = v * 1000; e = J_["elbowR"] * 1000      # without art/NAME_hold.json: where the pose alone would put the hand
     T_, _ = g.B(*g.fingers(x)); T_[1] = RIG.reach(g.R[0], H, v, e); M0 = H @ T_[1].T      # as Engine/Hands.swift does it, so the cuff fits the arm the game draws
     M, t = RIG.world(g.J, T_, (M0, v)); R = RIG.skin(g.V, g.W, M, t) / 1000; np.savez(WORK / f"hands_{pose}.npz", R=R); return dict(R=R)
 
@@ -336,7 +343,7 @@ def held(pose):
 def cuff_on(c, x, n, h):
     """An elastic cuff is a tube: every point of cuff n laid round the wrist of the posed hand (build/wardrobe/hands.npz), turned to suit the sleeve it hangs on. -> which points, where."""
     from scipy.ndimage import gaussian_filter, map_coordinates
-    H, z = h[n], h["z" + n] if "z" + n in h else np.load(S.ROOT / f"build/hands/rig_{S.HANDS}.npz")["V"][:, 2]; ring = lambda a, b: H[(z < b) & (z > a)].mean(0); mid = ring(-4, 4); a = unit(ring(-60, -45) - mid); k = np.where(c.of("cuff" + n))[0]; uv = c.uv[k]; lo, hi = uv.min(0), uv.max(0); th = (uv[:, 0] - lo[0]) / (hi[0] - lo[0]) * 2 * np.pi; up = uv[:, 1] - lo[1] - 0.006      # metres from the wrist toward the elbow
+    H, z = h[n], h["z" + n] if "z" + n in h else np.load(S.HANDOUT / f"rig_{S.HANDS}.npz")["V"][:, 2]; ring = lambda a, b: H[(z < b) & (z > a)].mean(0); mid = ring(-4, 4); a = unit(ring(-60, -45) - mid); k = np.where(c.of("cuff" + n))[0]; uv = c.uv[k]; lo, hi = uv.min(0), uv.max(0); th = (uv[:, 0] - lo[0]) / (hi[0] - lo[0]) * 2 * np.pi; up = uv[:, 1] - lo[1] - 0.006      # metres from the wrist toward the elbow
     e = unit(np.cross(a, V(0.3, 0.2, 1))); f = np.cross(a, e); q = H - mid; t = q @ a; ang = np.arctan2(q @ f, q @ e); r = np.hypot(q @ e, q @ f); g = np.arange(72) / 72 * 2 * np.pi - np.pi; hs = np.arange(-0.010, 0.046, 0.004); R = np.full((len(hs), 72), np.nan)
     for i, s_ in enumerate(hs):
         m = (np.abs(t - s_) < 0.005) & (r < 0.05)
@@ -423,7 +430,7 @@ def refine(pose, frames=60):
             for p in c.names: m[np.unique(c.weld[c.of(p)])] |= bit("trunk", "neck", "shirt", "trousers", "seat") | (bit("handL", "handR", "belt") if p in ("frontL", "frontR") else bit("belt") if p == "back" else 0)
             for p in ("sleeveL", "sleeveR", "cuffL", "cuffR"): m[np.unique(c.weld[c.of(p)])] = bit("arm" + p[-1], "shirt", "trousers", "seat")
             if not seated:                                   # as in fall(): the left hand is in the jacket pocket
-                hs["core"] = Hull(body, part["trunk"], thick=0.0036, mu=0.25, stick=26.0); pk = pocket_hand(man, body); hs["pocket"] = Hull(pk[0], pk[1], thick=0.0045, mu=0.2); hs["sleeve"] = Hull(body, part["armL"], thick=0.0110, mu=0.2); hold = held(pose); T_ = np.load(WORK / "hands.npz")["F"]; T_ = np.concatenate([T_[:, [0, 1, 2]], T_[:, [0, 2, 3]]]); zz = np.load(S.ROOT / f"build/hands/rig_{S.HANDS}.npz")["V"][:, 2]; hs["fore"] = Hull(hold["R"], T_[zz[T_].max(1) < 20], thick=0.0030, mu=0.2, stick=26.0); names = list(hs); m[:] = 0
+                hs["core"] = Hull(body, part["trunk"], thick=0.0036, mu=0.25, stick=26.0); pk = pocket_hand(man, body); hs["pocket"] = Hull(pk[0], pk[1], thick=0.0045, mu=0.2); hs["sleeve"] = Hull(body, part["armL"], thick=0.0110, mu=0.2); hold = held(pose); T_ = hand_faces(); T_ = np.concatenate([T_[:, [0, 1, 2]], T_[:, [0, 2, 3]]]); zz = np.load(S.HANDOUT / f"rig_{S.HANDS}.npz")["V"][:, 2]; hs["fore"] = Hull(hold["R"], T_[zz[T_].max(1) < 20], thick=0.0030, mu=0.2, stick=26.0); names = list(hs); m[:] = 0
                 for p in c.names: m[np.unique(c.weld[c.of(p)])] = bit("arm" + p[-1]) if p[:-1] in ("sleeve", "cuff") else bit("core", "neck", "shirt", "trousers") | (bit("handR") if p != "collar" else 0)
                 for n in "LR": m[np.unique(c.weld[c.of("sleeve" + n) & (c.uv[:, 1] > -0.16)])] |= bit("core")
                 m[np.unique(c.weld[c.of("frontL")])] = bit("core", "neck", "shirt", "trousers"); pocketed(c, m, bit); m[np.unique(c.weld[c.of("sleeveR", "frontR")])] |= bit("fore"); y = np.ones(len(c.uv)); y[c.of("cuffL")] = -1; y[c.of("sleeveL") & (c.uv[:, 1] < -0.50)] = -1; o.fatk = f4(c.sew(y[:, None])[:, 0])

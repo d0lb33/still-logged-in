@@ -1016,7 +1016,8 @@ struct Thumbs { var walk = SIMD2<Float>(), look = SIMD2<Float>() }   // walk: ri
         }
         visible = out
         within = reach
-        seesStreet = streetReady && out.contains { pack.rooms[$0]?.baked == "street" }
+        // A floor up nobody sees it through the doors below, whatever stands open. The windows there have a view of their own, and the two would lie in one another.
+        seesStreet = streetReady && at.z < 4 && out.contains { pack.rooms[$0]?.baked == "street" }
         for n in out { loaded[n]?.only = nil }
         // A shut door has two sides, whichever room it was made with.
         var doors: [String: Set<Int>] = [:]

@@ -121,7 +121,7 @@ final class Roam {
         ground = try CityGround(folder: folder, plan: plan)
         car = Car(.halden)
         halls = Halls(renderer)
-        traffic = Traffic(plan, on: ground)
+        traffic = Traffic(plan, on: ground); traffic.paceOf = { [weak city] in city?.jules?.pace($0) }
         loose = Loose(city.file.loose)
         let there = [Self.me] + (Self.kinds + Loose.makes.keys.sorted() + Self.cast).filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent("things/\($0)/room.json").path) }
         try city.bring(there)
@@ -561,6 +561,8 @@ final class Roam {
             "lorry": Lights(head: V3(0.660, -3.46, 0.570), front: V3(0.829, -3.46, 0.570), tail: V3(0.942, 3.38, 0.515), brake: V3(0.808, 3.38, 0.515), rear: V3(0.665, 3.38, 0.515))]
     }()
     private static let warm = V3(1.0, 0.86, 0.62), red = V3(1.0, 0.05, 0.02), amber = V3(1.0, 0.42, 0.03)
+    /// The car, while the eye is in it.
+    var cabin: float4x4? { inCabin ? car.matrix : nil }
     private var inCabin: Bool { way == .driving && rig.view == .cabin && blend > 0.55 }
     /// Lamps burn while somebody is in it, and until Jules has walked away.
     private var lampsOn: Bool { !cold && (way == .driving || simd_distance(at, P2(car.position.x, car.position.y)) < 32) }
@@ -686,7 +688,7 @@ final class Roam {
         city.wind = V4(moved, 1)
         for w in traffic.walkers { still[w.id] = min(1, max(0, (still[w.id] ?? (w.speed > 0.15 ? 0 : 1)) + (w.speed > 0.15 ? -dt : dt) * 3.5)) }
         if still.count > 200 { still = still.filter { k, _ in traffic.walkers.contains { $0.id == k } } }
-        city.folk = traffic.walkers.map { w in Folk(figure: w.figure, at: w.at, yaw: .pi - w.yaw, walked: w.walked, still: still[w.id] ?? 0, time: clock + Float(w.id % 97) * 1.7) } + (me.map { [$0] } ?? [])
+        city.folk = traffic.walkers.map { w in Folk(figure: city.jules?.stranger(w.id) ?? w.figure, at: w.at, yaw: .pi - w.yaw, walked: w.walked, still: still[w.id] ?? 0, time: clock + Float(w.id % 97) * 1.7) } + (me.map { [$0] } ?? [])
             + (bystander.flatMap { b in city.things[b.thing] == nil ? [Folk(figure: Self.stranger, at: b.at, yaw: b.facing, walked: 0, still: 1, time: clock)] : nil } ?? [])
     }
     private func person(_ p: Cast, _ m: float4x4, _ glow: Float) -> Body {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cuts away what one room has inside a neighbour's space, where both would be drawn in the same plane and flicker.
-tools/clear.py ROOM x0,y0,x1,y1     fixed parts only; doors and things that move are left alone. Doing it twice changes nothing."""
+tools/clear.py ROOM x0,y0,x1,y1[,z0,z1]     fixed parts only, and only what lies whole between two heights when those are given; doors and things that move are left alone. Doing it twice changes nothing."""
 import json, os, shutil, sys, time
 from pathlib import Path
 import numpy as np
@@ -45,8 +45,9 @@ for p in j["parts"]:
     t = idx[p["first"] // 3:(p["first"] + p["count"]) // 3]
     if p["node"] == "" and len(t):
         q = verts["p"][t][:, :, :2].astype(float)
-        lo, hi = np.array(box[:2]), np.array(box[2:])
+        lo, hi = np.array(box[:2]), np.array(box[2:4])
         hit = ((q.max(1) > lo + eps) & (q.min(1) < hi - eps)).all(1)
+        if len(box) > 4: z = verts["p"][t][:, :, 2]; hit &= (z.min(1) >= box[4]) & (z.max(1) <= box[5])
         whole = hit & ((q >= lo - eps) & (q <= hi + eps)).all((1, 2))
         new = []
         for tri in t[hit & ~whole]:

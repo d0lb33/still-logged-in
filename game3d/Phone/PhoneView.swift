@@ -44,7 +44,7 @@ struct PhoneScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, wide ? 4 : 8)
             .padding(.top, 4)
-            .padding(.bottom, box.safeAreaInsets.bottom > 0 ? 0 : 6)
+            .padding(.bottom, max(0, 6 - box.safeAreaInsets.bottom))
         }
         .animation(still ? nil : .spring(duration: 0.42, bounce: 0.12), value: place.board)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)

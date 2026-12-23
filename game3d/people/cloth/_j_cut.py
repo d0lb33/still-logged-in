@@ -4,7 +4,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.spatial import Delaunay
 
-from _j_rig import REST, V, ramp, unit
+from _j_rig import B_, REST, V, body, ramp, unit
 
 HPS = 1.527 * 1.04 / 1.065                                                # height of the point where the shoulder seam meets the neck, on him
 
@@ -72,12 +72,49 @@ def parka():
     return P, S
 
 
-def trousers():
+def shell(ua, wide, hem, flare, EXT, wrist, cuff, top, tuck=0.0, vent=0.0, deepneck=-0.090):
+    """Any other coat: two fronts, a back, sleeves with cuffs, and a hood or a collar that stands. ua, wide: how deep and wide under the arm; flare: how much wider at the hem; wrist: half the sleeve's end; cuff: half its width, how long; top: "hood" or the collar's height behind and in front; tuck: how much a waist is drawn in by its cut; vent: how far up the back is slit."""
+    global HOODL
+    nb, nf = (0.090, 0.0), (0.088, 0.0); sb, sf = (0.230, -0.048), (0.228, -0.054); w2 = wide + flare; waist = (wide - tuck + (hem + 0.45) * 0.0, -0.46)
+    fh = bez(sf, (0.196, -0.130), (0.194, ua + 0.030), (wide, ua)); bh = bez(sb, (0.212, -0.125), (0.208, ua + 0.038), (wide - 0.002, ua)); side = lambda d: bez((wide - d, ua), (waist[0] - d - tuck, waist[1]), (w2 - d, hem))
+    front = dict(open=np.array([(-EXT, hem), (-EXT, deepneck - 0.002)]), lap=np.array([(-EXT, deepneck - 0.002), (0, deepneck)]), neck=bez((0, deepneck), (0.042, deepneck), (0.080, deepneck * 0.64), nf), shoulder=np.array([nf, sf]), hole=fh, side=side(0), hem=bez((w2, hem), (0.14, hem - 0.004), (-EXT, hem)))
+    low = bez((w2 - 0.002, hem), (0.14, hem - 0.006), (0.006, hem - 0.007)); hemb = join(low, np.array([low[-1], (0, hem + vent), (-0.006, hem - 0.007)]), low[::-1] * [-1, 1]) if vent else join(low[:-1], low[:-1][::-1] * [-1, 1])
+    back = dict(neckL=bez((0, -0.020), (0.047, -0.020), (0.078, -0.014), nb), shoulderL=np.array([nb, sb]), holeL=bh, sideL=side(0.002), hem=hemb)
+    for k in ("side", "hole", "shoulder", "neck"): back[k + "R"] = back[k + "L"][::-1] * [-1, 1]
+    order = ["hem", "sideR", "holeR", "shoulderR", "neckR", "neckL", "shoulderL", "holeL", "sideL"]; deep = 0.128; cap = lambda w, a, b: bez((0, 0), (w * a, 0.004), (w * b, -deep), (w, -deep)); half = lambda L, a, b: brentq(lambda w: long(cap(w, a, b)) - L * 1.010, 0.10, 0.45)
+    wf, wb = half(long(fh), 0.62, 0.46), half(long(bh), 0.68, 0.50); end = -0.618; capb, capf = cap(wb, 0.68, 0.50), cap(wf, 0.62, 0.46) * [-1, 1]; cw, ch = cuff
+    sleeve = dict(capB=capb, underB=bez((wb, -deep), (wb * 0.92, -0.33), (wrist, end)), cuff=np.array([(wrist, end), (-wrist, end)]), underF=bez((-wrist, end), (-wf * 0.92, -0.33), (-wf, -deep)), capF=capf[::-1])
+    cuff = dict(top=np.array([(cw, 0), (-cw, 0)]), sideF=np.array([(-cw, 0), (-cw, -ch)]), low=np.array([(-cw, -ch), (cw, -ch)]), sideB=np.array([(cw, -ch), (cw, 0)]))
+    nl, bl = long(front["neck"]), long(back["neckL"]); L = HOODL = nl + bl; P = dict(frontL=front, frontR=flip(front), back={k: back[k] for k in order}, sleeveL=sleeve, sleeveR=flip(sleeve), cuffL=cuff, cuffR=flip(cuff))
+    S = [("frontL.shoulder", "back.shoulderR"), ("frontR.shoulder", "back.shoulderL"), ("frontL.side", "back.sideR"), ("frontR.side", "back.sideL"), ("sleeveL.capF", "frontL.hole"), ("sleeveL.capB", "back.holeR"), ("sleeveR.capF", "frontR.hole"), ("sleeveR.capB", "back.holeL"),
+         ("sleeveL.underF", "sleeveL.underB"), ("sleeveR.underF", "sleeveR.underB"), ("sleeveL.cuff", "cuffL.top"), ("sleeveR.cuff", "cuffR.top"), ("cuffL.sideF", "cuffL.sideB"), ("cuffR.sideF", "cuffR.sideB")]
+    if top == "hood": Q, _ = parka(); HOODL = long(Q["frontL"]["neck"]) + long(Q["back"]["neckL"]); P.update({k: Q[k] for k in ("hoodL", "hoodR", "hoodM")}); S += [s for s in _ if s[0][:4] == "hood"]
+    else:                                                    # it stands; u runs from his left front round behind to his right front
+        hb, hf = top; e = L + 0.35 * hf
+        P["collar"] = dict(seamR2=np.array([(-L, 0.010), (-bl, 0)]), seamR1=np.array([(-bl, 0), (0, 0)]), seamL1=np.array([(0, 0), (bl, 0)]), seamL2=np.array([(bl, 0), (L, 0.010)]), endL=np.array([(L, 0.010), (e, 0.010 + hf)]), top=bez((e, 0.010 + hf), (0.10, hb + 0.002), (-0.10, hb + 0.002), (-e, 0.010 + hf)), endR=np.array([(-e, 0.010 + hf), (-L, 0.010)]))
+        S += [("collar.seamL2", "frontR.neck"), ("collar.seamR2", "frontL.neck"), ("collar.seamL1", "back.neckL"), ("collar.seamR1", "back.neckR")]
+    return P, S
+
+
+def blouson(): return shell(-0.295, 0.302, -0.660, -0.006, 0.010, 0.128, (0.094, 0.060), (0.056, 0.050))                  # short, zipped, ribbed at the hem and wrists, a small collar
+def wool(): return shell(-0.305, 0.302, -1.010, 0.030, 0.052, 0.138, (0.136, 0.040), (0.092, 0.078), tuck=0.004, vent=0.330)          # to the knee, single-breasted, its collar turned up against the rain
+def hoodie(): return shell(-0.290, 0.296, -0.690, -0.010, 0.010, 0.120, (0.086, 0.064), "hood")
+COATS = dict(parka=parka, blouson=blouson, wool=wool, hoodie=hoodie); HEM = dict(parka=-0.800, blouson=-0.660, wool=-1.010, hoodie=-0.690)
+SHUT = dict(parka=(-0.180, -0.690), blouson=(-0.105, -0.655), wool=(-0.120, -0.660), hoodie=(-0.125, -0.688))          # from where to where it is done up
+
+
+def trousers(knee=0.0, hem=0.0):
+    """knee, hem: how much wider there, each side of each half."""
+    def leg(c):
+        o = np.interp(c[:, 1], [-1.010, -0.60, -0.36], [hem, knee, 0.0]); mid = 0.085; return np.stack([c[:, 0] + np.where(c[:, 0] > mid, 1, -1) * o, c[:, 1]], 1)
     f = dict(waist=np.array([(0.207, 0.0), (0.004, -0.004)]), fly=join(bez((0.004, -0.004), (0.0, -0.10), (0.0, -0.165)), bez((0.0, -0.165), (-0.004, -0.222), (-0.046, -0.238))), inseam=join(bez((-0.046, -0.238), (-0.008, -0.36), (-0.002, -0.60)), np.array([(-0.002, -0.60), (0.014, -1.010)])), hem=np.array([(0.014, -1.010), (0.166, -1.010)]), out=join(np.array([(0.166, -1.010), (0.195, -0.60)]), bez((0.195, -0.60), (0.232, -0.36), (0.246, -0.15), (0.207, 0.0))))
     b = dict(waist=np.array([(0.232, 0.002), (0.026, 0.022)]), seat=join(bez((0.026, 0.022), (0.006, -0.08), (-0.004, -0.150)), bez((-0.004, -0.150), (-0.014, -0.235), (-0.098, -0.250))), inseam=join(bez((-0.098, -0.250), (-0.032, -0.34), (-0.014, -0.60)), np.array([(-0.014, -0.60), (0.004, -1.010)])), hem=np.array([(0.004, -1.010), (0.176, -1.010)]), out=join(np.array([(0.176, -1.010), (0.207, -0.60)]), bez((0.207, -0.60), (0.242, -0.36), (0.262, -0.15), (0.232, 0.002))))
-    P = dict(frontL=f, frontR=flip(f), backL=flip(b), backR=b); S = [("frontL.fly", "frontR.fly"), ("backL.seat", "backR.seat")]
+    f, b = ({k: leg(c) for k, c in e.items()} for e in (f, b)); P = dict(frontL=f, frontR=flip(f), backL=flip(b), backR=b); S = [("frontL.fly", "frontR.fly"), ("backL.seat", "backR.seat")]
     for n in "LR": S += [(f"front{n}.inseam", f"back{n}.inseam"), (f"front{n}.out", f"back{n}.out")]
     return P, S
+
+
+LEGS = dict(jeans=trousers, chinos=lambda: trousers(-0.010, -0.010), suit=lambda: trousers(0.008, 0.020))
 
 
 def shirt():
@@ -95,8 +132,10 @@ def shirt():
 
 class Cut:
     """One garment cut at a fineness h. uv, piece (per cloth corner); weld -> sewn point; tri (corners), T (sewn points)."""
-    def __init__(self, name, h, fine=None):
-        self.name, self.h = name, h; P, S = dict(jacket=parka, trousers=trousers, shirt=shirt)[name](); self.P, self.S = P, S; self.names = list(P); fine = fine or {}
+    def __init__(self, name, h, fine=None, kind=None):
+        """name: jacket (whatever they wear outside), trousers or shirt. kind: another cut than the one in their description."""
+        w = body(); self.kind = kind = kind or dict(jacket=w["coat"], trousers=w["trousers"]).get(name, name); self.up = name == "jacket" and w["hood"] == "up"
+        self.name, self.h = name, h; P, S = {**COATS, **LEGS, "shirt": shirt}[kind](); self.P, self.S = P, S; self.names = list(P); fine = fine or {}
         count = {}
         for p in P:
             for e, c in P[p].items(): count[f"{p}.{e}"] = max(2, round(long(c) / (h * fine.get(p, 1))))
@@ -127,6 +166,8 @@ class Cut:
             A, B = self.edge[a], self.edge[b]; B = B if np.linalg.norm(X[A[[0, -1]]] - X[B[[0, -1]]]) < np.linalg.norm(X[A[[0, -1]]] - X[B[[-1, 0]]]) else B[::-1]
             for i, j in zip(A, B): i, j = top(i), top(j); w[max(i, j)] = min(i, j)
         w = np.array([top(i) for i in range(base)]); u, self.weld = np.unique(w, return_inverse=True); self.n = len(u); self.T = self.weld[self.tri]; ok = (self.T[:, 0] != self.T[:, 1]) & (self.T[:, 1] != self.T[:, 2]) & (self.T[:, 0] != self.T[:, 2]); self.T, self.tri = self.T[ok], self.tri[ok]
+
+        self.paper = self.uv.copy(); self.uv = self.uv * np.where([p[:4] in ("hood", "band") for p in self.names], 1.0, B_["roomy"])[self.piece][:, None] ** [1, 0]          # paper: as drawn, for places and pictures; uv: as cut for this person
 
     def on(self, what): return np.unique(self.weld[self.edge[what]])
     def of(self, *pieces): return np.isin(self.piece, [self.names.index(p) for p in pieces])
@@ -174,9 +215,12 @@ def hang(c):
                 m = c.of(p); t = -(v[m] + v0); uu = -u[m] * s                                  # + toward his front
                 wide = np.interp(t, [0, 0.135, 0.618, 0.622, 0.67], [0.44, 0.44, 0.256, 0.21, 0.20]) if p[0] == "s" else np.full(m.sum(), 0.20); r = wide / (2 * np.pi); a = uu / r; a = np.clip(a, -np.pi, np.pi); k = ramp(t, le - 0.06, le + 0.06)[:, None]; d = unit(el - sh) * (1 - k) + unit(wr - el) * k; side = V(s, 0, 0.45); out = unit(side - d * (d @ side)[:, None]); fwd = unit(np.cross(d, out)); fwd = fwd * np.where(fwd[:, 1:2] < 0, 1, -1); at = np.where((t < le)[:, None], sh + t[:, None] * unit(el - sh), el + (t - le)[:, None] * unit(wr - el))
                 X[m] = at + (r * np.cos(a) - 0.03 * ramp(t, 0.14, 0))[:, None] * out + (r * np.sin(a))[:, None] * fwd
+        up = c.up
         def hood(q, vv, s, x0):                            # stood up round the head and then thrown back
-            L = HOODL; a = np.clip(q, 0, L) / L * np.pi * 0.93; over = ramp(vv, 0.20, 0.33); rr = 0.090 + 0.035 * np.sin(np.pi * np.clip(vv / 0.34, 0, 1)); x = s * (rr * np.sin(a) * (1 - over) + x0 * ramp(vv + np.maximum(-q, 0), 0.02, 0.10)); y = 0.010 + rr * 0.95 * np.cos(a) + np.maximum(-q, 0); z = np.minimum(vv, 0.28 + 0.3 * (vv - 0.28)); base = HPS - 0.004 - 0.028 * (1 - np.cos(a)); th = 2.65 * ramp(vv, 0.0, 0.09); dy = y - 0.085
+            L = HOODL; a = np.clip(q, 0, L) / L * np.pi * 0.93; over = ramp(vv, 0.20, 0.33); rr = 0.090 + 0.035 * np.sin(np.pi * np.clip(vv / 0.34, 0, 1)); x = s * (rr * np.sin(a) * (1 - over) + x0 * ramp(vv + np.maximum(-q, 0), 0.02, 0.10)); y = 0.010 + rr * 0.95 * np.cos(a) + np.maximum(-q, 0); z = np.minimum(vv, 0.28 + 0.3 * (vv - 0.28)); base = HPS - 0.004 - 0.028 * (1 - np.cos(a)); th = 0 * vv if up else 2.65 * ramp(vv, 0.0, 0.09); dy = y - 0.085
+            if up: return np.stack([x, y - 0.034 * ramp(vv, 0.02, 0.16), base + z], 1)          # worn: round the head
             return np.stack([x, 0.085 + dy * np.cos(th) + z * np.sin(th) + HANG[0] * ramp(vv, 0, 0.09), base + HANG[1] * ramp(vv, 0, 0.09) - dy * np.sin(th) + z * np.cos(th)], 1)
+        if "collar" in c.names: m = c.of("collar"); a = u[m] / HOODL * np.pi * 0.93; rr = 0.086 + 0.10 * v[m]; X[m] = np.stack([-rr * np.sin(a), 0.010 + rr * 0.95 * np.cos(a), HPS - 0.004 - 0.028 * (1 - np.cos(a)) + v[m]], 1); return X
         for n, s in (("L", 1), ("R", -1)): m = c.of("hood" + n); X[m] = hood(-u[m] * s, v[m], s, 0.062)
         m = c.of("hoodM"); top = c.P["hoodR"]["top"][::-1]; l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(top, axis=0), axis=1))]; q, vv = (np.interp(v[m], l, top[:, k]) for k in (0, 1)); Y = hood(q, vv, 1, 0.062); X[m] = np.c_[-u[m] * 0.9, Y[:, 1:]]
     elif c.name == "shirt":

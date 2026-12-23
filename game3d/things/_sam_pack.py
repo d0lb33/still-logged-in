@@ -2,11 +2,11 @@
 then the pack:                              /opt/miniconda3/bin/python3 things/_sam_pack.py seat|stand|look          -> packs/city/things/sam_POSE and sam_POSE_light"""
 import json
 import os
-import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import time
 from pathlib import Path
 
@@ -62,7 +62,7 @@ def head(pose):
     import _sam_drape as D
     P, T = D.neck_skin("seat a" if pose == "seat" else pose, top=9)            # his real head and neck, from people/
     if pose != "seat":                                      # and the hand that holds the phone
-        H, F, z = np.load(WORK / f"hands_{pose}.npz")["R"], np.load(WORK / "hands.npz")["F"], np.load(D.S.ROOT / f"build/hands/rig_{D.S.HANDS}.npz")["V"][:, 2]; F = np.concatenate([F[:, [0, 1, 2]], F[:, [0, 2, 3]]]); F = F[z[F].min(1) > -30]; T = np.vstack([T, F + len(P)]); P = np.vstack([P, H])
+        H, F, z = np.load(WORK / f"hands_{pose}.npz")["R"], D.hand_faces(), np.load(D.S.HANDOUT / f"rig_{D.S.HANDS}.npz")["V"][:, 2]; F = np.concatenate([F[:, [0, 1, 2]], F[:, [0, 2, 3]]]); F = F[z[F].min(1) > -30]; T = np.vstack([T, F + len(P)]); P = np.vstack([P, H])
     np.savez(WORK / "out" / pose / "head.npz", V=P, F=T)
 
 
@@ -87,10 +87,10 @@ def pack(pose):
         subprocess.run(["xcrun", "TextureConverter", "--compression_format=ASTC6x6_HDR", "--compression_quality=Normal", "--max_mipmaps=5", "--mipmap_filter=Box", "--wrap_mode=Clamp", f"--output={out / 'light.ktx'}", str(O / f"shade_{level}.exr")], check=True, stdout=subprocess.DEVNULL)
         grey = made / "grey.png"; Image.new("RGB", (64, 64), (128, 128, 128)).save(grey); [squeeze(grey, out / k, "ASTC6x6", 4) for k in ("way.ktx", "vary.ktx")]
         meta = dict(name=f"things/{name}", layers=["white", "lamps", "brake", "blink"], exposure=0.3, kelvin=4100, air=[0.01, 0.012, 0.016], haze=0, doors=[], uses=[], spots={}, sounds=[], probes=[dict(at=[0, 0, 1], lo=[-3, -3, 0], hi=[3, 3, 3])], walks=[], mirrors=[], blocks=[], thing=name, nodes={})
-        (out / "room.json").write_text(json.dumps(dict(meta=meta, mats=mats, parts=parts))); to = PACKS / name; old = made / (name + "-old")
+        (out / "room.json").write_text(json.dumps(dict(meta=meta, mats=mats, parts=parts))); to = PACKS / name; old = WORK / "old" / f"{name}-{time.strftime('%m%d-%H%M%S')}"; old.parent.mkdir(exist_ok=True)      # the one before is kept there: clear it out by hand now and then
         if to.exists(): to.rename(old)
         out.rename(to); size = sum(f.stat().st_size for f in to.iterdir()); print(name, nv, "points", ni // 3, "triangles", round((to / "room.mesh").stat().st_size / 1e6, 1), "MB mesh", round((size - (to / "room.mesh").stat().st_size) / 1e6, 1), "MB pictures")
-    shutil.rmtree(made)
+    (made / "grey.png").unlink(); made.rmdir()
 
 
 if __name__ == "__main__":

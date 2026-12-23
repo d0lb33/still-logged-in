@@ -22,7 +22,11 @@ def azimuth(P): return np.degrees(np.arctan2(np.abs(P[:, 0]), P[:, 1] - C0[1]))
 LINE = ([0, 12, 24, 34, 44, 54, 62, 68, 73, 84, 87, 104, 109, 120, 140, 160, 180], [68, 69.5, 71, 65, 51, 36, 23, 12, -7, -10, 18, 22, -2, -38, -58, -66, -68])
 
 
-def scalp(P, line=LINE, soft=6): return ease((P[:, 2] - np.interp(azimuth(P), *line)) / soft * 0.5 + 0.5) * (P[:, 2] > -80)
+def scalp(P, line=LINE, soft=6):
+    """line: angles, heights, and if there is a third number how bare the crown is, 0 to 1: a wreath stays round the back."""
+    s = ease((P[:, 2] - np.interp(azimuth(P), line[0], line[1])) / soft * 0.5 + 0.5) * (P[:, 2] > -80)
+    if len(line) > 2: s = s * (1 - line[2] * ease((P[:, 2] - 40 - 3.5 * np.sin(P[:, 0] / 9 + P[:, 1] / 13)) / 24) * ease((P[:, 1] + 176) / 34))
+    return s
 
 
 def grow(sk, root, comb, length, lift, k=9, wander=0.25, rng=None, clump=0, tight=0.6, layer=None):

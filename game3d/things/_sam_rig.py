@@ -24,6 +24,7 @@ def me(path, default):
     return q
 
 
+HANDOUT = Path(os.environ.get("HANDS_OUT") or ROOT / "build/hands").resolve()                  # as hands/persons.py has it
 HANDS = me("hands", WHO)                                   # whose hands: build/hands/rig_NAME.npz and so on
 TALL = me("body.tall", 1.065)                              # the base bodies are 1.68 m (man) and 1.64 m (woman); this makes Sam about 1.80
 K = TALL / 1.065                                           # how much bigger than Sam: garments and poses go with it
@@ -109,6 +110,7 @@ _hold = ROOT / f"art/{WHO}_hold.json"                          # the right hand 
 HOLD = {n: (np.array(q["turn"]), np.array(q["at"])) for n, q in json.loads(_hold.read_text()).items()} if _hold.exists() else {}
 
 _LEG = REST["hipL"][2] / (0.865 * 1.065)                  # how much longer the legs are than Sam's: standing goes with it
+FOOT = me("body.foot", _LEG)                              # the size of the boots against Sam's
 
 
 def place(name, k=0.0):
@@ -129,11 +131,11 @@ def place(name, k=0.0):
         else:                                              # cold: both hands drawn in between belly and thighs, elbows tight
             hR = hand("R", (-0.72, -0.50, 0.50), (0.80, -0.50, -0.30)); wR = lap + V(-0.080, 0.105, 0.045); hL = hand("L", (0.70, -0.50, 0.55), (-0.84, -0.48, -0.26)); wL = lap + V(0.090, 0.098, 0.062); pR, pL = (-0.45, 0.80, -0.50), (0.42, 0.85, -0.50); lift = 0.026
         limb(J, R, "R", "arm", wR, pR, hR, lift, fwd); limb(J, R, "L", "arm", wL, pL, hL, lift + 0.002, fwd + 0.004)
-        limb(J, R, "L", "leg", V(-0.285, -0.492, 0.3560), (0.10, -0.25, 1), rz(1) @ rx(-1.5)); limb(J, R, "R", "leg", V(-0.478, -0.512, 0.3548), (-0.16, -0.25, 1), rz(-10) @ rx(-2.5)); return J, R
+        limb(J, R, "L", "leg", V(-0.285, -0.492, 0.3560 - 0.100 * (1 - FOOT)), (0.10, -0.25, 1), rz(1) @ rx(-1.5)); limb(J, R, "R", "leg", V(-0.478, -0.512, 0.3548 - 0.100 * (1 - FOOT)), (-0.16, -0.25, 1), rz(-10) @ rx(-2.5)); return J, R
     look = name == "look"
     # the left leg carries him, the hip pushed out over it; the right foot rests in front and to the side
     J, R = skeleton_pose(V(0.042, 0.010, 0.944) * _LEG, rz(-5) @ ry(-4.5) @ rx(-3), rz(-3) @ ry(-0.5) @ rx(0 if look else 2), rz(-1) @ ry(3.0) @ rx(1 if look else 7), (rz(-2) @ rx(8)) if look else (rz(-4) @ ry(-2) @ rx(22)), (rz(-4) @ rx(-9)) if look else (rz(-6) @ ry(-6) @ rx(16)))
-    limb(J, R, "L", "leg", V(0.092, 0.036, 0.100) * _LEG, (0.10, -1, 0), rz(4)); limb(J, R, "R", "leg", V(-0.128, -0.070, 0.100) * _LEG, (-0.20, -1, 0), rz(-16))
+    limb(J, R, "L", "leg", V(0.092, 0.036, 0) * _LEG + V(0, 0, 0.100 * FOOT), (0.10, -1, 0), rz(4)); limb(J, R, "R", "leg", V(-0.128, -0.070, 0) * _LEG + V(0, 0, 0.100 * FOOT), (-0.20, -1, 0), rz(-16))
     hL = hand("L", (1, -0.05, 0.10), (-0.05, -0.22, -1)); wL = J["hipL"] + K * V(0.104, -0.058, 0.090); limb(J, R, "L", "arm", wL, (0.75, 1.0, 0.0), hL, 0.004, 0.0)          # in the pocket
     if name == "lift": hR = hand("R", (-0.6, -0.3, 0.6), (0.10, -0.75, 0.60)); wR = J["chest"] + K * V(-0.400, -0.360, 0.080); limb(J, R, "R", "arm", wR, (-0.65, 0.15, -1), hR, 0.004, 0.02); return J, R   # on the way up
     if look: hR = hand("R", (-0.25, -0.80, -0.50), (0.42, -0.42, 0.80)); wR = J["chest"] + K * V(-0.130, -0.250, -0.085); hR, wR = HOLD.get(name, (hR, wR)); limb(J, R, "R", "arm", wR, (-0.65, 0.45, -1), hR, 0.004, 0.02)

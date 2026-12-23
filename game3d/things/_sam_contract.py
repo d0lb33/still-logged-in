@@ -27,7 +27,7 @@ def neckline(a=0.088, front=-0.062, back=0.062, n=64, top=1.545):
 
 
 ring = neckline(); from scipy.ndimage import gaussian_filter1d; ring[:, 2] = gaussian_filter1d(ring[:, 2], 1.5, mode="wrap"); c = ring.mean(0); n = unit(np.linalg.svd(ring - c)[2][2]); n *= np.sign(n[2])
-out = dict(READ_ME="Written by things/_sam_contract.py (helper wardrobe). Metres. Matrices are 4x4, row lists, column vectors: p_pose = M @ (p, 1). Sam faces -Y, his left is +x, Z is up. seat_* are in the Halden's own space (the car's nose is at -Y in things/halden.py), stand and look have their origin on the ground between his feet.",
+out = dict(READ_ME="Written by things/_sam_contract.py (helper wardrobe). Metres. Matrices are 4x4, row lists, column vectors: p_pose = M @ (p, 1). The figure faces -Y, his or her left is +x, Z is up. seat_* are in the Halden's own space (the car's nose is at -Y in things/halden.py), stand and look have their origin on the ground between his feet.",
     explain=dict(head_space="The space people/ makes the head in, in metres: 0 between the pupils, x his left, -Y forwards, Z up. (kit millimetres (x, f, z) are (x, -f, z) / 1000 here.) The rest pose of the body is this space moved by rest_eyes.",
         rest_eyes="Where the point between the pupils is when the body stands in its rest pose: body_rest = head_space + rest_eyes.",
         neck_ring="64 points of a closed ring round the base of the neck, in head_space at rest, lower in front than behind. The T-shirt's neckband lies on it. Skin must go on at least 15 mm below it; my cloth hides everything from there.",
@@ -43,7 +43,7 @@ out = dict(READ_ME="Written by things/_sam_contract.py (helper wardrobe). Metres
         hidden="hand_L in stand and look is in the jacket pocket: no hand need be drawn.", phone="stand: the right hand holds the phone against the right ear. look: the phone is lowered to chest height, screen toward his face.", laps="seat_a hands together in the lap (the usual one, left thumb over right). seat_b left hand on his left thigh, right hand in the lap. seat_c cold: both hands drawn in to the belly, elbows tight, shoulders 1 cm higher."),
     rest_eyes=r(S.EYES), neck_ring=r(ring - S.EYES), neck_ring_centre=r(c - S.EYES), neck_ring_axis=r(n), head_pivot=r(J0["skull"] - S.EYES), neck_pivot=r(J0["neck"] - S.EYES), poses={})
 print(ring[::8].round(3).tolist())
-for k in ("seat_a", "seat_b", "seat_c", "stand", "look"):
+for k in (("seat_a", "seat_b", "seat_c") if S.LAP else ()) + ("stand", "look"):
     J, R = S.place(k.replace("_", " ")); Q = S.skin(P, W, J, R); q = {}
     for name, b, j in (("skull", "head", "skull"), ("neck", "neck", "neck"), ("chest", "chest", "chest")): q[name] = r(m4(R[b], J0[j] - S.EYES, J[j]))
     q["eyes"] = r(S.eyes(J, R))

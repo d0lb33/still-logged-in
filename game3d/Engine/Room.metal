@@ -317,10 +317,24 @@ fragment half4 upFragment(Full in [[stage_in]], texture2d<half> src [[texture(0)
     c += src.sample(smooth, in.uv + d * float2(-1, -1)).rgb + src.sample(smooth, in.uv + d * float2(1, -1)).rgb + src.sample(smooth, in.uv + d * float2(-1, 1)).rgb + src.sample(smooth, in.uv + d * float2(1, 1)).rgb;
     return half4(c / 16.0h * half(weight), 1);
 }
-fragment half4 filmFragment(Full in [[stage_in]], constant Frame &f [[buffer(1)]], texture2d<half> scene [[texture(0)]], texture2d<half> bloom [[texture(1)]], texture3d<half> film [[texture(2)]], texture3d<half> next [[texture(3)]]) {
+struct NearBy { float4 a; float4 b; float4 much; };                                             // four corners, 0..1; how much, the picture's shape
+static float beside(float2 p, constant NearBy &s) {                                               // how far outside the held thing, in heights of the picture
+    float2 q[4] = {s.a.xy, s.a.zw, s.b.xy, s.b.zw}, k = float2(s.much.y, 1); float d = 9; bool in_ = true;
+    for (int i = 0; i < 4; i++) { float2 a = q[i] * k, e = q[(i + 1) & 3] * k - a, w = p * k - a; d = min(d, length(w - e * saturate(dot(w, e) / dot(e, e)))); in_ = in_ && e.x * w.y - e.y * w.x > 0; }
+    return in_ ? 0 : d;
+}
+fragment half4 filmFragment(Full in [[stage_in]], constant NearBy &soft [[buffer(5)]], constant Frame &f [[buffer(1)]], texture2d<half> scene [[texture(0)]], texture2d<half> bloom [[texture(1)]], texture3d<half> film [[texture(2)]], texture3d<half> next [[texture(3)]]) {
     float2 q = in.uv - 0.5;
     float dread = f.mood.x;
     float3 c = float3(scene.sample(smooth, in.uv).rgb);
+    if (soft.much.x > 0.01) {
+        float r = soft.much.x * smoothstep(0.13, 0.42, beside(in.uv, soft));
+        if (r > 0.02) {
+            float3 all = c; float turn = 6.2832 * hash1(uint(in.position.x) + uint(in.position.y) * 4099U);
+            for (int i = 0; i < 14; i++) { float a = turn + i * 2.39996, q_ = sqrt((i + 0.5) / 14.0) * 0.0105 * r; all += min(float3(scene.sample(smooth, in.uv + q_ * float2(cos(a) / soft.much.y, sin(a))).rgb), 6.0); }
+            c = all / 15;
+        }
+    }
     if (dread > 0.01) {   // the edges of sight pull apart a little
         float2 o = q * dot(q, q) * 0.012 * dread;
         c.r = float(scene.sample(smooth, in.uv + o).r);

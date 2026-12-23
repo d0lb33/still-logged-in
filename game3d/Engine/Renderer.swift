@@ -230,6 +230,15 @@ final class Renderer {
     /// Draws into `target`. The caller has already waited on `slots`; it is signalled when the chip is done.
     /// The hands of somebody else, seen from outside, or nil. (Jules's own are a different thing.)
     var guest: HandModel? { didSet { guest?.shadeOf = self } }
+    /// The phones of the story, and the cradle in the car.
+    var phones: HeldScreen?
+    /// While something is held close to the eye, the rest is a little out of focus: its corners in the picture, and how much.
+    struct Soft { var a = V4(), b = V4(), much = V4() }
+    var soft = Soft()
+    /// The rooms have the player, though the street may stand behind the doors.
+    var indoors = false
+    /// Jules's own hands, or nil.
+    var hands: HandModel? { didSet { hands?.shadeOf = self } }
     func draw(_ shot: Shot, effort: Effort, to target: MTLTexture, commands c: MTLCommandBuffer, last: ((MTLCommandBuffer) -> Void)? = nil) {
         resize(target.width, target.height, effort)
         turn = (turn + 1) % 3
@@ -298,6 +307,7 @@ final class Renderer {
 
         if let city { let p = shot.peek; city.look(p?.0 ?? f.eye.xyz, p?.1 ?? (f.torchAt.w > 0 ? f.torchAt.xyz : f.eye.xyz)); street?.look(f.eye.xyz, f.eye.xyz) }
 
+        let glimpsed = city != nil && shot.peek == nil               // the rooms are only seen through the doors, from the street
         let s = MTLRenderPassDescriptor()
         s.depthAttachment.texture = shadow
         s.depthAttachment.loadAction = .clear
@@ -310,7 +320,7 @@ final class Renderer {
             q.setDepthStencilState(depthNear)
             q.setDepthBias(1.5, slopeScale: 2, clamp: 0.01)
             q.setVertexBuffer(uniforms, offset: 0, index: 1)
-            for r in rooms { geometry(r, q, f.torchProj, skipHeld: true, level: city == nil ? 0 : 1) { [.solid, .cut].contains($0.look) } }
+            for r in rooms { geometry(r, q, f.torchProj, skipHeld: true, level: glimpsed ? 1 : 0) { [.solid, .cut].contains($0.look) } }
             city?.shadows(self, q, f)
         }
         q.endEncoding()
@@ -319,11 +329,12 @@ final class Renderer {
         let outside = shot.street == nil ? nil : street
         outside?.prepare(c, uniforms)
         city?.prepare(self, c, uniforms, f, shot)
+        if let h = hands { if indoors, let r = rooms.first { h.inside(r) }; h.prepare(c, viewProj: f.viewProj) }
         if let h = guest, city?.stands == true { h.prepare(c, viewProj: f.viewProj) }
         if shot.mirror != nil {
             let m = c.makeRenderCommandEncoder(descriptor: scenePass(mirrorMS, mirrorDepth, mirror))!
             m.label = "Mirror"
-            opaque(m, uniforms, f, mirrored: true, outside: outside)
+            opaque(m, uniforms, f, mirrored: true, outside: outside, glimpsed: glimpsed)
             city?.solids(self, m, f, mirrored: true)
             m.endEncoding()
             tally("mirror")
@@ -336,9 +347,12 @@ final class Renderer {
 
         let e = c.makeRenderCommandEncoder(descriptor: scenePass(colorMS, depthMS, color))!
         e.label = "Room"
-        opaque(e, uniforms, f, mirrored: false, outside: outside)
+        opaque(e, uniforms, f, mirrored: false, outside: outside, glimpsed: glimpsed)
         tally("street")
         city?.solids(self, e, f, mirrored: false)
+        hands?.solids(e, self, frame: uniforms)
+        phones?.solids(e, self, f, frame: uniforms)
+        var clean: UInt32 = 0; e.setVertexBytes(&clean, length: 4, index: 2)            // hands and phones leave their own there; what follows asks it whether this is the mirror
         if let h = guest, city?.stands == true { h.solids(e, self, frame: uniforms); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }
         tally("city")
         e.setDepthStencilState(depthRead)
@@ -397,6 +411,7 @@ final class Renderer {
             e.setFragmentTexture(bloom[0], index: 1)
             e.setFragmentTexture(shot.film, index: 2)
             e.setFragmentTexture(shot.next ?? shot.film, index: 3)
+            e.setFragmentBytes(&soft, length: MemoryLayout<Soft>.stride, index: 5)
         }
         if let scaler {
             scaler.colorTexture = graded
@@ -412,15 +427,15 @@ final class Renderer {
         }
     }
 
-    private func opaque(_ e: MTLRenderCommandEncoder, _ uniforms: MTLBuffer, _ f: Frame, mirrored: Bool, outside: Street?) {
+    private func opaque(_ e: MTLRenderCommandEncoder, _ uniforms: MTLBuffer, _ f: Frame, mirrored: Bool, outside: Street?, glimpsed: Bool) {
         var flag = UInt32(mirrored ? 1 : 0)
         e.setVertexBuffer(uniforms, offset: 0, index: 1)
         e.setFragmentBuffer(uniforms, offset: 0, index: 1)
         e.setVertexBytes(&flag, length: 4, index: 2)
         let tag = mirrored ? "-mirror" : "", m = mirrored ? f.mirrorProj : f.viewProj
         e.setDepthStencilState(depthWrite)
-        // from the street the hall is only a glimpse through the doors
-        let level = city == nil ? 0 : City.level(simd_distance(f.eye.xyz, V3(0, 1, 1.6)), mirrored ? 0.36 : 0.8)
+        // From the street the hall is only a glimpse through the doors. Inside it is always whole, or it would change as somebody walks.
+        let level = !glimpsed ? 0 : City.level(simd_distance(f.eye.xyz, V3(0, 1, 1.6)), mirrored ? 0.36 : 0.8)
         for r in rooms {
             bind(r, e)
             for (look, name) in [(Room.Look.solid, "solid"), (.cut, "cut"), (.glow, "glow")] {

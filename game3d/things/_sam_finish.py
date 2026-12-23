@@ -288,7 +288,7 @@ def belt(d, mesh, fine):
 
 def hands(mesh, step):
     """Both hands; skin that is well inside the cuff is left out."""
-    d, h, q = np.load(S.ROOT / f"build/hands/rig_{S.HANDS}.npz"), np.load(WORK / "hands.npz"), np.load(S.ROOT / f"build/hands/maps/{S.HANDS}_uv.npz"); G, uv = d["G"][q["keep"]][:, ::step, ::step], q["uv"][:, ::step, ::step]; k = G.shape[1]; quad = np.concatenate([d["F"][:, [0, 1, 2]], d["F"][:, [0, 2, 3]]]); key = np.c_[G.reshape(-1), np.round(uv.reshape(-1, 2) * 16384)].astype(int); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.ravel(); f = (grid(k, k)[None] + (np.arange(len(G)) * k * k)[:, None, None]).reshape(-1, 3); f = inv[f]; vi, t = G.reshape(-1)[first], uv.reshape(-1, 2)[first].astype(float); z = d["V"][vi, 2]; f = f[z[f].max(1) > -34]
+    d, h, q = np.load(S.HANDOUT / f"rig_{S.HANDS}.npz"), np.load(WORK / "hands.npz"), np.load(S.HANDOUT / f"maps/{S.HANDS}_uv.npz"); G, uv = d["G"][q["keep"]][:, ::step, ::step], q["uv"][:, ::step, ::step]; k = G.shape[1]; quad = np.concatenate([d["F"][:, [0, 1, 2]], d["F"][:, [0, 2, 3]]]); key = np.c_[G.reshape(-1), np.round(uv.reshape(-1, 2) * 16384)].astype(int); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.ravel(); f = (grid(k, k)[None] + (np.arange(len(G)) * k * k)[:, None, None]).reshape(-1, 3); f = inv[f]; vi, t = G.reshape(-1)[first], uv.reshape(-1, 2)[first].astype(float); z = d["V"][vi, 2]; f = f[z[f].max(1) > -34]
     for n in "RL": X = h[n]; N = normals(X, quad if n == "R" else quad[:, ::-1]); P, nn = X[vi], N[vi]; ff = f if np.sum(np.cross(P[f[:, 1]] - P[f[:, 0]], P[f[:, 2]] - P[f[:, 0]]) * nn[f].mean(1)) > 0 else f[:, ::-1]; use, ff = np.unique(ff, return_inverse=True); mesh.add(P[use], nn[use], t[use], ff.reshape(-1, 3), t[use] * [0.5, 1] + [0 if n == "R" else 0.5, 0])
 
 
@@ -299,7 +299,7 @@ def plaster(mesh, step):
     """The cloth plaster round his right middle finger, made in hands/props.py, carried to where that finger is now."""
     sys.path.insert(0, str(S.ROOT / "hands"))
     import props
-    d = np.load(S.ROOT / f"build/hands/rig_{S.HANDS}.npz"); d = {k: d[k] for k in d.files}; R = np.load(WORK / "hands.npz")["R"].astype(float); q = props.plaster(d); P, uv, F = q[0]["p"].astype(float), q[0]["uv"].astype(float), np.asarray(q[1]).reshape(-1, 3).astype(int); k = np.where(d["own"][:, 2] & (np.linalg.norm(d["V"] - (d["J"][11] + d["J"][12]) / 2, axis=1) < 9))[0]
+    d = np.load(S.HANDOUT / f"rig_{S.HANDS}.npz"); d = {k: d[k] for k in d.files}; R = np.load(WORK / "hands.npz")["R"].astype(float); q = props.plaster(d); P, uv, F = q[0]["p"].astype(float), q[0]["uv"].astype(float), np.asarray(q[1]).reshape(-1, 3).astype(int); k = np.where(d["own"][:, 2] & (np.linalg.norm(d["V"] - (d["J"][11] + d["J"][12]) / 2, axis=1) < 9))[0]
     a, b = d["V"][k] / 1000, R[k]; ca, cb = a.mean(0), b.mean(0); u, _, v = np.linalg.svd((a - ca).T @ (b - cb)); D_ = np.diag([1, 1, np.sign(np.linalg.det(v.T @ u.T))]); M = v.T @ D_ @ u.T; print("plaster sits to", round(float(np.abs((a - ca) @ M.T + cb - b).max() * 1000), 2), "mm"); P = ((P - ca) @ M.T + cb)
     x, y, w, h = PLASTER; round_ = uv[:, 0].max() - uv[:, 0].min(); wide = uv[F][:, :, 0]; far = np.where((np.ptp(wide, axis=1) > round_ / 2)[:, None] & (wide < round_ / 2)); new = len(P) + np.arange(len(far[0])); old = F[far]; F = F.copy(); F[far] = new; P = np.vstack([P, P[old]]); uv = np.vstack([uv, uv[old] + [9 * 2 * np.pi, 0]])      # where the picture meets itself round the finger
     if step > 2:                                            # the lighter one: every point goes to the nearest of a coarser grid
@@ -314,7 +314,7 @@ def plaster_cloth(o):
 
 def hand_skin():
     """hands/ paints his skin; here its heights become one normal, and it is rained on."""
-    M = S.ROOT / "build/hands/maps"; im = lambda k: np.asarray(Image.open(M / f"{S.HANDS}_{k}.png")).astype(np.float32)[::-1]
+    M = S.HANDOUT / "maps"; im = lambda k: np.asarray(Image.open(M / f"{S.HANDS}_{k}.png")).astype(np.float32)[::-1]
     def one(k): a = im(k); a = a if a.ndim == 2 else a[..., 0]; return a / (65535 if a.max() > 255 else 255)
     tall = lambda k: (im(k) / 65535 - 0.75) * 2; h = tall("height") * 0.55 + tall("bent") * 0.45; px = float(np.load(M / f"{S.HANDS}_uv.npz")["px"]); c = im("color")[..., :3] / 255; c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4); cav = one("cavity") * 0.55 + one("cavity2") * 0.45; w = np.clip(0.75 + 0.35 * lumps(h.shape[0], 260, 3), 0, 1); X, Y = -np.gradient(h, axis=1) * px, -np.gradient(h, axis=0) * px; q = 1 / np.sqrt(1 + X * X + Y * Y); return dict(c=c * np.clip(cav * 0.4 + 0.62, 0.5, 1)[..., None], nx=X * q, ny=Y * q, r=np.clip(one("rough") - 0.16 * w, 0.12, 1), w=w, m=0 * w), px
 

@@ -1,13 +1,14 @@
 """Real walking (The 100STYLE Dataset - Ian Mason, CC BY 4.0) carried over to our skeleton as a loop of 64 pictures of one double step.
   /opt/miniconda3/bin/python3 -I people/walk.py NAME[_idle[_pocket]] [STYLE[:share] ...]   -> build/people/walk_NAME.npz   the styles come from "body" in people/cast/NAME.json when none are given
 J_<joint> (64, 3) and R_<bone> (64, 3, 3) in the body's metres, faces -Y, moving on the spot; seconds, and speed in metres a second, belong to the loop."""
-import csv, math, sys
+import csv, math, os, sys
 from pathlib import Path
 import numpy as np
 H = Path(__file__).resolve().parent; sys.path[:0] = [str(H), str(H / "cloth")]
+if __name__ == "__main__": os.environ["PERSON"] = sys.argv[1].split("_idle")[0]
 import _j_rig as S
 from _j_rig import REST, V, between, unit
-from describe import person
+from describe import body as about
 SRC = H.parent / "scans/people/style/files/100STYLE"; M = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float); N = 64
 
 
@@ -54,6 +55,7 @@ def loop(style):
     for i, j in zip(peaks, peaks[1:]):
         if not 45 < j - i < 110 or np.ptp(head[max(0, i - 10):j + 10]) > 0.50: continue
         e = np.mean([ang(turnz(-(head[j] - head[i])) @ G[b][j], G[b][i]) for b in FROM.values()]); sp = np.linalg.norm(v[i:j], axis=1).mean(); best.append((e + abs(j - i - np.median(np.diff(peaks))) * 0.15 + 4 * np.ptp(head[i:j]), i, j, sp))
+    if not best: raise SystemExit(f"{style}: no straight double step in it; they go {np.median(np.linalg.norm(v, axis=1)):.2f} m/s, too slow for a street. Mix Depressed and Neutral, and stoop them.")
     best.sort(); e, i, j, sp = best[0]; print(style, len(best), "straight double steps; taking", i, j, f"{(j - i) / 60:.2f} s, {sp:.2f} m/s, ends differ {e:.1f} degrees")
     return cut(G, P, i, j, head, sp, True)
 
@@ -86,23 +88,25 @@ def body(R, pos, k):
     if POCKET:                                             # hands in the coat's pockets: the wrist rests at the pocket's mouth, the elbow goes out and back
         from _j_rig import hand
         for n, s in (("L", 1), ("R", -1)):
+            if n == "R" and BODY["carry"] == "umbrella": continue
             g = BODY["pockets"][n]; w = V(s * g["wrist"][0], g["wrist"][1], g["wrist"][2]) - REST["pelvis"]; to = Q["pelvis"] @ w * 0.5 + w * 0.5 + J["pelvis"] + V(0, 0, REST["pelvis"][2] - POCKET[1]); S.limb(J, Q, n, "arm", to, V(s * g["elbow"][0], g["elbow"][1], g["elbow"][2]), hand(n, (0.62 * s, -0.78, 0.05), (-0.30 * s, -0.10, -1.0)))
+    if BODY["carry"] == "umbrella":                         # the right hand holds it up before the shoulder: it rocks a little with the chest, no more
+        up = unit(0.30 * (Q["chest"] @ V(0, 0, 1)) + 0.70 * V(0.10, 0.16, 1.0)); f = unit(V(0.80, -0.55, 0.0)); f = unit(f - up * (f @ up)); mid = J["chest"] + 0.35 * (Q["chest"] @ V(-0.150, -0.265, 0.055)) + 0.65 * V(-0.150, -0.265, 0.055)
+        hand_ = np.stack([up, np.cross(f, up), f], 1); S.limb(J, Q, "R", "arm", mid, V(-0.55, 0.55, -1.0), hand_, 0.004, 0.012)          # columns: toward the thumb, out of the back of the hand, along the fingers
     return J, Q
 
 
 POCKET = None
-# what somebody without a word about it in people/cast/NAME.json does
-PLAIN = dict(walk=dict(Neutral=1), stand=dict(Neutral=1), stoop=dict(mid=1, chest=1, neck=2, head=0), pockets=dict(L=dict(wrist=[0.150, -0.150, 1.020], elbow=[0.9, 1.0, -0.1]), R=dict(wrist=[0.150, -0.150, 1.010], elbow=[0.9, 1.0, -0.1])))
 def ground(R, pos):
     """Whole-body height so the lower foot stands on the floor, and no foot goes through it."""
     from boots import stand
-    low = np.zeros((N, 2)); X = np.load(H.parent / "build/people/boots.npz")["sole|V"].astype(float)
+    low = np.zeros((N, 2)); X = np.load(H.parent / f"build/people/{BODY['shoes']}.npz")["sole|V"].astype(float)
     for k in range(N): J, Q = body(R, pos, k); low[k] = [stand(X, J, Q, n)[:, 2].min() for n in "LR"]
     return low
 
 
 if __name__ == "__main__":
-    name = sys.argv[1]; w0 = 0; R = None; STAND = "_idle" in name; BODY = {**PLAIN, **person(name.split("_idle")[0]).all.get("body", {})}
+    name = sys.argv[1]; w0 = 0; R = None; STAND = "_idle" in name; BODY = about()
     args = [a.split(":") for a in sys.argv[2:]] or [(k, v) for k, v in BODY["stand" if STAND else "walk"].items()]
     for a in args:
         w = float(a[1]) if len(a) > 1 else 1.0; r, p, sec, sp = idle(a[0]) if STAND else loop(a[0]); w0 += w
@@ -121,7 +125,8 @@ if __name__ == "__main__":
         for b, a, f in zip(("up", "fore", "hand"), at, on): R[b + n] = np.array([S.rx(-f) @ S.ry(-s * (a - have)) @ x for x in R[b + n]])
         b = np.mean([x @ S.HANDREST[n][:, 1] for x in R["hand" + n]], 0); a = math.degrees(math.atan2(b[0] * s, -b[1])); print("back of hand", n, "faces", round(a), "degrees from ahead"); R["hand" + n] = np.array([S.rz(s * (84 - a)) @ x for x in R["hand" + n]]); b = np.mean([x @ S.HANDREST[n][:, 1] for x in R["hand" + n]], 0); print("   now", round(math.degrees(math.atan2(b[0] * s, -b[1]))))          # palms toward the thighs
         R["clav" + n] = np.array([S.ry(-s * 7) @ S.rz(-s * 5) @ x for x in R["clav" + n]])          # shoulders up against the rain, and a little forward
-    if "pocket" in name: POCKET = (1, REST["pelvis"][2])
+    BODY["carry"] == "umbrella" and print("holds an umbrella")
+    if "pocket" in name or BODY["walk_pockets"] and not STAND: POCKET = (1, REST["pelvis"][2])
     for b, a in BODY["stoop"].items(): R[b] = np.array([S.rx(a) @ x for x in R[b]])
     if STAND and BODY.get("weight"):                       # on one leg: that hip out and up, the other knee loose, the shoulders the other way
         g = BODY["weight"]; s = 1 if g["on"] == "L" else -1; free = "R" if s == 1 else "L"; pos["pelvis"][:, 0] += s * g["shift"]; pos["pelvis"][:, 2] -= 0.006

@@ -29,7 +29,7 @@ def elbow_bend(J, n, H, w):
 
 
 if __name__ == "__main__":
-    g = G.Grip(S.HANDS); man = D.Man(); J, R = S.place("seat start"); body = man.at((J, R)); T = np.concatenate([g.F[:, [0, 1, 2]], g.F[:, [0, 2, 3]]]); use = np.unique(np.load(S.ROOT / f"build/hands/maps/{S.HANDS}_uv.npz")["keep"]); keep = g.G[use]; Fk = np.stack([keep[:, :-1, :-1], keep[:, :-1, 1:], keep[:, 1:, 1:], keep[:, 1:, :-1]], -1).reshape(-1, 4); out, lap = {}, {}
+    g = G.Grip(S.HANDS); man = D.Man(); J, R = S.place("seat start"); body = man.at((J, R)); T = np.concatenate([g.F[:, [0, 1, 2]], g.F[:, [0, 2, 3]]]); use = np.unique(np.load(S.HANDOUT / f"maps/{S.HANDS}_uv.npz")["keep"]); keep = g.G[use]; Fk = np.stack([keep[:, :-1, :-1], keep[:, :-1, 1:], keep[:, 1:, 1:], keep[:, 1:, :-1]], -1).reshape(-1, 4); out, lap = {}, {}
     trunk = D.Hull(body, man.part["trunk"]); mirror = D.Hull(body * [-1, 1, 1], man.part["trunk"][:, ::-1])
     def lay(n, palm, back, fingers): H = S.hand(n, back, fingers); return H, (V(*palm) - H @ V(0, 0, 0.060)) * 1000      # palm: the middle of the hand
     num = lambda f: np.concatenate([np.concatenate([f["fingers"][d] for d in G.DIG[1:]]), f["fingers"]["thumb"], [f["cup"]]])

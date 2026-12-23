@@ -2,6 +2,7 @@
   Blender -b --factory-startup -P things/_j_rig.py     works out once how the skin follows the bones -> build/people/coat/weights.npz
 Metres. He faces -Y, his left is +x. Seat: the Halden's own space. Standing: origin on the ground between his feet."""
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -9,7 +10,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]; WORK = ROOT / "build/people/coat"; WORK.mkdir(parents=True, exist_ok=True)
 sys.dont_write_bytecode = True
-TALL = 1.04; NARROW = 0.945
+sys.path.append(str(ROOT / "people")); from describe import body
+B_ = body()["build"]                                                      # of whoever PERSON=NAME names (people/cast/NAME.json)
+TALL = 1.04; NARROW = B_["wide"]                                          # everybody is dressed at 1.75 m; send.py makes them as tall as they are
 
 
 def V(*a): return np.array(a, float)
@@ -51,9 +54,10 @@ def base():
     J = REST; x, y, z = P.T; arm = np.zeros(len(P)); Q = P.copy()
     for n, s in (("L", 1), ("R", -1)):                     # slim: thinner arms and legs, a narrower, flatter trunk
         t = (P - J["shoulder" + n]) @ unit(J["elbow" + n] - J["shoulder" + n]); a = ramp(t, -0.01, 0.10) * ramp(s * x, 0.17, 0.215); a *= ramp(np.minimum(np.linalg.norm(P - _along(P, J["shoulder" + n], J["elbow" + n]), axis=1), np.linalg.norm(P - _along(P, J["elbow" + n], J["wrist" + n]), axis=1)), 0.095, 0.080); arm = np.maximum(arm, a); a = a * (1 - ramp((P - J["wrist" + n]) @ unit(J["wrist" + n] - J["elbow" + n]), -0.15, -0.03))
-        near = np.where(((P - J["elbow" + n]) @ unit(J["wrist" + n] - J["elbow" + n]) > 0)[:, None], _along(P, J["elbow" + n], J["wrist" + n]), _along(P, J["shoulder" + n], J["elbow" + n])); Q += (a * 0.15)[:, None] * (near - P)
-        l = ramp(z, 0.90, 0.72) * (s * x > 0) * ramp(z, 0.05, 0.14); near = np.where((z < J["knee" + n][2])[:, None], _along(P, J["knee" + n], J["ankle" + n]), _along(P, J["hip" + n], J["knee" + n])); Q += (l * 0.10)[:, None] * (near - P)
-    w = (1 - arm) * ramp(z, 0.72, 0.92) * ramp(z, 1.52, 1.43); near = np.stack([0 * x, np.interp(z, [0.9, 1.05, 1.3, 1.5], [0.005, 0.015, 0.02, 0.03]), z], 1); Q += (w * (0.075 + 0.05 * np.exp(-((z - 1.02) / 0.12) ** 2)))[:, None] * (near - P); Q[:, 1] += w * 0.055 * (near - P)[:, 1]
+        near = np.where(((P - J["elbow" + n]) @ unit(J["wrist" + n] - J["elbow" + n]) > 0)[:, None], _along(P, J["elbow" + n], J["wrist" + n]), _along(P, J["shoulder" + n], J["elbow" + n])); Q += (a * B_["arm"])[:, None] * (near - P)
+        l = ramp(z, 0.90, 0.72) * (s * x > 0) * ramp(z, 0.05, 0.14); near = np.where((z < J["knee" + n][2])[:, None], _along(P, J["knee" + n], J["ankle" + n]), _along(P, J["hip" + n], J["knee" + n])); Q += (l * B_["leg"])[:, None] * (near - P)
+    w = (1 - arm) * ramp(z, 0.72, 0.92) * ramp(z, 1.52, 1.43); near = np.stack([0 * x, np.interp(z, [0.9, 1.05, 1.3, 1.5], [0.005, 0.015, 0.02, 0.03]), z], 1); Q += (w * (B_["trunk"] + B_["waist"] * np.exp(-((z - 1.02) / 0.12) ** 2)))[:, None] * (near - P); Q[:, 1] += w * B_["deep"] * (near - P)[:, 1]
+    if B_["belly"]: d = P - near; r = np.linalg.norm(d[:, :2], axis=1) + 1e-9; front = 0.35 + 0.65 * ramp(-d[:, 1] / r, -0.2, 0.8); Q[:, :2] += (w * B_["belly"] * np.exp(-((z - 1.04) / 0.13) ** 2) * front / r)[:, None] * d[:, :2]          # metres it stands out in front
     return Q, F
 
 
