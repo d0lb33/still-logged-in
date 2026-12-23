@@ -85,7 +85,7 @@ The first transfer includes the cast, interiors, dialogue, collision map, distan
 
 Use an Apple silicon Mac, Xcode with the iOS and macOS SDKs, XcodeGen, FFmpeg and a Python 3 environment with NumPy, SciPy, Pillow and Matplotlib. Run from this directory. The first cook fetches a checksum-verified, pinned sokol-shdc executable or accepts an existing path via SHDC.
 
-For the initial asset cook use a full original game3d checkout with baked city, marlow and people packs, Slice, audio and listen assets. `tools/inputs.sh` freezes them in `build/input/game3d`: everything in git from this checkout, the baked packs from `../../Still Logged In/game3d` or the directory you pass. Run it after each merge of main, so work going on in that folder never leaks into a build. Set `CITY_PACK` to the path to packs/city and optionally `STORY_ROOT` to the project containing the story and cast. The game reads the original files during cooking and bundles independent runtime copies. Set `COOK_PYTHON` if the environment differs from /opt/miniconda3/bin/python3.
+The initial asset cook needs a full checkout (about 5 GB). The finished art, voices and story files of `game3d/` are all in git since build 13. `tools/inputs.sh` freezes them in `build/input/game3d`; run it after each merge of main. Set `CITY_PACK` to the path to packs/city and optionally `STORY_ROOT` to the project containing the story and cast. The game reads the original files during cooking and bundles independent runtime copies. Set `COOK_PYTHON` if the environment differs from /opt/miniconda3/bin/python3.
 
 ```sh
 tools/prepare.sh
