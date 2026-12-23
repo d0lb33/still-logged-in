@@ -7,6 +7,7 @@
 #include "episode.hpp"
 #include "rooms.hpp"
 #include "characters.hpp"
+#include "assets.hpp"
 #include "renderer.hpp"
 #include "touch.hpp"
 #include "settings.hpp"
@@ -166,6 +167,7 @@ void init(){
     MarlowDiagnosticsStart();
 #endif
     screenFormat=desc.environment.defaults.color_format;
+    plainPictures(!sg_query_pixelformat(SG_PIXELFORMAT_ASTC_4x4_RGBA).sample);
 #if !defined(__EMSCRIPTEN__)
     attempt(-1);
 #endif

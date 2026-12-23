@@ -55,7 +55,7 @@ def compress(pixels, scratch):
     return np.frombuffer(data, "u1", size, at + 4).reshape(height // 4, width // 4, 16)
 
 
-def blocks_of(name, data, layered=False):
+def blocks_of(name, data, layered=False, press=None):
     width, height, levels = struct.unpack_from("<3I", data)
     layers = struct.unpack_from("<I", data, 12)[0] if layered else 1
     at = 16 if layered else 12
@@ -82,7 +82,7 @@ def blocks_of(name, data, layered=False):
         sheet[py:py + piece.shape[0], px:px + piece.shape[1]] = piece
     # Large sheets in strips along the blocks.
     with tempfile.TemporaryDirectory() as directory:
-        strips = [compress(sheet[top:top + 4096], Path(directory)) for top in range(0, sheet.shape[0], 4096)]
+        strips = [(press or compress)(sheet[top:top + 4096], Path(directory)) for top in range(0, sheet.shape[0], 4096)]
     blocks = np.concatenate(strips)
     out = bytearray(struct.pack("<3I", width, height, levels | BLOCKS) + data[12:16 if layered else 12])
     for piece, (px, py) in zip(pieces, places):
@@ -90,13 +90,13 @@ def blocks_of(name, data, layered=False):
     return out
 
 
-def rooms(name, data):
+def rooms(name, data, press=None):
     """room_maps*.bin: a head of 12 bytes, then one picture after another."""
     out, at = bytearray(data[:12]), 12
     while at < len(data):
         width, height, levels = struct.unpack_from("<3I", data, at)
         size = 12 + sum(4 * max(1, width >> i) * max(1, height >> i) for i in range(levels))
-        out += blocks_of(name, data[at:at + size])
+        out += blocks_of(name, data[at:at + size], press=press)
         at += size
     return out
 

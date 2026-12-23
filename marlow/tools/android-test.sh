@@ -34,9 +34,11 @@ subprocess.run([tool, 'link', '-I', jar, '--manifest', 'platforms/droid/AndroidM
 # AAPT stores the large binary meshes verbatim. AAsset_read streams deflated
 # entries too, so keep every LOD and compress the cooked payload losslessly.
 with zipfile.ZipFile(base, 'a', allowZip64=False) as apk:
-    for src in sorted(Path(mobile).iterdir()):
+    # The voices stay as they are, so that the system can map them (AssetView in src/assets.cpp).
+    for src in sorted(Path(mobile).rglob('*')):
         if src.is_file() and not src.name.startswith('.'):
-            apk.write(src, 'assets/content/'+src.name, zipfile.ZIP_DEFLATED, compresslevel=2)
+            how = zipfile.ZIP_STORED if src.name in ('episode.pcm', 'episode.ima') else zipfile.ZIP_DEFLATED
+            apk.write(src, 'assets/content/'+src.relative_to(mobile).as_posix(), how, compresslevel=2)
     apk.write(library, 'lib/arm64-v8a/libmarlow.so', zipfile.ZIP_STORED)
 PY
 base_bytes="$(stat -f %z "$out/base.apk")"
@@ -66,7 +68,7 @@ from pathlib import Path
 if Path(sys.argv[1]).stat().st_size >= 2**31:
     raise SystemExit('Signed APK must be smaller than 2 GiB')
 with zipfile.ZipFile(sys.argv[1]) as apk:
-    content = {'assets/content/' + p.name: p for p in Path(sys.argv[3]).iterdir() if p.is_file() and not p.name.startswith('.')}
+    content = {'assets/content/' + p.relative_to(sys.argv[3]).as_posix(): p for p in Path(sys.argv[3]).rglob('*') if p.is_file() and not p.name.startswith('.')}
     packed = {name for name in apk.namelist() if name.startswith('assets/content/')}
     assert packed == set(content), set(content) ^ packed
     for name, file in content.items():

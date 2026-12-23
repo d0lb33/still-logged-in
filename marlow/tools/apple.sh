@@ -7,6 +7,7 @@ platform="${1:-both}"
 tools/episode.sh
 tools/shaders.sh
 python3 tools/stage_mobile.py
+python3 tools/stage_phone.py
 src=../benchmark/App/Media.xcassets/AppIcon.appiconset/icon.png
 if [[ ! -e build/Marlow.icns || "$src" -nt build/Marlow.icns ]]; then
     mkdir -p build/Marlow.iconset

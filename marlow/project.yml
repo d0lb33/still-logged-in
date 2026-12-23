@@ -69,7 +69,7 @@ targets:
       - path: src/ios
       - path: ../game3d/Phone/PhoneAssets/InstrumentSerif-Regular.ttf
         buildPhase: resources
-      - path: build/mobile/content
+      - path: build/phone/content
         type: folder
         buildPhase: resources
       - path: ../benchmark/App/Media.xcassets

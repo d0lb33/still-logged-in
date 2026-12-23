@@ -3,10 +3,14 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
 
 namespace narration {
 namespace {
@@ -19,7 +23,11 @@ struct Sound {
     int count, hz, wide=1;
     Form form=plain;
 };
+#if defined(__EMSCRIPTEN__)
 std::vector<unsigned char> bank, reel;
+#else
+AssetView bank, reel;         // two hundred megabytes, of which the system keeps what is being heard
+#endif
 std::vector<Sound> clips;
 uint32_t word(const unsigned char* p){
     uint32_t n; std::memcpy(&n,p,4);return n;
@@ -115,14 +123,15 @@ float sourceFrame(const Sound& s,int i,int side,Blocks& blocks){
     if(!p)return 0;
     return float(static_cast<signed char>(p[2+i%126]))*float(p[0]|p[1]<<8)*(1/(254*32768.f));
 }
+// Where the data of one moment of a sound begins.
+size_t place(const Sound& s,double i){
+    const size_t n=size_t(std::clamp(i,0.,double(s.count-1)));
+    return reinterpret_cast<size_t>(s.data)+(s.form==plain?n*s.wide*2:s.form==ima?n/2041*s.wide*1024:n/126*s.wide*128);
+}
 #if defined(__EMSCRIPTEN__)
 // All that will be heard of it in the next moment is here. Asks for that and for what follows if not.
 bool within(const Sound& s,double at){
-    const auto place=[&](double i){
-        const size_t n=size_t(std::clamp(i,0.,double(s.count-1)));
-        return reinterpret_cast<size_t>(s.data)+(s.form==plain?n*s.wide*2:s.form==ima?n/2041*s.wide*1024:n/126*s.wide*128);
-    };
-    const size_t now=place(at-radius)/leafSize,soon=(place(at+.3*s.hz)+2047)/leafSize,later=place(at+6.*s.hz)/leafSize;
+    const size_t now=place(s,at-radius)/leafSize,soon=(place(s,at+.3*s.hz)+2047)/leafSize,later=place(s,at+6.*s.hz)/leafSize;
     bool all=true;
     for(size_t id=now;id<=soon;id++)all=open(id) && all;
     for(size_t id=soon+1;id<=later;id++)open(id);
@@ -196,7 +205,45 @@ void sides(float pan,float& l,float& r){
     const float a=(std::clamp(pan,-1.f,1.f)+1)*.78539816f;
     l=pan>=1?0:std::cos(a);r=pan<=-1?0:std::sin(a);
 }
+#if !defined(__EMSCRIPTEN__)
+// The sound card must never wait for the disk. Whoever starts a sound looks at its beginning first, and a
+// thread of its own keeps four seconds ahead of everything that plays.
+constexpr double ahead=4;
+struct Reach {std::atomic<size_t> from{0},to{0},again{0};} reach[total];       // and where a loop begins anew
+std::thread reader;
+std::mutex readerLock;
+std::condition_variable readerWake;
+bool readerDone=false;
+void touch(size_t from,size_t to){
+    constexpr size_t page=4096,most=2<<20;
+    for(const auto* file:{&bank,&reel}){
+        const size_t first=reinterpret_cast<size_t>(file->data()),last=first+file->size();
+        if(!file->mapped() || from<first || from>=last)continue;
+        for(size_t p=from,end=std::min({to+2*page,last,from+most});p<end;p+=page)
+            (void)*reinterpret_cast<const volatile unsigned char*>(p);
+    }
+}
+void read(){
+    std::unique_lock<std::mutex> hold(readerLock);
+    while(!readerWake.wait_for(hold,std::chrono::milliseconds(60),[]{return readerDone;}))
+        for(auto& r:reach){
+            const size_t from=r.from.load(std::memory_order_relaxed),again=r.again.load(std::memory_order_relaxed);
+            if(from)touch(from,r.to.load(std::memory_order_relaxed));
+            if(again)touch(again,again+(256<<10));
+        }
+}
+void stopReader(){
+    if(!reader.joinable())return;
+    {std::lock_guard<std::mutex> hold(readerLock);readerDone=true;}
+    readerWake.notify_one();reader.join();readerDone=false;
+}
+struct Leaving {~Leaving(){stopReader();}} leaving;     // the program may end without release()
+void begin(const Clip& c){if(c.src)touch(place(*c.src,c.at-radius),place(*c.src,c.at+.4*c.src->hz));}
+#else
+void begin(const Clip&){}
+#endif
 void enqueue(int slot,Clip clip={},Clip air={},bool over=false){
+    begin(clip);begin(air);
     unsigned i=head.load(std::memory_order_relaxed);
     if(i-tail.load(std::memory_order_acquire)>=queue.size())return;
     queue[i%queue.size()]={slot,clip,air,said,over};
@@ -220,8 +267,8 @@ void load(){
     const size_t bankSize=word(bank.data()+12),reelSize=word(bank.data()+16),reelAt=(bankSize+leafSize-1)/leafSize*leafSize;
     leafOf.assign((reelAt+reelSize+leafSize-1)/leafSize,-1);
 #else
-    bank=readAsset("episode.pcm");
-    reel=readAsset("episode.ima");
+    bank=AssetView("episode.pcm");
+    reel=AssetView("episode.ima");
     const size_t reelSize=reel.size();
 #endif
     initKernels();
@@ -255,15 +302,23 @@ void load(){
     clips.push_back({"recording",reinterpret_cast<const unsigned char*>(reelAt),int(reelSize/1024*2041),tapeHz,1,ima});
 #else
         if(size>size_t(end-p-header))throw std::runtime_error("Invalid voice bank");
-        clips.push_back({reinterpret_cast<char*>(p),p+header,int(count),int(hz),int(wide),Form(form)});
+        clips.push_back({reinterpret_cast<const char*>(p),p+header,int(count),int(hz),int(wide),Form(form)});
         p+=header+size;
     }
     if(p!=end)throw std::runtime_error("Trailing voice bank data");
     clips.push_back({"recording",reel.data(),int(reelSize/1024*2041),tapeHz,1,ima});
 #endif
     reset();
+#if !defined(__EMSCRIPTEN__)
+    stopReader();
+    if(bank.mapped() || reel.mapped())reader=std::thread(read);
+#endif
 }
 void release(){
+#if !defined(__EMSCRIPTEN__)
+    stopReader();
+    for(auto& r:reach){r.from=0;r.again=0;}
+#endif
     channels={};head=0;tail=0;still=false;
     for(auto& clip:blocks)for(auto& side:clip)for(auto& block:side)block.block=nullptr;
     clips.clear();bank={};reel={};
@@ -412,6 +467,15 @@ void mix(float* out,int frames,int rate){
         out[0]=left*trim;out[1]=right*trim;
     }
     who.pan=side;who.volume=vol;
+#if !defined(__EMSCRIPTEN__)
+    for(int n=0;n<total;n++){
+        const auto& c=channels[n];
+        const bool on=c.src && (c.goal>0 || c.gain>0);
+        reach[n].from.store(on?place(*c.src,c.at-radius):0,std::memory_order_relaxed);
+        reach[n].to.store(on?place(*c.src,std::min(c.end,c.at+ahead*c.src->hz)):0,std::memory_order_relaxed);
+        reach[n].again.store(on && c.loop && c.at+ahead*c.src->hz>c.end?place(*c.src,0):0,std::memory_order_relaxed);
+    }
+#endif
     float back=0;for(auto& c:channels)if(c.on())back=std::max(back,c.back);
     stepBack.store(back,std::memory_order_relaxed);
     talking.store(channels[voices+speaker].on(),std::memory_order_relaxed);

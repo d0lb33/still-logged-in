@@ -74,6 +74,7 @@ if(ANDROID)
     # Apple-only HDR theater directory or local tests in build/mobile.
     add_custom_target(marlow_content
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/stage_mobile.py"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/stage_phone.py"
             --android-dir "${content_dir}"
         VERBATIM)
     add_dependencies(marlow marlow_content)

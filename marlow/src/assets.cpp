@@ -8,6 +8,10 @@
 #include <fstream>
 #endif
 #if defined(__APPLE__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <CoreFoundation/CoreFoundation.h>
 #elif defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -15,6 +19,7 @@
 #include <windows.h>
 #elif defined(__ANDROID__)
 #include <android/asset_manager.h>
+#include <atomic>
 #include "sokol_app.h"
 #endif
 
@@ -40,10 +45,14 @@ Bytes readAsset(const char* name) {
     return data;
 }
 #elif defined(__ANDROID__)
+static std::atomic<bool> plain{false};
+void plainPictures(bool on) { plain = on; }
 Bytes readAsset(const char* name) {
     auto* manager = static_cast<AAssetManager*>(const_cast<void*>(sapp_android_get_asset_manager()));
     if (!manager) return {};
-    auto* file = AAssetManager_open(manager, (std::string("content/") + name).c_str(), AASSET_MODE_STREAMING);
+    AAsset* file = nullptr;
+    if (plain) file = AAssetManager_open(manager, (std::string("content/plain/") + name).c_str(), AASSET_MODE_STREAMING);
+    if (!file) file = AAssetManager_open(manager, (std::string("content/") + name).c_str(), AASSET_MODE_STREAMING);
     if (!file) return {};
     auto n = AAsset_getLength64(file);
     Bytes data;
@@ -93,3 +102,49 @@ Bytes readAsset(const char* name) {
     return result;
 }
 #endif
+
+#if !defined(__ANDROID__)
+void plainPictures(bool) {}
+#endif
+
+AssetView::AssetView(const char* name) {
+#if defined(__APPLE__)
+    const int file = ::open((contentDir() / name).c_str(), O_RDONLY | O_CLOEXEC);
+    struct stat info {};
+    if (file >= 0 && ::fstat(file, &info) == 0 && info.st_size > 0 && info.st_size <= kLimit) {
+        void* p = ::mmap(nullptr, size_t(info.st_size), PROT_READ, MAP_PRIVATE, file, 0);
+        if (p != MAP_FAILED) {
+            held = p;
+            at = static_cast<const unsigned char*>(p);
+            count = size_t(info.st_size);
+        }
+    }
+    if (file >= 0) ::close(file);
+#elif defined(__ANDROID__)
+    // Stored in the package as it is (tools/android-test.sh), so that this maps it as well.
+    if (auto* manager = static_cast<AAssetManager*>(const_cast<void*>(sapp_android_get_asset_manager()))) {
+        if (auto* file = AAssetManager_open(manager, (std::string("content/") + name).c_str(), AASSET_MODE_RANDOM)) {
+            const auto n = AAsset_getLength64(file);
+            const void* p = !AAsset_isAllocated(file) && n > 0 && n <= kLimit ? AAsset_getBuffer(file) : nullptr;
+            if (p && !AAsset_isAllocated(file)) {
+                held = file;
+                at = static_cast<const unsigned char*>(p);
+                count = size_t(n);
+            } else AAsset_close(file);
+        }
+    }
+#endif
+    if (!held) {
+        copy = readAsset(name);
+        at = copy.data();
+        count = copy.size();
+    }
+}
+AssetView::~AssetView() {
+    if (!held) return;
+#if defined(__APPLE__)
+    ::munmap(held, count);
+#elif defined(__ANDROID__)
+    AAsset_close(static_cast<AAsset*>(held));
+#endif
+}

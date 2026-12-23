@@ -14,7 +14,7 @@ if [[ -e "$phone/embedded.mobileprovision" ]] || codesign -d "$phone" 2>/dev/nul
     exit 1
 fi
 python3 tests/cast_quality.py
-diff -rq build/mobile/content "$phone/content"
+diff -rq build/phone/content "$phone/content"
 diff -rq build/content "$mac/Contents/Resources/content"
 
 python3 - "$mac" "$phone" "$@" <<'PY'
@@ -67,10 +67,10 @@ with ThreadPoolExecutor(max_workers=3) as pool:
             (Path('build/windows/marlow.exe'),'marlow.exe'),(Path('build/content'),'content')]))
     files = [job.result() for job in packages]
 if ports:
-    apk = Path('build/droid/marlow-arm64-debug.apk')
+    apk, droid = Path('build/droid/marlow-arm64-debug.apk'), Path('build/droid/assets/content')
     with zipfile.ZipFile(apk) as z:
-        if z.testzip() or any(z.read('assets/content/'+p.name) != p.read_bytes()
-                             for p in Path('build/mobile/content').glob('*') if p.is_file() and not p.name.startswith('.')):
+        if z.testzip() or any(z.read('assets/content/'+p.relative_to(droid).as_posix()) != p.read_bytes()
+                             for p in droid.rglob('*') if p.is_file() and not p.name.startswith('.')):
             raise ValueError('Rebuild the Android package with tools/android-test.sh')
     files.append(shutil.copyfile(apk, out/'Marlow-Voicemail-Android-arm64.apk'))
 with (out/'SHA256SUMS').open('w') as checksums:

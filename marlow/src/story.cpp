@@ -996,7 +996,7 @@ struct Story::Script {
             v.sam = Sam::looking;
         });
         scene.wait(.9);
-        scene.lines({{"s.maya", 1.6}, {"s.jules", .9}, {"s.rang", .8}, {"j.upstairs", .9},
+        scene.lines({{"s.maya", 1.6}, {"j.reply", .17}, {"s.jules", .9}, {"s.rang", .8}, {"j.upstairs", .9},
                      {"s.message", 1.4}, {"j.soaked", .5}, {"s.walked", 1.1}, {"j.getin", .7}});
         scene.then([this] {
             music("", 1.5f);
