@@ -92,9 +92,11 @@ struct RoomFile: Decodable {
     struct Material: Decodable {
         var kind: String, c: String?, s: String?
         var color: [Float]?, rough: [Float]?, metal: Float?, normal: Float?, coat: Float?, sheen: Float?, mirror: Float?, metalmap: Bool?
-        var emit: [Word]?, layer: String?, dynamic: String?, dirt: Float?, rain: Bool?, style: String?
+        var emit: [Word]?, layer: String?, dynamic: String?, dirt: Float?, rain: Bool?, style: String?, thins: Bool?
     }
-    var meta: Meta, mats: [String: Material], parts: [Part], nav: [Walk]?
+    /// How much of a block a small phone reads: grass that is only there to be thick stands last in the file.
+    struct Less: Decodable { var parts: Int, indices: Int, vertices: Int }
+    var meta: Meta, mats: [String: Material], parts: [Part], nav: [Walk]?, less: Less?
 }
 
 /// Mirrors `Mat`, `RoomU` and `Node` in Room.metal.
@@ -117,7 +119,7 @@ struct NodeU { var m = matrix_identity_float4x4, held = V4() }
 /// One room, ready to draw: geometry, baked light, reflections, moving parts, and the floor you may walk on.
 final class Room {
     enum Look { case solid, cut, glow, glass, film, road, rooms }
-    struct Paint { var look: Look, u: MatU, color: MTLTexture, shape: MTLTexture, dynamic: String? }
+    struct Paint { var look: Look, u: MatU, color: MTLTexture, shape: MTLTexture, dynamic: String?, thins = false }       // thins: grass, which ends sooner on a warm phone
     struct Piece { var node: Int, paint: Int, first: Int, count: Int, lo: V3, hi: V3, reach: Float = 0, id = 0 }
 
     let file: RoomFile
@@ -163,9 +165,16 @@ final class Room {
         guard data.count > 8 else { throw PackFault.damaged(name) }
         let (nv, ni) = data.withUnsafeBytes { (Int($0.loadUnaligned(as: UInt32.self)), Int($0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))) }
         guard data.count == 8 + nv * 28 + ni * 4 else { throw PackFault.damaged(name) }
-        vertices = nv
+        let less = sort == .tile && Means.size == .small ? file.less : nil, points = less?.vertices ?? nv, corners = less?.indices ?? ni
+        guard points <= nv, corners <= ni else { throw PackFault.damaged(name) }
+        vertices = points
         gone = nil
-        mesh = data.withUnsafeBytes { shelf.device.makeBuffer(bytes: $0.baseAddress! + 8, length: data.count - 8, options: .storageModeShared)! }
+        mesh = data.withUnsafeBytes {
+            let b = shelf.device.makeBuffer(length: points * 28 + corners * 4, options: .storageModeShared)!
+            b.contents().copyMemory(from: $0.baseAddress! + 8, byteCount: points * 28)
+            (b.contents() + points * 28).copyMemory(from: $0.baseAddress! + 8 + nv * 28, byteCount: corners * 4)
+            return b
+        }
         nav = sort == .room ? try Data(contentsOf: folder.appendingPathComponent("nav.bin")) : Data()
         let floor = nav.count
         guard (file.nav ?? []).allSatisfy({ $0.at + $0.w * $0.h <= floor }) else { throw PackFault.damaged(name) }
@@ -212,10 +221,10 @@ final class Room {
             }
             if n == "Body paint" { u.emit.w = -2 }
             at[n] = made.count
-            made.append(Paint(look: look, u: u, color: try q.c.map(shelf.texture) ?? shelf.white, shape: try q.s.map(shelf.texture) ?? shelf.even, dynamic: q.dynamic))
+            made.append(Paint(look: look, u: u, color: try q.c.map(shelf.texture) ?? shelf.white, shape: try q.s.map(shelf.texture) ?? shelf.even, dynamic: q.dynamic, thins: q.thins == true))
         }
         paints = made
-        pieces = file.parts.enumerated().compactMap { i, p in at[p.mat].map { Piece(node: index[p.node]!, paint: $0, first: p.first, count: p.count, lo: p.lo, hi: p.hi, reach: p.reach ?? 0, id: i) } }
+        pieces = file.parts.prefix(less?.parts ?? file.parts.count).enumerated().compactMap { i, p in at[p.mat].map { Piece(node: index[p.node]!, paint: $0, first: p.first, count: p.count, lo: p.lo, hi: p.hi, reach: p.reach ?? 0, id: i) } }
             .sorted { (made[$0.paint].look == .cut ? 1 : 0, $0.paint, $0.node) < (made[$1.paint].look == .cut ? 1 : 0, $1.paint, $1.node) }
 
         if sort == .room {
