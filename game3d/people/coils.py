@@ -78,7 +78,7 @@ def tache(h, rng, n=2300):
 
 def coat(h, st, rng):
     """st: head.hair of the person. line: the hairline, how high it stands at each angle round the head. high: how long on the sides and what the top adds, mm."""
-    line, (side, top_) = st["line"], st.get("high", (2.4, 6.0)); P, N, C = h.scatter(st.get("count", 165000), lambda C: scalp(C, line, 12.0) ** 1.1, rng); in_ = ease((scalp(C, line, 16.0) - 0.15) / 0.75); top = ease((C[:, 2] - 30) / 45); high = (side + top_ * top) * (0.5 + 0.5 * scalp(C, line, 14.0)) * rng.choice([1, 1, 1, 1.35], len(P)); return dict(hair=coil(P, N, rng, high, 0.75 + 0.55 * top, 1.5 + 1.2 * top, 0, 1.7, tight=0.30 + (0.22 + 0.27 * top) * in_, stray=0.25, more=1 + 7 * (1 - in_) + 1.5 * (1 - top)))
+    line, (side, top_) = st["line"], st.get("high", (2.4, 6.0)); P, N, C = h.scatter(st.get("count", 165000), lambda C: scalp(C, line, 12.0) ** 1.1, rng); in_ = ease((scalp(C, line, 16.0) - 0.15) / 0.75); top = ease((C[:, 2] - 30) / 45); high = (side + top_ * top) * (0.5 + 0.5 * scalp(C, line, 14.0)) * rng.choice([1, 1, 1, 1.35], len(P)); return dict(hair=coil(P, N, rng, high, (0.75 + 0.55 * top) * st.get("wide", 1.0), (1.5 + 1.2 * top) * st.get("turns", 1.0), 0, 1.7, st.get("points_grown", 22), tight=0.30 + (0.22 + 0.27 * top) * in_, stray=0.25, more=1 + 7 * (1 - in_) + 1.5 * (1 - top)))
 
 
 def beard(h, rng, st={}):

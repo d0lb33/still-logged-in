@@ -1,12 +1,14 @@
 """(Frozen copy of the "wardrobe" helper's work in things/, fitted to Jules. Improve it there, not here.) Lets Sam's clothes fall on him. /opt/miniconda3/bin/python3 things/_j_drape.py seat|stand|look [quick]
 Sewn and hung on him as he stands with his arms out; then he moves into the pose and the cloth follows; then the same paper cut finer takes over and settles. -> build/people/coat/NAME.npz"""
 import ctypes as C
+import os
 import subprocess
 import sys
 import time
 
 import numpy as np
 
+if __name__ == "__main__": os.environ.setdefault("PERSON", next(a for a in sys.argv[1:] if a != "quick").removeprefix("walk_").split("_idle")[0])
 import _j_cut as K
 import _j_rig as S
 from _j_rig import V, ramp, unit
@@ -128,7 +130,7 @@ def snaps(c):
 
 def centred(o, slack=1.02, least=0.90):
     """Threads nobody sees, as long on the left as on the right, from the shoulders to the hood's rim, its two corners and its tip: thrown back, it stays in the middle and flops over neither shoulder, in every movement alike."""
-    c = o.cut; near = lambda p, uv: c.weld[np.where(c.of(p))[0][np.argmin(((c.uv[c.of(p)] - uv) ** 2).sum(1))]]; m = c.uv[c.of("hoodM")]; far = m[:, 1].max(); L, R = near("frontL", (0.088, 0)), near("frontR", (-0.088, 0)); s, l = [], []; d = lambda a, b: np.linalg.norm(o.x[a] - o.x[b])
+    c = o.cut; near = lambda p, uv: c.weld[np.where(c.of(p))[0][np.argmin(((c.paper[c.of(p)] - uv) ** 2).sum(1))]]; m = c.paper[c.of("hoodM")]; far = m[:, 1].max(); L, R = near("frontL", (0.088, 0)), near("frontR", (-0.088, 0)); s, l = [], []; d = lambda a, b: np.linalg.norm(o.x[a] - o.x[b])
     side = 1 if o.x[near("hoodM", (0.05, far))][0] > 0 else -1          # which way the strip's own left is
     for v in (far, far * 0.62, far * 0.40):
         a, b = near("hoodM", (0.05 * side, v)), near("hoodM", (-0.05 * side, v))
@@ -177,7 +179,7 @@ def ground(): return np.array([[-3, -3, 0.0], [3, -3, 0.0], [3, 3, 0.0], [-3, 3,
 def fall(pose, quick=False):
     t0 = time.time(); man = Man(); rest = man.at(S.place("rest")); seated = pose.startswith("seat"); say = lambda *a: print(*a, f"{time.time() - t0:.0f}s", flush=True); out = {}
     walk = pose.startswith("walk"); pace = float(np.load(S.ROOT / f"build/people/{pose}.npz")["seconds"]) / 64 if walk else 1 / 60
-    L0 = lead_in(pose); quick = quick or "pocket" in pose; H = 0.0085 if quick else 0.0048; path = ways(pose, man, 80, 30); body = [man.at(p) for p in path]; say("man", len(rest))
+    L0 = lead_in(pose); pocket = "pocket" in pose or S.body()["walk_pockets"]; quick = quick or pocket or S.body()["cloth"] != "fine"; H = 0.0085 if quick else 0.0048; path = ways(pose, man, 80, 30); body = [man.at(p) for p in path]; say("man", len(rest))
     chair = None
     if seated: sp, st = seat_shape(); sp, st = split(sp, st, 0.016); sq, _ = press(sp, st, body[-1], man.T, 0.010); chair = (sp, sq, st); out.update(seat0=sp, seat1=sq, seatT=st); say("seat pressed by", np.abs(sq - sp).max().round(3))
     fp, ft = ground(); tracks = {}
@@ -191,7 +193,7 @@ def fall(pose, quick=False):
         elif kind == "shirt": h("body", rest, np.vstack([part["trunk"]]), thick=0.0012, mu=0.40, stick=60.0)
         else:
             h("trunk", rest, part["trunk"], thick=0.0050, mu=0.25)
-            if "pocket" in pose:
+            if pocket:
                 for n in "LR": h("deep" + n, rest, part["hand" + n], thick=0.0042, mu=0.3)          # a hand in its pocket, under the front of the coat
             for n in "LR": h("arm" + n, rest, part["arm" + n], thick=0.0030, mu=0.25, stick=6.0); h("hand" + n, rest, part["hand" + n], thick=0.0035, mu=0.3)
             for g in ("shirt", "trousers"): h(g, tracks[g].f[0], tracks[g].T, thick=0.0030, mu=0.30, stick=14.0 if g == "shirt" else 0.0)

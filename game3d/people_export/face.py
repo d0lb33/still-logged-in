@@ -80,6 +80,15 @@ def part(F, V, UV=None, FT=None, level=1, twice=True):
     return dict(ids=ids, S=base, Da=slope(ga), Db=slope(gb), quads=q, uv=uvs, P=X[vi], N=n_, T=T, hand=hand)
 
 
+def tones(kind, r):
+    """The engine gives a hair 0.1 + r^3 of the head's colour, r its own random number: right for dark hair, where a few catch the light. Somebody can say more. hair.grey: this share of them is light and the rest dark, so hair.colour is the colour of the light ones. hair.even, 0 to 1: how much alike they are (blond, white). beard.grey and brows.grey: the same for these alone. Returns the numbers, and how light the whole coat is."""
+    of = {"beard": "beard", "stub": "beard", "brow": "brows"}.get(kind, "hair"); grey = me(f"{of}.grey", me("hair.grey")); even = me("hair.even", 0.0)
+    if grey is None and not even: return r, 0.0
+    q = r / 65535.0; lum = float(np.mean(me("hair.colour", [0.03, 0.012, 0.005])))
+    if grey is None: q = 1 - (1 - q) * (1 - 0.6 * even); return np.round(q * 65535).astype(r.dtype), min(1.0, even * lum)
+    light = np.random.default_rng(17).random(len(q)) < grey; q = np.where(light, 0.80 + 0.20 * q, 0.62 * q); return np.round(q * 65535).astype(r.dtype), min(1.0, grey * lum)
+
+
 def main():
     need = [src(f"{NAME}_{k}.npz") for k in ("kit", "cast")] + [art(f"{NAME}{t}_{k}.png") for t in ("", "_neck") for k in ("thick",) + (() if "maps" in skip else ("color", "rough"))] + [art(f"eye_{me('eyes.colour', 'dark')}.png")]; gone = [str(p.name) for p in need if not p.exists()]
     if gone: raise SystemExit(f"{NAME} is not ready to be packed. Missing: {', '.join(gone)}. people/face.sh {NAME} makes them.")
@@ -174,13 +183,13 @@ def main():
         if n not in strands: continue
         s = strands[n]; full = len(s); s = s[rng.permutation(full)[:take]]; g = s.shape[1]; w = np.linspace(0, g - 1, k); i = np.minimum(w.astype(int), g - 2); u = (w - i)[None, :, None]; s = s[:, i] * (1 - u) + s[:, i + 1] * u; root = sk.query(s[:, 0])[1]
         near = np.einsum("nij,nkj->nki", bone[root], s - face[root][:, None]); reach = max(30.0, float(np.ceil(np.abs(near).max() / 10) * 10)); q5 = reach * 0.001 / 32767
-        N_ = R["N"][root]; v = see(s.reshape(-1, 3), np.repeat(N_, k, 0), 0.7) if n != "stub" else np.ones((len(s) * k, nd), f32); tau = thick(s.reshape(-1, 3), 1.0 if n in ("hair", "beard") else 1.6); v = v * np.exp(-tau * 0.8); sh4 = 4 * np.pi / nd * v @ Y[:, :4] / np.array([3.545, 2.047, 2.047, 2.047]); sh4 = sh4.reshape(len(s), k, 4)          # 1 and up to 1 for an open sky
+        N_ = R["N"][root]; v = see(s.reshape(-1, 3), np.repeat(N_, k, 0), 0.7) if n != "stub" else np.ones((len(s) * k, nd), f32); tau = thick(s.reshape(-1, 3), 1.0 if n in ("hair", "beard") else 1.6); coat = tones(n, np.zeros(1, np.uint32))[1]; v = v * np.exp(-tau * (0.8 * (1 - 0.6 * coat) if coat else 0.8)); sh4 = 4 * np.pi / nd * v @ Y[:, :4] / np.array([3.545, 2.047, 2.047, 2.047]); sh4 = sh4.reshape(len(s), k, 4)          # 1 and up to 1 for an open sky
         ncl = {"hair": 72, "beard": 28}.get(n, 2); lab = kmeans2(s[:, 0] + N_ * 12, ncl, seed=1, minit="++")[1]; o = np.argsort(lab, kind="stable"); s, near, root, sh4, lab, N_ = s[o], near[o], root[o], sh4[o], lab[o], N_[o]
         for c_ in range(ncl):
             m = np.where(lab == c_)[0]
             if len(m) == 0: continue
             ax = unit(N_[m].mean(0)); mid = s[m].reshape(-1, 3).mean(0); groups.append(dict(kind=kind, first=int(sum(len(x) for x in roots) + m[0]), count=len(m), points=int(sum(len(x) for x in points) + m[0] * k), axis=(ax * K).tolist(), spread=float((N_[m] @ ax).min()), at=(mid * K * 0.001).tolist(), r=float(np.linalg.norm(s[m].reshape(-1, 3) - mid, axis=1).max() * 0.001)))
-        pp = np.zeros(len(s) * k, np.dtype([("p", "<i2", 3), ("t", "<u2"), ("sh", "i1", 4)])); pp["p"] = np.round(near.reshape(-1, 3) * 0.001 / q5); pp["t"] = np.tile(np.linspace(0, 65535, k), len(s)); pp["sh"] = np.clip(np.round(sh4.reshape(-1, 4) * 127), -127, 127); rr = np.zeros(len(s), np.dtype([("v", "<u4"), ("rnd", "<u4")])); rr["v"] = root; rr["rnd"] = rng.integers(0, 2**32, len(s), dtype=np.uint64)
+        pp = np.zeros(len(s) * k, np.dtype([("p", "<i2", 3), ("t", "<u2"), ("sh", "i1", 4)])); pp["p"] = np.round(near.reshape(-1, 3) * 0.001 / q5); pp["t"] = np.tile(np.linspace(0, 65535, k), len(s)); pp["sh"] = np.clip(np.round(sh4.reshape(-1, 4) * 127), -127, 127); rr = np.zeros(len(s), np.dtype([("v", "<u4"), ("rnd", "<u4")])); rr["v"] = root; rr["rnd"] = rng.integers(0, 2**32, len(s), dtype=np.uint64); low16 = rr["rnd"] & 0xffff; rr["rnd"] = (rr["rnd"] & 0xffff0000) | tones(n, low16)[0]          # light hair lets light through to the next: the coat is not as dark inside
         points.append(pp); roots.append(rr); meta.setdefault("hair", {})[n] = dict(points=k, strands=len(s), full=full, r=[r0 * 0.001, r1 * 0.001], **({} if reach == 30 else dict(reach=reach * 0.001))); say("  hair", n, len(s), "x", k)
     # points of different kinds have their own run lengths: `points` counts from the start of the whole list
     put("strand", np.concatenate(points)); put("root", np.concatenate(roots)); meta["groups"] = groups

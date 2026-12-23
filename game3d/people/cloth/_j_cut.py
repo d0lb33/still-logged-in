@@ -4,7 +4,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.spatial import Delaunay
 
-from _j_rig import REST, V, ramp, unit
+from _j_rig import B_, REST, V, ramp, unit
 
 HPS = 1.527 * 1.04 / 1.065                                                # height of the point where the shoulder seam meets the neck, on him
 
@@ -127,6 +127,8 @@ class Cut:
             A, B = self.edge[a], self.edge[b]; B = B if np.linalg.norm(X[A[[0, -1]]] - X[B[[0, -1]]]) < np.linalg.norm(X[A[[0, -1]]] - X[B[[-1, 0]]]) else B[::-1]
             for i, j in zip(A, B): i, j = top(i), top(j); w[max(i, j)] = min(i, j)
         w = np.array([top(i) for i in range(base)]); u, self.weld = np.unique(w, return_inverse=True); self.n = len(u); self.T = self.weld[self.tri]; ok = (self.T[:, 0] != self.T[:, 1]) & (self.T[:, 1] != self.T[:, 2]) & (self.T[:, 0] != self.T[:, 2]); self.T, self.tri = self.T[ok], self.tri[ok]
+
+        self.paper = self.uv.copy(); self.uv = self.uv * np.where([p[:4] in ("hood", "band") for p in self.names], 1.0, B_["roomy"])[self.piece][:, None] ** [1, 0]          # paper: as drawn, for places and pictures; uv: as cut for this person
 
     def on(self, what): return np.unique(self.weld[self.edge[what]])
     def of(self, *pieces): return np.isin(self.piece, [self.names.index(p) for p in pieces])

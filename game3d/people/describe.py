@@ -2,7 +2,7 @@
     from describe import person;  me = person("NAME");  me("hair.colour", default)          # looks in "head", then at the top"""
 import json, os
 from pathlib import Path
-ROOT = Path(__file__).resolve().parents[1]; HOME = Path(__file__).parent / "cast"
+ROOT = Path(__file__).resolve().parents[1]; HOME = Path(os.environ.get("PEOPLE_CAST", Path(__file__).parent / "cast"))          # PEOPLE_CAST: a folder of descriptions to try out
 SHARED = ROOT / "build/people"                                            # what everybody is made from and nobody makes again: facekit.npz, head.npz
 OUT = Path(os.environ.get("PEOPLE_OUT", SHARED)); ART = Path(os.environ.get("PEOPLE_ART", ROOT / "art/people"))      # set these two to try something without touching the finished files
 OUT.mkdir(parents=True, exist_ok=True); ART.mkdir(parents=True, exist_ok=True)
@@ -27,7 +27,7 @@ def person(name):
 
 
 # the body of somebody about whom nothing is said
-PLAIN = dict(tall=1.75, cloth="plain", hands="hero", walk=dict(Neutral=1), stand=dict(Neutral=1), stoop=dict(mid=1, chest=1, neck=2, head=0), weight=None,
+PLAIN = dict(tall=1.75, cloth="plain", hands="hero", walk=dict(Neutral=1), stand=dict(Neutral=1), stoop=dict(mid=1, chest=1, neck=2, head=0), weight=None, walk_pockets=False,
              pockets=dict(L=dict(wrist=[0.150, -0.150, 1.020], elbow=[0.5, 1.0, -0.15]), R=dict(wrist=[0.150, -0.150, 1.010], elbow=[0.35, 1.0, -0.2])), dye={},
              build=dict(wide=0.97, arm=0.08, leg=0.06, trunk=0.04, waist=0.0, deep=0.02, belly=0.0, roomy=1.0))
 def body(name=None):
@@ -45,5 +45,7 @@ if __name__ == "__main__":          # what a head needs before the first step; e
     for k, why in (("skin.skin", "the skin's colour, three numbers in light, not as a screen shows it"), ("shape.measures", "how the skull and features differ from the middle, mm"), ("hair.style", "coils or locks"), ("hair.line", "where the hair begins")): me(k) is not None or bad.append(f"head.{k} is not given: {why}")
     if me("hair.style") not in (None, "coils", "locks"): bad.append(f"head.hair.style is {me('hair.style')}; there are: coils, locks")
     if me("hair.style") == "locks": bad += [f"head.hair.{k} is not given, and locks need it" for k in ("part", "top", "side", "back", "volume", "wave", "length") if me(f"hair.{k}") is None]
+    odd = set(me("shape") or {}) - {"blend", "uneven", "measures", "far", "age", "full", "ears", "apple"}; odd and bad.append(f"head.shape: nobody knows {', '.join(sorted(odd))}; there are: blend, uneven, measures, far, age, full, ears, apple")
+    bad += [f"head.{k} is {me(k)}; it goes from {a} to {b}" for k, a, b in (("shape.far", 0, 1.2), ("shape.age", 0, 1), ("shape.full", -1, 1), ("hair.grey", 0, 1), ("hair.even", 0, 1), ("beard.grey", 0, 1), ("brows.grey", 0, 1)) if me(k) is not None and not a <= me(k) <= b]
     eye = f"eye_{me('eyes.colour', 'dark')}.png"; (ROOT / "art/people" / eye).exists() or bad.append(f"no picture art/people/{eye}; there are: {', '.join(sorted(q.stem[4:] for q in (ROOT / 'art/people').glob('eye_*.png')))}")
     if bad: raise SystemExit(f"people/cast/{name}.json is not enough yet:\n  " + "\n  ".join(bad))

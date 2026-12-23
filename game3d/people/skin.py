@@ -81,7 +81,7 @@ def make(name="hero", size=4096, head=None):
     def line(P_, a, w, both=True, wob=0.5):
         for q in ((1, -1) if both else (1,)):
             k = smooth_line(A(P_, float) + rng.normal(0, wob, (len(P_), 3)) * [0.5, 0.2, 1], 26) * A([q, 1, 1]); k = VU[tree.query(k)[1]]; k = gaussian_filter1d(k, 1.0, axis=0, mode='nearest'); ln.append(k); am.append(a * rng.uniform(0.75, 1.25)); wd.append(w)
-    ag = (0.35 + age) * k_("lines", 1)
+    ag = (0.35 + age) * k_("lines", 1); who = name.replace("_neck", ""); mine = described(who) if who == me.get("name") else (lambda k, v=None: v); old = float(me.get("old", mine("shape.age", 0.0)))          # old: what years do to skin besides the lines everybody has. It follows the shape unless head.skin.old says otherwise
     for k, zz in enumerate((33, 41, 49.5, 58)):                                                                  # forehead
         for a_, b_ in ((-44, -4), (-22, 26), (8, 44)):
             xs = np.linspace(a_ + rng.uniform(-6, 6), b_ + rng.uniform(-6, 6), 7); line([(q, 11 - (q / 17.5) ** 2 * 1.45, zz + 2.4 * np.cos(q / 15) - 1.5) for q in xs], -0.10 * ag, 0.55, False, 0.8); 
@@ -91,8 +91,23 @@ def make(name="hero", size=4096, head=None):
     for k in range(3): line([(20, -2, 4.0 + k * 1.3), (31, 0, 6.6 + k * 1.1), (43, -4, 4.4 + k * 1.2)], -0.05 * ag, 0.28)
     line([(18.6, 7, -38), (24, 8, -47), (28, 4, -56), (30.5, 0, -66)], -0.20 * ag * k_("smile_line", 1), 0.7); line([(27, 2, -64), (29, 0, -70), (30, -2, -78)], -0.12 * ag, 0.6)
     for zz in (-128, -141, -157): line([(q, -47 - (q / 14) ** 2, zz + 3 * np.cos(q / 22)) for q in np.linspace(-46, 46, 9)], -0.17 * ag, 0.8, False, 0.8)
+    if old:
+        ol = old * k_("lines", 1)
+        for a_, l_ in ((-46, 20), (-26, 24), (-6, 25), (12, 23), (30, 19)): u = np.radians(a_); line([(46.5 + l_ * t * np.cos(u), -9 - 0.95 * l_ * t, 0.6 + l_ * t * np.sin(u) - 3.0 * t * t) for t in np.linspace(0, 1, 7)], -0.24 * ol, 0.6)          # crow's feet run on into the temple
+        line([(16, 4, -9), (21, 0, -15.0), (29, 0.6, -18.4), (38, -1, -17.8), (46, -6, -13.5)], -0.16 * ol, 0.9); line([(18, -2, -8.5), (25, 0.4, -14.2), (34, 0, -14.6), (43, -4, -10.5)], -0.10 * ol, 0.45)                                              # the bag's lower edge
+        line([(16.5, 9, -36), (19.5, 9, -41), (25, 7, -50), (30, 3, -59), (32.5, 0, -66)], -0.20 * ol * k_("smile_line", 1), 1.5); line([(31.5, 1, -69), (33.2, 0, -76), (33, 0, -86), (30.5, 2, -94)], -0.15 * ol, 1.4)                                    # past the mouth and down to the jaw
+        for q in np.linspace(-21, 21, 15): line([(q * 1.10, 13 - (q / 14) ** 2, -50.5 + 0.03 * q * q * -1), (q * 1.03, 14 - (q / 14) ** 2, -54.5 - 0.004 * q * q), (q, 13.5 - (q / 14) ** 2, -58.5 - 0.004 * q * q)], -0.085 * ol * rng.uniform(0.3, 1.3), 0.42, False, 0.4)          # up from the lip
+        for zz in (-119, -134, -149): line([(q, -45 - (q / 14) ** 2, zz + 4 * np.cos(q / 22)) for q in np.linspace(-50, 50, 9)], -0.16 * ol, 0.9, False, 1.4)
+        for a_, b_, zz in ((-46, 46, 37), (-40, 44, 45.5), (-34, 30, 54)): line([(q, 11 - (q / 17.5) ** 2 * 1.45, zz + 2.4 * np.cos(q / 15) - 1.5) for q in np.linspace(a_, b_, 9)], -0.10 * ol, 0.7, False, 1.1)
     cut = S.strokes(ln, am, wd); zl = -63 + 0.3; away = np.abs(z - zl); q = Field(np.stack([P[:, 0] * (1 - 0.014 * away) * 1.0, f * 0, z * 0.10], 1), on); c_ = q.noise(1.15, sd + 30, 2); crack = np.exp(-(c_ / 0.075) ** 2) * (0.5 + 0.5 * S.noise(0.35, sd + 31, 2)) * lipm * ease(away / 1.6); q2 = q.noise(0.42, sd + 32, 2); furrow = np.exp(-(q2 / 0.09) ** 2) * lipm
     crack, furrow = crack * k_("cracks", 1), furrow * k_("cracks", 1); h += -0.075 * crack - 0.13 * furrow * ease(away / 2.5) + 0.03 * S.noise(1.1, sd + 33, 2) * lipm; h += cut * (0.8 + 0.35 * S.noise(0.6, sd + 10, 2)); h = h * (1 - 0.55 * lipm * (cut == 0)) * (1 - 0.8 * np.clip(wet, 0, 1))
+    if old:                                                                                                      # thin dry skin folds into a fine net: across the cheek one way, round the eye and on the neck another
+        web = lambda d, s_, w_, k: np.exp(-(Field(np.stack([(P @ A(d[0], f32)) * s_, (P @ A(d[1], f32)) * s_ * 0.16, f * 0.02], 1), on).noise(1.0, sd + 50 + k, 2) / w_) ** 2)
+        P_, sgn = P, np.sign(P[:, 0]); P = np.stack([x, f, z], 1); ck = np.clip(S.spot((44, -8, -46), (20, 26, 26)) + 0.8 * S.spot((52, -18, -14), (14, 18, 18)) + 0.7 * S.spot((30, 0, -16), (17, 14, 8)), 0, 1); nk = ease((-104 - z) / 14)
+        ck = np.clip(ck + 0.45 * ease((f + 45) / 30) * ease((-34 - z) / 10), 0, 1); hi = ease((z - 22) / 14) * (1 - ease((z - 72) / 14)); eye_ = np.clip(S.spot((29, 0, -11), (17, 12, 7)) + S.spot((50, -10, -2), (9, 14, 13)), 0, 1)
+        net_ = ck * (web(((0.90, 0, 0.44), (-0.44, 0, 0.90)), 0.62, 0.16, 0) + 0.8 * web(((0.35, 0, -0.94), (0.94, 0, 0.35)), 0.50, 0.15, 1)) + nk * (0.9 * web(((0.10, 0, 1.0), (1.0, 0, -0.10)), 0.55, 0.20, 2) + 0.6 * web(((0.8, 0, 0.6), (-0.6, 0, 0.8)), 0.45, 0.16, 3)) + eye_ * 0.9 * web(((0.12, 0, 1.0), (1.0, 0, -0.12)), 0.85, 0.20, 4) + hi * 0.55 * web(((0.05, 0, 1.0), (1.0, 0, -0.05)), 0.42, 0.13, 5)
+        fold = ck * (web(((0.93, 0, 0.36), (-0.36, 0, 0.93)), 0.24, 0.13, 6) + 0.7 * web(((0.62, 0, -0.78), (0.78, 0, 0.62)), 0.20, 0.10, 7)) + nk * 1.1 * web(((0.06, 0, 1.0), (1.0, 0, -0.06)), 0.20, 0.13, 8) + eye_ * 0.7 * web(((0.10, 0, 1.0), (1.0, 0, -0.10)), 0.40, 0.14, 9); P = P_
+        net_ = net_ * np.clip(0.75 + 0.5 * S.noise(0.12, sd + 55, 2), 0.2, 1.3) * (1 - lipm) * (1 - np.clip(wet, 0, 1)); fold = fold * np.clip(0.55 + 0.9 * S.noise(0.07, sd + 56, 2), 0, 1.4) * (1 - lipm) * (1 - np.clip(wet, 0, 1)); h = h - old * k_("lines", 1) * (0.085 * net_ + 0.17 * fold) + 0.05 * old * soft
     # ---- colour, light in the skin
     C = np.tile(A(me["skin"], f32), (S.n, 1)); R_ = me["red"]
     tint = lambda m, k: C.__imul__((1 + np.asarray(m, f32)[:, None] * (A(k, f32) - 1)).astype(f32))
@@ -107,6 +122,9 @@ def make(name="hero", size=4096, head=None):
     tint(pore * (0.35 + big) * k_("pores", 1), (0.80, 0.74, 0.74)); tint(net * 0.5, (0.95, 0.92, 0.91)); tint(np.clip(-cut * 4, 0, 1) * (1 - lipm), (0.84, 0.72, 0.70)); tint(np.clip(me["dark"] * (0.6 * brow + under + lid), 0, 1), (0.80, 0.76, 0.76))
     c5 = S.cells(4.2, sd + 14); veins = np.exp(-(np.abs(S.noise(0.5, sd + 15, 3)) / 0.035) ** 2); tint(veins * np.clip(nose * 0.5 + cheek * 0.6, 0, 1) * 0.45 * R_, (1.0, 0.70, 0.68))              # little vessels
     fr = np.clip(1 - c5[:, 0] / (0.10 + 0.16 * c5[:, 2]), 0, 1); tint(ease(fr * 1.6) * me["freckle"] * np.clip(cheek + nose + 0.5 * brow, 0, 1) * (c5[:, 2] > 0.35), (0.74, 0.58, 0.46)); c6 = S.cells(2.1, sd + 16); tint(ease(np.clip(1 - c6[:, 0] / 0.17, 0, 1) * 1.5) * me["freckle"] * np.clip(cheek + nose, 0, 1) * (c6[:, 2] > 0.55), (0.80, 0.66, 0.55))
+    if old:                                                                                                      # spots the sun has left, lighter places between them, and less blood in the skin
+        c7 = S.cells(9.5, sd + 60); rad = (0.05 + 0.17 * c7[:, 2]) * (1 + 0.35 * S.noise(0.9, sd + 61, 3)); sun = np.clip(brow + S.spot((56, -22, 18), (14, 26, 22)) + S.spot((48, -8, -26), (18, 24, 18)) + 0.9 * ear + 0.8 * ease((z - 55) / 15), 0, 1); tint(old * 0.62 * sun * ease((rad - c7[:, 0]) / 0.05) * (c7[:, 2] > 0.42), (0.74, 0.60, 0.48)); tint(old * np.clip(-patch, 0, 1) * 0.5, (1.05, 1.05, 1.06)); tint(old * 0.45 * face, (0.985, 1.0, 0.96)); tint(old * np.clip(net_ * 0.35 + fold * 0.5, 0, 1), (0.92, 0.86, 0.85))
+        th = np.exp(-(np.abs(S.noise(0.62, sd + 62, 3)) / 0.03) ** 2); tint(th * np.clip(cheek * 0.9 + 0.6 * nose, 0, 1) * 0.5 * old * R_, (1.02, 0.66, 0.66))
     for _ in range(int(5 + 8 * age)):                                                                            # moles, a spot or two
         k = rng.integers(S.n)
         while not (on[k] and hid[k] < 0.1 and lipm[k] < 0.1 and f[k] > -60): k = rng.integers(S.n)
@@ -116,8 +134,8 @@ def make(name="hero", size=4096, head=None):
     # ---- stubble: dots where a hair is about to come out, over a cool shade
     if me["stubble"]:
         s1 = S.cells(0.78, sd + 18, 1.0); s2 = S.cells(0.95, sd + 19, 1.0); m = me["stubble"] * beard; tint(m * 0.75, (0.80, 0.86, 0.94))
-        dots = np.maximum(np.exp(-(s1[:, 0] * 0.78 / 0.085) ** 2), np.exp(-(s2[:, 0] * 0.95 / 0.085) ** 2)); tint(np.clip(dots * 1.4, 0, 1) * m, (0.22, 0.22, 0.25)); h += dots * m * 0.02
-    who = name.replace("_neck", ""); hs = described(who)("hair", {}) if who == me.get("name") else {}
+        dots = np.maximum(np.exp(-(s1[:, 0] * 0.78 / 0.085) ** 2), np.exp(-(s2[:, 0] * 0.95 / 0.085) ** 2)); grey_ = float(mine("beard.grey", mine("hair.grey", 0.0))); white_ = np.where(s1[:, 2] < grey_, 1.0, 0.0) if grey_ else 0; tint(np.clip(dots * 1.4, 0, 1) * m, (0.22, 0.22, 0.25)) if not grey_ else (tint(np.clip(dots * 1.4, 0, 1) * m * (1 - white_), (0.22, 0.22, 0.25)), tint(np.clip(dots * 1.4, 0, 1) * m * white_ * 0.6, (1.25, 1.35, 1.5))); h += dots * m * 0.02
+    hs = described(who)("hair", {}) if who == me.get("name") else {}
     if hs.get("style") == "coils":                                                                                          # what shows between the hairs: scalp and jaw darkened by the roots
         from coils import beard_place; from hair import scalp
         q = np.where(on)[0]; rootd = np.zeros(S.n, f32); rootd[q] = np.maximum(0.95 * scalp(P[q], hs["line"], 12.0) ** 1.1, (0.55 if described(who)("beard.full") else 0.0) * beard_place(P[q])); s3 = S.cells(0.55, sd + 41, 1.0); grain = np.exp(-(s3[:, 0] * 0.55 / 0.16) ** 2); rootd = rootd * (0.72 + 0.28 * grain) * (1 + 0.15 * S.noise(0.5, sd + 42, 3)); C = C * (1 - rootd.clip(0, 1))[:, None] + A([0.011, 0.008, 0.007], f32) * rootd.clip(0, 1)[:, None]

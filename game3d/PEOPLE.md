@@ -1,6 +1,6 @@
 # People
 
-How the city gets real people: drivers, passengers, passers-by near enough to look at, and Jules seen from behind. Research read on 22 December 2026. Nothing here has been downloaded.
+How the city gets real people: drivers, passengers, passers-by near enough to look at, and Jules seen from behind. Research read on 22 December 2026. Three of the sources below were approved and downloaded on the same day; see Credits.
 
 ## Recommendation
 
@@ -14,7 +14,7 @@ The skin is the gap no free file fills. Every free head scan good enough for a c
 
 **The other road is MetaHuman.** It is the most convincing free human there is, with skin, eyes, grooms and a face rig, and Epic's licence page (read only through a search result, because the page sends visitors to a sign-in) says it is free under 1 million USD revenue and may be used "with any engine". It needs an Epic account, Unreal Engine 5.6 or newer (tens of gigabytes) and acceptance of the Unreal EULA, whose page refused my reader. A studio's public question about shipping one in another engine has no answer from Epic. Your decision, not mine.
 
-## Files I would like, if you approve them
+## Files that were asked for (1, 2 and 3 were approved and used; 4 and 5 were not)
 
 | # | File | Source | Size | Licence | Why |
 |---|---|---|---|---|---|
@@ -58,3 +58,24 @@ No free, clearly licensed, close-up hand scan was found.
 - **Rain.** Darken and saturate cloth where it is wet, lower roughness on shoulders and head, clump hair into points, lay sparse beads on skin as normals. In this city wetness is what people will be lit by.
 
 Sources: Penner, SIGGRAPH 2011 course; Jimenez et al., Separable Subsurface Scattering (graphics.unizar.es); Karis, Physically based hair shading in Unreal (blog.selfshadow.com, 2016); Scheuermann, Practical real-time hair rendering (SIGGRAPH 2004); Gerard, Fast real-time shading for polygonal hair (arXiv 2302.06468). Eye and mouth notes are from general practice, not from a page I read today.
+
+## What was made, and how it is kept
+
+How to make somebody: [people/guide](people/guide/README.md). The description of each person is one file in `people/cast`.
+
+| In the game | Read by | What is stored |
+|---|---|---|
+| `packs/people/NAME` | `Engine/Face.*` | the finished head for close views: skin, eyes, mouth, hair and 53 expressions |
+| `packs/people/walkers` | `Engine/Jules.*` | whole people for the street. Cloth as 16-bit places in every picture of a loop, read with a smooth curve between four pictures; head, hands and boots on nine bones; hair as strands; four versions for distance, all made from the full one. Cloth, hand and eye pictures are shared |
+
+## Credits and approvals
+
+Approved and used: 1, 2 and 3 of the table above. Not approved and not used: MHR, the MakeHuman packs, MetaHuman, and everything else. The downloads are kept out of git. The FaceKit licence text is in `App/ICT-FaceKit-LICENSE.txt` and ships with the app.
+
+These lines have to appear in the app's credits:
+
+- **ICT-FaceKit**, Copyright (c) 2020 USC Institute for Creative Technologies, used under the MIT licence. The full licence text goes with the credit.
+- **The 100STYLE Dataset - Ian Mason**, used under CC BY 4.0 (creativecommons.org/licenses/by/4.0). The movement was changed: blended, slowed, made to loop, arms and hands posed by hand.
+- **Human Base Meshes**, Blender Studio, CC0. No credit is required; one is polite.
+
+No face is a real person's. Every head is a blend of many FaceKit identities plus changes of our own, and no measured head is used as it is. All skin, cloth and hair is painted or grown by the scripts in `people/`; there are no photographs of people in it.

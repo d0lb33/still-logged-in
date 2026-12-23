@@ -1,0 +1,43 @@
+{
+ "name": "Passer-by 1",
+ "age": 68,
+ "head": {
+  "shape": {"blend": 5, "uneven": 12, "far": 0.8, "age": 0.85, "full": -0.1, "ears": 1, "apple": 0, "measures": {"face_long": 0, "jaw_wide": -9, "chin_wide": -5, "nose_long": 0, "nose_wide": -4.5, "nose_hump": 0.5, "nose_out": -1, "eye_apart": -1, "eye_slant": -1, "eye_wide": 1.2, "eye_open": 1.2, "brow_ridge": -4, "brow_up": 1, "cheek_out": 2, "skull_wide": -4, "mouth_wide": -4, "upper_lip": 0.5, "lower_lip": 0.3}},
+  "eyes": {"colour": "grey", "lower": 0.35},
+  "wear": {"glasses": false, "collar": "body"},
+  "skin": {"seed": 51, "cracks": 0.5, "lip_soft": 0.65, "hidden": 6, "thin_nose": 0.6, "lips": [0.93, 0.7, 0.7], "sallow": 0.5, "blotch": 1, "skin": [0.5, 0.335, 0.25], "red": 0.4, "age": 0.75, "lines": 1.0, "freckle": 0.25, "tired": 0.45, "pores": 0.6},
+  "hair": {"style": "locks", "gloss": 0.33, "part_wide": 0.8, "part_wander": 0.3, "ragged": 0.8, "down": 1500, "roots": 0.8, "root_colour": [0.5, 0.44, 0.39], "line_rough": 2.6, "loose_wide": 0.6, "loose_full": 0.12, "colour": [1.25, 1.21, 1.14], "grey": 0.95, "line": [[0, 12, 24, 34, 44, 54, 62, 68, 73, 84, 87, 104, 109, 120, 140, 160, 180], [72, 73, 70, 60, 48, 34, 22, 8, -4, -6, 18, 20, -4, -34, -48, -52, -54]], "part": 24, "part_full": 4, "top": 125, "side": 96, "back": 100, "volume": 9, "wave": 3.5, "length": 70, "clump": 0.3, "seed": 31, "root": {"hair": 0.036}},
+  "brows": {"count": 520, "mess": 0.4, "wide": 0.7, "rise": 0, "sparse": 0.7, "grey": 0.7},
+  "lashes": {"upper": 100, "lower": 40},
+  "rest": {"eyeBlink": 0.18, "browDown": 0.1}
+ },
+ "body": {
+  "tall": 1.62,
+  "walk": {
+   "Neutral": 0.5,
+   "Depressed": 0.5
+  },
+  "stand": {
+   "Neutral": 1
+  },
+  "stoop": {
+   "mid": 4,
+   "chest": 4,
+   "neck": 4,
+   "head": -2
+  },
+  "dye": {
+   "coat": [0.022, 0.03, 0.062],
+   "jeans": [0.02, 0.02, 0.022],
+   "shirt": [0.3, 0.28, 0.25]
+  },
+  "build": {
+   "wide": 0.95,
+   "arm": 0.1,
+   "leg": 0.04,
+   "trunk": 0.03,
+   "belly": 0.02,
+   "roomy": 1.02
+  }
+ }
+}

@@ -1,0 +1,24 @@
+#!/bin/zsh
+# people/body.sh NAME [from=STEP] [only=STEP] [head]     a whole person, from people/cast/NAME.json to packs/people/walkers. See people/guide/body.md.
+# A step inside "if" does not stop at its first failure: chain its commands with &&.
+# Steps, in order: neck head walk fall dress thin pack. The head is made by people/face.sh the first time; say head to have it made again.
+set -e; set -o pipefail
+cd "${0:A:h}/.."; P=${PYTHON:-/opt/miniconda3/bin/python3}; name=$1; [[ -n "$name" ]] || { echo "whose? people/body.sh NAME"; exit 1 }; shift
+from=; only=; head=; for a in "$@"; do case $a in from=*) from=${a#*=};; only=*) only=${a#*=};; head) head=1;; *) echo "what is $a?"; exit 1;; esac; done
+steps="neck head walk fall dress thin pack"; for s in $from $only; do [[ " $steps " == *" $s "* ]] || { echo "no step $s; there are: $steps"; exit 1 }; done
+export PERSON=$name; mkdir -p build/people/coat build/people/tmp; log=build/people/tmp/log-$name; mkdir -p "$log"; t0=$SECONDS
+stand=$($P -c "import sys; sys.path.insert(0, 'people'); import describe as d; d.body('$name'); print(d.moves('$name')[1])")
+step() {
+    local s=$1; shift; if [[ -n "$only" ]]; then [[ "$only" == "$s" ]] || return 0; elif [[ -n "$from" ]]; then [[ "$from" == "$s" ]] || return 0; from=; fi
+    local t=$SECONDS; if "$@" >"$log/$s.log" 2>&1; then echo "$s: $((SECONDS - t)) s"; else echo "$s stopped. $log/$s.log ends with:"; tail -4 "$log/$s.log"; exit 1; fi
+}
+neck() { { [[ -f build/people/boots.npz ]] || $P people/boots.py } && { [[ -f art/people/parka_color.png ]] || $P people/coat_paint.py } && $P people/cloth/ring.py $name }
+head() { if [[ -n "$head" || ! -f build/people/${name}_rest.npz ]]; then people/face.sh $name; else echo "already there"; fi }
+walk() { $P -I people/walk.py $name && $P -I people/walk.py $stand }
+fall() { local a b; $P people/cloth/_j_drape.py walk_$name & a=$!; $P people/cloth/_j_drape.py walk_$stand & b=$!; wait $a && wait $b }
+dress() { $P people/dress.py $name 0 16 32 48 && $P people/dress.py $stand 0 32 }
+thin() { people/turn.sh -b --factory-startup -P people/thin.py && [[ -f build/people/thin_$name.npz ]] }
+pack() { $P people/send.py $name }
+for s in ${=steps}; do step $s $s; done
+grep -h "^triangles\|^a round\|^pictures" "$log/pack.log" 2>/dev/null || true
+if [[ -z "$only" || "$only" == pack ]]; then echo "$name is in ${PACKS:-packs}/people/walkers after $((SECONDS - t0)) s."; fi
