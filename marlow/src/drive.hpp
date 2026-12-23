@@ -1,6 +1,7 @@
 #pragma once
 
 #include "walk.hpp"
+#include "drive_pad.hpp"
 
 #include <array>
 #include <memory>
@@ -59,6 +60,7 @@ class Drive {
 public:
     Drive();
     ~Drive();
+    DrivePad pad;
     Walk camera; // Physical eye and interaction origin.
     Walk shoulder;
     int onFoot=0; // First person, over shoulder, close orbit.

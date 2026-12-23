@@ -81,7 +81,7 @@ int main(int argc,char** argv) {
         roads.load();
         auto& p=game.camera;
         street::load(SG_PIXELFORMAT_RGBA8,argc>1);
-        hud::load(SG_PIXELFORMAT_RGBA8,argc>1,true);
+        hud::load(SG_PIXELFORMAT_RGBA8,argc>1,false);
         picture(p,1440,864,3,"arrival.png");
         showHUD=true;
         picture(p,1440,864,3,"hud.png");
@@ -89,6 +89,13 @@ int main(int argc,char** argv) {
         picture(p,720,1440,3,"portrait.png");
         p.yaw=3.14159f;p.pitch=0;
         picture(p,1200,720,3,"reverse.png");
+        for(auto car:roads.visible)if(car.driverId && (car.model=="sedan" || car.model=="hatch")){
+            float c=std::cos(car.yaw),s=std::sin(car.yaw);
+            p.x=car.x-1.9f*c+.65f*s;p.y=car.y+1.9f*s+.65f*c;p.z=car.z+1.24f;
+            p.yaw=car.yaw+1.95f;p.pitch=-.05f;
+            picture(p,1200,720,3,"driver.png");
+            break;
+        }
         game.spawn(-46,-16,1.5708f);
         picture(p,1440,864,5,"chase.png");
         roads.destination({-96,390},{game.car.x,game.car.y});
@@ -96,6 +103,7 @@ int main(int argc,char** argv) {
         picture(p,1440,864,5,"map.png");
         showMap=false;
         picture(p,1170,540,5,"guide.png");
+        picture(p,540,1170,5,"pad-tall.png");
         showHUD=false;
         game.view=1;
         game.spawn(-46,-16,1.5708f);
@@ -113,6 +121,9 @@ int main(int argc,char** argv) {
         p.x=-95.9;p.y=389.3;p.z=game.ground.height(p.x,p.y)+1.62f;
         p.pitch=-.15;p.yaw=2.96;
         picture(p,1440,864,10,"lookout.png");
+        game.reset();
+        p.x=-17.3f;p.y=-3.25f;p.z=1.72f;p.yaw=1.39f;p.pitch=-.23f;
+        picture(p,1440,864,10.5f,"walker.png");
         game.reset();p.x=0;p.y=-3.2;p.z=1.78;p.yaw=0;p.pitch=.16;
         picture(p,1360,820,11,"canopy.png");
         p.x=.1f;p.y=-15.5f;p.z=1.62f;p.pitch=-.36f;p.yaw=.035f;

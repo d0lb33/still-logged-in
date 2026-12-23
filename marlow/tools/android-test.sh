@@ -25,22 +25,20 @@ mkdir -p "$out/payload/lib/arm64-v8a"
 # CMake refreshes the mobile payload even when the shared library is current.
 mobile="$out/assets/content"
 python3 - "$bt/aapt2" "$jar" "$out" "$mobile" "$out/payload/$lib" <<'PY'
-import os, subprocess, sys, tempfile
+import subprocess, sys, zipfile
 from pathlib import Path
 tool, jar, output, mobile, library = sys.argv[1:]
-out = Path(output)
-with tempfile.TemporaryDirectory(dir=out/'tmp') as root:
-    content = Path(root)/'content'
-    content.mkdir()
-    for src in Path(mobile).iterdir():
+base = Path(output)/'base.apk'
+subprocess.run([tool, 'link', '-I', jar, '--manifest', 'platforms/droid/AndroidManifest.xml',
+                '-o', base], check=True)
+# AAPT stores the large binary meshes verbatim. AAsset_read streams deflated
+# entries too, so keep every LOD and compress the cooked payload losslessly.
+with zipfile.ZipFile(base, 'a', allowZip64=False) as apk:
+    for src in sorted(Path(mobile).iterdir()):
         if src.is_file() and not src.name.startswith('.'):
-            os.link(src, content/src.name)
-    # AAssetManager supports compressed files. Keep full-resolution faces
-    # and check the actual aligned APK against the install size limit.
-    subprocess.run([tool, 'link', '-I', jar, '--manifest', 'platforms/droid/AndroidManifest.xml',
-                    '-A', root, '-o', out/'base.apk'], check=True)
+            apk.write(src, 'assets/content/'+src.name, zipfile.ZIP_DEFLATED, compresslevel=2)
+    apk.write(library, 'lib/arm64-v8a/libmarlow.so', zipfile.ZIP_STORED)
 PY
-(cd "$out/payload" && zip -0 -X "$out/base.apk" "$lib")
 base_bytes="$(stat -f %z "$out/base.apk")"
 echo "base.apk: $base_bytes bytes"
 if (( base_bytes >= 2147483648 )); then

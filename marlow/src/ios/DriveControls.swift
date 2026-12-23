@@ -33,26 +33,32 @@ struct CityChoices: Equatable {
 
 /// A round button that looks like the others in the game, and is never smaller than a thumb.
 final class RoundButton: UIControl {
-    private let icon = UIImageView(), plate = ButtonSurface()
-    var fill: UIColor? { didSet { plate.fill = fill } }
+    private let icon = UIImageView(), plate = UIView()
     var go: (() -> Void)?, held: ((Bool) -> Void)?
-    init(_ symbol: String, _ name: String, side: CGFloat = 50) {
+    private let small: Bool
+    init(_ symbol: String, _ name: String, side: CGFloat = 50, small: Bool = false) {
+        self.small = small
         super.init(frame: CGRect(x: 0, y: 0, width: side, height: side))
-        plate.fit(bounds)
-        icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)); icon.tintColor = CityInk.cream.withAlphaComponent(0.92)
+        plate.frame = bounds; plate.layer.cornerRadius = side / 2; plate.backgroundColor = UIColor.black.withAlphaComponent(small ? 0.32 : 0.38); plate.isUserInteractionEnabled = false
+        self.symbol(symbol)
+        icon.tintColor = CityInk.cream.withAlphaComponent(small ? 1 : 0.92)
+        if small { icon.shadow(radius: 3); icon.layer.shadowOpacity = 0.7 }
         icon.contentMode = .center; icon.frame = bounds
-        layer.insertSublayer(plate, at: 0); addSubview(icon)
+        addSubview(plate); addSubview(icon)
         isAccessibilityElement = true; accessibilityLabel = name; accessibilityTraits = .button
         addAction(UIAction { [weak self] _ in self?.press(true) }, for: .touchDown)
         addAction(UIAction { [weak self] _ in self?.press(false); self?.go?() }, for: .touchUpInside)
         addAction(UIAction { [weak self] _ in self?.press(false) }, for: [.touchUpOutside, .touchCancel])
     }
     required init?(coder: NSCoder) { fatalError() }
+    func symbol(_ name: String) {
+        icon.image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: small ? 17 : 18, weight: .medium))
+    }
     func releaseInput() { press(false) }
     private func press(_ on: Bool) {
         held?(on)
-        ButtonSurface.press(self, on)
-        icon.tintColor = on ? UIColor(marlow: MARLOW_ACCENT) : UIColor(marlow: MARLOW_TYPE)
+        plate.backgroundColor = on ? CityInk.cream.withAlphaComponent(0.85) : UIColor.black.withAlphaComponent(small ? 0.32 : 0.38)
+        icon.tintColor = on ? CityInk.night : CityInk.cream.withAlphaComponent(small ? 1 : 0.92)
     }
     override func accessibilityActivate() -> Bool { held?(true); go?(); held?(false); return true }
     override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { bounds.insetBy(dx: min(0, (bounds.width - 54) / 2), dy: min(0, (bounds.height - 54) / 2)).contains(p) }
@@ -68,7 +74,7 @@ private final class Pedal: CALayer {
         fill.backgroundColor = colour.withAlphaComponent(0.62).cgColor
         for l in [ribs, edge, lit] { l.fillColor = nil; l.lineCap = .round }
         ribs.strokeColor = CityInk.cream.withAlphaComponent(0.42).cgColor; ribs.lineWidth = 2
-        edge.strokeColor = UIColor(marlow: MARLOW_EDGE).cgColor; edge.lineWidth = 1; edge.fillColor = UIColor(marlow: MARLOW_SURFACE).cgColor
+        edge.strokeColor = CityInk.cream.withAlphaComponent(0.6).cgColor; edge.lineWidth = 1.2; edge.fillColor = UIColor.black.withAlphaComponent(0.34).cgColor
         let hold = CALayer(); hold.addSublayer(fill); hold.mask = clip; hold.name = "hold"
         addSublayer(edge); addSublayer(hold); addSublayer(ribs)
     }
@@ -78,7 +84,7 @@ private final class Pedal: CALayer {
         super.layoutSublayers()
         CATransaction.begin(); CATransaction.setDisableActions(true)
         // A little narrower at the foot, like the real thing.
-        let w = bounds.width, h = bounds.height, r: CGFloat = 21, n = w * 0.07, p = CGMutablePath(), pts = [CGPoint(x: 0, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w - n, y: h), CGPoint(x: n, y: h)]
+        let w = bounds.width, h = bounds.height, r: CGFloat = 13, n = w * 0.07, p = CGMutablePath(), pts = [CGPoint(x: 0, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w - n, y: h), CGPoint(x: n, y: h)]
         p.move(to: CGPoint(x: w / 2, y: 0)); for i in 1...4 { p.addArc(tangent1End: pts[i % 4], tangent2End: pts[(i + 1) % 4], radius: r) }; p.closeSubpath()
         edge.path = p; clip.path = p
         for l in [ribs, edge, clip] as [CALayer] { l.frame = bounds }
@@ -144,6 +150,7 @@ final class DriveControls: UIView {
     private static let reach: CGFloat = 74
 
     // Also guard against blocked doors and delayed releases after changing modes.
+    var fixedView = false { didSet { if oldValue != fixedView { camera.isHidden = fixedView } } }
     var canLeave = false { didSet {
         door.isUserInteractionEnabled = canLeave
         door.isAccessibilityElement = canLeave
@@ -306,7 +313,7 @@ final class DriveControls: UIView {
         keyed = true
         guard new else { return true }
         switch k {
-        case .keyboardC where down: onCamera?()
+        case .keyboardC where down && !fixedView: onCamera?()
         case .keyboardE where down: onGetOut?()
         case .keyboardM where down: onMap?()
         case .keyboardH: onHorn?(down)

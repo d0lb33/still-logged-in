@@ -82,7 +82,7 @@ def room(place):
     nv, ni = struct.unpack_from('<2I', mesh)
     assert len(mesh) == 8 + nv * 28 + ni * 4
     walk = (src / 'nav.bin').read_bytes()
-    out = bytearray(struct.pack('<4s16I', b'MRM1', *images, nv, ni, len(mats), len(parts),
+    out = bytearray(struct.pack('<4s16I', b'MRM2', *images, nv, ni, len(mats), len(parts),
                                 len(doors), len(uses), len(nav), len(walk)))
     for p in probes:
         out += struct.pack('<9f', *p['at'], *p['lo'], *p['hi'])
@@ -92,12 +92,12 @@ def room(place):
     for p in parts:
         assert p['first'] + p['count'] <= ni
         out += struct.pack('<4I6f', p['first'], p['count'], list(mats).index(p['mat']),
-                           255 if p['node'] == 'booth.phone' else door_indices.get(p['node'], 0),
+                           {'booth.phone':255, 'booth.loupe':254, 'booth.recorder':253}.get(p['node'], door_indices.get(p['node'], 0)),
                            *p['lo'], *p['hi'])
     for d in doors:
         out += struct.pack('<24s6f', d['name'].encode(), *d['hinge'], *d['width'], d['open'])
     for u in uses:
-        out += struct.pack('<24s4f', u['id'].encode(), *u['center'], u['reach'])
+        out += struct.pack('<24s7f', u['id'].encode(), *u['center'], u['reach'], *u.get('size',[0,0,0]))
     for sheet in nav:
         assert sheet['at'] + sheet['w'] * sheet['h'] <= len(walk)
         out += struct.pack('<3I7f', sheet['w'], sheet['h'], sheet['at'], sheet['x'], sheet['y'],

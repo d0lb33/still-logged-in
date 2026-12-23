@@ -46,3 +46,26 @@ void MarlowLook(float dx, float dy) {}
 void MarlowDestination(float east, float north) {}
 NSString *MarlowDiagnosticsText(void) { return @"Controls test"; }
 void MarlowDiagnosticsShare(UIView *anchor) {}
+
+static int holding, released, taps;
+static float pull, spin, pinch;
+void StubHolding(int value) { holding = value; }
+int StubTaps(void) { return taps; }
+int StubReleased(void) { return released; }
+float StubPull(void) { return pull; }
+float StubSpin(void) { return spin; }
+float StubPinch(void) { return pinch; }
+int MarlowDots(MarlowDot* out, int capacity) {
+    if (!current.indoors || holding || capacity < 2) return 0;
+    out[0] = (MarlowDot){0.5f, 0.5f, 1, "Read fire notice"};
+    out[1] = (MarlowDot){0.1f, 0.6f, 0, "Door"};
+    return 2;
+}
+int MarlowTap(float x, float y) { ++taps; last = MarlowInteract; return 1; }
+int MarlowHolding(void) { return holding; }
+void MarlowSpin(float dx, float dy) { spin = dx; }
+int MarlowGrab(float x, float y) { return current.indoors && x < 0.15f && y > 0.5f; }
+void MarlowPull(float dx, float dy) { pull = dy; }
+void MarlowReleaseDoor(void) { ++released; }
+void MarlowPinch(float factor) { pinch = factor; }
+const char* MarlowObjective(void) { return "Check the Marlow’s fire notice."; }

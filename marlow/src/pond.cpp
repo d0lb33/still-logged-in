@@ -176,7 +176,7 @@ void update(const Drive& d, const Roads& roads, float time, sg_view water, sg_vi
     const bool fresh=s.time<0 || dt<0 || dt>.75f;
     // Keep the fastest wave below the two-dimensional Courant limit, including
     // on a slow frame. Discard old water after cuts instead of replaying a pause.
-    const float step=fresh ? -1.f:std::min(dt,dx);
+    const float step=fresh ? -1.f:dt>.1f ? 1.f/60 : std::min({dt,dx,1.f/30});
     pond_frame_t u{{x,y,float(s.cells),dx},{s.x,s.y,step,float(++s.seed&0xffffffu)},{},{},{}};
     disturb(u,d,roads,fresh ? 0:dt,stepX,stepY,stepTime);
     s.x=x; s.y=y; s.time=time;

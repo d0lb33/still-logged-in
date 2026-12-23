@@ -22,7 +22,7 @@ missing_files() {
     done
     return 1
 }
-if [[ "${1:-}" == --refresh ]] || missing_files build/content/room_{lobby,upstairs,maps0}.bin build/content/metal/{rooms,probes}.bin; then
+if [[ "${1:-}" == --refresh || ( -d "$STORY_ROOT/packs/marlow" && tools/cook_rooms.py -nt build/content/room_lobby.bin ) || "$STORY_ROOT/packs/marlow/rooms/lobby/room.mesh" -nt build/content/room_lobby.bin ]] || missing_files build/content/room_{lobby,upstairs,maps0}.bin build/content/metal/{rooms,probes}.bin; then
     "$python" tools/cook_rooms.py "$STORY_ROOT/packs/marlow"
 fi
 if [[ "${1:-}" == --refresh ]] || missing_files build/content/actor_{jules,jules_maps,jules_face,jules_groom,walker,walker_maps,sam,sam_maps,sam_groom}.bin \
@@ -40,6 +40,12 @@ fi
 if [[ "${1:-}" == --refresh ]] || missing_files build/content/actor_{sam,jules}_{skin-c,skin-s,neck-c,neck-s,crease0,crease1,eye}.astc; then
     python3 tools/cook_sam_astc.py "$STORY_ROOT/packs/people/sam"
     python3 tools/cook_sam_astc.py "$STORY_ROOT/packs/people/jules"
+fi
+
+walkers="$STORY_ROOT/packs/people/walkers"
+if [[ "${1:-}" == --refresh ]] || missing_files build/content/{crowd.dat,actor_crowd_maps.bin} build/content/actor_p{01,02,03,04,05,06,07,08,09,10}.bin ||
+    { [[ -d "$walkers" ]] && [[ tools/cook_crowd.py -nt build/content/crowd.dat || -n "$(find "$walkers" "$walkers/../riders" -type f -newer build/content/crowd.dat -print -quit)" ]]; }; then
+    "$python" tools/cook_crowd.py "$walkers"
 fi
 
 # Stage the same acknowledgements and full license notices on every platform.

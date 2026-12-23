@@ -105,6 +105,29 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
         vehicle(c.x,c.y,c.z,c.yaw,c.speed,.23f,&c,id);
         id+=59;
     }
+    // The spray shader handles the first and last part of each puff's life.
+    for(const auto& w:roads.people){
+        if(sq(w.x-p.x)+sq(w.y-p.y)>81)continue;
+        unsigned who=w.id*71;
+        float every=2.9f+.9f*hash(who);
+        float cycle=now/every+.18f*std::sin(now*.31f+w.id)+hash(who+47)+1;
+        unsigned k=unsigned(cycle);
+        float big=hash(who+k*7);
+        if(big<.42f)continue;
+        float length=.55f+.6f*hash(who+k*11),life=.75f+.35f*big;
+        float sx=std::sin(w.yaw),sy=std::cos(w.yaw);
+        for(int j=0;j<6;j++){
+            float r=hash(who+k*5+j*17),r2=hash(who+k*3+j*29);
+            float born=(j+.7f*r)*length/6,age=fract(cycle)*every-born;
+            if(age<=0 || age>=life)continue;
+            float q=age/life,out=w.ahead+.015f+(1-std::exp(-3.4f*age))*(.13f+.11f*r)-w.speed*age;
+            float side=(r2-.5f)*.16f*q;
+            float fall=.45f+.55f*std::sin(3.14159f*std::min(1.f,(born+.12f)/length));
+            float opacity=.34f*big*fall*(.55f+.45f*r2);
+            add({w.x+sx*out+sy*side+gust[2]*age*.16f,w.y+sy*out-sx*side+gust[3]*age*.16f,
+                w.z+w.mouth+(.09f*r-.03f)*age,1,q,opacity,.018f+(.055f+.05f*r)*std::sqrt(q),r,0,0,0,w.z});
+        }
+    }
     for(auto& item:particles){
         if(item.b>0 && now-item.a<1.3f && sq(item.x-p.x)+sq(item.y-p.y)<32*32)add(item);
     }

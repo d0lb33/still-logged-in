@@ -17,7 +17,7 @@ typedef struct MarlowState {
     int gear, ultra;
     float x,y,yaw,carX,carY,waypointMetres;
     char street[64];
-    int story, modal, indoors, rings, nativeHUD, parkedIntro;
+    int story, modal, indoors, rings, nativeHUD, parkedIntro, paused;
 } MarlowState;
 
 // The native overlay copies these UTF-8 strings on the UI thread before
@@ -28,8 +28,25 @@ typedef struct MarlowDialogue {
 } MarlowDialogue;
 typedef enum MarlowStoryAction {
     MarlowPause, MarlowPhone, MarlowFlashlight, MarlowCall, MarlowHangUp,
-    MarlowLetGo, MarlowPress, MarlowPlayEvidence, MarlowInteract
+    MarlowLetGo, MarlowPress, MarlowPlayEvidence, MarlowInteract, MarlowResume, MarlowTitle
 } MarlowStoryAction;
+// Anchors use the entire drawable, including safe areas. A coordinate pair is
+// normalized from the top left. Copy labels immediately on the game thread.
+typedef struct MarlowDot {
+    float x, y;
+    int nearby;
+    const char* label;
+} MarlowDot;
+int MarlowDots(MarlowDot* out, int capacity);
+int MarlowTap(float nx, float ny);
+int MarlowHolding(void);
+void MarlowSpin(float dx, float dy);
+int MarlowGrab(float nx, float ny);
+void MarlowPull(float dx, float dy);
+void MarlowReleaseDoor(void);
+// Positive factors are relative to the previous span. Zero ends the pinch.
+void MarlowPinch(float factor);
+const char* MarlowObjective(void);
 MarlowDialogue MarlowGetDialogue(void);
 void MarlowChoose(MarlowStoryAction action);
 MarlowState MarlowGetState(void);

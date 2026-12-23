@@ -11,6 +11,8 @@
 #include "sokol_gfx.h"
 #undef SOKOL_GFX_IMPL
 #include "rooms.hpp"
+#include "MarlowBridge.h"
+#include <cstring>
 #include "assets.hpp"
 #include "drive.hpp"
 
@@ -170,7 +172,34 @@ static void route() {
     walk(4.2f,6.56f); walk(3.1f,6.82f); look(-1.57f); act(Event::boothOpen);
     walk(3.1f,6.77f); walk(1.15f,6.77f);
     look(-.82f,-.1f); photograph("booth");
-    walk(.7f,8.9f); walk(-6.87f,8.9f);
+    walk(.7f,8.9f);
+    struct Prop { const char *label,*name; float x,y; };
+    for(auto item:{Prop{"Loupe","loupe",1.47f,9.36f},Prop{"Cassette recorder","recorder",1.52f,8.36f}}){
+        float dx=item.x-eye.x,dy=item.y-eye.y;
+        look(std::atan2(dx,dy),std::atan2(8.49f-eye.z,std::hypot(dx,dy)));
+        constexpr float aspect=16.f/9;
+        MarlowDot dots[32]{};
+        int n=rooms::dots(eye,aspect,dots,32);
+        for(int i=0;i<n;i++)if(!std::strcmp(dots[i].label,item.label)){
+            assert(rooms::tap(eye,aspect,dots[i].x,dots[i].y)==Event::examine);
+            break;
+        }
+        assert(rooms::holding());
+        for(int i=0;i<30;i++)step(0);
+        auto original=photograph(item.name);
+        rooms::spin(eye,.27f,-.18f);step(0);
+        assert(original!=photograph((std::string(item.name)+"-turned").c_str()));
+        rooms::tap(eye,aspect,.5f,.5f);
+        for(int i=0;i<30;i++)step(0);
+        assert(!rooms::holding());
+    }
+    rooms::pinch(3);
+    for(int i=0;i<60;i++)step(0);
+    assert(std::abs(rooms::zoom()-2.6f)<.01f);
+    rooms::pinch(.4f);rooms::pinch(0);
+    for(int i=0;i<60;i++)step(0);
+    assert(std::abs(rooms::zoom()-1)<.01f);
+    walk(-6.87f,8.9f);
     look(-1.57f,-.25f); photograph("marks"); act(Event::jamb);
     walk(-6.87f,9.82f); look(-1.57f,-.58f); photograph("phone"); act(Event::phone);
     picked=true; look(-1.57f,-.58f); assert(rooms::focus()!=Event::phone);

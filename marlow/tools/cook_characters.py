@@ -441,9 +441,47 @@ def hand(mesh, who, clip):
             item('sleeve', M[0], t[0], True)
         elif 'plaster' in rig['stuff']:
             item('plaster', M[11], t[11])
-        if clip != 'steer':
-            hold = rig['holds'][rig['grips'][product['a']]]
+        if clip != 'steer' and not (clip=='wide_hold' and h):
+            hold = rig['holds']['side' if clip=='wide_hold' else rig['grips'][product['a']]]
             item('key' if clip == 'key_turn' else 'phone', H @ np.array(hold['R']).T, at + H @ hold['at'] * .001)
+
+
+def phone_mesh(mesh, wide=False, dash=False):
+    """Place the grip in glass coordinates. UVs on the artist's screen are
+    the reference for both the camera transform and the portable touch UI."""
+    screen=next(v[v[:,8]==36] for v in mesh.vertices if np.any(v[:,8]==36))
+    u,v,center=np.linalg.lstsq(np.c_[screen[:,6:8]-.5,np.ones(len(screen))],screen[:,:3],rcond=None)[0]
+    assert abs(np.linalg.norm(u)-.0643)<.004 and abs(np.linalg.norm(v)-.1396)<.005
+    right,up=unit(u),unit(-v)
+    if wide:
+        right,up=(up,-right) if up[0]>0 else (-up,right)
+    basis=np.stack([right,np.cross(up,right),up]).T
+    result=Mesh()
+    base=0
+    for a,indices in zip(mesh.vertices,mesh.triangles):
+        start=base
+        base+=len(a)
+        if dash and not np.any(a[:,8]==36): continue
+        p=(a[:,:3]-center)@basis
+        n=a[:,3:6]@basis
+        result.part(p,n,a[:,6:8],a[:,8],indices-start,a[:,9],a[:,10],a[:,11])
+    if dash:
+        # The rubber jaws sit just outside the glass. The stem reaches the dash.
+        def block(at,half):
+            for axis in range(3):
+                for side in (-1,1):
+                    normal=np.eye(3)[axis]*side
+                    q=np.array([normal+np.eye(3)[(axis+1)%3]*i+np.eye(3)[(axis+2)%3]*j
+                                for i,j in [(-1,-1),(1,-1),(1,1),(-1,1)]])
+                    result.part(at+q*half,normal,np.zeros((4,2)),35,[0,1,2,0,2,3])
+        block([0,.017,0],[.027,.007,.04])
+        block([0,.045,-.044],[.006,.029,.05])
+        block([0,.047,-.095],[.026,.024,.006])
+        for side in (-1,1):
+            block([side*.033,.015,0],[.009,.004,.017])
+            block([side*.039,.005,0],[.003,.01,.016])
+            block([side*.016,.007,-.075],[.006,.012,.003])
+    return result
 
 
 def actors():
@@ -456,11 +494,17 @@ def actors():
         out.write(struct.pack('<4sI', b'SHT2', len(transfer)))
         out.write(transfer.tobytes())
     with (CACHE / 'jules.tmp').open('wb') as out:
-        out.write(b'JUL1')
+        out.write(b'JUL2')
         for clip in ['phone_hold','torch_hold','ear_hold','key_turn','steer']:
             mesh = Mesh()
             hand(mesh, 'jules', clip)
             mesh.write(out)
+            if clip=='phone_hold': portrait=mesh
+        wide=Mesh()
+        hand(wide,'jules','wide_hold')
+        phone_mesh(portrait).write(out)
+        phone_mesh(wide,wide=True).write(out)
+        phone_mesh(portrait,dash=True).write(out)
     with (CACHE / 'jules_face.tmp').open('wb') as out:
         out.write(b'JFC1')
         info = json.loads((JULES / 'face.json').read_text())

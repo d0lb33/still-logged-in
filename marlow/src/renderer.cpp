@@ -615,7 +615,7 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
     // Keep nearby blocks resident and complete pending uploads even when
     // the player starts from a checkpoint facing away from the street.
     blocks::stream(d,wait);
-    if(rooms::inside() && (p.z>=4.6f ||
+    if(rooms::inside() && (p.z>=4.f ||
           (!seesDoors(mainView) && !seesDoors(camera(p,time,s.reflection,true))))){
         // Reuse the street mirror only when neither view can see outside.
         sg_view floor{};
@@ -774,8 +774,9 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
     b.views[VIEW_response]=s.film.view;
     b.samplers[SMP_linearSampler]=s.smooth;
     sg_apply_bindings(b);
+    auto phone=characters::glass(float(width)/height);
     uniforms(UB_lens_frame,lens_frame_t{{time,-s.orientation,float(width),float(height)},
-             {p.stickActive ? p.stickX:-1.f,p.stickY,p.knobX,p.knobY}});
+             {p.stickActive ? p.stickX:-1.f,p.stickY,p.knobX,p.knobY},{phone.x,phone.y,phone.w,phone.h}});
     sg_draw(0,3,1);
     if(overlay)overlay();
     sg_end_pass();

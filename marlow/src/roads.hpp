@@ -18,6 +18,12 @@ public:
     std::vector<Road> streets;
     std::vector<Lamp> lamps;
     std::vector<Signal> signals;
+    struct Person {
+        int id=0, model=0;
+        float x=0,y=0,z=0,yaw=0,walked=0,speed=0,rest=0,mouth=0,ahead=0;
+    };
+    std::vector<Person> people;
+    int crowdLayers=0;
     std::string street;
     // Navigation follows the real road centre lines, including the curved hill.
     std::vector<MapPoint> route;
@@ -43,6 +49,14 @@ private:
     std::vector<std::string> names;
     struct Node { MapPoint p; int road; std::vector<int> links; };
     std::vector<Node> graph;
+    struct Walkway { std::vector<MapPoint> path; };
+    struct Stroller { Person who; int path; float along,pace,wait; int direction; };
+    struct Figure {float pace,mouth,ahead;};
+    std::vector<Figure> figures;
+    std::vector<Walkway> pavements;
+    std::vector<Stroller> residents;
+    void makePavements(const CityGround&);
+    void stroll(const Drive&,float);
     int nearest(MapPoint p) const;
     int lastNode=-1;
 };

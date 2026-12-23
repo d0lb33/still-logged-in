@@ -1,4 +1,5 @@
 #include "story_ui.hpp"
+#include "handset.hpp"
 #include "story_ui.glsl.h"
 #include "assets.hpp"
 #include <algorithm>
@@ -39,7 +40,7 @@ struct {
 struct ScreenState {
     bool pad=false, confirm=false, held=false;
     uintptr_t finger=0;
-    float press=0;
+    float press=0,quiet=0;
     bool tracking=false;
     Target target{};
     float start=0,previous=0,scroll=0,speed=0,limit=0,clock=0,fade=0,lift=0,ripple=0,title=0;
@@ -51,6 +52,13 @@ constexpr size_t capacity=60000;
 float W,H,top,bottom,margin,mid,minHit;
 bool wide;
 float clipTop,clipBottom;
+Rect display;
+float glassScale=1;
+bool onGlass=false;
+Rect projected(Rect b){
+    if(!onGlass)return b;
+    return {display.x+b.x*glassScale,display.y+b.y*glassScale,b.w*glassScale,b.h*glassScale};
+}
 Color alpha(Color c,float f){return (c&0xffffff00u)|unsigned((c&255)*std::clamp(f,0.f,1.f));}
 Color native(Color c){return (c>>24)|((c>>8)&0xff00u)|((c<<8)&0xff0000u)|(c<<24);}
 void quad(Rect b,Color c,float r=0,float mode=1,Rect uv={},Color end=0){
@@ -115,6 +123,7 @@ void lines(float x,float y,const Lines& rows,float size,Color c=cream,float anch
     for(auto& row:rows){text(x,y,row,size,c,body,anchor);y+=size*1.32f;}
 }
 void target(Rect b,Input in){
+    b=projected(b);
     float dx=max(0.f,minHit-b.w),dy=max(0.f,minHit-b.h);
     art.hits.push_back({{b.x-dx*.5f,b.y-dy*.5f,b.w+dx,b.h+dy},in});
 }
@@ -181,6 +190,7 @@ void surface(Rect b,Color bg,float radius,float pressure=0){
     if(pressure>.01f)quad(b,alpha(white,.16f*pressure),radius);
 }
 float pressure(Rect box){
+    box=projected(box);
     const auto& b=ui.target.rect;
     return std::abs(b.x+b.w*.5f-box.x-box.w*.5f)<1 && std::abs(b.y+b.h*.5f-box.y-box.h*.5f)<1 ? ui.press:0;
 }
@@ -218,7 +228,7 @@ void home(const State& st,const MarlowState& info){
     button({x,y-49,w,49},"Explore the city",Cmd::explore,glass,cream,15,25,Icon::compass);
     button({x,y-111,w,52},st.saved?"Continue":"Begin",Cmd::play,cream,ink,16,26,Icon::play);
     y-=111;
-    auto teaser=wrap("Your sister died on closing night. Her old phone won’t stop lighting up.",w,14);
+    auto teaser=wrap("Your sister died on closing night. Somebody just declined your call.",w,14);
     lines(x,y-39,teaser,14,cream,0);
     float fs=min(64.f,60*w/width("The Last Showing",60,serif));
     text(x,y-105,"The Last Showing",fs,cream,serif,0);
@@ -259,9 +269,37 @@ void speech(float x,float end,float w,const Subtitle& sub,const string& hint,flo
     lines(x,end-h/2+(name?9:0),rows,fs,sub.text.empty()?cream:white);
 }
 void recents(const Story& s){
-    float w=wide?min(W*.46f,326.f):min(W-26,368.f);
-    float h=min(H-top-bottom-16,wide?457.f:420.f);
-    float x=wide?W-margin-w:mid-w/2, y=H-bottom-h-6+80*(1-ui.lift);
+    float w=W;
+    if(W<260){
+        quad({0,0,W,H},0x26212aff,17,1,{},0x090b13ff);
+        text(17,19,"11:08",11,white,bold,0);
+        text(W-16,19,to_string(s.s.battery)+"%",11,0xff766dff,bold,1);
+        bool away=s.s.rang;
+        float y=H-(away?85:34);
+        if(s.line==Line::idle){
+            text(14,53,"Recents",21,white,bold,0);
+            const char* names[]={"Maya","Maya","Officer Pruitt","Mom"};
+            for(int i=0;i<4;i++){
+                float cy=92+i*46;
+                if(!i)photo({12,cy-15,30,30},1,15);
+                else{quad({12,cy-15,30,30},0x464653ff,15);text(27,cy,i==2?"OP":"M",11,white,bold);}
+                text(50,cy-7,names[i],14,i==3?0xff766dff:white,bold,0);
+                text(50,cy+9,!i&&s.s.declined?"Call declined":i==2?"Message":i==3?"Missed":"Outgoing",12,dim,body,0);
+                quad({50,cy+22,W-60,.8f},0xffffff29);
+            }
+            if(s.canCall())button({10,y-24,W-20,48},"Call Maya",Action::call,green,white,15,24,Icon::call);
+        }else{
+            photo({mid-41,51,82,82},1,41);
+            text(mid,163,"Maya",23,white,bold);
+            text(mid,190,s.line==Line::declined?"Call declined":"Calling…",15,dim);
+            if(s.window)button({8,y-78,W-16,48},s.wound?"Raise window":"Lower window",Action::wind,panel,white,13,24);
+            if(s.line==Line::calling)button({10,y-24,W-20,48},"Hang up",Action::hangUp,red,white,15,24,Icon::hang);
+        }
+        if(away)button({10,H-55,W-20,48},"Put it away",Action::phone,0x00000001,dim,13,22,Icon::down);
+        return;
+    }
+    float h=H;
+    float x=0,y=0;
     float cx=x+w/2;
     quad({x-1.5f,y-1.5f,w+3,h+3},0x94939aff,30);
     quad({x,y,w,h},0x1c1c26ff,29,1,{},0x07070aff);
@@ -296,14 +334,13 @@ void recents(const Story& s){
         if(s.line==Line::calling)button({x+18,y+h-103,w-36,47},"Hang up",Action::hangUp,red,white,15,24,Icon::hang);
     }
     if(away)button({x+20,y+h-51,w-40,46},"Put it away",Action::phone,0x00000001,dim,13,22,Icon::down);
-    float right=wide?x:W;
-    speech(right*.5f,wide?H-bottom-33:y-12,min(450.f,right-24),s.subtitle,s.hint,15);
+
 }
 void lock(const Story& s){
     float w=min(W,H*.79f),x=mid-w/2;
-    quad({0,0,W,H},dark);
-    photo({x,0,w,H},0,0);
-    quad({x,0,w,H},ui.pad?0x030309bf:0x05060c46,0,1,{},ui.pad?0x05060cea:0x05060c99);
+    quad({0,0,W,H},dark,17);
+    photo({x,0,w,H},0,17);
+    quad({x,0,w,H},ui.pad?0x030309bf:0x05060c46,17,1,{},ui.pad?0x05060cea:0x05060c99);
     if(!ui.pad){
         text(mid,top+65,"11:21",min(69.f,w/5),white,bold);
         float bw=min(w-28,372.f);
@@ -312,10 +349,23 @@ void lock(const Story& s){
             quad({mid-bw/2,y,bw,59},0x222128cf,17);
             text(mid-bw/2+15,y+19,n?"Missed call":"Jules",14,white,bold,0);
             text(mid-bw/2+15,y+40,n?"No name":to_string(max(4,3+s.s.calls))+" missed calls",13,white,body,0);
-            text(mid+bw/2-15,y+18,n?"11:00 PM":"now",11,dim,body,1);
+            if(!n || W>230)text(mid+bw/2-15,y+18,n?"11:00 PM":"now",11,dim,body,1);
         }
         text(mid,H-bottom-22,"Tap to unlock",14,white,bold);
         target({0,0,W,H},Cmd::pad);
+        return;
+    }
+    if(W<260){
+        text(mid,67,s.tries && !s.knowing?"Wrong passcode":"Enter passcode",15,white,bold);
+        for(int i=0;i<4;i++)quad({mid-37+i*22.f,87,8,8},size_t(i)<s.digits.size()?white:0xffffff55,4);
+        float step=54,first=H-202;
+        for(int i=0;i<12;i++){
+            float x=mid+(i%3-1)*step-24,y=first+i/3*step-24;
+            if(i==9){
+                if(s.tries>=4 && !s.knowing)button({x,y,48,48},"Help",Action::birthday,panel,white,13,24);
+            }else if(i==11)button({x,y,48,48},"",Action::erase,0x00000001,white,13,22,Icon::backspace);
+            else button({x,y,48,48},to_string((i+1)%11),Input(Action::digit,(i+1)%11),0xffffff37,white,22,24);
+        }
         return;
     }
     float step=min(86.f,(H-top-bottom-115)/4),key=step-9,y=(H+top-bottom)/2+54;
@@ -389,9 +439,10 @@ void tape(const Story& s){
     float w=min(600.f,W-2*margin),x=mid-w/2;
     float y=top+12,available=H-bottom-y;
     bool compact=available<492 && w>464;
-    float play=H-bottom-(compact?42:98),small=play-73,clock=y+min(105.f,available*.19f);
-    text(mid,y+15,"The last reel",17,white,bold);
-    text(mid,y+37,"1:58:11  •  Ended by incoming call",12,dim);
+    float play=H-bottom-(compact?37:98),small=play-(compact?65:73),clock=y+min(105.f,available*.19f);
+    text(compact?x:mid,y+15,"The last reel",17,white,bold,compact?0:.5f);
+    text(compact?x:mid,y+37,"1:58:11  •  Ended by incoming call",12,dim,body,compact?0:.5f);
+    if(compact)clock=y+18;
     text(mid,clock,rec.clock(s.t),26,white,mono);
     float tall=min(158.f,max(46.f,small-clock-128)),cy=(clock+small-65)/2;
     const double pixels=7;
@@ -423,12 +474,12 @@ void tape(const Story& s){
     button({compact?x+w-110:mid-77,compact?play-22:play+39,compact?110.f:154.f,44},"Messages",Action::messages,0x00000001,gold,13,22,Icon::chat);
 }
 void maya(const Story& s){
-    quad({0,0,W,H},0x1c1921ff,0,1,{},0x07080cff);
+    quad({0,0,W,H},0x1c1921ff,17,1,{},0x07080cff);
     if(s.incoming){
         photo({mid-62,top+22,124,124},2,62);
         text(mid,top+178,"Sam",30,white,bold);
         text(mid,top+205,s.picked?"Connected":"Incoming call",14,dim);
-        if(!s.picked)button({mid-111,H-bottom-86,222,56},"Answer",Action::answer,green,white,17,28,Icon::call);
+        if(!s.picked)button({margin,H-bottom-86,W-2*margin,56},"Answer",Action::answer,green,white,17,28,Icon::call);
         speech(mid,H-bottom-30,min(500.f,W-40),s.subtitle,"");
         return;
     }
@@ -438,22 +489,84 @@ void maya(const Story& s){
     button({right-44,top+6,44,44},"",Action::phone,glass,white,21,22,Icon::down);
 }
 void exhibits(const Story& s){
-    quad({0,0,W,H},0x050408d8);
+    quad({0,0,W,H},0x050408ff,17);
     float w=min(372.f,W-48);
     auto items=s.exhibits();
     float y=(H-58*items.size()-50)*.5f;
     const char* a[]={"9:12 PM","9:13 PM","9:17 PM","Their messages","Her voicemail"};
     const char* b[]={"The balcony","Someone comes back in","“All right, Kit.”","Tonight, before the show","“Shh.”"};
+    int index=0;
     for(auto e:items){
-        Rect box{mid-w/2,y,w,52};
+        Rect box=wide?Rect{mid-284+288.f*(index%2),48.f+72*(index/2),280,61}:Rect{mid-w/2,y,w,52};
+        ++index;
         surface(box,panel,18,pressure(box));
-        text(box.x+16,y+16,a[int(e)],14,white,bold,0);
-        text(box.x+16,y+36,b[int(e)],12,dim,body,0);
-        symbol(e==Exhibit::messages?Icon::chat:Icon::play,box.x+w-26,y+26,19,gold);
+        text(box.x+16,box.y+16,a[int(e)],14,white,bold,0);
+        text(box.x+16,box.y+36,b[int(e)],12,dim,body,0);
+        symbol(e==Exhibit::messages?Icon::chat:Icon::play,box.x+box.w-26,box.y+26,19,gold);
         target(box,Input(Action::show,int(e)));
         y+=58;
     }
+    if(wide){text(mid,25,"Play it to him",16,cream,bold);y=H-58;}
     button({mid-90,y,180,48},"Not now",Action::cancel,glass);
+}
+// Project the interactive page after film grading at the display's native
+// resolution. The touch regions follow the same placement during the lift.
+void heldPage(const State& st,const Story& s){
+    bool jules=!s.showing && s.screen==Screen::jules;
+    float lift=st.raised*st.raised*(3-2*st.raised);
+    auto g=handset::place(W/H,s.showing || (!jules && s.s.unlocked && !s.incoming),jules,lift);
+    display={(g.x-g.w*.5f)*W,(g.y-g.h*.5f)*H,g.w*W,g.h*H};
+    float savedW=W,savedH=H,savedTop=top,savedBottom=bottom,savedMargin=margin;
+    bool compact=!g.wide && display.w<258 && !s.showing;
+    onGlass=true;
+    W=g.wide?676.f:compact?174.f:320.f;
+    glassScale=display.w/W;
+    H=display.h/glassScale;
+    mid=W/2;top=compact?2:9;bottom=compact?2:12;wide=g.wide;
+    margin=wide?22:compact?7:14;
+    clipBottom=H;
+    size_t first=art.mesh.size();
+    if(s.showing)exhibits(s);
+    else if(jules)recents(s);
+    else maya(s);
+    // The metal rim is a mesh. The reflection tapers off across the glass.
+    quad({0,0,W,H},0xbde5ff0c,17,1,{},0xbde5ff01);
+    for(size_t i=first;i<art.mesh.size();i++){
+        auto& v=art.mesh[i];
+        v.x=2*g.x-1+v.x*g.w;
+        v.y=1-2*g.y+v.y*g.h;
+    }
+    onGlass=false;
+    W=savedW;H=savedH;top=savedTop;bottom=savedBottom;margin=savedMargin;
+    mid=W/2;wide=W>H;clipBottom=H;
+    if(jules || (compact && ui.pad && !s.s.unlocked)){
+        if(wide){
+            float space=display.x-24;
+            speech(space*.5f,H-bottom-35,min(360.f,space-10),s.subtitle,s.hint,15);
+        }else speech(mid,display.y-6,W-30,s.subtitle,s.hint,14);
+    }
+}
+void smallKey(float x,float y,Input in,Icon icon,bool lit=false){
+    Rect box{x,y,50,50};
+    float push=pressure(box);
+    float k=1-.6f*std::clamp((ui.quiet-4)/.8f,0.f,1.f);
+    float r=25-1.5f*push;
+    quad({x+25-r,y+25-r,r*2,r*2},alpha(lit?cream:0x00000052,k),r);
+    symbol(icon,x+25,y+26,21,alpha(ink,k*.55f));
+    symbol(icon,x+25,y+25,21,alpha(lit?ink:cream,k));
+    target(box,in);
+}
+void markers(const State& st){
+    for(int i=0;i<st.dotCount;i++){
+        auto& dot=st.dots[i];
+        float x=dot.x*W,y=dot.y*H,r=dot.nearby?4.5f:2.5f;
+        quad({x-r-2,y-r-2,r*2+4,r*2+4},0x00000044,r+2);
+        quad({x-r,y-r,r*2,r*2},alpha(cream,dot.nearby?.95f:.5f),r);
+        if(!dot.nearby)continue;
+        quad({x-12,y-12,24,24},alpha(cream,.45f),12,4);
+        text(x,y+27,dot.label,13,ink,bold);
+        text(x,y+26,dot.label,13,cream);
+    }
 }
 void play(const State& st,const Story& s,const MarlowState& info){
     bool active=st.mode==Mode::story;
@@ -469,53 +582,40 @@ void play(const State& st,const Story& s,const MarlowState& info){
         speech(mid,H-bottom-39,min(470.f,W-36),s.subtitle,s.caption);
         return;
     }
-    if(active && s.screen==Screen::maya){maya(s);return;}
-    if(active && s.showing){exhibits(s);return;}
-    if(active && s.screen==Screen::jules){recents(s);}
+    if(active && (s.screen!=Screen::none || s.showing)){
+        heldPage(st,s);
+        if(s.screen!=Screen::jules || s.showing)return;
+    }
     else if(!info.nativeHUD){
         bool answering=active && s.choices;
-        float base=H-bottom-(room?(st.prompt.empty()?22:76):st.touch?(wide?26:164):36);
+        if(room)markers(st);
+        float base=H-bottom-(room?(st.touch?84:28):info.parkedIntro && st.touch && wide?92:st.touch?(wide?32:164):36);
         if(answering){
             const char* labels[]={"Let it go","Press","Play it to him"};
             Action ways[]={Action::go,Action::press,Action::play};
-            if(wide){
-                float bw=min(144.f,(W-260)/3);
-                base=H-bottom-(st.touch?135:82);
-                for(int i=0;i<3;i++)button({mid+(i-1)*bw-bw/2+3,base,bw-6,46},labels[i],ways[i],shade,cream,13);
-            }else{
-                base=H-bottom-370;
-                for(int i=0;i<3;i++)button({mid-105,base+i*51,210,45},labels[i],ways[i],shade);
-            }
-            base-=12;
+            float w=min(372.f,W-24);
+            float x=mid-w/2;
+            base=H-bottom-(wide?134:280);
+            quad({x,base,w,54},0x00000070,22);
+            for(int i=0;i<3;i++)button({x+i*w/3,base,w/3,54},labels[i],ways[i],0x00000001,gold,14);
+            base-=16;
         }
         if(active){
-            float wrapWidth=wide?min(508.f,W-(st.touch?340:90)):W-32;
+            float wrapWidth=wide?min(508.f,W-(st.touch?282:90)):W-80;
+            if(room && !wide && !st.touch)base-=63;
             auto sub=s.subtitle.text.empty() && answering?s.standing:s.subtitle;
-            speech(mid,base,wrapWidth,sub,st.prompt.empty()?s.hint:"",st.touch?15:16);
+            speech(mid,base,wrapWidth,sub,s.hint,st.touch?17:16);
             if(!s.caption.empty())speech(mid,base-96,wrapWidth,{},s.caption,13);
-            if(s.canPhone() && !answering){
-                float x=room?margin:W-margin-87;
-                // The cabin radio and camera sit beneath the mirror in landscape.
-                float y=room?head:head+(st.touch?(wide?136:118):0);
-                if(st.touch)button({x+(room?0:41),y,46,46},"",Action::phone,glass,cream,13,23,Icon::handset);
-                else button({x,y,104,46},"Phone  P",Action::phone,shade,cream,13,23,Icon::handset);
-            }
-            if(s.hasTorch())button({margin,head+56,st.touch?46.f:116.f,46},st.touch?"":s.torch?"Torch off":"Torch on",
-                Action::torch,s.torch?gold:shade,s.torch?ink:cream,13,23,Icon::torch);
-            if(s.line==Line::calling || (s.canCall() && room)){
-                bool hang=s.line==Line::calling;
-                button({room?W-margin-(st.touch?46.f:120.f):margin,room?head:head+112,st.touch?46.f:120.f,46},
-                       st.touch?"":hang?"Hang up":"Call Maya",hang?Action::hangUp:Action::call,
-                       hang?red:green,white,13,23,hang?Icon::hang:Icon::call);
-            }
+            float y=H-bottom-60-(room?0:st.touch?(wide?150:214):0);
+            if(st.touch && info.parkedIntro && info.canLeave)
+                button({W-margin-110,H-bottom-60,110,50},"Get out",Cmd::use,glass,cream,15,25,Icon::arrow);
+            if(s.canPhone() && !answering && s.line!=Line::calling)smallKey(W-margin-50,y,Action::phone,Icon::handset);
+            if(s.hasTorch())smallKey(margin,y,Action::torch,Icon::torch,s.torch);
+            if(s.line==Line::calling)
+                smallKey(W-margin-50,y,Action::hangUp,Icon::hang);
         }
-        string label=st.prompt;
-        if(label.empty() && active && !st.touch && (info.canLeave || info.canEnter))label=info.driving?"Get out":"Get in";
-        if(!label.empty()){
-            float y=room?H-bottom-59:H*.5f+36;
-            float bw=max(144.f,width(label,14,bold)+70);
-            button({mid-bw/2,y,bw,48},st.touch?label:"E    "+label,Cmd::use,glass,cream,14,24,Icon::arrow);
-        }
+        if(!st.touch && !room && active && (info.canLeave || info.canEnter))
+            button({mid-80,H*.5f+36,160,48},info.driving?"E    Get out":"E    Get in",Cmd::use,glass,cream,14,24,Icon::arrow);
     }
     if(active && ui.ripple>0 && s.screen==Screen::none){
         float cx=mid+int(s.side)*(wide?W*.25f:W*.31f);
@@ -527,10 +627,8 @@ void play(const State& st,const Story& s,const MarlowState& info){
         }
     }
     if(info.nativeHUD)return;
-    float x=st.touch?(wide?mid-31:W-margin-141):W-margin-160;
-    if(active && s.screen==Screen::jules)x=wide?margin:mid-31;
-    else if(room && !st.touch)x=mid-31;
-    button({x+9,head,46,46},"",Cmd::pause,shade,cream,12,23,Icon::pause);
+    float x=(active && s.screen==Screen::jules && wide)?margin:W-margin-50;
+    smallKey(x,head,Cmd::pause,Icon::pause);
 }
 } // namespace
 
@@ -575,7 +673,7 @@ void reset(){ui={};art.hits.clear();}
 bool keypad(){return ui.pad;}
 void cancelTouch(){ui.held=false;ui.speed=0;}
 bool opaque(const Story& s){
-    return (s.black && ui.fade>=1.f) || (!s.black && s.screen==Screen::maya);
+    return s.black && ui.fade>=1.f;
 }
 void draw(const State& st,const Story& s,const MarlowState& info,int w,int h,float dt){
     float k=min(w/(st.touch?390.f:480.f),h/(st.touch?412.f:650.f));
@@ -585,12 +683,12 @@ void draw(const State& st,const Story& s,const MarlowState& info,int w,int h,flo
     clipTop=0;clipBottom=H;
     top=st.touch?(wide?10:57):16;bottom=st.touch?(wide?20:34):14; margin=st.touch&&wide?56:18;
     art.mesh.clear();art.hits.clear();
-    ui.clock+=dt;
+    ui.clock+=dt;ui.quiet+=dt;
     if(!st.paused){
         ui.fade=std::clamp(ui.fade+dt*(s.black?5.f:-1.25f),0.f,1.f);
         ui.title=std::clamp(ui.title+dt*(s.title?.8f:-.8f),0.f,1.f);
         if(ui.rings!=s.ripples){ui.rings=s.ripples;ui.ripple=1.85f;}else ui.ripple-=dt;
-        if(ui.last!=s.screen){ui.last=s.screen;ui.lift=0;if(!s.s.unlocked)ui.pad=false;}
+        if(ui.last!=s.screen){ui.quiet=0;ui.last=s.screen;ui.lift=0;if(!s.s.unlocked)ui.pad=false;}
         ui.lift+=(1-ui.lift)*min(1.f,dt*14);
         if(!ui.held){ui.scroll+=ui.speed*dt;ui.speed*=std::exp(-dt*10);}
     }
@@ -614,7 +712,7 @@ bool contact(uintptr_t id,int phase,float nx,float ny,Input& result){
     float x=nx*W,y=ny*H;
     if(!phase){
         if(ui.held)return hit(nx,ny);
-        ui.press=0;
+        ui.press=0;ui.quiet=0;
         for(auto it=art.hits.rbegin();it!=art.hits.rend();++it)if(it->rect.has(x,y)){
             ui.finger=id;ui.target=*it;ui.held=true;ui.start=x;ui.previous=y;ui.grab=ui.cursor;ui.speed=0;
             break;
@@ -626,11 +724,11 @@ bool contact(uintptr_t id,int phase,float nx,float ny,Input& result){
     if(phase>=2)ui.held=false;
     if(in.cmd==Cmd::scroll){
         if(phase==1){
-            ui.scroll=std::clamp(ui.scroll+y-ui.previous,0.f,ui.limit);
-            ui.speed=std::clamp((y-ui.previous)*42,-1500.f,1500.f);ui.previous=y;
+            ui.scroll=std::clamp(ui.scroll+(y-ui.previous)/glassScale,0.f,ui.limit);
+            ui.speed=std::clamp((y-ui.previous)*42/glassScale,-1500.f,1500.f);ui.previous=y;
         }
     }else if(in.cmd==Cmd::coarse || in.cmd==Cmd::fine){
-        result=phase>=2?Input(Action::drop):Input(Action::seek,in.cmd==Cmd::coarse?(x-b.x)/b.w*recording().length:ui.grab+(ui.start-x)/7.);
+        result=phase>=2?Input(Action::drop):Input(Action::seek,in.cmd==Cmd::coarse?(x-b.x)/b.w*recording().length:ui.grab+(ui.start-x)/(7.*glassScale));
     }else if(phase==2 && b.has(x,y)){
         switch(in.cmd){
             case Cmd::pad:ui.pad=true;break;

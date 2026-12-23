@@ -238,12 +238,75 @@ void size(int w,int h){
 void toast(const std::string& t,float time){
     message=t;until=time+2.6f;
 }
+static void fadeFrom(size_t first,float opacity){
+    for(size_t i=first;i<mesh.size();i++){
+        auto& color=mesh[i].c;
+        color=(color&0xffffffu)|(Color((color>>24)*opacity)<<24);
+    }
+}
+static void glyph(float x,float y,MarlowAction action,Color color){
+    auto stroke=[&](float u,float v,float a,float b){
+        line({x+u,y+v},{x+a,y+b},2,color);
+    };
+    auto arc=[&](float cx,float cy,float r,float start,float end){
+        for(int i=0;i<24;i++){
+            float a=start+(end-start)*i/24,b=start+(end-start)*(i+1)/24;
+            stroke(cx+r*std::cos(a),cy+r*std::sin(a),cx+r*std::cos(b),cy+r*std::sin(b));
+        }
+    };
+    switch(action){
+    case MarlowHorn:
+        stroke(-10,-3,-5,-3);stroke(-10,3,-5,3);stroke(-10,-3,-10,3);
+        stroke(-5,-3,2,-9);stroke(-5,3,2,9);stroke(2,-9,2,9);
+        arc(2,0,5,-.72f,.72f);arc(2,0,9,-.76f,.76f);break;
+    case MarlowHandbrake:
+        arc(0,0,9,0,2*pi);arc(0,0,13,-.7f,.7f);arc(0,0,13,pi-.7f,pi+.7f);
+        stroke(-2,5,-2,-5);stroke(-2,-5,1,-5);arc(1,-2,3,-pi/2,pi/2);stroke(1,1,-2,1);break;
+    case MarlowCamera:
+        stroke(-10,-6,3,-6);stroke(-10,6,3,6);stroke(-10,-6,-10,6);stroke(3,-6,3,6);
+        stroke(4,-2,10,-6);stroke(4,2,10,6);stroke(10,-6,10,6);break;
+    case MarlowRadio:
+        disk(x,y,2.5f,color,12);
+        for(float r:{6.f,10.f})for(float a:{0.f,pi})arc(0,0,r,a-.86f,a+.86f);
+        break;
+    default:{
+        bool run=action==MarlowRun;
+        disk(x+(run?5:2),y-9,2.8f,color,12);
+        stroke(run?3:1,-5,-2,2);stroke(-2,2,4,5);stroke(4,5,6,11);
+        stroke(-2,2,-6,run?5:10);stroke(-6,run?5:10,-10,run?3:10);
+        stroke(1,-4,-5,-3);stroke(-5,-3,-8,1);stroke(1,-4,6,0);stroke(6,0,10,run?-3:0);
+    }}
+}
+// Tapered pedal with a rounded outline and a fill that follows pressure.
+static void pedal(float x,float bottom,float w,float h,float amount,Color tint){
+    float scale=1-.03f*amount;
+    bottom-=h*(1-scale)*.5f;w*=scale;h*=scale;
+    auto half=[&](float y){
+        float d=std::max(0.f,13.f-std::min(y,h-y));
+        return w*(.5f-.07f*y/h)-13+std::sqrt(std::max(0.f,169-d*d));
+    };
+    auto point=[&](float y,float side){return P{x+side*half(y),bottom-h+y};};
+    for(float top=0;top<h;){
+        float end=std::min(h,top+2.f);
+        Color c=end>h*(1-amount)?tint:0x64050404;
+        quad(vertex(point(top,-1),c),vertex(point(top,1),c),vertex(point(end,1),c),vertex(point(end,-1),c));
+        for(float s:{-1.f,1.f})line(point(top,s),point(end,s),1.2f,0x9dd9e6f0);
+        top=end;
+    }
+    for(float y:{0.f,h})line(point(y,-1),point(y,1),1.2f,0x9dd9e6f0);
+    int count=int((h-26)/11);
+    for(int i=0;i<count;i++){
+        float y=h*.5f+(i-(count-1)*.5f)*11;
+        float length=half(y)-14;
+        line({x-length,bottom-h+y},{x+length,bottom-h+y},2,0x70e0ebfa);
+    }
+}
 void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
     mesh.clear();
     controls.clear();
-    if(state.indoors || state.modal || (state.nativeHUD && state.parkedIntro))return;
+    if(state.indoors || state.modal || state.parkedIntro)return;
     map(d,roads,state.mapOpen);
-    if(!state.mapOpen){
+    if(!state.mapOpen && !state.nativeHUD){
         float x=miniX+radius+11,y=miniY;
         auto label=[&](float py,const std::string& str,Color color,float size){
             text(x+1,py+1,str,size,0xee000000);text(x,py,str,size,color);
@@ -269,20 +332,42 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
                 hint(width/2,height-39,d.driving?"W S   Pedals       A D   Steer       Space   Handbrake       V   Camera       Q   Radio":
                      "W A S D   Walk       Click to look       Shift   Run       M   Map",14);
         }else if(small && !nativeControls){
-            auto button=[&](float bx,float by,const char* label,MarlowAction a){
-                disk(bx,by,27,rgba(MARLOW_EDGE));
-                disk(bx,by,26,rgba(MARLOW_SURFACE));
-                text(bx,by,label,11,ivory,true);
+            auto button=[&](float bx,float by,MarlowAction a){
+                size_t start=mesh.size();
+                disk(bx,by,27,0x64000000);
+                if(a==MarlowEnterExit && !d.driving)text(bx,by,"Get in",12,ivory,true);
+                else glyph(bx,by,a,rgba(MARLOW_TYPE));
+                if(d.driving && a!=MarlowEnterExit)fadeFrom(start,d.pad.opacity[a==MarlowHandbrake?1:2]);
                 controls.push_back({bx,by,27,a});
             };
-            if(state.canEnter || state.canLeave)button(width-63,height-159,d.driving?"Exit":"Get in",MarlowEnterExit);
+            PadLayout p{width,height};
+            if(state.canEnter)button(p.right-27,p.bottom-111,MarlowEnterExit);
+            if(!d.driving && !state.story){
+                button(p.right-27,p.bottom-27,MarlowRun);
+                button(p.right-93,p.bottom-27,MarlowCamera);
+            }
             if(d.driving && !state.parkedIntro){
-                button(width-63,height-78,"Gas",MarlowThrottle);
-                button(width-133,height-78,"Brake",MarlowBrake);
-                // Leave the rearview mirror unobstructed in landscape.
-                float toolbarY=(state.view==1 && width>height)?miniY+60:miniY;
-                button(width-63,toolbarY,"View",MarlowCamera);
-                button(width-125,toolbarY,"Radio",MarlowRadio);
+                const auto& pad=d.pad;
+                float stop=p.edge+p.brakeWidth*.5f,gas=p.right-p.gasWidth*.5f;
+                size_t start=mesh.size();
+                pedal(stop,p.bottom,p.brakeWidth,p.brakeHeight,pad.brake,0xa04d5acc);
+                pedal(gas,p.bottom,p.gasWidth,p.gasHeight,pad.gas,0xa057adfc);
+                fadeFrom(start,pad.opacity[1]);start=mesh.size();
+                float cx=pad.steering?pad.center:p.left+96,cy=pad.steering?pad.y:p.bottom-34;
+                capsule(cx,cy,192,22,0x62090706);
+                for(float side:{-1.f,1.f})for(float dy:{-5.f,5.f})
+                    line({cx+side*75,cy+dy},{cx+side*80,cy},1.5f,0x99e1ecfa);
+                line({cx,cy-9},{cx,cy+9},1.2f,0x99e1ecfa);
+                disk(cx+(pad.steering?pad.aim:pad.steer)*p.reach,cy,17,pad.steering?gold:0x99e1ecfa);
+                fadeFrom(start,pad.opacity[0]);
+                button(p.left+27,p.bottom-97,MarlowHorn);
+                button(stop,p.bottom-p.brakeHeight-39,MarlowHandbrake);
+                if(state.canLeave)button(p.wide && p.edge>p.left+255?p.edge-39:stop,
+                    p.wide && p.edge>p.left+255?p.bottom-25:p.bottom-p.brakeHeight-101,MarlowEnterExit);
+                if(!state.story){
+                    button(gas,p.bottom-p.gasHeight-39,MarlowCamera);
+                    button(p.left+92,p.bottom-97,MarlowRadio);
+                }
             }
         }
     }
@@ -299,6 +384,10 @@ bool overMinimap(float nx,float ny){
     return std::hypot(x-miniX,y-miniY)<radius+6 ||
         (small && x>miniX && x<miniX+radius+94 && std::abs(y-miniY)<24);
 }
+bool overControl(float nx,float ny,MarlowAction action){
+    for(auto& hit:controls)if(hit.action==action && std::hypot(hit.x-nx*width,hit.y-ny*height)<hit.r)return true;
+    return false;
+}
 bool pointer(float nx,float ny,bool down,bool open, MarlowAction* pressed){
     float x=nx*width,y=ny*height;
     if(!down)return false;
@@ -309,7 +398,7 @@ bool pointer(float nx,float ny,bool down,bool open, MarlowAction* pressed){
     }
     for(auto& hit:controls)if(std::hypot(hit.x-x,hit.y-y)<hit.r){
         if(pressed)*pressed=hit.action;
-        MarlowInput(hit.action,1);
+        if(!pressed || heldAction(hit.action))MarlowInput(hit.action,1);
         return true;
     }
     return false;

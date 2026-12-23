@@ -139,12 +139,12 @@ void Walk::touch(std::uintptr_t id, int phase, float nx, float ny, float aspect)
         return;
     }
     if (phase == 0) {
-        if (nx < 0.5f && !stickActive) {
+        if (nx < 0.45f && !stickActive) {
             stickActive = true;
             stickId = id;
             stickX = knobX = nx;
             stickY = knobY = ny;
-        } else if (nx >= 0.5f && !looking) {
+        } else if (nx >= 0.45f && !looking) {
             looking = true;
             lookId = id;
             lookX = nx;
@@ -156,7 +156,7 @@ void Walk::touch(std::uintptr_t id, int phase, float nx, float ny, float aspect)
     // Use the short screen dimension for equal sensitivity on both axes.
     const float sx = std::max(1.0f, aspect), sy = std::max(1.0f, 1 / aspect);
     if (stickActive && id == stickId) {
-        constexpr float travel = 0.14f, deadZone = 0.015f;
+        constexpr float travel = 58.f/390, deadZone = 9.f/390;
         knobX = nx;
         knobY = ny;
         const float dx = (nx - stickX) * sx, dy = (ny - stickY) * sy;
@@ -165,7 +165,7 @@ void Walk::touch(std::uintptr_t id, int phase, float nx, float ny, float aspect)
             stickX = nx - dx * travel / (distance * sx);
             stickY = ny - dy * travel / (distance * sy);
         }
-        const float amount = std::clamp((distance - deadZone) / (travel - deadZone), 0.0f, 1.0f);
+        const float amount = distance>deadZone?std::min(1.f,distance*390/52):0.f;
         stickRight = amount * dx / std::max(deadZone, distance);
         stickForward = -amount * dy / std::max(deadZone, distance);
     } else if (looking && id == lookId) {

@@ -31,7 +31,8 @@ void main() {
         vec2 q=abs(box.xy)-box.zw+style.x;
         float d=length(max(q,0.))+min(max(q.x,q.y),0.)-style.x;
         float px=max(fwidth(d),.001);
-        if(style.y>2.5){
+        if(style.y>3.5)color.a*=smoothstep(-1.4-px,-1.,d);
+        else if(style.y>2.5){
             // One physical pixel of edge light, strongest on the upper rim.
             float top=clamp(.5-.5*box.y/box.w,0.,1.);
             float rim=smoothstep(-max(1.2*px,1.),-.16*px,d);

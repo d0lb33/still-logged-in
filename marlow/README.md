@@ -10,7 +10,9 @@ The shared C++17 runtime handles the story, movement, voice timing, film grading
 
 | Action | Keyboard | Touch or mouse |
 | --- | --- | --- |
-| Inspect or use | E | Tap the nearby action |
+| Inspect or use | E | Tap the object or its dot. Drag a door handle to swing it |
+| Rotate a held item | Move the mouse while captured | Drag across the item. Tap again to put it back |
+| Zoom in a room | Scroll | Pinch with two fingers on the look side |
 | Open or put away the phone | P | Phone or close button |
 | Call or hang up | C | Tap the call controls |
 | Answer, call or wind down the window when prompted | Enter | Tap the prompt |
@@ -49,16 +51,16 @@ Mac also has native **Drive** and **Navigate** menus with destinations and a com
 
 ### iPhone controls and performance logs
 
-In the story, tap **Pause** for the current hint or hold it for settings. In free roam, open the gear menu for settings or pause. The opening car stays parked until you step outside. Follow the phone prompts and tap **Get out** when it appears.
+Tap **Pause** for the current hint in the story, the map in free roam, or **Settings** in either mode. The opening car stays parked until you step outside. Follow the phone prompts and tap **Get out** when it appears.
 
 On foot outdoors, tap the camera button to cycle through shoulder view, close orbit and first person. Stand still and drag on the right to orbit Jules. Indoor scenes stay in first person.
 
 The floating stick starts wherever your left thumb lands. A short drag walks. Full travel (52 points) ramps up to 4.05 m/s. Holding **Sprint** lets you reach the same speed without pushing that far. Drag with the other thumb to look.
 
-In the car, slide your left thumb sideways to steer. Gas is the tall pedal on the right. The brake sits just to its left. A touch starts at 58% pressure. Both pedals respond to vertical movement, and you can slide directly between them. Open the gear menu to select slide, tilt or two-button steering and adjust steering speed. Tilt calibrates when you enter the car. Controls release on interruption or when you open the map.
+In the car, slide your left thumb sideways to steer. Gas is the tall pedal on the right. The brake sits just to its left. A touch starts at 58% pressure. Both pedals respond to vertical movement, and you can slide directly between them. Open **Pause → Settings** to select slide, tilt or two-button steering and adjust steering speed. Tilt calibrates when you enter the car. Controls release on interruption or when you open the map.
 
 - **Settings → Graphics** selects Ultra (the initial setting) or Balanced. The choice persists on iPhone. Ultra allows up to 2,880 pixels on the long edge and 3.9 million scene pixels. Balanced caps the long edge at 1,560 and the area at 1.6 million pixels, reduces reflection resolution and spray, and skips local rays. On Mac, toggle **Ultra Graphics** in the menu.
-- When iOS reports serious or critical thermal pressure, the renderer uses Balanced until the state returns to nominal. **Graphics · Cooling** indicates the override. The **graphics** column of the Metal log reports the active setting.
+- When iOS reports serious or critical thermal pressure, the renderer uses Balanced until the state returns to nominal. The **graphics** column of the Metal log reports the active setting.
 - **Settings → Show measurements** displays FPS, 90th-percentile GPU frame time in milliseconds, render scale, iOS thermal state and Metal memory in MB.
 - **Settings → Share Metal log** exports a CSV snapshot of the current session. The game keeps recording locally while you play. The five latest sessions are available under **Files → On My iPhone → Marlow → Metal Logs**.
 - The first six columns match the Swift heat test. Filter on `event=sample` for one row per second. Separate rows mark interruptions, thermal changes, exports and memory warnings. Late frames are counted cumulatively using the original 60 fps threshold. The file also records battery, charging, brightness, device model, OS, process footprint, camera mode, speed and in-game street. Heat values are iOS thermal categories. No temperature in degrees is inferred.
@@ -67,7 +69,7 @@ In the car, slide your left thumb sideways to steer. Gas is the tall pedal on th
 
 Run `tools/web.sh --verify` after preparing the city. Serve `build/web` over HTTP or HTTPS and choose **Play**. The browser runs the shared C++ game with WebAssembly, WebGL 2 and Web Audio. Desktop controls follow the table above. Press **G** to switch between Ultra and Balanced. On a touchscreen, use the left side to walk or steer, the right side to look and the on-screen controls to drive. Tap the minimap to plan a route.
 
-The first transfer includes the cast, interiors, dialogue, collision map, distant city, weather and four nearby detailed blocks. High-detail streets stream as you approach them. The current city needs about 711 MiB to start on desktop and 588 MiB on a phone. See [browser setup and tests](platforms/PORTS.md#web) for build tools, caching and hosting.
+The first transfer includes the cast, interiors, dialogue, collision map, distant city, weather and four nearby detailed blocks. High-detail streets stream as you approach them. The web packer reports the initial download size for each preset. See [browser setup and tests](platforms/PORTS.md#web) for build tools, caching and hosting.
 
 ## Apple builds
 

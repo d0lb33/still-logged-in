@@ -17,6 +17,17 @@ void Roads::load() {
     int n,m,l,p,s;
     if(!(in>>n>>m>>l>>p>>s) || n<=0 || n>100 || m<1 || m>500 || l<0 || l>999 ||
        p<1 || p>100 || s<0 || s>999) throw std::runtime_error("Missing road network");
+    auto cast=readAsset("crowd.dat");
+    std::istringstream meta(std::string(cast.begin(),cast.end()));
+    int count;
+    if(!(meta>>count>>crowdLayers) || count!=10 || crowdLayers<2 || crowdLayers>96)
+        throw std::runtime_error("Invalid street cast. Run tools/episode.sh");
+    figures.resize(count);
+    for(auto& f:figures){
+        std::string name;
+        if(!(meta>>name>>f.pace>>f.mouth>>f.ahead) || !(f.pace>.2f && f.pace<3))
+            throw std::runtime_error("Invalid street performer");
+    }
     names.resize(n);
     for(auto& name:names) {in>>name; std::replace(name.begin(),name.end(),'_',' ');}
     streets.resize(m);
@@ -90,6 +101,7 @@ void Roads::load() {
             car.model=fleet[(k*3+j)%10];
             if(car.model!="taxi" && car.model!="police")
                 std::copy_n(colors[(k+3*j)%6],3,car.paint);
+            car.driverId=int(actors.size())+1;
             actors.push_back({car,k,i,0});
         }
     }
@@ -199,7 +211,13 @@ void Roads::update(Drive& d,float dt,float time){
         follow(d.car.x,d.car.y,2.15f);
         if(!d.driving)follow(eye.x,eye.y,1.35f);
         c.brake=goal<c.speed-.35f || c.speed<.4f;
+        const float previous=c.speed;
         c.speed+=std::clamp(goal-c.speed,-8.5f*dt,2.35f*dt);
+        float ease=1-std::exp(-dt*7);
+        float accel=(c.speed-previous)/std::max(.001f,dt);
+        c.lean+=(std::clamp(-.016f*accel,-.015f,.13f)-c.lean)*ease;
+        c.sway+=(std::clamp(.013f*c.speed*c.speed*std::tan(c.steer)/2.65f,-.1f,.1f)-c.sway)*ease;
+        c.glance+=(-.7f*c.steer-.11f*c.blink-c.glance)*ease;
         driver.along+=dt*c.speed;
         c.spin=angle(c.spin+dt*c.speed/.31f);
         for(int step=0;step<4;step++){
@@ -236,5 +254,87 @@ void Roads::update(Drive& d,float dt,float time){
         visible.push_back(c);
         obstacles.push_back({c.x,c.y,c.yaw,.92f,2.24f,c.speed*sx,c.speed*sy});
     }
+    stroll(d,dt);
     d.setTraffic(obstacles);
+}
+
+// Sample each side of the authored centre lines at half-metre intervals.
+// Split at driveways, walls and intersections instead of crossing live lanes.
+void Roads::makePavements(const CityGround& g){
+    for(const auto& street:streets)for(int side:{-1,1}){
+        Walkway run;
+        float offset=street.width*.5f+(street.road==0?2.2f:street.road==3?2.f:1.75f);
+        auto finish=[&]{
+            if(run.path.size()>=24){
+                int id=int(residents.size()),model=(7*id+3)%int(figures.size());
+                auto f=figures[model];
+                Person p{id,model};
+                p.mouth=f.mouth;p.ahead=f.ahead;
+                float start=(.15f+.7f*((id*43)%97)/97.f)*(run.path.size()-1);
+                residents.push_back({p,int(pavements.size()),start,f.pace*(1.05f+.01f*(id*37%21)),0,id%2?1:-1});
+                pavements.push_back(std::move(run));
+            }
+            run={};
+        };
+        for(size_t i=1;i<street.points.size();++i){
+            auto a=street.points[i-1],b=street.points[i];
+            float length=gap(a,b);
+            if(length<.01f)continue;
+            float dx=(b.x-a.x)/length,dy=(b.y-a.y)/length;
+            for(float t=0;t<length;t+=.5f){
+                MapPoint q{a.x+t*dx+side*dy*offset,a.y+t*dy-side*dx*offset};
+                if(g.edge(q.x,q.y)<.38f || g.clearance(q.x,q.y)<.5f){finish();continue;}
+                if(!run.path.empty()){
+                    auto prev=run.path.back();
+                    float len=gap(q,prev);
+                    if(len<.22f)continue;
+                    if(len>1.1f || g.clearance((q.x+prev.x)*.5f,(q.y+prev.y)*.5f)<.44f)finish();
+                }
+                run.path.push_back(q);
+            }
+        }
+        finish();
+    }
+}
+void Roads::stroll(const Drive& d,float dt){
+    if(figures.empty())return;
+    if(pavements.empty())makePavements(d.ground);
+    people.clear();
+    for(auto& r:residents){
+        auto& w=r.who;
+        const auto& points=pavements[r.path].path;
+        float end=float(points.size()-1);
+        auto position=[&](float t){
+            t=std::clamp(t,0.f,end);
+            int i=std::min(int(t),int(end)-1);
+            auto a=points[i],b=points[i+1];
+            return MapPoint{a.x+(b.x-a.x)*(t-i),a.y+(b.y-a.y)*(t-i)};
+        };
+        auto here=position(r.along);
+        auto forward=position(r.along+2*r.direction),back=position(r.along-2*r.direction);
+        float target=std::atan2(forward.x-back.x,forward.y-back.y);
+        float turn=std::remainder(target-w.yaw,6.2831853f);
+        if(!w.walked)w.yaw=target;
+        else w.yaw+=std::clamp(turn,-dt*3,dt*3);
+        float pace=r.pace;
+        if(r.wait>0 || (w.walked && std::abs(turn)>.6f))pace=0;
+        auto q=position(r.along+1.3f*r.direction);
+        if(!d.driving && gap(q,{d.camera.x,d.camera.y})<.73f)pace=0;
+        float dx=q.x-d.car.x,dy=q.y-d.car.y,s=std::sin(d.car.yaw),c=std::cos(d.car.yaw);
+        if(std::abs(dx*c-dy*s)<1.35f && std::abs(dx*s+dy*c)<2.8f)pace=0;
+        r.wait=std::max(0.f,r.wait-dt);
+        w.speed+=std::clamp(pace-w.speed,-dt*3,dt*2);
+        float step=gap(position(r.along+.5f),position(r.along-.5f));
+        r.along=std::clamp(r.along+r.direction*w.speed*dt/std::max(.28f,step),0.f,end);
+        if((r.direction==1 && r.along==end)||(r.direction==-1 && r.along==0)){
+            r.direction=-r.direction;r.wait=1.6f+.45f*(w.id%7);w.speed=0;
+        }
+        auto at=position(r.along);
+        w.walked+=gap(here,at);
+        w.rest=std::clamp(1-w.speed/r.pace,0.f,1.f);
+        w.x=at.x;w.y=at.y;
+        if(gap(at,{d.camera.x,d.camera.y})>78)continue;
+        w.z=d.ground.height(w.x,w.y);
+        people.push_back(w);
+    }
 }

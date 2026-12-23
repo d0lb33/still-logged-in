@@ -107,6 +107,7 @@ void check(const Device& d,std::initializer_list<Control> expected) {
         if(b.right<0)throw std::runtime_error(string("Unreachable control: ")+c.label);
         int w=b.right-b.left+1,h=b.bottom-b.top+1;
         bool small=d.touch && std::min(w,h)<44;
+        if(small)throw std::runtime_error(string("Small touch target: ")+c.label);
         std::printf("  %s %dx%d%s",c.label,w,h,small?"*":"");
     }
     std::puts("");
@@ -148,6 +149,11 @@ void run(Device d) {
     shot("recents",{{"call",Action::call},{"away",Action::phone}});
 
     s.screen=Screen::none;
+    if(d.touch){
+        info.driving=info.parkedIntro=info.canLeave=1;
+        shot("parked",{{"get-out",Cmd::use}});
+        info={};
+    }
     s.s.beat=Beat::marlow;
     World lobby{};
     lobby.room=Room::lobby;
@@ -156,7 +162,10 @@ void run(Device d) {
     info.indoors=1;
     state.prompt="Read fire notice";
     s.subtitle={"Jules","People still ask me if I remember it."};
-    shot("lobby",{{"phone",Action::phone},{"torch",Action::torch},{"call",Action::call},{"use",Cmd::use}});
+    state.dotCount=1;
+    state.dots[0]={.48f,.51f,1,"The night of the fire"};
+    shot("lobby",{{"phone",Action::phone},{"torch",Action::torch}});
+    state.dotCount=0;
     state.prompt.clear();
     s.subtitle={};
     s.s.dark=true;

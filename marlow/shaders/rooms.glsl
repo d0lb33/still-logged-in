@@ -7,8 +7,16 @@ layout(binding=0) uniform room_camera {
     vec4 roomForward;
     vec4 roomUp;
     vec4 hinge;
+    vec4 lift;
+    vec4 destination;
+    vec4 rotation;
 };
+vec3 heldDirection(vec3 v){
+    vec4 q=normalize(rotation);
+    return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);
+}
 vec3 turned(vec3 p) {
+    if(lift.w>0.)return mix(lift.xyz,destination.xyz,lift.w)+heldDirection(p-lift.xyz);
     mat2 rot=mat2(hinge.zw,vec2(-hinge.w,hinge.z));
     return vec3(hinge.xy+rot*(p.xy-hinge.xy),p.z);
 }
@@ -52,10 +60,12 @@ out vec3 n;
 out vec2 st;
 out vec2 lm;
 flat out int volume;
+flat out float lifted;
 void main(){
     mat2 turn=mat2(hinge.zw,vec2(-hinge.w,hinge.z));
     world=turned(position);
-    n=vec3(turn*normal.xy,normal.z);
+    lifted=lift.w;
+    n=lift.w>0.?heldDirection(normal.xyz):vec3(turn*normal.xy,normal.z);
     st=vec2(uv.x,1.0-uv.y);
     lm=vec2(lightUV.x,1.0-lightUV.y);
     volume=int(clamp(normal.w*127.0+.5,0.0,3.0));
@@ -105,6 +115,7 @@ in vec3 n;
 in vec2 st;
 in vec2 lm;
 flat in int volume;
+flat in float lifted;
 out vec4 color;
 
 vec3 hdr(vec3 q) { return (exp2(q*16.0)-1.0)/256.0; }
@@ -250,6 +261,12 @@ void main() {
     vec3 q=signal.xyz-world;
     float falloff=signal.w/(dot(q,q)+.14);
     c+=base*vec3(.31,.62,1.0)*falloff*(.24+.76*unit(dot(normal,normalize(q))));
+    // Desk occlusion is baked into the resting pose. Restore the cool
+    // window bounce on the raised prop, with a soft rim along its silhouette.
+    if(lifted>0.0){
+        float sky=unit(dot(normal,normalize(vec3(-.4,.2,.8)+v*.62)));
+        c+=.12*lifted*vec3(.74,.86,1.)*(base*(.11+.42*sky)+f0*(.08+.42*sky*sky)+.06*fresnel);
+    }
     float alpha=1.0;
     if(kind==2){
         alpha=.14+.71*fresnel;

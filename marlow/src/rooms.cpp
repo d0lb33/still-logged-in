@@ -1,4 +1,5 @@
 #include "rooms.hpp"
+#include "MarlowBridge.h"
 #include "things.hpp"
 #include <string>
 #include "assets.hpp"
@@ -35,10 +36,10 @@ struct Door {
     bool is(const char* key) const { return std::strcmp(name,key)==0; }
     bool front() const { return !std::strncmp(name,"front1.",7); }
 };
-struct Point { char name[24]; float x,y,z,reach; };
+struct Point { char name[24]; float x,y,z,reach,size[3]; };
 struct Sheet { U w,h,offset; float x,y,cell,reach,a,b,c; };
 static_assert(sizeof(Header)==68 && sizeof(Probe)==36 && sizeof(Material)==56 &&
-    sizeof(Part)==40 && sizeof(Door)==48 && sizeof(Point)==40 && sizeof(Sheet)==40);
+    sizeof(Part)==40 && sizeof(Door)==48 && sizeof(Point)==52 && sizeof(Sheet)==40);
 
 struct Reader {
     Bytes data;
@@ -86,6 +87,11 @@ struct Play {
     Event offer=Event::none;
     const props::Thing *item=nullptr,*used=nullptr;
     Point target{};
+    U liftedNode=0;
+    float amount=0, center[3]{},to[3]{},turn[4]{0,0,0,1},size=0;
+    bool lowering=false;
+    const Door* drag=nullptr;
+    float lift=0,pinch=1;
     float lens=1,hold=0,align=0,zoom=1,flash=0,lastYaw=0,lastPitch=0;
 } player;
 struct Lamp {
@@ -245,7 +251,7 @@ bool readMaps() {
 bool readScene(Scene& room,const char* filename) {
     Reader reader{readAsset(filename)};
     auto& h=room.header;
-    if (!reader.read(h) || std::memcmp(h.magic,"MRM1",4) || !h.vertices || !h.indices ||
+    if (!reader.read(h) || std::memcmp(h.magic,"MRM2",4) || !h.vertices || !h.indices ||
         h.vertices>reader.left()/28 || h.indices>reader.left()/4 ||
         !reader.read(room.probes) || !reader.array(room.materials,h.materials) ||
         !reader.array(room.parts,h.parts) || !reader.array(room.doors,h.doors) ||
@@ -255,7 +261,7 @@ bool readScene(Scene& room,const char* filename) {
         if (m.diffuse>=theatre.maps.size() || m.shape>=theatre.maps.size()) return false;
     for (const auto& p:room.parts)
         if (p.material>=h.materials || p.first>h.indices || p.count>h.indices-p.first ||
-            (p.node>h.doors && p.node!=255)) return false;
+            (p.node>h.doors && (p.node<253 || p.node>255))) return false;
     for (const auto& q:room.sheets)
         if (q.offset>h.bytes || !q.w || !q.h || q.w>(h.bytes-q.offset)/q.h || !(q.cell>0)) return false;
     for (auto& d:room.doors) d.name[23]=0;
@@ -349,7 +355,19 @@ room_camera_t lampCamera(room_camera_t c) {
 }
 
 void nodePose(const Scene& r,U node,room_camera_t& cam) {
-    if (node && node!=255) {
+    cam.lift[3]=0;
+    if(node && node==player.liftedNode){
+        float t=player.amount*player.amount*(3-2*player.amount);
+        cam.lift[3]=t;
+        float sign=player.turn[3]<0?-1.f:1.f;
+        for(int i=0;i<3;i++){
+            cam.lift[i]=player.center[i];
+            cam.destination[i]=player.to[i];
+            cam.rotation[i]=sign*t*player.turn[i];
+        }
+        cam.rotation[3]=1-t+t*std::abs(player.turn[3]);
+    }
+    if (node && node<253) {
         const auto& d=r.doors[node-1];
         float a=angle(d);
         cam.hinge[0]=d.x; cam.hinge[1]=d.y;
@@ -699,6 +717,13 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
     p.lamp+=((torch?1.f:0.f)-p.lamp)*(1-std::exp(-22*dt));
     float right=input.right, forward=input.forward;
     if (!right && !forward) { right=w.rightAxis(); forward=w.forwardAxis(); }
+    if(p.liftedNode){
+        right=forward=0;
+        auto c=camera(w,0,1);
+        for(int j=0;j<3;j++)p.to[j]=c.roomEye[j]+c.roomForward[j]*std::max(.34f,p.size*1.5f)-.02f*c.roomUp[j];
+        p.amount=std::clamp(p.amount+dt*(p.lowering?-3.f:3.f),0.f,1.f);
+        if(p.lowering && p.amount<=0)p.liftedNode=0;
+    }
     float length=std::hypot(right,forward);
     // Keep the outdoor stick curve through the entrance. The last 14%
     // feathers into a run, with no sudden jump on narrow stair landings.
@@ -715,9 +740,9 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
     float h=dt/steps, ease=1-std::exp(-19*h);
     for (int i=0;i<steps;++i) {
         float open=1-std::exp(-7*h);
-        p.frontAngle+=((p.lifted?1.f:0.f)-p.frontAngle)*open;
-        p.stairAngle+=((p.stair?1.f:0.f)-p.stairAngle)*open;
-        p.boothAngle+=((p.booth?1.f:dark?.55f:0.f)-p.boothAngle)*open;
+        if(!p.drag || !p.drag->front())p.frontAngle+=((p.lifted?1.f:0.f)-p.frontAngle)*open;
+        if(!p.drag || !p.drag->is("stair"))p.stairAngle+=((p.stair?1.f:0.f)-p.stairAngle)*open;
+        if(!p.drag || !p.drag->is("booth"))p.boothAngle+=((p.booth?1.f:dark?.55f:0.f)-p.boothAngle)*open;
         w.paceX+=(vx-w.paceX)*ease; w.paceY+=(vy-w.paceY)*ease;
         float dx=w.paceX*h,dy=w.paceY*h;
         if (!settle(dx,dy) && dx && dy && !settle(dx,0)) settle(0,dy);
@@ -740,8 +765,8 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
         }
     }
     p.lastYaw=w.yaw;p.lastPitch=w.pitch;
-    p.lens+=((p.hold>0?p.zoom:1)-p.lens)*(1-std::exp(-7*dt));
-    if(p.hold<=0)findOffer(w);else p.offer=Event::none;
+    p.lens+=((p.hold>0?p.zoom:p.pinch)-p.lens)*(1-std::exp(-7*dt));
+    if(p.hold<=0 && !p.liftedNode)findOffer(w);else p.offer=Event::none;
     if (!p.entered && p.lifted && p.y>.92f) {
         p.entered=true;
         return Event::frontOpen;
@@ -749,6 +774,8 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
     if (p.y<-1.4f || (std::abs(p.x)>3.7f && p.y<.45f)) return Event::exit;
     return Event::none;
 }
+
+#include "room_touch.inl"
 
 Event focus() { return player.offer; }
 
@@ -770,11 +797,24 @@ const char* prompt() {
 const char* examined(){return player.used?player.used->key:"";}
 Event use() {
     auto& p=player;
+    if(p.liftedNode){p.lowering=true;return Event::none;}
     Event e=p.offer;
     p.used=nullptr;
     if(e==Event::examine || e==Event::fire || e==Event::paper || e==Event::jamb){
         if((p.used=p.item)){
-            if(p.item->zoom>0){
+            U node=!std::strcmp(p.item->key,"upstairs/loupe")?254:!std::strcmp(p.item->key,"upstairs/recorder")?253:0;
+            if(node){
+                float lo[3]={1e6f,1e6f,1e6f},hi[3]={-1e6f,-1e6f,-1e6f};
+                for(auto& part:theatre.halls[1].parts)if(part.node==node){
+                    for(int i=0;i<3;i++){lo[i]=std::min(lo[i],part.lo[i]);hi[i]=std::max(hi[i],part.hi[i]);}
+                }
+                if(lo[0]<hi[0]){
+                    p.size=std::hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);
+                    for(int i=0;i<3;i++){p.center[i]=(lo[i]+hi[i])*.5f;p.turn[i]=0;}
+                    p.turn[3]=1;p.amount=0;p.lowering=false;p.liftedNode=node;p.hold=0;
+                }
+            }
+            if(!p.liftedNode && p.item->zoom>0){
                 p.hold=p.item->hold;p.align=.62f;p.zoom=p.item->zoom;
                 if(e==Event::jamb)p.target.z=8.96f;
             }

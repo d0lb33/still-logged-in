@@ -9,7 +9,7 @@ struct ControlsCheck {
     static func main() {
         UIView.setAnimationsEnabled(false)
         checkStick()
-        for (w, h) in [(375, 667), (393, 852), (440, 956)] {
+        for (w, h) in [(375, 667), (393, 852), (440, 956), (540, 720)] {
             check(CGSize(width: w, height: h))
             check(CGSize(width: h, height: w))
         }
@@ -100,6 +100,7 @@ struct ControlsCheck {
             controls.sample(1 / 60)
         }
         func find(_ label: String, in view: UIView) -> UIControl? {
+            if view.isHidden { return nil }
             if let button = view as? UIControl, button.accessibilityLabel == label { return button }
             for child in view.subviews {
                 if let found = find(label, in: child) { return found }
@@ -138,7 +139,7 @@ struct ControlsCheck {
         }
 
         update()
-        _ = button("Settings")
+        _ = button("Pause")
         hold("Sprint", MarlowRun)
         let enter = button("Get in")
         enter.sendActions(for: .touchDown)
@@ -224,7 +225,7 @@ struct ControlsCheck {
             let png = UIGraphicsImageRenderer(size: size).image { context in
                 UIColor(white: 0.24, alpha: 1).setFill()
                 context.fill(layer.bounds)
-                layer.layer.render(in: context.cgContext)
+                controls.layer.render(in: context.cgContext)
             }
             try! png.pngData()!.write(to: URL(fileURLWithPath: "build/controls-test/\(name)-\(tag).png"))
         }
@@ -235,9 +236,37 @@ struct ControlsCheck {
         checkLayout("lobby")
         choose("Phone", MarlowPhone)
         choose("Torch on", MarlowFlashlight)
-        choose("Call Maya", MarlowCall)
-        choose("Read fire notice", MarlowInteract)
-        button("Pause").sendActions(for: .primaryActionTriggered)
+        let dots = layer.subviews.compactMap { $0 as? ObjectDots }.first!
+        require(!dots.isHidden && dots.subviews.first?.accessibilityLabel == "Read fire notice", "object dots missing")
+        require(controls.hitTest(center, with: nil) === controls, "dot blocked gesture")
+        let fingers = (NSObject(), NSObject())
+        defer { withExtendedLifetime(fingers) {} }
+        let id = ObjectIdentifier(fingers.0), id2 = ObjectIdentifier(fingers.1)
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * size.width, y: y * size.height) }
+        let taps = StubTaps(), released = StubReleased()
+        for p in [center, point(0.3, 0.5)] {
+            controls.startFinger(id, at: p, time: 1)
+            controls.finishFinger(id, at: p, time: 1.2, tap: true)
+        }
+        require(StubTaps() == taps + 2, "both sides should allow taps")
+        controls.startFinger(id, at: point(0.1, 0.6), time: 2)
+        controls.moveFinger(id, to: point(0.1, 0.7))
+        controls.finishFinger(id, at: point(0.1, 0.7), time: 2.2, tap: true)
+        require(abs(StubPull() - 0.1) < 0.001 && StubReleased() == released + 1, "door pull")
+        StubHolding(1)
+        controls.startFinger(id, at: point(0.1, 0.6), time: 3)
+        controls.moveFinger(id, to: point(0.3, 0.6))
+        controls.finishFinger(id, at: point(0.3, 0.6), time: 3.2, tap: true)
+        require(abs(StubSpin() - 0.2) < 0.001, "held object spin")
+        StubHolding(0)
+        controls.startFinger(id, at: center, time: 4)
+        controls.startFinger(id2, at: point(0.6, 0.5), time: 4)
+        controls.moveFinger(id2, to: point(0.7, 0.5))
+        require(abs(StubPinch() - 2) < 0.001, "relative pinch")
+        controls.finishFinger(id2, at: point(0.7, 0.5), time: 4.2, tap: true)
+        controls.finishFinger(id, at: center, time: 4.2, tap: true)
+        require(StubPinch() == 0 && StubTaps() == taps + 2, "gesture triggered a tap or zoom stuck")
+        button("Pause").sendActions(for: .touchUpInside)
         require(StubChoice() == Int32(MarlowPause.rawValue), "pause unreachable")
         state.indoors = 0
         state.driving = 1
@@ -253,7 +282,7 @@ struct ControlsCheck {
         StubDialogue(3)
         update()
         checkLayout("parked")
-        let exitKey = layer.subviews.compactMap { $0 as? UIButton }.first { $0.currentTitle == "Get out" }!
+        let exitKey = button("Get out")
         exitKey.sendActions(for: .touchUpInside)
         require(StubPresses(MarlowEnterExit) == 1, "parked exit not connected")
         state.modal = 1

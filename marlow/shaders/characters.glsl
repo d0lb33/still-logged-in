@@ -684,7 +684,7 @@ void main(){
             base=vec3(.037,.040,.046)*(.93+twill*.07+.25*surface.w);
             rough=.67;
         }else if(k==33 || k==34 || k==38 || k==39){
-            base=vec3(.48,.33,.15);
+            base=k==34 && play.y>3.5?vec3(.12,.25,.23):vec3(.48,.33,.15);
             rough=.27;gloss=3.;
         }else if(k==46){
             // The studio bust includes Sam's original ribbed jersey collar.
@@ -857,7 +857,7 @@ void main(){
     c*=sky;
     if(k==36){
         float edge=max(abs(uv.x-.5),abs(uv.y-.5));
-        c+=handset(uv,du,dv)*(1.-smoothstep(.48,.51,edge));
+        if(play.y<2.5)c+=handset(uv,du,dv)*(1.-smoothstep(.48,.51,edge));
     }
     if(k==22){
         // Two scales of rain locked to the lens, in the artist's millimetre UVs.
@@ -1086,3 +1086,147 @@ void main(){
 @end
 @program face_shadow face_caster face_depth
 @program groom_shadow strand_caster face_depth
+
+// City pedestrians. Cloth uses the recorded frames, stiff parts and the
+// roots of the guide hairs share the nine animated joints.
+@block street_person
+layout(binding=0) uniform walking {
+    vec4 pEye;
+    vec4 pRight;
+    vec4 pFront;
+    vec4 pUp;
+    vec4 pOrigin;
+    vec4 pMix;
+    vec4 pDye;
+    vec4 joints[27];
+};
+out vec3 pWorld;
+out vec3 pNormal;
+out vec4 pTex;
+out vec4 pAlbedo;
+vec3 boneAt(int id,vec4 v){
+    int i=id*3;
+    return vec3(dot(v,joints[i]),dot(v,joints[i+1]),dot(v,joints[i+2]));
+}
+vec3 turnAt(vec3 p){
+    float c=cos(pOrigin.w),s=sin(pOrigin.w);
+    return vec3(c*p.x-s*p.y,s*p.x+c*p.y,p.z);
+}
+void onStreet(vec3 p){
+    pWorld=p;
+    vec3 rel=p-pEye.xyz;
+    if(pUp.w<0.)rel.z=2.*pMix.z-p.z-pEye.z;
+    float z=dot(rel,pFront.xyz);
+    gl_Position=vec4(dot(rel,pRight.xyz)*pRight.w,dot(rel,pUp.xyz)*pFront.w,z-.045,z);
+}
+@end
+@vs people_vs
+@include_block street_person
+layout(location=0) in vec4 pattern;
+layout(location=1) in vec4 pigment;
+layout(location=2) in vec4 jointIDs;
+layout(location=3) in vec4 weights;
+layout(location=4) in vec4 cloth0;
+layout(location=5) in vec2 axis0;
+layout(location=6) in vec4 cloth1;
+layout(location=7) in vec2 axis1;
+layout(location=8) in vec4 cloth2;
+layout(location=9) in vec2 axis2;
+layout(location=10) in vec4 cloth3;
+layout(location=11) in vec2 axis3;
+vec3 unpackN(vec2 q){
+    vec3 n=vec3(q,1.-abs(q.x)-abs(q.y));
+    if(n.z<0.)n.xy=(1.-abs(q.yx))*mix(vec2(-1.),vec2(1.),step(vec2(0.),q));
+    return normalize(n);
+}
+void main(){
+    vec3 p=cloth0.xyz*(32767./16000.),n=unpackN(vec2(cloth0.w,axis0.x));
+    if(pMix.y>.5){
+        vec3 a=p,b=n;p=vec3(0.);n=vec3(0.);
+        for(int j=0;j<4;j++)if(weights[j]>0.){
+            int i=int(jointIDs[j]+.5);
+            p+=weights[j]*boneAt(i,vec4(a,1.));
+            n+=weights[j]*boneAt(i,vec4(b,0.));
+        }
+    }else{
+        p=mix(mix(cloth0.xyz,cloth1.xyz,pMix.x),mix(cloth2.xyz,cloth3.xyz,pDye.w),pMix.w)*(32767./16000.);
+        n=mix(mix(n,unpackN(vec2(cloth1.w,axis1.x)),pMix.x),
+            mix(unpackN(vec2(cloth2.w,axis2.x)),unpackN(vec2(cloth3.w,axis3.x)),pDye.w),pMix.w);
+    }
+    pNormal=turnAt(n);
+    pTex=pattern;
+    pAlbedo=vec4(pigment.r<0.?pDye.rgb:pigment.rgb,pigment.a);
+    onStreet(turnAt(p)+pOrigin.xyz);
+}
+@end
+@vs people_hair_vs
+@include_block street_person
+layout(location=0) in vec3 root;
+layout(location=1) in vec3 fibre;
+layout(location=2) in vec3 tintHair;
+layout(location=3) in vec3 widthSky;
+void main(){
+    vec3 p=turnAt(boneAt(0,vec4(root,1.)))+pOrigin.xyz;
+    vec3 t=normalize(turnAt(boneAt(0,vec4(fibre,0.))));
+    vec3 across=normalize(cross(t,pEye.xyz-p)+vec3(1.e-8));
+    float radius=max(abs(widthSky.y)*pMix.y,.45*length(pEye.xyz-p)*pMix.x);
+    pNormal=cross(across,t);
+    pTex=vec4(0.,0.,-1.,5.);
+    pAlbedo=vec4(tintHair,widthSky.x);
+    onStreet(p+across*radius*sign(widthSky.y));
+}
+@end
+@fs people_fs
+layout(binding=1) uniform pedestrian_light {
+    vec4 observer;
+    vec4 posts[4];
+};
+layout(binding=0) uniform texture2DArray fabric;
+layout(binding=0) uniform sampler weave;
+in vec3 pWorld;
+in vec3 pNormal;
+in vec4 pTex;
+in vec4 pAlbedo;
+out vec4 color;
+void main(){
+    if(pWorld.z<observer.w)discard;
+    vec3 n=normalize(pNormal),v=normalize(observer.xyz-pWorld);
+    if(dot(v,n)<0.)n=-n;
+    int kind=int(pTex.w+.5);
+    vec3 base=pAlbedo.rgb;
+    float rough=kind==4?.11:kind==5?.36:.55;
+    vec2 uv=pTex.xy;
+    vec2 dx=dFdx(uv),dy=dFdy(uv);
+    vec3 a=dFdx(pWorld),b=dFdy(pWorld);
+    if(pTex.z>=0.){
+        base*=textureGrad(sampler2DArray(fabric,weave),pTex.xyz,dx,dy).rgb;
+        if(kind<3){
+            vec3 s=textureGrad(sampler2DArray(fabric,weave),vec3(uv,pTex.z+1.),dx,dy).rgb;
+            vec3 u=cross(b,n),w=cross(n,a),t=u*dx.x+w*dy.x,h=u*dx.y+w*dy.y;
+            vec2 tilt=(s.rg*2.-1.)*(kind==2?.8:1.15);
+            n=normalize(n+(t*tilt.x+h*tilt.y)*inversesqrt(max(1.e-16,max(dot(t,t),dot(h,h)))));
+            rough=clamp(s.b,.18,.88);
+        }
+    }
+    float sky=clamp(pAlbedo.a,0.,1.);
+    vec3 c=base*vec3(.19,.24,.32)*(.72+.28*n.z)*sqrt(sky);
+    for(int i=0;i<4;i++){
+        vec3 l=posts[i].xyz-pWorld;
+        float d=dot(l,l);
+        l*=inversesqrt(max(.001,d));
+        vec3 e=(posts[i].w>.5?vec3(95.,47.5,16.15):vec3(40.,12.8,1.2))/(1.+d);
+        float nl=dot(n,l);
+        vec3 diffuse=kind==2?clamp((nl+vec3(.30,.13,.08))/vec3(1.3,1.13,1.08),0.,1.):vec3(max(nl,0.));
+        float power=min(120.,2./(rough*rough));
+        float glint=pow(max(0.,dot(n,normalize(l+v))),power)*(power+2.)*.006;
+        c+=e*(base*diffuse+max(0.,nl)*glint)*min(1.,sky*1.4);
+    }
+    if(kind==2){
+        float y=dot(c,vec3(.2126,.7152,.0722));
+        if(y>.26)c*=(.26+(y-.26)/(1.+(y-.26)*2.4))/y;
+    }
+    color=vec4(mix(c,vec3(.043,.058,.085),1.-exp(-.008*distance(observer.xyz,pWorld))),1.);
+}
+@end
+@program pedestrians people_vs people_fs
+@program pedestrian_hair people_hair_vs people_fs

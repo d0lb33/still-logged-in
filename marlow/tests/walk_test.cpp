@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
     check(w.y == -18.6f, "stick dead zone");
     w.touch(0, 1, 0.2f, 0.4f, 2);
     run(30, 0, 0);
-    check(w.stickActive && w.y > -18 && std::abs(w.stickY - w.knobY - 0.14f) < 0.001f,
+    check(w.stickActive && w.y > -18 && std::abs(w.stickY - w.knobY - 58.f/390) < 0.001f,
           "floating stick movement");
     w.touch(1, 1, 0.9f, 0.6f, 2);
     w.touch(1, 2, 0.9f, 0.6f, 2);

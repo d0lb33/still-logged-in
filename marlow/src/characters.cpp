@@ -97,13 +97,13 @@ struct Maps {
         view=sg_make_view(v);
         check(sg_query_view_state(view)==SG_RESOURCESTATE_VALID,stem);
     }
-    void load(const char* name,U32 layers){
+    void load(const char* name,U32 layers,int size=1024){
         Reader file{readAsset(name)};
         sg_image_desc d{};
         d.type=SG_IMAGETYPE_ARRAY;
         d.width=int(file.get<U32>());d.height=int(file.get<U32>());
         d.num_mipmaps=int(file.get<U32>());d.num_slices=int(file.get<U32>());
-        check(d.width==1024 && d.height==1024 && d.num_mipmaps==11 && d.num_slices==int(layers),name);
+        check(d.width==size && d.height==size && d.num_mipmaps==(size==512?10:11) && d.num_slices==int(layers),name);
         size_t length=0;
         for(int i=0;i<d.num_mipmaps;++i)length+=4*layers*(d.width>>i)*(d.height>>i);
         d.data={file.take(length),length};file.end();
@@ -917,13 +917,15 @@ struct Actor {
         for(auto& map:skin)map.clear();
     }
 };
+#include "crowd.inl"
 struct State {
+    Crowd crowd;
     Pose pose;
     Studio controls;
     bool standalone=false;
     Sam previous=Sam::absent;
     Hand hand=Hand::none;
-    Mesh hands[5];
+    Mesh hands[8];
     Actor sam,lead;
     Walker walker;
     ReflectionBinder reflections=nullptr;
@@ -947,7 +949,7 @@ struct State {
         if(jules.view.id)return;
         jules.load("actor_jules_maps.bin",2);
         Reader file{readAsset("actor_jules.bin")};
-        check(!std::memcmp(file.take(4),"JUL1",4));
+        check(!std::memcmp(file.take(4),"JUL2",4));
         for(auto& mesh:hands)mesh.load(file);
         file.end();
     }
@@ -1000,6 +1002,9 @@ void paint(Actor& actor,const Mesh& mesh,const Maps& map,const Frame& pose,const
 } // namespace
 
 void set(const Pose& pose){s.pose=pose;}
+handset::Glass glass(float aspect){
+    return s.pose.reading?handset::place(aspect,s.pose.widePage,!s.pose.maya,s.pose.raised):handset::Glass{};
+}
 void setPortrait(sg_view image){s.portrait=image;}
 
 void quality(bool ultra,int sceneHeight){
@@ -1012,6 +1017,7 @@ void quality(bool ultra,int sceneHeight){
 
 void load(sg_pixel_format hdr,int samples,bool mobile,ReflectionBinder reflections){
     s.reflections=reflections;
+    s.crowd.setup(hdr,samples);
     s.mobile=mobile;
     // Separate studio and offscreen runs do not load the handset atlas.
     U32 black=0xff000000u;
@@ -1075,6 +1081,7 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
     auto& actor=s.sam;
     const auto& camera=view.indoors?d.camera:d.lens();
     const Vec eye{camera.x,camera.y,camera.z};
+    s.crowd.prepare(roads,eye,view);
     s.car=rz(pi-c.yaw)*rx(-c.pitch)*ry(-c.roll);
     s.car.p={c.x,c.y,c.z};
     if(s.previous!=s.pose.sam){
@@ -1147,11 +1154,11 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
         lead.details.animate(perf);
         prepareFace(lead,time,observer.squared()<(s.ultra?15.f:4.f),&roads);
     }
-    Hand hand=lead.visible?Hand::none:s.pose.hand;
+    Hand hand=lead.visible && !s.pose.reading?Hand::none:s.pose.hand;
     if(hand==Hand::wheel && (!d.driving || d.view!=1))hand=Hand::none;
     if(hand!=s.hand){s.handTime=0;s.hand=hand;}
     s.handTime+=dt;
-    if(hand!=Hand::none){
+    if(hand!=Hand::none || s.pose.docked){
         s.loadJules();
         // The grip follows the rim. Past a comfortable lock let the wheel
         // slide in the palms instead of turning the arms through the column.
@@ -1455,7 +1462,7 @@ static void prepareFace(Actor& actor,float time,bool close,const Roads* roads){
 
 static void drawActor(Actor& actor,const float* eyeTime,const float* right,const float* front,const float* up,float mirrorZ){
     bool mirrored=up[3]<0;
-    bool held=&actor==&s.sam && s.hand!=Hand::none && !mirrored;
+    bool held=&actor==&s.sam && (s.hand!=Hand::none || s.pose.docked) && !mirrored;
     if(!actor.visible && !held)return;
     sg_apply_pipeline(s.pipe);
     actor_pose_t frame=actor.skinPose;
@@ -1544,12 +1551,30 @@ static void drawActor(Actor& actor,const float* eyeTime,const float* right,const
     if(held){
         Frame point{vec(right),vec(front),vec(up),vec(eyeTime)};
         float t=eyeTime[3];
+        if(s.pose.docked){
+            Frame mount=rz(pi+.36f)*rx(-.26f);
+            mount.p={.15f,-.42f,1.06f};
+            put(light.source,point.point({-.22f,.18f,.39f}),.18f);
+            put(light.tint,{1,.66f,.39f},1);
+            put(light.panel,point.p,.014f);
+            put(light.bounce,{.52f,.76f,1},1);
+            light.play[1]=s.pose.calling?2:0;
+            paint(actor,s.hands[7],s.jules,s.car*mount,{},frame,light,4);
+            if(s.hand==Hand::none)return;
+        }
         bool wheel=s.hand==Hand::wheel;
         bool torch=s.hand==Hand::torch;
         light.play[0]=torch?1:0;
         light.play[1]=s.hand==Hand::phone?(s.pose.calling?2:1):0;
         light.finish[3]=s.portrait.id?1:0;
-        if(!wheel){
+        int grip=int(s.hand)-1;
+        if(s.pose.reading){
+            auto box=glass(front[3]/right[3]);
+            float depth=(box.wide?.03215f:.0698f)*front[3]/box.h;
+            point.p=point.point({(2*box.x-1)*depth/right[3],depth,(1-2*box.y)*depth/front[3]});
+            grip=box.wide?6:5;
+            light.play[1]=s.pose.maya?4:3;
+        }else if(!wheel){
             float raise=smooth(s.handTime/.35f);
             Frame idle=rz(.008f*std::sin(1.83f*t))*rx(.006f*std::sin(2.4f*t)-.7f*(1-raise));
             idle.p={.0018f*std::sin(2.69f*t),.002f*std::cos(1.62f*t),.003f*std::sin(1.91f*t)};
@@ -1561,15 +1586,17 @@ static void drawActor(Actor& actor,const float* eyeTime,const float* right,const
         put(light.tint,{1,.66f,.39f},wheel?1:0);
         put(light.panel,point.point({.02f,.32f,-.07f}),torch?.012f:.047f);
         put(light.bounce,{.52f,.76f,1},1);
-        paint(actor,s.hands[int(s.hand)-1],s.jules,wheel?s.car:point,s.rim,frame,light,wheel?3:2);
+        paint(actor,s.hands[grip],s.jules,wheel?s.car:point,s.rim,frame,light,wheel?3:2);
     }
 }
 
 void draw(const float* eyeTime,const float* right,const float* front,const float* up,float mirrorZ){
+    if(!s.standalone)s.crowd.draw(eyeTime,right,front,up,mirrorZ,s.ultra,s.sceneHeight);
     drawActor(s.sam,eyeTime,right,front,up,mirrorZ);
     if(s.lead.visible)drawActor(s.lead,eyeTime,right,front,up,mirrorZ);
 }
 void release(){
+    s.crowd.clear();
     s.sam.clear();s.lead.clear();
     for(auto& mesh:s.hands)mesh.clear();
     s.jules.clear();s.marquee.clear();

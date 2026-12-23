@@ -1,6 +1,7 @@
 #pragma once
 #include "sokol_gfx.h"
 #include <string>
+#include "handset.hpp"
 
 class Drive;
 class Roads;
@@ -14,9 +15,11 @@ struct Pose {
     std::string line;       // Line ID as recorded in Slice/lips.json
     float lineSeconds=0, lamp=0;
     bool listening=false;   // Jules is talking
-    bool calling=false;
+    bool calling=false,reading=false,widePage=false,maya=false,docked=false;
+    float raised=1;
 };
 void set(const Pose&);
+handset::Glass glass(float aspect);
 // Optional borrowed view of the story UI portrait atlas.
 void setPortrait(sg_view);
 // The studio and isolated tests have no city textures. In a live level the

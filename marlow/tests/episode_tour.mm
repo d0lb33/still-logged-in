@@ -179,7 +179,7 @@ void opening() {
     check(gap({game.car.x,game.car.y},{3,-6.25f})<.03f,"parking at Marlow");
     until("Jules phone", [] { return script.screen==Screen::jules && !script.hint.empty(); });
     capture("01-call");
-    tap(.75f,.85f);
+    tap(.69f,.85f);
     until("window", [] { return script.window; });
     key(SAPP_KEYCODE_ENTER);
     wait(2);
@@ -215,9 +215,20 @@ void opening() {
 }
 
 void threshold() {
-    use(rooms::Event::doorStuck);
+    MarlowDot dots[32]{};
+    float aspect=float(width)/height;
+    auto& w=game.camera;
+    int n=rooms::dots(w,aspect,dots,32);
+    check(n>0,"front door handle dot");
+    float x=dots[0].x,y=dots[0].y;
+    check(rooms::grab(w,aspect,x,y),"finger on handle");
+    episode::pull(w,aspect,0,-.08f);
+    rooms::letGo();
+    check(rooms::focus()==rooms::Event::frontLift,"sticky first pull");
     wait(1);
-    use(rooms::Event::frontLift);
+    check(rooms::grab(w,aspect,x,y),"second grip");
+    episode::pull(w,aspect,0,-.10f);
+    rooms::letGo();
     wait(.8f);
     capture("entry-lift");
     walk(0,1.32f);
@@ -286,14 +297,25 @@ void climb(bool revisiting=false) {
         return;
     }
     capture("09-phone");
-    use(R::phone);
+    MarlowDot dots[32]{};
+    int n=rooms::dots(game.camera,float(width)/height,dots,32);
+    bool picked=false;
+    int labels=0;
+    for(int i=0;i<n;i++){
+        labels+=dots[i].nearby;
+        if(std::string(dots[i].label)=="Phone")
+            picked=episode::tap(game.camera,float(width)/height,dots[i].x,dots[i].y);
+    }
+    check(picked && labels<=1,"tap the phone on the desk");
     check(script.screen==Screen::maya && episode::modal(),"phone pickup");
 }
 
 void hear(const char* label, double start) {
     // Hit the coarse waveform in the actual mobile landscape layout.
-    const float scaledWidth=600.f*(height/412.f)/width;
-    tap(.5f+scaledWidth*float(start/story::recording().length-.5),.67f);
+    auto glass=characters::glass(float(width)/height);
+    check(glass.wide,"landscape grip");
+    const float scaledWidth=glass.w*600/676.f;
+    tap(.5f+scaledWidth*float(start/story::recording().length-.5),.61f);
     check(std::abs(script.t-start)<.05, "waveform seek");
     if (!script.playing) key(SAPP_KEYCODE_SPACE);
     until(label,[&] { return script.s.heard.count(label); },30);
@@ -314,6 +336,7 @@ void phone() {
         continueFromDisk(Beat::booth);
         check(rooms::upstairs() && script.s.heard.count("fall") && script.screen==Screen::maya,
               "restored booth reel");
+        wait(.35f);
         capture("12b-reopen");
     }
     hear("back",540);
@@ -460,8 +483,9 @@ void finish() {
             return script.screen==Screen::maya && script.page==story::Page::messages;
         });
         check(script.s.gone && !script.s.caught && game.window>.6f, "door left open");
+        wait(.35f);
         capture("18b-messages");
-        tap(.5f,.745f);
+        tap(.5f,.66f);
         wait(5);
         check(script.subtitle.text=="All right, Kit.", "take seven subtitle");
         capture("19b-take-seven");
@@ -472,6 +496,7 @@ void finish() {
     check(script.s.gone && script.sam==Sam::none && script.s.done.size()==4, "passenger left");
     continueFromDisk(Beat::lookout);
     until("lookout restored", [] { return script.screen==Screen::maya; });
+    wait(.35f);
     capture("20b-final-reel");
     hear("chair",5817);
     until("last ring", [] { return script.black; });

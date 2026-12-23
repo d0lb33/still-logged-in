@@ -983,12 +983,26 @@ layout(binding=0) uniform sampler linearSampler;
 layout(binding=1) uniform lens_frame {
     vec4 lens; // time, origin, width, height
     vec4 pad;  // normalized thumbstick origin + current position
+    vec4 held;
 };
 in vec2 screen;
 out vec4 color;
 void main(){
     vec2 uv=vec2(screen.x,screen.y*lens.y)*.5+.5;
     vec3 c=texture(sampler2D(sheet,linearSampler),uv).rgb;
+    if(held.z>0.){
+        vec2 delta=abs(vec2(screen.x,-screen.y)*.5+.5-held.xy)-held.zw*.5;
+        float radius=smoothstep(.08,.42,length(max(delta,vec2(0.))*vec2(lens.z/lens.w,1.)));
+        if(radius>.01){
+            float a=noise1(uint(gl_FragCoord.x)+uint(gl_FragCoord.y)*4099u)*6.283;
+            for(int i=0;i<12;i++){
+                a+=2.39996;
+                vec2 d=.0105*radius*sqrt((float(i)+.5)/12.)*vec2(cos(a)*lens.w/lens.z,sin(a));
+                c+=min(textureLod(sampler2D(sheet,linearSampler),uv+d,0.).rgb,vec3(6.));
+            }
+            c/=13.;
+        }
+    }
     vec3 glow=texture(sampler2D(glow1,linearSampler),uv).rgb;
     c=mix(c,glow,.085)*(1.0-.125*dot(screen,screen));
     uvec2 px=uvec2(gl_FragCoord.xy);

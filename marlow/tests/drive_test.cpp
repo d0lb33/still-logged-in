@@ -65,7 +65,30 @@ void walking(Drive& g,int hz) {
 }
 }
 
+static void touchPedals(){
+    for(PadLayout p:{PadLayout{904,416},PadLayout{416,904}}){
+        check(p.pedal(p.right-10,p.bottom-112),"missing throttle target");
+        check(!p.pedal(p.edge+10,p.bottom-115),"parking brake overlaps pedal");
+        check(p.slide(p.left+96,p.bottom-34),"missing steering target");
+        DrivePad pad;
+        pad.press(true,200);
+        pad.steering=true;pad.center=100;pad.slide(137);
+        for(int i=0;i<15;i++)pad.sample(1.f/60);
+        check(std::abs(pad.steer-.2825f)<.001f && std::abs(pad.gas-.58f)<.001f,"initial pressure or steering curve");
+        pad.press(true,120);pad.slide(250);
+        for(int i=0;i<15;i++)pad.sample(1.f/60);
+        check(pad.steer==1 && pad.gas==1 && pad.center==162,"steering track did not follow thumb");
+        pad.press(false,175);pad.steering=false;
+        for(int i=0;i<15;i++)pad.sample(1.f/60);
+        check(!pad.gas && !pad.steer && std::abs(pad.brake-.58f)<.001f,"rolling to brake");
+        pad.pressing=false;
+        for(int i=0;i<15;i++)pad.sample(1.f/60);
+        check(!pad.brake,"stuck brake after release");
+    }
+}
+
 int main() {
+    touchPedals();
     Drive g;
     check(g.load(),"city pack");
     const auto& c=g.car;

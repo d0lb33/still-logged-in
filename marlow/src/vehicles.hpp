@@ -15,6 +15,8 @@ struct Car {
     float rpm=0, wipePhase=-1, door=0;
     float window=0, dome=0;
     int gear=0;
+    int driverId=0;
+    float lean=0,sway=0,glance=0;
     bool individual=false;
     struct Tire { float steer=0, spin=0, travel=0; } tires[4];
 };

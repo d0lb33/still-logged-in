@@ -4,6 +4,7 @@
 
 struct Walk;
 struct Controls;
+struct MarlowDot;
 
 // Both sides of the theatre entrance use the same world coordinates.
 namespace rooms {
@@ -38,6 +39,15 @@ float height();   // Feet above sea level
 // Returns frontOpen on entry, exit when back out on the pavement.
 Event tick(Walk& eye, float dt, const Controls& input, bool torch,
            bool dark, bool picked, float glow=0, float swing=0);
+// Normalized screen coordinates from the top left, same lens as draw().
+int dots(const Walk&,float aspect,MarlowDot*,int capacity);
+Event tap(const Walk&,float aspect,float x,float y);
+bool grab(const Walk&,float aspect,float x,float y);
+Event pull(const Walk&,float aspect,float dx,float dy);
+void letGo();
+void pinch(float factor);
+bool holding();
+void spin(const Walk&,float dx,float dy);
 Event focus();
 const char* prompt(); // Empty if no action is available
 Event use();

@@ -8,6 +8,7 @@
 #include "rooms.hpp"
 #include "characters.hpp"
 #include "renderer.hpp"
+#include "touch.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -23,7 +24,7 @@
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS
 #include "ios/ControlsBridge.h"
-int MarlowOverMinimap(float x,float y){return episode::canMap() && hud::overMinimap(x,y);}
+int MarlowOverMinimap(float x,float y){return !MarlowGetState().parkedIntro && episode::canMap() && hud::overMinimap(x,y);}
 #endif
 #endif
 
@@ -42,6 +43,10 @@ constexpr bool native=true;
 constexpr bool native=false;
 #endif
 Drive game;
+TouchSurface surface;
+float lookX=0,lookY=0,leanX=0,leanY=0;
+bool draggingDoor=false;
+float downX=0,downY=0,downTime=0,dragDistance=0;
 Roads roads;
 std::array<bool,512> held{};
 std::array<float,MarlowRun+1> axes{};
@@ -60,8 +65,11 @@ void stopInput(){
     buttons.clear();
     hud::resetMap();
     game.clearInput();
+    game.pad={};
+    surface.clear();
 }
 void clear(){
+    draggingDoor=false;lookX=lookY=leanX=leanY=0;
     episode::cancelTouch();
     stopInput();
 #if defined(__APPLE__) && TARGET_OS_IOS
@@ -135,6 +143,12 @@ void frame(){
 #endif
         if(!episode::modal())game.look((held[SAPP_KEYCODE_RIGHT]-held[SAPP_KEYCODE_LEFT])*dt*660,
                   (held[SAPP_KEYCODE_DOWN]-held[SAPP_KEYCODE_UP])*dt*470);
+        if(rooms::active() && !episode::modal()){
+            float blend=std::min(1.f,dt*22);
+            leanX+=(lookX-leanX)*blend;leanY+=(lookY-leanY)*blend;
+            game.look(leanX/rooms::zoom(),leanY/rooms::zoom());
+        }else leanX=leanY=0;
+        lookX=lookY=0;
         Controls controls{};
         controls.right=held[SAPP_KEYCODE_D]-held[SAPP_KEYCODE_A]+axes[MarlowWalkRight];
         controls.forward=held[SAPP_KEYCODE_W]-held[SAPP_KEYCODE_S]+axes[MarlowWalkForward];
@@ -144,6 +158,12 @@ void frame(){
         controls.analogWalk=axes[MarlowWalkForward]!=0 || axes[MarlowWalkRight]!=0;
         controls.sprint=held[SAPP_KEYCODE_LEFT_SHIFT]||held[SAPP_KEYCODE_RIGHT_SHIFT]||axes[MarlowRun]>0;
         controls.handbrake=std::max(float(held[SAPP_KEYCODE_SPACE]),axes[MarlowHandbrake]);
+        if(mobile && !native && game.driving && !game.cold){
+            game.pad.sample(dt);
+            controls.steer+=game.pad.steer;
+            controls.throttle=std::max(controls.throttle,game.pad.gas);
+            controls.brake=std::max(controls.brake,game.pad.brake);
+        }
         roads.update(game,dt,clockTime);
         episode::tick(game,roads,dt,controls);
         vehicles::cockpit(controls.handbrake, station);
@@ -159,12 +179,20 @@ void frame(){
     if(!mobile && episode::capture() && sapp_mouse_locked())sapp_lock_mouse(false);
 #ifdef __APPLE__
     MarlowRefreshControls(MarlowGetState());
+#if TARGET_OS_IOS
+    // Retain the last Metal frame behind the native sheet. Redraw on rotation.
+    static int pausedW=0,pausedH=0;
+    if(episode::paused()){
+        if(pausedW==w && pausedH==h)return;
+        pausedW=w;pausedH=h;
+    }else pausedW=pausedH=0;
+#endif
 #endif
     sg_pass pass{};
     pass.swapchain=sglue_swapchain();
     if(pass.swapchain.width>0){
         if(mapOpen || episode::covered()){
-            // The map, handset and blackout hide the world. Keep the story
+            // The map, pause screen and blackout hide the world. Keep the story
             // and audio clocks alive without running unseen HDR or rain passes.
             pass.action.colors[0].load_action=SG_LOADACTION_CLEAR;
             pass.action.colors[0].clear_value={.03f,.05f,.09f,1};
@@ -219,22 +247,40 @@ void event(const sapp_event* e){
         }
         break;
     case SAPP_EVENTTYPE_MOUSE_DOWN:
-        if(!mobile && e->mouse_button==SAPP_MOUSEBUTTON_LEFT && !sapp_mouse_locked()){
+        if(!mobile && e->mouse_button==SAPP_MOUSEBUTTON_LEFT && sapp_mouse_locked()){
+            if(rooms::active())MarlowTap(.5f,.5f);
+        }else if(!mobile && e->mouse_button==SAPP_MOUSEBUTTON_LEFT){
             if(mapOpen){hud::mapContact(0,0,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());break;}
             if(episode::contact(0,0,e->mouse_x/sapp_width(),e->mouse_y/sapp_height(),game,roads))break;
-            if(!episode::capture() && !hud::pointer(e->mouse_x/std::max(1,sapp_width()),e->mouse_y/std::max(1,sapp_height()),true,mapOpen))
+            float x=e->mouse_x/std::max(1,sapp_width()),y=e->mouse_y/std::max(1,sapp_height());
+            if(rooms::active() && MarlowGrab(x,y)){
+                draggingDoor=true;downX=x;downY=y;downTime=clockTime;dragDistance=0;break;
+            }
+            if(rooms::active() && MarlowTap(x,y))break;
+            if(!episode::capture() && (rooms::active() || game.cold || !hud::pointer(e->mouse_x/std::max(1,sapp_width()),e->mouse_y/std::max(1,sapp_height()),true,mapOpen)))
                 sapp_lock_mouse(true);
         }
         break;
     case SAPP_EVENTTYPE_MOUSE_SCROLL:
         if(episode::modal())storyui::scroll(e->scroll_y);
+        else if(rooms::active() && !mapOpen)MarlowPinch(std::exp(e->scroll_y*.12f));
         else if(mapOpen)hud::scroll(e->scroll_y,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());
         break;
     case SAPP_EVENTTYPE_MOUSE_UP:
+        if(draggingDoor){
+            MarlowReleaseDoor();draggingDoor=false;
+            if(dragDistance<6 && clockTime-downTime<.45f)MarlowTap(downX,downY);
+            break;
+        }
         if(!mobile && !mapOpen && e->mouse_button==SAPP_MOUSEBUTTON_LEFT)episode::contact(0,2,e->mouse_x/sapp_width(),e->mouse_y/sapp_height(),game,roads);
         else if(!mobile && mapOpen)hud::mapContact(0,2,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());
         break;
     case SAPP_EVENTTYPE_MOUSE_MOVE:
+        if(draggingDoor){
+            dragDistance+=std::hypot(e->mouse_dx,e->mouse_dy);
+            if(dragDistance>=6)MarlowPull(e->mouse_dx/std::max(1,sapp_width()),e->mouse_dy/std::max(1,sapp_height()));
+            break;
+        }
         if(!mobile && mapOpen)hud::mapContact(0,1,e->mouse_x/sapp_width(),e->mouse_y/sapp_height());
         else if(!mobile && !sapp_mouse_locked())episode::contact(0,1,e->mouse_x/sapp_width(),e->mouse_y/sapp_height(),game,roads);
         else if(sapp_mouse_locked())MarlowLook(e->mouse_dx,e->mouse_dy);
@@ -255,14 +301,21 @@ void event(const sapp_event* e){
             }
             if(episode::contact(t.identifier,e->type==SAPP_EVENTTYPE_TOUCHES_CANCELLED?3:phase,x,y,game,roads))continue;
             MarlowAction action=MarlowMap;
-            if(!phase && hud::pointer(x,y,true,mapOpen,&action)){
-                if(action!=MarlowMap)buttons[t.identifier]=action;
+            if(!phase && !rooms::active() && !game.cold && hud::pointer(x,y,true,mapOpen,&action)){
+                if(action!=MarlowMap){
+                    game.pad.quiet[action==MarlowHandbrake?1:2]=0;
+                    buttons[t.identifier]=action;
+                }
                 continue;
             }
             auto it=buttons.find(t.identifier);
             if(it!=buttons.end()){
-                if(phase==2){MarlowInput(it->second,0);buttons.erase(it);}
-            }else if(!mapOpen)game.touch(t.identifier,phase,x,y,w/h);
+                auto action=it->second;
+                if(phase==2)buttons.erase(it);
+                if(hud::heldAction(action))MarlowInput(action,phase!=2 && hud::overControl(x,y,action));
+                else if(e->type==SAPP_EVENTTYPE_TOUCHES_ENDED && hud::overControl(x,y,action))
+                    MarlowInput(action,1);
+            }else if(!mapOpen)surface.input(game,t.identifier,e->type==SAPP_EVENTTYPE_TOUCHES_CANCELLED?3:phase,x,y,w/h,clockTime,rooms::active());
         }
         break;
     }
@@ -313,6 +366,26 @@ MarlowDialogue MarlowGetDialogue(){return loaded && !mapOpen?episode::dialogue()
 void MarlowChoose(MarlowStoryAction action){
     if(loaded && !mapOpen)episode::choose(action,game,roads);
 }
+static float gameAspect(){return float(std::max(1,sapp_width()))/std::max(1,sapp_height());}
+const char* MarlowObjective(){return loaded?episode::objective():"";}
+int MarlowDots(MarlowDot* out,int capacity){
+    return loaded && !mapOpen && !episode::modal()?rooms::dots(game.camera,gameAspect(),out,capacity):0;
+}
+int MarlowTap(float x,float y){
+    return loaded && !mapOpen && episode::tap(game.camera,gameAspect(),x,y);
+}
+int MarlowHolding(){return loaded && !mapOpen && !episode::modal() && rooms::holding();}
+void MarlowSpin(float dx,float dy){
+    if(MarlowHolding() && std::isfinite(dx) && std::isfinite(dy))rooms::spin(game.camera,dx,dy);
+}
+int MarlowGrab(float x,float y){
+    return loaded && !mapOpen && !episode::modal() && rooms::grab(game.camera,gameAspect(),x,y);
+}
+void MarlowPull(float dx,float dy){
+    if(loaded && !mapOpen && std::isfinite(dx) && std::isfinite(dy))episode::pull(game.camera,gameAspect(),dx,dy);
+}
+void MarlowReleaseDoor(){rooms::letGo();}
+void MarlowPinch(float factor){if(loaded && !mapOpen && !episode::modal())rooms::pinch(factor);}
 int MarlowStoryHit(float x,float y){return loaded && !mapOpen && (episode::modal() || storyui::hit(x,y));}
 void MarlowClearInput(){if(loaded)clear();}
 void MarlowInput(MarlowAction action,float value){
@@ -332,6 +405,7 @@ void MarlowInput(MarlowAction action,float value){
             if(game.toggleCar()){
                 stopInput();
                 if(episode::storyMode() && !game.driving){
+                    game.onFoot=0;game.orbit=false;
                     game.camera.yaw=std::atan2(-game.camera.x,-game.camera.y);
                     game.camera.pitch=.14f;
                 }
@@ -370,7 +444,10 @@ void MarlowDestination(float east,float north){
     if(mapOpen)MarlowInput(MarlowMap,1);
 }
 void MarlowLook(float dx,float dy){
-    if(loaded && !mapOpen && !episode::modal() && std::isfinite(dx) && std::isfinite(dy))game.look(dx,dy);
+    if(!loaded || mapOpen || episode::modal() || !std::isfinite(dx) || !std::isfinite(dy))return;
+    if(rooms::holding())rooms::spin(game.camera,dx/std::max(1,sapp_width()),dy/std::max(1,sapp_height()));
+    else if(rooms::active()){lookX+=dx;lookY+=dy;}
+    else game.look(dx,dy);
 }
 
 sapp_desc sokol_main(int argc,char** argv){

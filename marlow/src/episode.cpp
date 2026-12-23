@@ -30,6 +30,7 @@ using storyui::Cmd;
 using storyui::Mode;
 using storyui::Input;
 storyui::State ui;
+float aspect=1;
 Story script;
 std::string checkpoint;
 float step=0,autosave=0;
@@ -138,7 +139,7 @@ void events(Drive& d,Roads& roads){
 void start(Mode mode,bool resume,Drive& d,Roads& roads){
     MarlowClearInput();rooms::end();roads.cancel();
     narration::reset();characters::set({});
-    storyui::reset();ui.mode=mode;ui.paused=false;ui.prompt.clear();
+    storyui::reset();ui.raised=0;ui.mode=mode;ui.paused=false;ui.prompt.clear();
     script.menu=false;
     d.window=d.lamp=0;d.cold=false;
     ambience::suspend(false);
@@ -220,7 +221,12 @@ void save(){
 }
 void release(){save();storyui::release();narration::release();}
 bool paused(){return ui.paused;}
-bool covered(){return paused() || (storyMode() && storyui::opaque(script));}
+bool covered(){
+#if defined(__APPLE__) && TARGET_OS_IOS
+    if(paused())return false;
+#endif
+    return paused() || (storyMode() && storyui::opaque(script));
+}
 void cancelTouch(){
     storyui::cancelTouch();
     if(storyMode() && script.dragging)script.act(Action::drop);
@@ -241,12 +247,27 @@ bool use(){
     if(!rooms::active())return false;
     interact(rooms::use());return true;
 }
+const char* objective(){
+    static std::string goal;
+    goal=storyMode()?script.what():"Explore the city or walk through the Marlow.";
+    return goal.c_str();
+}
+bool tap(const Walk& w,float aspect,float nx,float ny){
+    if(modal() || !rooms::active())return false;
+    bool puttingBack=rooms::holding();
+    auto event=rooms::tap(w,aspect,nx,ny);
+    interact(event);
+    return puttingBack || event!=rooms::Event::none;
+}
+void pull(const Walk& w,float aspect,float dx,float dy){
+    if(!modal())interact(rooms::pull(w,aspect,dx,dy));
+}
 bool retry(Drive& d,Roads& roads){
     if(storyMode()){save();start(Mode::story,true,d,roads);return true;}
     rooms::end();return false;
 }
 void state(MarlowState& out){
-    out.story=storyMode();out.modal=modal();out.indoors=rooms::active();
+    out.paused=paused();out.story=storyMode();out.modal=modal();out.indoors=rooms::active();
     out.parkedIntro=out.driving && storyMode() && script.s.beat==Beat::car;
     out.rings=storyMode()?script.ripples:0;
     out.canEnter&=canEnter();out.canLeave&=canLeave();
@@ -267,9 +288,15 @@ MarlowDialogue dialogue(){
     return out;
 }
 void choose(MarlowStoryAction action,Drive& d,Roads& r){
+    if(paused()){
+        if(action==MarlowResume)perform(Cmd::resume,d,r);
+        if(action==MarlowTitle)perform(Cmd::home,d,r);
+        return;
+    }
     if(modal())return;
     auto current=dialogue();
     switch(action){
+    case MarlowResume:case MarlowTitle:break;
     case MarlowPause:perform(Cmd::pause,d,r);break;
     case MarlowPhone:if(current.phone)perform(Action::phone,d,r);break;
     case MarlowFlashlight:if(current.flashlight)perform(Action::torch,d,r);break;
@@ -283,6 +310,10 @@ void choose(MarlowStoryAction action,Drive& d,Roads& r){
 }
 void draw(MarlowState state,int width,int height,float dt){
     if(testing)return;
+#if defined(__APPLE__) && TARGET_OS_IOS
+    if(paused())return;
+#endif
+    aspect=float(width)/std::max(1,height);
     storyui::draw(ui,script,state,width,height,dt);
 }
 void tick(Drive& d,Roads& r,float dt,const Controls& controls){
@@ -314,6 +345,7 @@ void tick(Drive& d,Roads& r,float dt,const Controls& controls){
         }
     }else if(!modal() || d.cold)d.update(dt,modal()?Controls{}:controls);
     ui.prompt=rooms::active()?rooms::prompt():"";
+    ui.dotCount=modal()?0:rooms::dots(w,aspect,ui.dots,32);
 
     int room=!rooms::inside()?0:!rooms::upstairs()?1:rooms::height()>6.9f?3:2;
     if(!story){narration::stage(room,1,0,1);return;}
@@ -337,16 +369,28 @@ void tick(Drive& d,Roads& r,float dt,const Controls& controls){
     pose.line=script.voice;pose.lineSeconds=float(script.voiceTime);pose.lamp=script.lamp;
     pose.listening=script.voice.find("j.")==0;
     using Hand=characters::Hand;
-    if(script.screen==Screen::none){
+    pose.reading=!script.black && (script.screen!=Screen::none || script.showing);
+    pose.maya=script.showing || script.screen==Screen::maya;
+    pose.widePage=script.showing || (pose.maya && script.s.unlocked && !script.incoming);
+    pose.docked=d.driving && d.view==1 && !pose.reading && !script.black && script.canPhone();
+    ui.raised=pose.reading?std::min(1.f,ui.raised+dt*3.9f):0;
+    pose.raised=ui.raised*ui.raised*(3-2*ui.raised);
+    if(pose.reading)pose.hand=Hand::phone;
+    else if(script.screen==Screen::none){
         if(script.line==Line::calling)pose.hand=Hand::call;
         else if(torch)pose.hand=Hand::torch;
         else if(rooms::focus()==rooms::Event::frontLift)pose.hand=Hand::key;
         else if(d.driving && d.view==1 && !d.cold)pose.hand=Hand::wheel;
-    }else if(script.screen==Screen::jules)pose.hand=Hand::phone;
+    }
     characters::set(pose);
 }
 bool contact(uintptr_t id,int phase,float x,float y,Drive& d,Roads& r){
     Input in;
+    if(paused()){
+#if defined(__APPLE__) && TARGET_OS_IOS
+        return true;
+#endif
+    }
     if(!storyui::contact(id,phase,x,y,in))return modal();
     if(in.cmd!=Cmd::none)perform(in,d,r);
     return true;

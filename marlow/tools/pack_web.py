@@ -22,6 +22,7 @@ def bundles(source):
                  "vehicles.bin", "v-cabin.array", "wind.tex", "rain.pcm", "hud.font",
                  "room_lobby.bin", "room_upstairs.bin", "actor_sam.bin", "actor_jules.bin",
                  "actor_jules_face.bin", "actor_jules_groom.bin", "actor_walker.bin", "actor_walker_maps.bin",
+                 "crowd.dat", "actor_crowd_maps.bin", *(f"actor_p{i:02}.bin" for i in range(1,11)),
                  "episode.ui", "episode.pcm", "episode.ima"):
         if name not in files:
             raise SystemExit(f"Missing {source / name}. Run tools/prepare.sh first.")

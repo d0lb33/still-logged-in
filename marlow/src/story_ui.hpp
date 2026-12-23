@@ -9,6 +9,9 @@ struct State {
     Mode mode=Mode::title;
     bool saved=false, paused=false, failed=false, touch=false;
     std::string prompt;
+    float raised=1;
+    MarlowDot dots[32]{};
+    int dotCount=0;
 };
 enum class Cmd { none, play, resume, pause, home, explore, restart, confirm, cancel, use, action,
                  pad, tab, coarse, fine, scroll, graphics };

@@ -54,6 +54,18 @@ int main(){
     require(d.load(),"could not load the city ground");
     Roads roads;
     roads.load();
+    d.camera.x=0;d.camera.y=-5;
+    roads.update(d,0,0);
+    require(!roads.people.empty(),"no pedestrians by the Marlow");
+    for(auto& car:roads.visible)require(car.driverId>0 && std::isfinite(car.lean),"traffic without a driver");
+    for(int frame=1;frame<3600;++frame){
+        roads.update(d,1.f/30,frame/30.f);
+        for(auto& p:roads.people){
+            require(d.ground.edge(p.x,p.y)>.1f && d.ground.clearance(p.x,p.y)>.25f,"walker left pavement");
+            require(p.model>=0 && p.model<10 && p.speed>=0 && p.speed<2,"invalid pedestrian");
+        }
+    }
+    roads.load();
     require(roads.trafficCount()>0,"no active drivers");
     // Every point of every authored road must be reachable from Maya's quay.
     int destinations=0;

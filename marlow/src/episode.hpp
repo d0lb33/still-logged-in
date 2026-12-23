@@ -23,6 +23,9 @@ void tick(Drive&,Roads&,float dt,const Controls&);
 bool contact(uintptr_t id,int phase,float x,float y,Drive&,Roads&);
 bool key(int key,Drive&,Roads&);
 bool use();
+bool tap(const Walk&,float aspect,float nx,float ny);
+void pull(const Walk&,float aspect,float dx,float dy);
+const char* objective();
 void horn(bool down);
 bool retry(Drive&,Roads&);
 }
