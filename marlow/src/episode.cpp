@@ -249,6 +249,10 @@ void save(){
 }
 void release(){save();storyui::release();narration::release();}
 bool paused(){return ui.paused;}
+bool idleScreen(){
+    return ui.paused || ui.mode==Mode::title || script.black ||
+           ((script.screen!=Screen::none || script.showing) && ui.raised>=1 && storyui::idle());
+}
 bool covered(){
     return !paused() && storyMode() && storyui::opaque(script);
 }
@@ -336,6 +340,7 @@ void choose(MarlowStoryAction action,Drive& d,Roads& r){
 void draw(MarlowState state,int width,int height,float dt){
     if(testing)return;
     aspect=float(width)/std::max(1,height);
+    ui.mask=street::fingerMask();
     storyui::draw(ui,script,state,width,height,dt);
 }
 void tick(Drive& d,Roads& r,float dt,const Controls& controls){
@@ -399,6 +404,7 @@ void tick(Drive& d,Roads& r,float dt,const Controls& controls){
     pose.docked=d.driving && d.view==1 && !pose.reading && !script.black && script.canPhone();
     ui.raised=pose.reading?std::min(1.f,ui.raised+dt*3.9f):0;
     pose.raised=ui.raised*ui.raised*(3-2*ui.raised);
+    pose.motion=storyui::advanceHands(dt,pose.reading,pose.widePage && aspect>1.44f);
     if(pose.reading)pose.hand=Hand::phone;
     else if(script.screen==Screen::none){
         if(script.line==Line::calling)pose.hand=Hand::call;

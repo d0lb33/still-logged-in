@@ -27,6 +27,8 @@ struct ControlsCheck {
         precondition(get(PrefLook) == 1.25 && get(PrefBrightness) == 0.75 && get(PrefSteady) == 1 && get(PrefSound) == 0)
         defaults.set("Coolest", forKey: "quality")
         precondition(get(PrefPicture) == 3)
+        defaults.set(true, forKey: "marlow.ultra")
+        precondition(get(PrefPicture) == 0)
         defaults.set(false, forKey: "marlow.ultra")
         precondition(get(PrefPicture) == 2)
         let cases: [(MarlowOption, Float)] = [

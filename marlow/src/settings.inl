@@ -19,8 +19,11 @@ EM_JS(void, download,(const char* text),{
 });
 #endif
 void quality(){
-    int mode=int(prefs::get(PrefPicture));
-    street::setUltra(!prefs::hot && mode<2);
+#if defined(__APPLE__) && TARGET_OS_IOS
+    MarlowReviewQuality();
+#else
+    street::setUltra(prefs::get(PrefPicture)<2);
+#endif
 }
 void load(){
 #if defined(__APPLE__) && TARGET_OS_IOS
@@ -94,8 +97,7 @@ void measure(float dt,int width){
     if(elapsed<.5f)return;
 #if defined(__APPLE__) && TARGET_OS_IOS
     if(auto text=MarlowFrameText())ui.metrics=text;
-    bool hot=MarlowHot();
-    if(hot!=prefs::hot){prefs::hot=hot;quality();}
+    prefs::hot=MarlowHot();
 #else
     float hz=count/elapsed,ms=1000/hz;
     int scale=int(std::round(100.f*street::renderWidth()/std::max(1,width)));

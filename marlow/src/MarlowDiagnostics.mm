@@ -7,13 +7,13 @@
 #include <vector>
 
 namespace {
-// Match HeatTest.swift's first six columns, Governor's 60 fps late threshold,
+// Match HeatTest.swift's first six columns, Governor's cadence-relative threshold,
 // cumulative hitch count, and 90th percentile of completed GPU times.
 NSString *const header =
     @"seconds,fps,gpu_ms,resolution_percent,heat,late_frames,event,frame_ms,p90_frame_ms,max_frame_ms,"
      "gpu_samples,gpu_errors,metal_mb,footprint_mb,thermal_state,battery_percent,charging,low_power,"
      "brightness_percent,width,height,mode,speed_kmh,street,blocks,device,ios,build,graphics,"
-     "available_mb,memory_tier,location,picture_setting\n";
+     "available_mb,memory_tier,location,picture_setting,tier,target_fps,mirror_percent,rain_budget\n";
 
 struct Measurements {
     double fps=0, mean=0, p90=0, peak=0, gpu=0;
@@ -23,7 +23,7 @@ struct Measurements {
 struct Meter {
     std::mutex lock;
     std::vector<double> gpu, frames;
-    int errors=0, late=0;
+    int errors=0, late=0, windowLate=0, target=60;
     double previous=0, start=0;
     unsigned epoch=0;
 
@@ -41,16 +41,18 @@ struct Meter {
         frames.clear();
         gpu.clear();
         previous=start=0;
+        windowLate=0;
     }
     bool tick(double now, Measurements& result) {
         if (!previous) { previous=start=now; return false; }
         const double elapsed=now-previous;
         previous=now;
         frames.push_back(elapsed*1000);
-        if (elapsed>1.6/60.) ++late;
+        if (elapsed>1.6/target) { ++late; ++windowLate; }
         if (now-start<1.) return false;
         result={};
-        result.late=late;
+        result.late=windowLate;
+        windowLate=0;
         result.fps=frames.size()/(now-start);
         result.mean=1000./result.fps;
         start=now;
@@ -163,10 +165,12 @@ NSURL *snapshot(NSURL *file) {
 #include "MarlowBridge.h"
 #include "blocks.hpp"
 #include "renderer.hpp"
+#include "settings.hpp"
 #include "rooms.hpp"
 #include "sokol_app.h"
 
 extern "C" const void *MarlowMetalCommandBuffer(void);
+extern "C" void MarlowDisplayRate(int fps);
 
 namespace {
 NSURL *file;
@@ -183,8 +187,7 @@ uint64_t availableMemory() {
 void updatePower() {
     NSProcessInfo *process=NSProcessInfo.processInfo;
     lowPower=process.isLowPowerModeEnabled;
-    if (process.thermalState>=NSProcessInfoThermalStateSerious) hot=true;
-    else if (process.thermalState==NSProcessInfoThermalStateNominal) hot=false;
+    hot=process.thermalState>=NSProcessInfoThermalStateSerious;
 }
 NSMutableArray *tokens;
 double began;
@@ -236,13 +239,15 @@ void record(NSString *event, const Measurements *sample=nullptr) {
     NSString *charge=phone.batteryState==UIDeviceBatteryStateUnknown ? @"" :
                      phone.batteryState==UIDeviceBatteryStateUnplugged ? @"0":@"1";
     NSString *mode=state.paused ? @"pause":state.mapOpen ? @"map":!state.driving ? @"walk":state.view==1 ? @"cabin":state.view==2 ? @"hood":@"chase";
+    auto effort=performance::governor.effort();
     NSString *line=[NSString stringWithFormat:
-        @"%.3f,%@,%@,%d,%@,%d,%@,%@,%.1f,%@,%@,%@,%@,%d,%.0f,%d,%d,%@,%.1f,%@,%d,%@,%@,%.1f,%@,%@,%.0f\n",
+        @"%.3f,%@,%@,%d,%@,%d,%@,%@,%.1f,%@,%@,%@,%@,%d,%.0f,%d,%d,%@,%.1f,%@,%d,%@,%@,%.1f,%@,%@,%.0f,%d,%d,%.0f,%d\n",
         CACurrentMediaTime()-began,fps,gpu,percent,heat,meter.late,event,metrics,metal,footprintMB(),thermal,
         level<0 ? @"":[NSString stringWithFormat:@"%.0f",level*100],charge,int(process.lowPowerModeEnabled),
         screen.brightness*100,w,h,mode,state.speedKmh,quoted([NSString stringWithUTF8String:state.street]),
         blocks::resident(),deviceInfo,street::isUltra()?@"Ultra":@"Balanced",
-        available,memoryTier,quoted(location),MarlowReadOption(PrefPicture,0)];
+        available,memoryTier,quoted(location),MarlowReadOption(PrefPicture,0),
+        performance::governor.tier,meter.target,effort.mirror*100,effort.drops];
     append(file,line);
 }
 
@@ -273,8 +278,8 @@ void MarlowDiagnosticsStart(void) {
     NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     file=newLog([documents URLByAppendingPathComponent:@"Metal Logs" isDirectory:YES]);
     record(@"start");
-    observe(NSProcessInfoThermalStateDidChangeNotification, ^(NSNotification *){updatePower();record(@"thermal_change");});
-    observe(NSProcessInfoPowerStateDidChangeNotification, ^(NSNotification *){updatePower();record(@"power_change");});
+    observe(NSProcessInfoThermalStateDidChangeNotification, ^(NSNotification *){updatePower();MarlowReviewQuality();record(@"thermal_change");});
+    observe(NSProcessInfoPowerStateDidChangeNotification, ^(NSNotification *){updatePower();MarlowReviewQuality();record(@"power_change");});
     observe(UIApplicationDidReceiveMemoryWarningNotification, ^(NSNotification *){record(@"memory_warning");});
     observe(UIApplicationWillResignActiveNotification, ^(NSNotification *){
         active=false;
@@ -285,10 +290,23 @@ void MarlowDiagnosticsStart(void) {
     observe(UIApplicationDidBecomeActiveNotification, ^(NSNotification *){
         if (!active) {
             active=true;
-            updatePower();
+            updatePower();MarlowReviewQuality();
             record(@"resume");
         }
     });
+}
+
+static void reviewQuality(double gpu,int missed){
+    NSProcessInfo *process=NSProcessInfo.processInfo;
+    auto& governor=performance::governor;
+    governor.review(int(prefs::get(PrefPicture)),int(process.thermalState),
+                    process.lowPowerModeEnabled,gpu,missed);
+    street::setUltra(governor.tier<3);
+}
+void MarlowReviewQuality(void){reviewQuality(0,0);}
+void MarlowDiagnosticsRate(int fps){
+    meter.target=fps;
+    MarlowDisplayRate(fps);
 }
 
 void MarlowDiagnosticsFrame(void) {
@@ -299,7 +317,13 @@ void MarlowDiagnosticsFrame(void) {
     if (first) { first=false; record(@"first_frame"); }
     measureGPU(buffer);
     Measurements result;
-    if (meter.tick(now,result)) record(@"sample",&result);
+    if (meter.tick(now,result)) {
+        record(@"sample",&result);
+        // Never spend a pause or idle screen's spare capacity on a higher
+        // gameplay tier. Still respond to changes in power and heat.
+        bool playing=meter.target==performance::governor.effort().fps && !MarlowGetState().paused;
+        reviewQuality(playing?result.gpu:0,result.late);
+    }
 }
 
 void MarlowDiagnosticsStop(void) {

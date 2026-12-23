@@ -1,5 +1,6 @@
 #pragma once
 #include "story.hpp"
+#include "handset.hpp"
 #include "MarlowBridge.h"
 #include "sokol_gfx.h"
 
@@ -12,6 +13,7 @@ struct State {
     bool settings=false,credits=false;
     int picker=-1;
     float raised=1;
+    sg_view mask{};
     MarlowDot dots[32]{};
     int dotCount=0;
 };
@@ -35,6 +37,8 @@ bool hit(float nx,float ny);
 bool contact(uintptr_t id,int phase,float nx,float ny,Input&);
 void scroll(float amount);
 bool keypad();
+bool idle();
 bool opaque(const story::Story&);
 void cancelTouch();
+handset::Motion advanceHands(float dt,bool reading,bool wide);
 }

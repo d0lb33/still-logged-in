@@ -157,6 +157,8 @@ struct Mesh {
     }
 };
 
+#include "grip.inl"
+
 // The same 60 facial channels drive the camera-independent mesh in every
 // pass, including the reflection. Normals use matching subdivision stencils.
 struct Delta { U32 index; std::int16_t p[3],n[3]; };
@@ -926,6 +928,7 @@ struct State {
     Sam previous=Sam::absent;
     Hand hand=Hand::none;
     Mesh hands[8];
+    Grip reach[2];
     Actor sam,lead;
     Walker walker;
     ReflectionBinder reflections=nullptr;
@@ -949,8 +952,10 @@ struct State {
         if(jules.view.id)return;
         jules.load("actor_jules_maps.bin",2);
         Reader file{readAsset("actor_jules.bin")};
-        check(!std::memcmp(file.take(4),"JUL2",4));
-        for(auto& mesh:hands)mesh.load(file);
+        check(!std::memcmp(file.take(4),"JUL3",4),"Recook actor_jules.bin with the handset reach tables");
+        for(int i=0;i<8;++i)hands[i].load(file,i==5 || i==6?&reach[i-5].rest:nullptr);
+        reach[0].load(file,false);
+        reach[1].load(file,true);
         file.end();
     }
     void nearest(const Roads& roads,Vec p){
@@ -1004,6 +1009,14 @@ void paint(Actor& actor,const Mesh& mesh,const Maps& map,const Frame& pose,const
 void set(const Pose& pose){s.pose=pose;}
 handset::Glass glass(float aspect){
     return s.pose.reading?handset::place(aspect,s.pose.widePage,!s.pose.maya,s.pose.raised):handset::Glass{};
+}
+void drawGripMask(bool wide){
+    auto& mesh=s.hands[wide?6:5];
+    sg_bindings b{};
+    b.vertex_buffers[0]=mesh.vertices;
+    b.index_buffer=mesh.indices;
+    sg_apply_bindings(b);
+    sg_draw(0,mesh.count,1);
 }
 void setPortrait(sg_view image){s.portrait=image;}
 
@@ -1160,6 +1173,10 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
     s.handTime+=dt;
     if(hand!=Hand::none || s.pose.docked){
         s.loadJules();
+        if(s.pose.reading && view.front && view.right){
+            bool wide=glass(view.front[3]/view.right[3]).wide;
+            s.reach[wide].stream(s.hands[wide?6:5],s.pose.motion);
+        }
         // The grip follows the rim. Past a comfortable lock let the wheel
         // slide in the palms instead of turning the arms through the column.
         s.steering+=(std::clamp(c.steer*15,-1.14f,1.14f)-s.steering)*(1-std::exp(-dt*14));
@@ -1598,6 +1615,7 @@ void draw(const float* eyeTime,const float* right,const float* front,const float
 void release(){
     s.crowd.clear();
     s.sam.clear();s.lead.clear();
+    for(int i=0;i<2;i++)s.reach[i].release(s.hands[5+i]);
     for(auto& mesh:s.hands)mesh.clear();
     s.jules.clear();s.marquee.clear();
     if(s.strandPipe.id)sg_destroy_pipeline(s.strandPipe);

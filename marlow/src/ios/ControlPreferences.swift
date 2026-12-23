@@ -32,7 +32,7 @@ import Foundation
     // mode separately. Early C++ builds instead saved a single Ultra toggle.
     private static func legacy(_ key: MarlowOption, name: String, defaults: UserDefaults) -> NSNumber? {
         if key == PrefPicture {
-            if let ultra = defaults.object(forKey: "marlow.ultra") as? Bool { return ultra ? 1 : 2 }
+            if let ultra = defaults.object(forKey: "marlow.ultra") as? Bool { return ultra ? 0 : 2 }
             switch defaults.string(forKey: "quality") {
             case "Automatic": return 0
             case "Sharpest": return 1

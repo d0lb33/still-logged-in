@@ -239,6 +239,25 @@ void opening() {
     check(gap({game.car.x,game.car.y},{3,-6.25f})<.03f,"parking at Marlow");
     until("Jules phone", [] { return script.screen==Screen::jules && !script.hint.empty(); });
     capture("01-call");
+    check(street::renderWidth()==int(width*.85f),"automatic startup scale");
+    if(reload){
+        check(episode::contact(99,0,.65f,.48f,game,roads),"upright thumb");
+        wait(.22f);capture("01-touch");
+        episode::contact(99,1,.73f,.7f,game,roads);
+        wait(.17f);capture("01-drag");
+        episode::contact(99,3,.73f,.7f,game,roads);
+        wait(.6f);capture("01-release");
+        check(!storyui::idle(),"allow time for the thumb to lift");
+        wait(1.f);capture("01-idle");
+        check(storyui::idle(),"upright release");
+        performance::governor.review(0,2,false);
+        street::setUltra(false);
+        capture("01-warm");
+        check(street::renderWidth()==int(width*.64f),"thermal scale");
+        performance::governor.review(1,0,false);
+        performance::governor.review(0,0,false);
+        street::setUltra(true);
+    }
     tap(.69f,.85f);
     until("window", [] { return script.window; });
     key(SAPP_KEYCODE_ENTER);
@@ -390,6 +409,14 @@ void phone() {
     for (int digit : {0,9,2,8}) { key(SAPP_KEYCODE_0+digit); wait(.2f); }
     until("unlocked", [] { return script.s.unlocked && !script.hint.empty(); });
     capture("12-tape");
+    if(reload){
+        check(episode::contact(99,0,.31f,.44f,game,roads),"left thumb");
+        wait(.25f);capture("12-left");
+        episode::contact(99,1,.68f,.48f,game,roads);
+        wait(.25f);capture("12-right");
+        episode::contact(99,3,.68f,.48f,game,roads);
+        wait(.5f);capture("12-release");
+    }
     hear("fall",474);
     until("slip", [] { return script.s.said.count("j.slip") && script.voice.empty(); });
     if (reload) {
@@ -626,6 +653,7 @@ int main() {
         game.setAspect(float(width)/height);
         roads.load();
         roads.update(game,0,0);
+        performance::governor.review(0,0,false);
         street::load(SG_PIXELFORMAT_RGBA8,true);
         hud::load(SG_PIXELFORMAT_RGBA8,true,true);
         episode::load(SG_PIXELFORMAT_RGBA8,true,false);

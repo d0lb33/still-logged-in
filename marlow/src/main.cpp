@@ -121,7 +121,11 @@ void frame(){
     static auto previous=std::chrono::steady_clock::now();
     auto now=std::chrono::steady_clock::now();
     float real=std::chrono::duration<float>(now-previous).count();
+#if defined(__APPLE__) && TARGET_OS_IOS
+    MarlowDiagnosticsRate(mapOpen || episode::idleScreen()?30:performance::governor.effort().fps);
+#else
     if(!smoke && prefs::get(PrefPicture)==3 && real<.031f)return;
+#endif
     previous=now;
     episode::frame(real,w);
     float dt=std::clamp(real,.001f,.067f);

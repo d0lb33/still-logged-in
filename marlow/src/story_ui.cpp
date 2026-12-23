@@ -42,6 +42,9 @@ struct {
     std::vector<unsigned char> wave;
 } art;
 struct ScreenState {
+    handset::Motion motion;
+    uintptr_t glassPointer=0;
+    bool glassVisible=false;
     bool pad=false, confirm=false, held=false;
     uintptr_t finger=0;
     float press=0,quiet=0;
@@ -487,6 +490,7 @@ void heldPage(const State& st,const Story& s){
     float savedW=W,savedH=H,savedTop=top,savedBottom=bottom,savedMargin=margin;
     bool compact=!g.wide && display.w<258 && !s.showing;
     onGlass=true;
+    ui.glassVisible=true;
     W=g.wide?676.f:compact?174.f:320.f;
     glassScale=display.w/W;
     H=display.h/glassScale;
@@ -501,6 +505,7 @@ void heldPage(const State& st,const Story& s){
     quad({0,0,W,H},0xbde5ff0c,17,1,{},0xbde5ff01);
     for(size_t i=first;i<art.mesh.size();i++){
         auto& v=art.mesh[i];
+        if(st.mask.id)v.mode+=10;
         v.x=2*g.x-1+v.x*g.w;
         v.y=1-2*g.y+v.y*g.h;
     }
@@ -639,7 +644,13 @@ void release(){
 }
 void reset(){ui={};menu={};art.hits.clear();}
 bool keypad(){return ui.pad;}
-void cancelTouch(){ui.held=false;ui.speed=0;menu.velocity=0;menu.drag=0;}
+bool idle(){return !ui.held && !ui.motion.down && ui.quiet>1.5f && std::abs(ui.speed)<1;}
+handset::Motion advanceHands(float dt,bool reading,bool wide){
+    if(!reading){ui.motion={};ui.glassVisible=false;}
+    else ui.motion.advance(dt,wide);
+    return ui.motion;
+}
+void cancelTouch(){ui.motion={};ui.held=false;ui.speed=0;menu.velocity=0;menu.drag=0;}
 bool opaque(const Story& s){
     return s.black && ui.fade>=1.f;
 }
@@ -650,6 +661,7 @@ void draw(const State& st,const Story& s,const MarlowState& info,int w,int h,flo
     W=w/k;H=h/k;mid=W/2;wide=W>H;
     clipTop=0;clipBottom=H;
     top=st.touch?(wide?10:57):16;bottom=st.touch?(wide?20:34):14; margin=st.touch&&wide?56:18;
+    ui.glassVisible=false;
     art.mesh.clear();art.hits.clear();
     ui.clock+=dt;ui.quiet+=dt;
     if(!st.paused){
@@ -679,6 +691,7 @@ void draw(const State& st,const Story& s,const MarlowState& info,int w,int h,flo
     sg_write_buffer_desc write{};write.src.data={art.mesh.data(),art.mesh.size()*sizeof(Vtx)};write.dst.buffer=art.buffer;
     sg_write_buffer_transient(write);
     sg_bindings b{};b.vertex_buffers[0]=art.buffer;b.views[VIEW_letters]=art.fontView;b.views[VIEW_album]=art.photoView;
+    b.views[VIEW_fingerMask]=st.mask.id?st.mask:art.fontView;
     b.samplers[SMP_smoothInk]=art.sampler;
     sg_apply_pipeline(art.pipe);sg_apply_bindings(b);sg_draw(0,int(art.mesh.size()),1);
     ui.cursor=s.t;
@@ -692,6 +705,15 @@ void scroll(float amount){
     ui.scroll=std::clamp(ui.scroll+amount*21.f,0.f,ui.limit);ui.speed=0;}
 bool contact(uintptr_t id,int phase,float nx,float ny,Input& result){
     float x=nx*W,y=ny*H;
+    // Blank glass is just as touchable as the buttons. Track it independently
+    // of the page's gesture recognizer, including drags beyond the bezel.
+    if(ui.glassVisible && !phase && !ui.motion.down && display.has(x,y)){
+        ui.glassPointer=id;ui.quiet=0;
+        ui.motion.touch(0,(x-display.x)/display.w,(y-display.y)/display.h);
+    }else if(phase && ui.motion.down && id==ui.glassPointer){
+        ui.quiet=0;
+        ui.motion.touch(phase,(x-display.x)/display.w,(y-display.y)/display.h);
+    }
     if(!phase){
         if(ui.held)return hit(nx,ny);
         ui.press=0;ui.quiet=0;

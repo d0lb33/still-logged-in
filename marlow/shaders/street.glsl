@@ -994,7 +994,12 @@ void main(){
     if(held.z>0.){
         vec2 delta=abs(vec2(screen.x,-screen.y)*.5+.5-held.xy)-held.zw*.5;
         float radius=smoothstep(.08,.42,length(max(delta,vec2(0.))*vec2(lens.z/lens.w,1.)));
-        if(radius>.01){
+        if(picture.z>.5){
+            // The existing full-color bloom pyramid gives a soft defocus
+            // without twelve more scene samples per mobile background pixel.
+            vec3 soft=textureLod(sampler2D(glow1,linearSampler),uv,0.).rgb;
+            c=mix(c,soft,radius*.85);
+        }else if(radius>.01){
             float a=noise1(uint(gl_FragCoord.x)+uint(gl_FragCoord.y)*4099u)*6.283;
             for(int i=0;i<12;i++){
                 a+=2.39996;
@@ -1132,3 +1137,29 @@ void main(){
 }
 @end
 @program city city_vs block_fs
+
+// Positions in phone space, in metres. The glass plane is y=0. Flip the
+// offscreen projection on GL so the overlay always reads from top left.
+@vs grip_vertex
+layout(location=0) in vec3 point;
+layout(location=1) in float material;
+layout(binding=0) uniform grip_frame {
+    vec4 projection;
+    vec4 offset;
+};
+out float distanceToGlass;
+void main(){
+    vec2 q=point.xz*projection.xy+offset.xy;
+    gl_Position=vec4(q.x,q.y*projection.w,0.,projection.z+point.y);
+    distanceToGlass=point.y+material;
+}
+@end
+@fs grip_fragment
+in float distanceToGlass;
+out vec4 color;
+void main(){
+    if(distanceToGlass>0.)discard;
+    color=vec4(1.);
+}
+@end
+@program grip_mask grip_vertex grip_fragment

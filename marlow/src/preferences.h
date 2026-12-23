@@ -12,6 +12,7 @@ void MarlowWriteOption(MarlowOption key,float value);
 void MarlowShareLog(void);
 const char* MarlowFrameText(void);
 int MarlowHot(void);
+void MarlowReviewQuality(void);
 int MarlowTiltAvailable(void);
 #ifdef __cplusplus
 }

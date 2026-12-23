@@ -5,19 +5,24 @@ layout(location=2) in vec4 bounds;
 layout(location=3) in vec2 shape;
 layout(location=4) in vec4 tint;
 out vec2 coord;
+out vec3 field;
 out vec4 box;
 out vec2 style;
 out vec4 ink;
 void main() {
     gl_Position=vec4(pos,0,1);
     coord=uv; box=bounds; style=shape; ink=tint;
+    field=vec3(pos*vec2(.5,-.5)+.5,step(9.,shape.y));
+    style.y-=10.*field.z;
 }
 @end
 @fs story_fragment
 layout(binding=0) uniform texture2D letters;
 layout(binding=1) uniform texture2D album;
+layout(binding=2) uniform texture2D fingerMask;
 layout(binding=0) uniform sampler smoothInk;
 in vec2 coord;
+in vec3 field;
 in vec4 box;
 in vec2 style;
 in vec4 ink;
@@ -41,6 +46,7 @@ void main() {
         }
         color.a*=clamp(.5-d/px,0.,1.);
     }
+    if(field.z>.5)color.a*=1.-textureLod(sampler2D(fingerMask,smoothInk),field.xy,0.).r;
 }
 @end
 @program story_ui story_vertex story_fragment

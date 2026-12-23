@@ -195,7 +195,7 @@ struct Mesh {
 };
 
 using ShaderFn = const sg_shader_desc* (*)(sg_backend);
-enum class Geometry { screen, mesh, particles, spray, block, pavement };
+enum class Geometry { screen, mesh, grip, particles, spray, block, pavement };
 enum class Depth { none, read, write };
 struct State {
     Mesh mesh;
@@ -214,6 +214,8 @@ struct State {
     int samples=1;
     bool mobile=false;
     float orientation=1;
+    sg_pipeline maskPass{};
+    Target mask;
     Target scene, reflection, softReflection, rear, waves, glow[6];
     float lastX=0,lastY=0,lastStep=-4;
     std::vector<sg_shader> shaders;
@@ -233,7 +235,13 @@ struct State {
             auto& b=p.colors[0].blend;
             b.enabled=true; b.src_factor_rgb=SG_BLENDFACTOR_ONE; b.dst_factor_rgb=fn==restore_bloom_shader_desc?SG_BLENDFACTOR_SRC_ALPHA:SG_BLENDFACTOR_ONE;
         }
-        if(geometry==Geometry::mesh){
+        if(geometry==Geometry::grip){
+            p.index_type=SG_INDEXTYPE_UINT32;
+            p.layout.buffers[0].stride=48;
+            p.layout.attrs[0].format=SG_VERTEXFORMAT_FLOAT3;
+            p.layout.attrs[1].format=SG_VERTEXFORMAT_FLOAT;
+            p.layout.attrs[1].offset=32;
+        } else if(geometry==Geometry::mesh){
             p.index_type=SG_INDEXTYPE_UINT32;
             p.layout.buffers[0].stride=32;
             p.layout.attrs[0].format=SG_VERTEXFORMAT_FLOAT3;
@@ -272,8 +280,15 @@ struct State {
         float limit=mobile ? (ultra?2880.f:1560.f):(ultra?3840.f:2440.f);
         float area=mobile ? (ultra?3900000.f:1600000.f):(ultra?8400000.f:4200000.f);
         float ratio=std::min({1.f,limit/std::max(width,height),std::sqrt(area/(float(width)*height))});
+        const auto& governor=performance::governor;
+        bool managed=mobile && governor.mode>=0;
+        if(managed)ratio=std::min(ratio,governor.effort().scale);
         int w=std::max(64,int(width*ratio)), h=std::max(64,int(height*ratio));
         int rw=w*(ultra?2:1)/(ultra?3:2),rh=h*(ultra?2:1)/(ultra?3:2);
+        if(managed){
+            rw=int(w*governor.effort().mirror);
+            rh=int(h*governor.effort().mirror);
+        }
         if(scene.w==w && scene.h==h && reflection.w==rw && reflection.h==rh) return;
         scene.clear(); reflection.clear(); softReflection.clear();
         for(auto& t:glow)t.clear();
@@ -319,6 +334,7 @@ void setup(sg_pixel_format output,bool mobile){
 #endif
     std::printf("Marlow: backend %d, HDR %d, samples %d\n",int(sg_query_backend()),int(s.hdr),s.samples);
     s.clamp=makeSampler(false,true); s.tiled=makeSampler(true,true); s.smooth=makeSampler(false,false);
+    s.maskPass=s.pipeline(grip_mask_shader_desc,Geometry::grip,Depth::none,SG_PIXELFORMAT_R8);
     s.city=s.pipeline(city_shader_desc,Geometry::block,Depth::write,s.hdr,false,s.samples);
     s.glass=s.pipeline(city_shader_desc,Geometry::block,Depth::read,s.hdr,true,s.samples);
     s.paving=s.pipeline(road_shader_desc,Geometry::pavement,Depth::write,s.hdr,false,s.samples);
@@ -569,7 +585,9 @@ void drawWorld(const Drive& d,const Roads& roads,float time,const Target& target
         sg_apply_bindings(rain);
         uniforms(UB_storm,s.storm);
         uniforms(UB_vertex_frame,cam);
-        sg_draw(0,4,368+int(s.storm.impacts[0])+(s.ultra ? (s.mobile?39500:68000):(s.mobile?15500:26000)));
+        int drops=s.ultra?(s.mobile?39500:68000):(s.mobile?15500:26000);
+        if(s.mobile && performance::governor.mode>=0)drops=performance::governor.effort().drops;
+        sg_draw(0,4,368+int(s.storm.impacts[0])+drops);
         if(!s.air.instances.empty()){
             sg_apply_pipeline(s.spray);
             rain.views[VIEW_sheets]={};rain.views[VIEW_reflectedLight]={};
@@ -612,6 +630,22 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     characters::update(d,roads,time,{mainView.camRight,mainView.camFront,mainView.camUp,
                                     s.mirrorZ,s.driver.dome,s.driver.door,rooms::active()});
     const float aspect=float(s.scene.w)/s.scene.h;
+    auto phone=characters::glass(aspect);
+    if(phone.h>0){
+        // Keep the native-resolution UI behind the actual skin silhouette.
+        // Only the in-front portion of the grip can obscure the glass.
+        if(!s.mask.w || s.mask.w!=s.scene.w || s.mask.h!=s.scene.h){
+            s.mask.clear();
+            s.mask.create(s.scene.w,s.scene.h,SG_PIXELFORMAT_R8,false);
+        }
+        float depth=(phone.wide?.03215f:.0698f)*mainView.camFront[3]/phone.h;
+        s.mask.begin();
+        sg_apply_pipeline(s.maskPass);
+        uniforms(UB_grip_frame,grip_frame_t{{mainView.camRight[3],mainView.camFront[3],depth,s.orientation},
+                                             {(2*phone.x-1)*depth,(1-2*phone.y)*depth,0,0}});
+        characters::drawGripMask(phone.wide);
+        sg_end_pass();
+    }
     if(rooms::active())rooms::prepare(p,time,aspect);
     // Keep nearby blocks resident and complete pending uploads even when
     // the player starts from a checkpoint facing away from the street.
@@ -638,7 +672,10 @@ static void renderScene(const Drive& d,const Roads& roads,int width,int height,f
     auto& u=s.storm;
     u={};
     u.car[0]=car.x; u.car[1]=car.y; u.car[2]=car.z; u.car[3]=std::abs(car.speed);
-    u.impacts[0]=float(9216*(s.ultra?3:1));
+    // Keep the same landing grid and puddle ripples. Secondary splash
+    // particles cost another two full grids, even on dry ground.
+    bool secondary=s.ultra && (!s.mobile || performance::governor.mode<0 || performance::governor.tier==0);
+    u.impacts[0]=float(9216*(secondary?3:1));
     u.axle[0]=sx;u.axle[1]=sy;u.axle[2]=s.orientation;u.axle[3]=s.driver.lights;
     auto lamps=roads.lamps;
     auto closer=[&](const auto& a,const auto& b){
@@ -788,15 +825,16 @@ void draw(const Drive& d,const Roads& roads,int width,int height,float time,sg_p
     sg_apply_bindings(b);
     auto phone=characters::glass(float(width)/height);
     uniforms(UB_lens_frame,lens_frame_t{{time,-s.orientation,float(width),float(height)},
-             {p.stickActive ? p.stickX:-1.f,p.stickY,p.knobX,p.knobY},{phone.x,phone.y,phone.w,phone.h},{prefs::get(PrefBrightness),paused?1.f:0.f,0,0}});
+             {p.stickActive ? p.stickX:-1.f,p.stickY,p.knobX,p.knobY},{phone.x,phone.y,phone.w,phone.h},{prefs::get(PrefBrightness),paused?1.f:0.f,s.mobile?1.f:0.f,0}});
     sg_draw(0,3,1);
     if(overlay)overlay();
     sg_end_pass();
 }
+sg_view fingerMask(){return s.mask.color.view;}
 int renderWidth() { return s.scene.w; }
 void release() {
     vehicles::rearView({});
-    s.scene.clear(); s.reflection.clear(); s.waves.clear();
+    s.mask.clear();s.scene.clear(); s.reflection.clear(); s.waves.clear();
     s.rear.clear();s.softReflection.clear();s.wind.clear();
     sg_destroy_buffer(s.instances);
     for(auto& g:s.glow)g.clear();

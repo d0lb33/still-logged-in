@@ -3,6 +3,34 @@
 #include "../src/MarlowDiagnostics.mm"
 #include <cassert>
 #include <cstring>
+#include "../src/governor.hpp"
+static void governorTest(){
+    performance::Governor g;
+    g.review(0,0,false);
+    assert(g.tier==1 && g.effort().scale==.85f && g.effort().fps==60);
+    g.review(0,0,false,15);
+    assert(g.tier==1);
+    g.review(0,0,false,15);
+    assert(g.tier==2 && g.patience==16);
+    for(int i=0;i<17;i++)g.review(0,0,false,3);
+    assert(g.tier==2);
+    g.review(0,0,false,3);
+    assert(g.tier==1);
+    for(int i=0;i<30;i++)g.review(0,1,false,2);
+    assert(g.tier==1);
+    g.review(0,2,false);
+    assert(g.tier==3);
+    g.review(0,3,false);
+    assert(g.effort().fps==30);
+    g.review(1,0,false);assert(g.tier==0);
+    g.review(1,2,false);assert(g.tier==2);
+    g.review(1,0,true);assert(g.tier==5);
+    g.review(2,0,false);assert(g.tier==3);
+    g.review(3,0,false);assert(g.tier==5);
+    g.review(0,0,false);assert(g.tier==1);
+    g.review(0,0,false,10,8);g.review(0,0,false,10,8);
+    assert(g.tier==2);
+}
 
 static void cadence() {
     Measurements result{};
@@ -21,6 +49,10 @@ static void cadence() {
     assert(!meter.tick(25.,result));
     assert(meter.tick(26.,result));
     assert(result.late==1 && !result.samples && result.errors==1 && result.peak==1000.);
+    meter.target=30;
+    for(int i=1;i<=30;i++)meter.tick(26+i/30.,result);
+    assert(result.late==0 && meter.late==1);
+    meter.target=60;
 }
 
 static void csv() {
@@ -78,6 +110,7 @@ static void gpu() {
 
 int main(int argc, const char **argv) {
     @autoreleasepool {
+        governorTest();
         cadence();
         csv();
         if (argc==2 && !std::strcmp(argv[1],"--gpu")) gpu();

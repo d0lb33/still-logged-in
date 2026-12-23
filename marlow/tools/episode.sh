@@ -29,6 +29,9 @@ if [[ "${1:-}" == --refresh ]] || missing_files build/content/actor_{jules,jules
         build/content/actor_{sam,jules}_{skin-c,skin-s,neck-c,neck-s,crease0,crease1,eye}.bin; then
     "$python" tools/cook_characters.py "$city"
 elif [[ -f "$STORY_ROOT/packs/people/sam/face.bin" && ( tools/cook_characters.py -nt build/content/actor_sam_groom.bin ||
+        "$(head -c 4 build/content/actor_jules.bin)" != JUL3 ||
+        "$city/things/hands_jules/hands.json" -nt build/content/actor_jules.bin ||
+        "$city/things/hands_jules/hands.bin" -nt build/content/actor_jules.bin ||
         "$STORY_ROOT/packs/people/sam/face.bin" -nt build/content/actor_sam_groom.bin ||
         "$STORY_ROOT/packs/people/jules/face.bin" -nt build/content/actor_jules_groom.bin ||
         "$STORY_ROOT/packs/people/walkers/jules.bin" -nt build/content/actor_walker.bin ||

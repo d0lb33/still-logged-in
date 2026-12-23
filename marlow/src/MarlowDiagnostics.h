@@ -10,6 +10,7 @@ extern "C" {
 // Main thread. Sample once per submitted frame immediately before sg_commit().
 void MarlowDiagnosticsStart(void);
 void MarlowDiagnosticsFrame(void);
+void MarlowDiagnosticsRate(int fps);
 void MarlowDiagnosticsStop(void);
 
 #ifdef __cplusplus

@@ -1,5 +1,6 @@
 #pragma once
 #include "preferences.h"
+#include "governor.hpp"
 #include <algorithm>
 #include <atomic>
 #include <array>

@@ -335,7 +335,7 @@ def about(axis, degrees):
     return Rotation.from_rotvec(unit(np.array(axis)) * np.deg2rad(degrees)).as_matrix()
 
 
-def hand(mesh, who, clip):
+def hand(mesh, who, clip, target=None, pressed=False):
     """Hands.swift's joint hierarchy and two corrective shapes per knuckle.
     Bake each hold in its own coordinates (head, steering column or street)."""
     rig, read = packed(THINGS / f'hands_{who}/hands')
@@ -367,6 +367,16 @@ def hand(mesh, who, clip):
             shoulder = np.array([flip*.19,-.11,-.27])
             right, ahead = x, y
         f = frame[15:37]
+        if target is not None:
+            # Hands.press: slide the palm around a stationary phone. Solve in
+            # the artist's right-hand space before reflecting the left grip.
+            anchor = np.asarray(rig['holds']['side' if clip=='wide_hold' else 'phone']['at'])
+            old = H
+            H = old @ Rotation.from_rotvec(-target[22:25]).as_matrix()
+            at += (old @ anchor - H @ (anchor + target[25:28])) * .001
+            f = target[:22]
+        if h and clip == 'wide_hold':
+            at, H = mirror @ at, mirror @ H @ mirror
         M = np.tile(np.eye(3), (19,1,1))
         t = np.zeros((19,3))
         angle = np.zeros(27)
@@ -411,6 +421,8 @@ def hand(mesh, who, clip):
             if g >= 0 and strength > 0:
                 delta += grip[g,:,:3] * strength
                 sky += (grip[g,:,3] - base['sky']) * strength
+        if pressed:
+            delta += grip[rig['grips'].index('press'),:,:3]
         skin = base['p'] + delta * .001
         points = np.zeros_like(skin)
         for k in range(4):
@@ -484,6 +496,32 @@ def phone_mesh(mesh, wide=False, dash=False):
     return result
 
 
+def phone_reaches(out, grip, wide):
+    """Sample the original joint + corrective solver in fixed glass space.
+    The two sideways grips have the same reach with opposite handedness.
+    Store only one displacement field and reflect it at runtime."""
+    rig, read = packed(THINGS / 'hands_jules/hands')
+    x0,x1,nx = rig['thumbX']
+    y0,y1,ny = rig['wideY' if wide else 'thumbY']
+    assert (nx,ny)==(5,6)
+    poses = read('thumb2' if wide else 'thumb', np.dtype(('<f4',(ny,nx,28))))
+    ref = phone_mesh(grip,wide)
+    rest = np.concatenate(ref.vertices[:2])[:,:6]
+    left = sum(map(len,ref.vertices[:3])) if wide else 0
+    out.write(struct.pack('<II4f',len(rest),left,x0,x1,y0,y1))
+    for down,layer in enumerate(poses):
+        for pose in layer.reshape(-1,28):
+            m = Mesh()
+            hand(m,'jules','wide_hold' if wide else 'phone_hold',pose,down)
+            m.vertices[2] = grip.vertices[2]  # glass always defines the same basis
+            moved = np.concatenate(phone_mesh(m,wide).vertices[:2])[:,:6]
+            delta = moved-rest
+            delta[:,:3] *= 100000
+            delta[:,3:] *= 15000
+            assert np.isfinite(delta).all() and abs(delta).max()<32767
+            out.write(np.rint(delta).astype('<i2').tobytes())
+
+
 def actors():
     with (CACHE / 'sam.tmp').open('wb') as out:
         out.write(b'SAM1')
@@ -494,7 +532,7 @@ def actors():
         out.write(struct.pack('<4sI', b'SHT2', len(transfer)))
         out.write(transfer.tobytes())
     with (CACHE / 'jules.tmp').open('wb') as out:
-        out.write(b'JUL2')
+        out.write(b'JUL3')
         for clip in ['phone_hold','torch_hold','ear_hold','key_turn','steer']:
             mesh = Mesh()
             hand(mesh, 'jules', clip)
@@ -505,6 +543,8 @@ def actors():
         phone_mesh(portrait).write(out)
         phone_mesh(wide,wide=True).write(out)
         phone_mesh(portrait,dash=True).write(out)
+        phone_reaches(out,portrait,False)
+        phone_reaches(out,wide,True)
     with (CACHE / 'jules_face.tmp').open('wb') as out:
         out.write(b'JFC1')
         info = json.loads((JULES / 'face.json').read_text())

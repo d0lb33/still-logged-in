@@ -17,9 +17,11 @@ struct Pose {
     bool listening=false;   // Jules is talking
     bool calling=false,reading=false,widePage=false,maya=false,docked=false;
     float raised=1;
+    handset::Motion motion;
 };
 void set(const Pose&);
 handset::Glass glass(float aspect);
+void drawGripMask(bool wide);
 // Optional borrowed view of the story UI portrait atlas.
 void setPortrait(sg_view);
 // The studio and isolated tests have no city textures. In a live level the

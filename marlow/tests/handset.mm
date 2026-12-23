@@ -113,6 +113,39 @@ void check(const Device& d,std::initializer_list<Control> expected) {
     std::puts("");
 }
 
+void checkThumbs(){
+    for(int fps:{30,60,120}){
+        handset::Motion motion;
+        auto step=[&](int frames,bool wide){
+            while(frames--)motion.advance(1.f/fps,wide);
+        };
+        step(fps,false);
+        motion.touch(0,.23f,.62f);
+        motion.touch(2,.23f,.62f);
+        step(fps/10,false);
+        auto& right=motion.thumb[0];auto& left=motion.thumb[1];
+        if(right.press<.94f || right.x>.37f || left.weight)
+            throw std::runtime_error("A short tap never reached the screen");
+        step(fps,false);
+        if(right.press>.001f || right.x<.999f)
+            throw std::runtime_error("Upright thumb did not lift after tap");
+        step(1,true);
+        motion.touch(0,.19f,.6f);
+        step(fps/2,true);
+        if(left.weight<.99f || left.press<.99f || right.weight ||
+           std::abs(left.x-.4f)>.001f || std::abs(left.y-.19f)>.001f)
+            throw std::runtime_error("Left grip missed landscape glass");
+        motion.touch(1,.7f,.55f);
+        step(fps/2,true);
+        if(right.weight<.99f || left.weight || std::abs(right.y-.3f)>.001f)
+            throw std::runtime_error("Landscape drag did not hand off");
+        motion.touch(3,0,0);
+        step(fps/2,true);
+        if(right.weight || left.weight || motion.down)
+            throw std::runtime_error("Thumb remained pressed after interruption");
+    }
+}
+
 void run(Device d) {
     storyui::reset();
     storyui::State state{};
@@ -233,6 +266,7 @@ void run(Device d) {
 int main(){
     @autoreleasepool {
         try {
+            checkThumbs();
             auto device=MTLCreateSystemDefaultDevice();
             if(!device)throw std::runtime_error("No Metal device");
             sg_desc d{};

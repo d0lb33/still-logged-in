@@ -10,6 +10,7 @@ void picture(int mode);
 void release();
 bool modal();
 bool paused();
+bool idleScreen();
 bool covered();
 void cancelTouch();
 bool storyMode();
