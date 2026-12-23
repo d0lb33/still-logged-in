@@ -65,37 +65,50 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
             float t=foot?0.f:std::min(dt,.066f)*r;
             bead={x-vx*t,y-vy*t,z,foot?4.f:3.f,now-t,speed,0,r,vx,vy,0,z};
         }
-        if(!foot && speed>3 && dt>0 && hash(write+seed+unsigned(now*1117))<std::min(1.f,dt*26)){
-            auto& mist=particles[write++%particles.size()];
-            float k=hash(write);
-            mist={x,y,z+.08f,0,now,std::min(.36f,speed*.021f),0,k,
-                  vx*.21f+1.2f*(k-.5f),vy*.21f+1.2f*(.5f-k),.7f+.6f*k,z};
-        }
+    };
+    // What a tyre grinds to mist hangs behind it, and leaves slowly the other way.
+    auto mistFrom=[&](float x,float y,float z,float gx,float gy,float gz,float strength,float floor){
+        particles[write%particles.size()]={x,y,z,0,now,strength*.36f,0,hash(write*7),gx,gy,gz,floor};
+        ++write;
     };
     if(!d.driving && stepTime==now && !warp)
         throwFrom(stepX,stepY,d.ground.height(stepX,stepY),fx,fy,1,true,73);
     auto vehicle=[&](float x,float y,float z,float yaw,float speed,float gas,const vehicles::Car* other,unsigned id){
         const bool mine=!other;
-        if(sq(x-p.x)+sq(y-p.y)>30*30)return;
+        const float away=sq(x-p.x)+sq(y-p.y);
+        if(away>45*45)return;
         float sx=std::sin(yaw),sy=std::cos(yaw);
         float vx=mine?d.car.vx:sx*speed,vy=mine?d.car.vy:sy*speed;
-        if(std::abs(speed)>1.5f){
+        if(std::abs(speed)>1.5f && away<30*30){
             float contacts[4][2]={};
             if(other)vehicles::wheelContacts(*other,contacts);
             for(int i=0;i<4;i++){
                 float tx=mine?d.car.wheels[i].x:contacts[i][0];
                 float ty=mine?d.car.wheels[i].y:contacts[i][1];
-                throwFrom(tx,ty,d.ground.height(tx,ty),vx,vy,std::abs(speed),false,id+i*97);
+                float tz=d.ground.height(tx,ty);
+                throwFrom(tx,ty,tz,vx,vy,std::abs(speed),false,id+i*97);
+                float wet=mine?d.car.wheels[i].spray:0;
+                if(wet>.04f)for(owed[i]=std::min(8.f,owed[i]+wet*dt*46);owed[i]>1;owed[i]-=1){
+                    float wide=(.2f+.9f*hash(write*31+i))*(i%2?1.f:-1.f),back=.6f+std::abs(speed)*.10f;
+                    float high=(.7f+.9f*hash(write*57+i))*(.6f+wet);
+                    mistFrom(tx-sx*.2f,ty-sy*.2f,tz+.05f,sy*wide-sx*back,-sx*wide-sy*back,high,wet,tz);
+                }
             }
         }
-        // Cold exhaust falls behind a moving tailpipe. Engine load brightens it.
-        int n=mine?12:6;
+        if(other && speed>4 && hash(id+unsigned(now*1117))<std::min(1.f,dt*14)){
+            float side=hash(id*3+unsigned(now*733))<.5f?-.7f:.7f,back=.5f+speed*.08f;
+            float u=x+sy*side-sx*1.6f,v=y-sx*side-sy*1.6f;
+            mistFrom(u,v,z+.08f,-sx*back,-sy*back,.7f+.6f*hash(write*57),std::min(.7f,speed/16),z);
+        }
+        // Cold exhaust falls behind the player's own tailpipe until the wind of
+        // driving takes it. Engine load brightens it. Behind all the traffic it was fog.
+        int n=mine && std::abs(speed)<9?12:0;
         for(int j=0;j<n;j++){
             float cycle=now/1.5f+(j+.6f*hash(id+j*61))/n,k=fract(cycle),t=k*1.5f;
             float rnd=hash(id+j*29+unsigned(cycle)*13);
             float dist=2.34f+(1-std::exp(-2.6f*t))*(.30f+.45f*gas);
-            float u=x-sx*dist+sy*.59f+gust[2]*t*t*.16f+(rnd-.5f)*.10f*t-vx*t;
-            float v=y-sy*dist-sx*.59f+gust[3]*t*t*.16f-vy*t;
+            float u=x-sx*dist+sy*.43f+gust[2]*t*t*.16f+(rnd-.5f)*.10f*t-vx*t;
+            float v=y-sy*dist-sx*.43f+gust[3]*t*t*.16f-vy*t;
             add({u,v,z+.21f+.05f*t+.10f*t*t,1,k,(.19f+.16f*gas)*(.65f+.35f*rnd),.035f+.34f*k,rnd,0,0,0,z});
         }
     };
@@ -129,7 +142,7 @@ void Atmosphere::update(const Drive& d,const Roads& roads,float now,float stepX,
         }
     }
     for(auto& item:particles){
-        if(item.b>0 && now-item.a<1.3f && sq(item.x-p.x)+sq(item.y-p.y)<32*32)add(item);
+        if(item.b>0 && now-item.a<1.3f && sq(item.x-p.x)+sq(item.y-p.y)<sq(item.kind==0?47.f:32.f))add(item);
     }
     // Vents and water dripping off awnings. Only visit blocks around the lens.
     for(auto& group:groups){

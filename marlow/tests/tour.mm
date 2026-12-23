@@ -14,6 +14,8 @@
 #include "renderer.hpp"
 #include <cstring>
 #include <set>
+#include "settings.hpp"
+namespace prefs { bool calm() { return false; } } // the app asks the system
 
 namespace {
 constexpr int hz=60;

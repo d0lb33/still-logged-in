@@ -46,14 +46,19 @@ def material(name, mat):
     shape = texture(mat.get('s'), 512)
     kind = ['solid', 'cut', 'glass', 'glow'].index(mat['kind'])
     power, layer = mat.get('emit') or [0, '']
-    emit = power if layer == 'booth' else 0
+    # Below zero: it burns with the house lights only.
+    emit = {'booth': power, 'lit': -power}.get(layer, 0)
     if kind == 3:
-        emit = float(mat['layer'] in ('night', 'booth'))
+        emit = {'night': 1., 'booth': 1., 'lit': -1.}.get(mat['layer'], 0.)
     if name == 'Phone screen':
         kind = 4
+    if name == 'Television':
+        emit = 0 # off tonight
+    # Glass has dirt and rain on its far side where the rest have varnish and nap.
+    top = (mat.get('dirt') or 0, float(mat.get('rain') is True)) if kind == 2 else (mat.get('coat', 0), mat.get('sheen', 0))
     return struct.pack('<II12f', diffuse, shape, *mat['color'], kind,
-                       *mat.get('rough', [0, 0]), mat.get('metal', 0), mat.get('normal', 0),
-                       mat.get('coat', 0), mat.get('sheen', 0), mat.get('metalmap', 0), emit)
+                       *mat.get('rough', [.5, .5]), mat.get('metal', 0), mat.get('normal', 1),
+                       *top, mat.get('metalmap', 0), emit)
 
 
 def room(place):

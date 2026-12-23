@@ -16,6 +16,8 @@
 #include <cassert>
 #include <algorithm>
 
+// No rooms here: the film of the street, as it is.
+namespace rooms { const float* film(){static const float same[9]={1,0,0, 0,1,0, 0,0,1};return same;} }
 using namespace characters;
 static Drive game;
 static Roads roads;
@@ -100,7 +102,7 @@ int main(){
         auto& p=game.camera;
         game.car={};game.car.yaw=3.14159265f;
         p.x=.36f;p.y=.18f;p.z=1.18f;
-        Pose pose{Sam::passenger,Hand::none,"s.maya",.18f,.56f};
+        Pose pose{Sam::passenger,Phone::away,"s.maya",.18f,.56f};
         auto idle=shot("actor-seat.png",pose,-1.52f,-.08f,3.3f);
         pose.lineSeconds=.6f;
         auto speech=shot("actor-speech.png",pose,-1.52f,-.08f,3.3f);
@@ -112,32 +114,35 @@ int main(){
         p.x=-10.28f;p.y=-23.41f;
         shot("actor-street.png",pose,-2.7616f,-.245f,3.);
         shot("actor-face.png",pose,-2.7616f,-.02f,14.);
-        pose={};pose.hand=Hand::phone;
-        shot("actor-lift.png",pose,0,0,1.3f);
-        for(int i=0;i<3;i++){now+=.1f;update(game,roads,now);sg_commit();}
-        shot("actor-phone.png",pose,0,0,1.9f);
-        auto ui=readAsset("episode.ui");
-        constexpr size_t offset=512*sizeof(float)+2048*2048;
-        if(ui.size()>=offset+1536*1536*4){
-            sg_image_desc photo{};
-            photo.width=photo.height=1536;
-            photo.pixel_format=SG_PIXELFORMAT_RGBA8;
-            photo.data={ui.data()+offset,1536*1536*4};
-            auto image=sg_make_image(photo);
-            sg_view_desc v{};v.texture.image=image;
-            auto view=sg_make_view(v);
-            setPortrait(view);
-            pose.calling=true;
-            shot("actor-maya.png",pose,0,0,2.1f);
-            setPortrait({});
-            sg_destroy_view(view);sg_destroy_image(image);
-        }
-        pose.hand=Hand::torch;set(pose);
-        for(int i=0;i<4;i++){now+=.1f;update(game,roads,now);sg_commit();}
-        shot("actor-torch.png",pose,0,0,1.9f);
-        game.driving=true;game.view=1;p.x=.36f;p.y=.18f;p.z=1.18f;
-        pose.hand=Hand::wheel;
-        shot("actor-wheel.png",pose,3.14159265f,-.48f,1.48f);
+        // Jules's own arms: held upright, on its side, down by the corner, and at the wheel.
+        auto settle=[&](int frames){for(int i=0;i<frames;i++){now+=1/30.f;update(game,roads,now);sg_commit();}};
+        auto page=[](bool,bool,float,float* mean){mean[0]=.3f;mean[1]=.35f;mean[2]=.45f;return sg_view{};};
+        pose={};pose.phone=Phone::hand;pose.page=page;pose.box[0]=768;pose.box[1]=768;
+        p.fov=62;p.yaw=p.pitch=0;
+        const float held=1/std::tan(31*3.14159265f/180);
+        set(pose);update(game,roads,now);sg_commit();
+        settle(9);
+        shot("actor-lift.png",pose,0,0,held);
+        settle(70);
+        shot("actor-phone.png",pose,0,0,held);
+        assert(characters::held().up);
+        for(auto& q:characters::held().quad)assert(q[0]>.05f && q[0]<.98f && q[1]>-.02f && q[1]<1.02f);
+        pose.touching=true;pose.touch[0]=.25f;pose.touch[1]=.6f;set(pose);settle(20);
+        shot("actor-thumb.png",pose,0,0,held);
+        pose.touching=false;pose.maya=pose.wide=true;set(pose);settle(90);
+        shot("actor-wide.png",pose,0,0,held);
+        pose.maya=pose.wide=false;pose.phone=Phone::corner;pose.calling=true;set(pose);settle(90);
+        shot("actor-corner.png",pose,0,0,held);
+        pose.phone=Phone::away;set(pose);settle(80);
+        assert(!characters::held().seen);
+        game.driving=true;game.view=1;p.x=.36f;p.y=.18f;p.z=1.18f;p.yaw=3.14159265f;
+        pose.phone=Phone::cradle;pose.clamp=true;pose.calling=false;set(pose);settle(30);
+        shot("actor-wheel.png",pose,3.14159265f,-.38f,1.48f);
+        game.car.steer=.11f;settle(30);
+        shot("actor-turn.png",pose,3.14159265f,-.38f,1.48f);
+        game.car.steer=0;settle(30);
+        assert(windWindow(false));settle(40);
+        shot("actor-winder.png",pose,2.3f,-.5f,1.48f);
         p.x=0;p.y=-.71f;p.z=-.04f;
         Studio q;
         q.scripted=true;
@@ -170,15 +175,27 @@ int main(){
         shot("actor-jules.png",{},0,0,4.4f,&q);
         q.extra[14]=q.extra[15]=1;
         shot("actor-jules-blink.png",{},0,0,4.4f,&q);
-        game.reset();game.cycleFoot();
+        // On foot there are two ways to look: over Jules's shoulder, and out of
+        // their own eyes. The key only goes from one to the other and back.
+        game.reset();if(!game.onFoot)game.cycleFoot();
+        assert(game.onFoot==1);
         game.camera.yaw=0;game.facing=3.14159f;
-        game.update(.08f,{});
-        assert(game.orbit);
+        for(int i=0;i<20;i++)game.update(.08f,{});
+        assert(game.orbit && &game.lens()==&game.shoulder);
         shot("actor-jules-coat.png",{},0,-.22f,2.15f);
         game.cycleFoot();
+        assert(!game.onFoot && !game.orbit && &game.lens()==&game.camera);
         game.update(.08f,{});
+        assert(!game.orbit && &game.lens()==&game.camera);
+        game.cycleFoot();
+        for(int i=0;i<20;i++)game.update(.08f,{});
+        assert(game.onFoot==1 && game.orbit && &game.lens()==&game.shoulder);
         shot("actor-jules-close.png",{},0,-.025f,3.f);
-        game.cycleFoot();assert(&game.lens()==&game.camera);
+        // Nobody else's eyes in the story: the key does nothing there.
+        game.ownEyes(true);
+        game.cycleFoot();
+        assert(!game.onFoot && &game.lens()==&game.camera);
+        game.ownEyes(false);
         release();sg_shutdown();
     }
 }

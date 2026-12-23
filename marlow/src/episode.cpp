@@ -33,6 +33,7 @@ using storyui::Cmd;
 using storyui::Mode;
 using storyui::Input;
 storyui::State ui;
+float torchClick=0; // felt in the hand, until taken
 float aspect=1;
 Story script;
 std::string checkpoint;
@@ -87,6 +88,17 @@ bool write(const std::string& text){
 void fx(const std::string& name,float gain=.6f){
     Event e{Kind::effect,name};e.gain=gain;narration::send(e);
 }
+// The phones of the story in the world, after Handset.swift: where each one is,
+// and what a finger on it does. It reads the story once a frame and tells it
+// nothing: the buttons on the glass do that.
+struct Handset {
+    bool setDown=false;    // the call was made and the phone put back on the dash, still talking
+    bool pending=false;    // a finger is on its way to the phone on the dash
+    float waited=0;
+    float turning=-1,opened=0; // looking round for the window's handle
+    bool cranking=false;
+    bool driving=false;
+} set;
 // Same kerb search as Roam. Pick a lane in the direction of traffic, then
 // walk along that kerb until the entire door can open next to a clear spot.
 void park(Drive& d,const Roads& roads,float x,float y,bool seated){
@@ -113,7 +125,7 @@ void park(Drive& d,const Roads& roads,float x,float y,bool seated){
 }
 void spawn(Spawn where,Drive& d,Roads& roads){
     rooms::end();roads.cancel();MarlowClearInput();
-    step=0;
+    step=0;set={};
     d.window=d.lamp=0;
     d.cold=where==Spawn::car;
     switch(where){
@@ -144,14 +156,67 @@ void start(Mode mode,bool resume,Drive& d,Roads& roads){
     MarlowClearInput();rooms::end();roads.cancel();
     narration::reset();characters::set({});
     settings::flush();ui.settings=ui.credits=false;ui.notice.clear();
-    storyui::reset();ui.raised=0;ui.mode=mode;ui.paused=false;ui.prompt.clear();
+    storyui::reset();set={};ui.held=ui.rolling=false;ui.mode=mode;ui.paused=false;ui.prompt.clear();
     script.menu=false;
     d.window=d.lamp=0;d.cold=false;
-    ambience::suspend(false);
+    d.ownEyes(mode==Mode::story); // told through Jules's own eyes, never over a shoulder
+    ambience::hold(false);
+    if(prefs::calm())prefs::values[PrefSteady]=1;
     if(mode==Mode::story){
         if(!resume || !script.restore(checkpoint))script.begin();
         events(d,roads);save();
     }else d.reset();
+}
+characters::Phone wanted(bool driving){
+    using P=characters::Phone;
+    const auto& s=script;
+    if(s.black)return P::away;
+    const bool screen=s.screen!=Screen::none;
+    if(driving && ui.rolling)return s.canPhone() || screen?P::cradle:P::away;
+    if(s.showing || s.screen==Screen::maya)return P::hand;
+    if(s.screen==Screen::jules)return driving && set.setDown && s.line!=Line::idle?P::cradle:P::hand;
+    if(s.line==Line::calling && !driving)return P::corner;
+    return driving && s.canPhone()?P::cradle:P::away;
+}
+void phone(characters::Pose& pose,const Drive& d,float dt){
+    const auto& s=script;
+    if(set.pending && ((set.waited+=dt)>.6f || characters::reaching()>.9f)){ // whatever the hand does, what was touched happens
+        set.pending=false;script.act(Action::hangUp);
+    }
+    if(s.line==Line::idle)set.setDown=false;
+    const float speed=std::abs(d.car.speed);
+    ui.rolling=d.driving && speed>(ui.rolling?.35f:.9f);
+    set.driving=d.driving;
+    pose.phone=wanted(d.driving);
+    pose.maya=s.screen==Screen::maya || s.showing || s.s.beat>Beat::marlow;
+    pose.wide=pose.phone==characters::Phone::hand && pose.maya && aspect>1.2f && s.s.unlocked &&
+        s.page==Page::tape && !s.incoming && !s.showing;
+    pose.calling=s.line!=Line::idle;
+    pose.ringing=s.incoming && !s.picked;pose.rings=s.ripples;
+    pose.clamp=!s.black;
+    pose.still=prefs::calm();
+    storyui::measure(pose.box,pose.edge);
+    pose.touching=storyui::finger(pose.touch);
+    pose.page=storyui::page;
+    ui.held=pose.phone==characters::Phone::hand;ui.side=pose.wide;
+    ui.corner=pose.phone==characters::Phone::corner;
+    storyui::watch(&script);
+}
+// Jules looks round, takes the handle and turns it. The glass goes as far as the
+// handle has been turned.
+void window(Drive& d,float dt){
+    if(!d.driving){set.turning=-1;set.cranking=false;return;}
+    if(set.turning<0)return;
+    const float was=set.turning;
+    set.turning+=dt;
+    const float k=std::min(1.f,dt*(prefs::on(PrefSteady)?1.2f:2.f)*1.6f);
+    d.look(std::remainder(d.car.yaw-.86f-d.camera.yaw,6.2831853f)*k/.0025f,(d.camera.pitch+.62f)*k/.0025f);
+    if(was<.7f && set.turning>=.7f){
+        script.act(Action::wind);
+        set.opened=script.wound;
+        set.cranking=!ui.rolling && !prefs::calm() && characters::windWindow(!script.wound);
+    }
+    if(set.turning>(set.cranking?5.f:2.9f)){set.turning=-1;set.cranking=false;}
 }
 void interact(rooms::Event hit){
     using R=rooms::Event;
@@ -170,6 +235,7 @@ void interact(rooms::Event hit){
         for(auto& t:props::all)if(key==t.key){
             if(*t.sound)fx(t.sound,t.volume);
             if(storyMode())script.examine(t.key);
+            else{ui.caption=t.caption;ui.captionTime=2.4f;}
             break;
         }
         break;
@@ -213,13 +279,30 @@ void perform(Input in,Drive& d,Roads& r){
         if(storyMode() && script.dragging)script.act(Action::drop);
         ui.settings=ui.credits=false;settings::flush();
         ui.paused=in.cmd==Cmd::pause;script.menu=ui.paused;
-        MarlowClearInput();ambience::suspend(ui.paused);
+        MarlowClearInput();ambience::hold(ui.paused);
         if(ui.paused)save();
         break;
     case Cmd::use:MarlowInput(MarlowEnterExit,1);break;
+    case Cmd::callMaya:
+        if(!storyMode() || !script.canCall())break;
+        set.setDown=d.driving;
+        perform(Action::call,d,r);
+        if(!d.driving && script.line!=Line::idle)script.screen=Screen::none; // low in the hand, by the ear
+        break;
+    case Cmd::lift:set.setDown=false;if(storyMode() && script.screen==Screen::none)perform(Action::phone,d,r);break;
+    case Cmd::hangCradle:
+        if(set.pending)break;
+        if(!ui.rolling && !prefs::calm() && characters::tapCradle(0,-.040f)){set.pending=true;set.waited=0;}
+        else perform(Action::hangUp,d,r);
+        break;
+    case Cmd::wind:if(storyMode() && script.window && set.turning<0)set.turning=0;break;
     case Cmd::action:
-        if(storyMode() && script.act(in.action,in.value)){
-            if(in.action==Action::torch)fx(script.torch?"torch_on":"torch_off");
+        if(!storyMode()){
+            if(in.action==Action::torch && rooms::inside()){ui.torch=!ui.torch;fx(ui.torch?"torch_on":"torch_off");torchClick=.3f;}
+            break;
+        }
+        if(script.act(in.action,in.value)){
+            if(in.action==Action::torch){fx(script.torch?"torch_on":"torch_off");torchClick=.3f;}
             events(d,r);
         }
         break;
@@ -251,7 +334,7 @@ void release(){save();storyui::release();narration::release();}
 bool paused(){return ui.paused;}
 bool idleScreen(){
     return ui.paused || ui.mode==Mode::title || script.black ||
-           ((script.screen!=Screen::none || script.showing) && ui.raised>=1 && storyui::idle());
+           ((script.screen!=Screen::none || script.showing) && characters::held().up && storyui::idle());
 }
 bool covered(){
     return !paused() && storyMode() && storyui::opaque(script);
@@ -261,7 +344,7 @@ void cancelTouch(){
     if(storyMode() && script.dragging)script.act(Action::drop);
 }
 bool storyMode(){return ui.mode==Mode::story;}
-bool modal(){return paused() || ui.mode==Mode::title || (storyMode() && (script.still() || script.screen!=Screen::none));}
+bool modal(){return paused() || ui.mode==Mode::title || (storyMode() && (script.black || script.menu || wanted(set.driving)==characters::Phone::hand));}
 bool capture(){return modal() || (storyMode() && script.choices);}
 bool canLeave(){return !modal() && (!storyMode() || script.s.beat==Beat::after ||
               (script.s.beat==Beat::car && script.s.declined));}
@@ -295,6 +378,16 @@ bool retry(Drive& d,Roads& roads){
     if(storyMode()){save();start(Mode::story,true,d,roads);return true;}
     rooms::end();return false;
 }
+float takeBump(){
+    const float b=std::max(rooms::takeBump(),torchClick);
+    torchClick=0;
+    return b;
+}
+int takeNotice(){
+    const auto k=storyMode()?script.feel:Feel::none;
+    script.feel=Feel::none;
+    return int(k);
+}
 void state(MarlowState& out){
     out.paused=paused();out.story=storyMode();out.modal=modal();out.indoors=rooms::active();
     out.parkedIntro=out.driving && storyMode() && script.s.beat==Beat::car;
@@ -305,14 +398,21 @@ MarlowDialogue dialogue(){
     MarlowDialogue out{};
     if(modal())return out;
     out.prompt=ui.prompt.c_str();
-    if(!storyMode())return out;
+    if(!storyMode()){
+        out.speaker=out.words=out.hint="";out.caption=ui.caption.c_str();
+        out.flashlight=rooms::inside();out.lit=ui.torch;
+        return out;
+    }
+    if(script.showing)return out; // what there is to play him has its own words
     const auto& sub=script.choices && script.subtitle.text.empty()?script.standing:script.subtitle;
-    out.speaker=sub.who.c_str();out.words=sub.text.c_str();
+    static std::string speaker;
+    speaker=sub.name();
+    out.speaker=speaker.c_str();out.words=sub.text.c_str();
     out.caption=script.caption.c_str();out.hint=script.hint.c_str();
     out.replies=script.choices;
-    out.phone=script.canPhone() && !script.choices;
+    out.phone=script.canPhone() && script.line!=Line::calling && !ui.parkedSeen;
     out.flashlight=script.hasTorch();out.lit=script.torch;
-    out.hangingUp=script.line==Line::calling;
+    out.hangingUp=0; // the phone itself, low in the hand or on the dash, has that button
     out.call=script.canCall() && rooms::active();
     return out;
 }
@@ -329,7 +429,7 @@ void choose(MarlowStoryAction action,Drive& d,Roads& r){
     case MarlowPause:perform(Cmd::pause,d,r);break;
     case MarlowPhone:if(current.phone)perform(Action::phone,d,r);break;
     case MarlowFlashlight:if(current.flashlight)perform(Action::torch,d,r);break;
-    case MarlowCall:if(current.call)perform(Action::call,d,r);break;
+    case MarlowCall:if(current.call)perform(Cmd::callMaya,d,r);break;
     case MarlowHangUp:if(current.hangingUp)perform(Action::hangUp,d,r);break;
     case MarlowLetGo:if(current.replies)perform(Action::go,d,r);break;
     case MarlowPress:if(current.replies)perform(Action::press,d,r);break;
@@ -340,7 +440,12 @@ void choose(MarlowStoryAction action,Drive& d,Roads& r){
 void draw(MarlowState state,int width,int height,float dt){
     if(testing)return;
     aspect=float(width)/std::max(1,height);
-    ui.mask=street::fingerMask();
+    if(ui.touch)ui.scale=sapp_dpi_scale();
+    const auto& h=characters::held();
+    std::copy_n(&h.quad[0][0],8,&ui.quad[0][0]);
+    ui.seen=h.seen;ui.up=h.up;ui.parked=h.parked;ui.parkedSeen=h.parked && h.seen;
+    for(auto& q:h.quad)ui.parkedSeen&=q[0]>=.02f && q[0]<=.98f && q[1]>=.05f && q[1]<=.98f;
+    ui.winder=storyMode() && script.window && set.turning<0 && characters::winderAt(ui.winderAt);
     storyui::draw(ui,script,state,width,height,dt);
 }
 void tick(Drive& d,Roads& r,float dt,const Controls& controls){
@@ -354,19 +459,27 @@ void tick(Drive& d,Roads& r,float dt,const Controls& controls){
     }
     bool story=storyMode();
     auto& w=d.camera;
-    bool torch=story && script.torch && script.hasTorch() && script.line!=Line::calling;
-    bool picked=!story || script.s.beat>=Beat::booth;
+    // A visitor has a torch in the rooms as well. During a call it is at the ear.
+    bool torch=story?script.torch && script.hasTorch() && script.line!=Line::calling:ui.torch && rooms::inside();
+    // Locked, her phone goes back on the desk and can be taken up from there again.
+    bool picked=!story || script.s.unlocked || script.screen==Screen::maya || script.incoming;
     d.cold=story && script.s.beat==Beat::car;
-    float window=story?(d.cold && script.wound?1.f:script.windowGoal):0;
-    d.window+=std::clamp(window-d.window,-dt*.95f,dt*.95f);
+    if(d.cold && set.cranking && characters::reaching()>=0)
+        d.window=std::clamp(characters::reaching()/1150,0.f,1.f);
+    else{
+        float window=story?(d.cold && script.wound?1.f:script.windowGoal):0,rate=d.cold?.45f:.95f;
+        d.window+=std::clamp(window-d.window,-dt*rate,dt*rate);
+    }
     d.lamp=story?script.lamp:0;
     rooms::settleDoors(dt);
+    rooms::calling(story && script.line==story::Line::calling);
+    rooms::house(!story || script.s.beat==Beat::after);
     if(!rooms::active() && !d.driving && std::abs(w.x)<3.2f && w.y>-.95f && w.y<.75f)
         rooms::begin(w,rooms::Spawn::approach);
     if(rooms::active()){
         float x=w.x,y=w.y;
         interact(rooms::tick(w,dt,modal()?Controls{}:controls,torch,story&&script.s.dark,picked,
-            story?script.glow:0,story?script.swing:0));
+            story?script.glow:0,story?script.swing:0,story && script.s.beat==Beat::marlow?.5f:.7f));
         if(rooms::inside())step+=std::hypot(w.x-x,w.y-y);else step=0;
         if(rooms::inside() && step>.64f){
             step=0;fx(std::string(rooms::upstairs()?"step_boards_":"step_terrazzo_")+std::to_string(1+foot%6),.37f);
@@ -377,7 +490,16 @@ void tick(Drive& d,Roads& r,float dt,const Controls& controls){
     ui.dotCount=modal()?0:rooms::dots(w,aspect,ui.dots,32);
 
     int room=!rooms::inside()?0:!rooms::upstairs()?1:rooms::height()>6.9f?3:2;
-    if(!story){narration::stage(room,1,0,1);return;}
+    if((ui.captionTime-=dt)<=0)ui.caption.clear();
+    // What a thing looks like comes before what is heard. The story has its own words for its sounds.
+    auto heard=ambience::takeCaption();
+    if(!story && !heard.empty() && ui.caption.empty() && prefs::on(PrefCaptions)){ui.caption=std::move(heard);ui.captionTime=2.6f;}
+    if(!story){
+        narration::stage(room,1,0,1);
+        ui.held=ui.side=ui.rolling=ui.corner=false;
+        characters::set({});
+        return;
+    }
     World world{};
     world.driving=d.driving;
     world.x=d.driving?d.car.x:w.x;world.y=d.driving?d.car.y:w.y;
@@ -386,7 +508,7 @@ void tick(Drive& d,Roads& r,float dt,const Controls& controls){
     world.look=d.driving?w.yaw-d.car.yaw:0;
     world.speed=d.driving?d.car.speed:0;
     world.room=!rooms::inside()?Room::street:rooms::upstairs()?Room::upstairs:Room::lobby;
-    if(d.driving && !modal() && d.car.impact>.6f)script.act(Action::bump,d.car.impact);
+    if(d.driving && !modal())script.act(Action::bump,knock(d.car.impact,d.car.landing));
     script.update(dt,world);
     events(d,r);
     if((autosave+=dt)>5){autosave=0;save();}
@@ -394,24 +516,14 @@ void tick(Drive& d,Roads& r,float dt,const Controls& controls){
     characters::Pose pose;
     pose.sam=script.sam==Sam::passenger?characters::Sam::passenger:
         script.sam==Sam::none?characters::Sam::absent:characters::Sam::street;
-    pose.calling=script.line==Line::calling;
     pose.line=script.voice;pose.lineSeconds=float(script.voiceTime);pose.lamp=script.lamp;
-    pose.listening=script.voice.find("j.")==0;
-    using Hand=characters::Hand;
-    pose.reading=!script.black && (script.screen!=Screen::none || script.showing);
-    pose.maya=script.showing || script.screen==Screen::maya;
-    pose.widePage=script.showing || (pose.maya && script.s.unlocked && !script.incoming);
-    pose.docked=d.driving && d.view==1 && !pose.reading && !script.black && script.canPhone();
-    ui.raised=pose.reading?std::min(1.f,ui.raised+dt*3.9f):0;
-    pose.raised=ui.raised*ui.raised*(3-2*ui.raised);
-    pose.motion=storyui::advanceHands(dt,pose.reading,pose.widePage && aspect>1.44f);
-    if(pose.reading)pose.hand=Hand::phone;
-    else if(script.screen==Screen::none){
-        if(script.line==Line::calling)pose.hand=Hand::call;
-        else if(torch)pose.hand=Hand::torch;
-        else if(rooms::focus()==rooms::Event::frontLift)pose.hand=Hand::key;
-        else if(d.driving && d.view==1 && !d.cold)pose.hand=Hand::wheel;
+    if(pose.line.empty() && !script.broken.empty() && script.now-script.brokenAt<.3){
+        pose.line=script.broken;pose.lineCut=float(script.brokenTime);
+        pose.lineSeconds=pose.lineCut+float(script.now-script.brokenAt);
     }
+    pose.listening=script.voice.find("j.")==0;
+    phone(pose,d,dt);
+    window(d,dt);
     characters::set(pose);
 }
 bool contact(uintptr_t id,int phase,float x,float y,Drive& d,Roads& r){
@@ -442,7 +554,7 @@ bool key(int k,Drive& d,Roads& r){
         if(!sapp_mouse_locked())return run(Cmd::pause);
         return false;
     }
-    if(!storyMode())return false;
+    if(!storyMode())return k==SAPP_KEYCODE_T && rooms::inside() && run(Action::torch);
     if(k==SAPP_KEYCODE_P && (script.screen!=Screen::jules || script.s.rang))return run(Action::phone);
     if(script.screen==Screen::maya){
         if(script.incoming && k==SAPP_KEYCODE_ENTER)return run(Action::answer);
@@ -454,9 +566,10 @@ bool key(int k,Drive& d,Roads& r){
         if(k==SAPP_KEYCODE_LEFT || k==SAPP_KEYCODE_RIGHT)return run(Input(Action::jump,k==SAPP_KEYCODE_RIGHT?1:-1));
         return true;
     }
-    if(k==SAPP_KEYCODE_C)return run(script.line==Line::calling?Action::hangUp:Action::call);
+    if(k==SAPP_KEYCODE_C)return run(script.line==Line::calling?Input(Action::hangUp):Input(Cmd::callMaya));
     if(k==SAPP_KEYCODE_T)return run(Action::torch);
-    if(k==SAPP_KEYCODE_ENTER && script.screen==Screen::jules)return run(script.line==Line::calling?Action::wind:Action::call);
+    if(k==SAPP_KEYCODE_ENTER && script.window && script.line==Line::calling)return run(Cmd::wind);
+    if(k==SAPP_KEYCODE_ENTER && script.screen==Screen::jules && script.line==Line::idle)return run(Cmd::callMaya);
     if(script.choices && k>=SAPP_KEYCODE_1 && k<=SAPP_KEYCODE_5){
         int i=k-SAPP_KEYCODE_1;
         if(script.showing){

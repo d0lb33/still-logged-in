@@ -1,566 +1,333 @@
+#include "stage_sound.inl"
 #include "narration.hpp"
 #include "ambience.hpp"
 #include "settings.hpp"
-#include "assets.hpp"
 #include "drive.hpp"
 #include "roads.hpp"
 #include "sokol_audio.h"
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cmath>
-#include <cstdio>
-#include <cstring>
-#include <sstream>
-#include <vector>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 
+// What the city, the car and the rooms sound like: Roam.hear, Doorway.follow and Slice.score, and the audio
+// device they all come out of. The mixing itself is in stage_sound.inl.
 namespace ambience {
 namespace {
 using std::clamp;
-using Bytes = std::vector<unsigned char>;
+using stagesound::At;
 
-float smooth(float from, float to, float value) {
-    float t = clamp((value - from) / (to - from), 0.f, 1.f);
-    return t * t * (3 - 2 * t);
+std::atomic<bool> away{false}, held{false};
+std::atomic<int> outputRate{44100};     // a last callback may overlap the backend's shutdown, so it is not asked
+bool ready=false;
+
+void mix(float* out,int frames,int channels){
+    if(channels!=2){std::fill_n(out,frames*channels,0.f);return;}
+    const int rate=outputRate.load(std::memory_order_relaxed);
+    const bool gone=away.load(std::memory_order_relaxed),still=gone || held.load(std::memory_order_relaxed);
+    // Behind a menu the street goes on, a long way off, and whoever was talking stops where they were.
+    stagesound::setOn(prefs::audible.load(std::memory_order_relaxed));      // it is changed from a menu, where the game stands still
+    stagesound::hush(still?.75f:narration::hush());
+    stagesound::mix(out,frames,rate);
+    if(still)return;
+    if(prefs::audible.load(std::memory_order_relaxed)){narration::mix(out,frames,rate);return;}
+    // The switch is off. Lines still take their time, so that the story and its words stay together.
+    float unheard[512];
+    for(int n=0;n<frames;n+=256){std::fill_n(unheard,512,0.f);narration::mix(unheard,std::min(256,frames-n),rate);}
 }
 
-enum Sound {
-    IdleOff,
-    IdleOn,
-    LowOff,
-    LowOn,
-    MidOff,
-    MidOn,
-    HighOff,
-    HighOn,
-    RedOff,
-    RedOn,
-    Slow,
-    Fast,
-    Setts,
-    Skid,
-    Squeal,
-    Scrape,
-    Horn,
-    Roof,
-    Passing,
-    Diesel,
-    Start,
-    Stop,
-    Gear,
-    Open,
-    Close,
-    Kerb,
-    Thump,
-    Dent,
-    Crash,
-    Glass,
-    Splash,
-    WipeOut,
-    WipeBack,
-    Pop,
-    Asphalt,
-    Pavement,
-    Count
-};
-constexpr int loopCount = Start;
-constexpr int rates[] = {820, 1500, 2500, 3500, 4800};
-constexpr int turns[] = {28, 50, 84, 116, 160};
-struct Source {
-    const char* name;
-    int takes = 1;
-};
-constexpr Source sources[] = {
-    {"car_idle_off"},       {"car_idle_on"},   {"car_1500_off"},  {"car_1500_on"},
-    {"car_2500_off"},       {"car_2500_on"},   {"car_3500_off"},  {"car_3500_on"},
-    {"car_4800_off"},       {"car_4800_on"},   {"car_tyre_slow"}, {"car_tyre_fast"},
-    {"car_setts"},          {"car_skid"},      {"car_squeal"},    {"car_scrape"},
-    {"car_horn_hold"},      {"car_roof_rain"}, {"traffic_pass"},  {"traffic_bus"},
-    {"car_start"},          {"car_stop"},      {"car_gear", 3},   {"car_door_open"},
-    {"car_door_close"},     {"car_kerb", 3},   {"car_thump", 3},  {"car_crash_light", 3},
-    {"car_crash_heavy", 3}, {"car_glass"},     {"car_splash", 3}, {"car_wipe_out", 3},
-    {"car_wipe_back", 3},   {"car_pop", 3},    {"asphalt", 6},    {"pavement", 6}};
-static_assert(sizeof(sources) / sizeof(Source) == Count);
-
-float sample(const Bytes& data, size_t pos) {
-    int value = data[pos] | (data[pos + 1] << 8);
-    return float(value >= 32768 ? value - 65536 : value) / 32768.f;
-}
-struct Clip {
-    Bytes data;
-    int frames = 0, offset = 0;
-    float gain = 1;
-    void load(const char* filename, bool hasGain) {
-        data = readAsset(filename);
-        offset = hasGain ? 4 : 0;
-        if (data.size() < size_t(offset + 32) || data.size() % 2) return;
-        if (hasGain) std::memcpy(&gain, data.data(), 4);
-        frames = int(data.size() - offset) / 2;
-    }
-    float at(double cursor) const {
-        int i = int(cursor);
-        float a = sample(data, offset + 2 * i), b = sample(data, offset + 2 * (i + 1 == frames ? 0 : i + 1));
-        return (a + (b - a) * float(cursor - i)) * gain;
-    }
-};
-
-// These buffers are immutable between saudio_setup and saudio_shutdown.
-std::array<std::array<Clip, 6>, Count> clips;
-Bytes rain, stations[2];
-float mulaw[256];
-constexpr int locationLimit = 24;
-struct Emitter {
-    int id;
-    float x, y, z, radius, volume;
-};
-std::vector<Emitter> emitters;
-Bytes locations[locationLimit];
-int locationCount = 0;
-
-void loadLocations() {
-    const auto bytes = readAsset("emitters.dat");
-    std::istringstream input(std::string(bytes.begin(), bytes.end()));
-    int count;
-    if (!(input >> count) || count < 1 || count > locationLimit) return;
-    Emitter p{};
-    while (input >> p.id >> p.x >> p.y >> p.z >> p.radius >> p.volume) {
-        if (p.id >= 0 && p.id < count && p.radius > 0) emitters.push_back(p);
-    }
-    for (int i = 0; i < count; i++) {
-        char name[40];
-        std::snprintf(name, sizeof name, "location_%d.ulaw", i);
-        locations[i] = readAsset(name);
-    }
-    locationCount = count;
-}
-
-float nextMono(const Bytes& clip, double& cursor, double dt, float volume) {
-    if (clip.empty()) return 0;
-    float sample = 0;
-    if (volume > .00005f) {
-        size_t pos = size_t(cursor);
-        float a = mulaw[clip[pos]], b = mulaw[clip[pos + 1 == clip.size() ? 0 : pos + 1]];
-        sample = (a + (b - a) * float(cursor - pos)) * volume;
-    }
-    cursor += dt;
-    if (cursor >= clip.size()) cursor -= clip.size();
-    return sample;
-}
-
-struct Tone {
-    float volume = 0, rate = 1, pan = 0;
-};
-struct Hit {
-    Sound sound;
-    float level, speed, pan;
-};
-struct Frame {
-    std::array<Tone, loopCount> tone;
-    std::array<Tone, locationLimit> ambience;
-    std::array<Hit, 12> events{};
-    int count = 0;
-    float rpm = 820, cabin = 0, radio[2] = {}, staticGain = 0;
-    void hit(Sound sound, float gain, float speed = 1, float pan = 0) {
-        if (count < int(events.size())) events[count++] = {sound, gain, speed, pan};
-    }
-};
-
-// Single writer and single reader. The callback never waits for the game
-// thread, allocates memory or touches the car and traffic simulations.
-struct Mailbox {
-    static constexpr unsigned capacity = 32;
-    Frame frames[capacity];
-    std::atomic<unsigned> head{0}, tail{0};
-    void post(const Frame& frame) {
-        unsigned w = head.load(std::memory_order_relaxed);
-        if (w - tail.load(std::memory_order_acquire) == capacity) return;
-        frames[w % capacity] = frame;
-        head.store(w + 1, std::memory_order_release);
-    }
-    bool take(Frame& frame) {
-        unsigned r = tail.load(std::memory_order_relaxed);
-        if (r == head.load(std::memory_order_acquire)) return false;
-        frame = frames[r % capacity];
-        tail.store(r + 1, std::memory_order_release);
-        return true;
-    }
-} mail;
-std::atomic<bool> paused{false};
-// Query Sokol only while configured. A final callback may overlap backend shutdown.
-std::atomic<int> outputRate{44100};
-
-struct Playing {
-    const Clip* clip = nullptr;
-    double cursor = 0;
-    float volume = 0, speed = 1, pan = 0;
-};
-struct Mix {
-    Frame target;
-    Tone tone[loopCount], ambience[locationLimit];
-    double locationAt[locationLimit] = {};
-    double cursor[loopCount] = {}, stationAt[2] = {}, rainAt = 0;
-    unsigned variation[Count] = {};
-    Playing voices[12];
-    unsigned next = 0, rng = 359;
-    float rpm = 820, cabin = 0, radio[2] = {}, staticGain = 0, hiss = 0;
-    float filterL = 0, filterR = 0, volume = 0;
-
-    void play(const Hit& hit) {
-        auto sound = hit.sound;
-        unsigned take = variation[sound]++ % sources[sound].takes;
-        auto& clip = clips[sound][take];
-        if (!clip.frames) return;
-        voices[next] = {&clip, 0, hit.level, hit.speed * (sound >= Asphalt ? 1.f : .5f), hit.pan};
-        next = (next + 1) % 12;
-    }
-} mixState;
-
-void mix(float* out, int frames, int channels) {
-    auto& m = mixState;
-    float* stereo=out;
-    const bool muted = paused.load();
-    while (mail.take(m.target)) {
-        if (!muted)
-            for (int i = 0; i < m.target.count; i++)
-                m.play(m.target.events[i]);
-    }
-    if (channels != 2 || (muted && m.volume == 0)) {
-        std::fill_n(out, frames * channels, 0.f);
-        return;
-    }
-    // Some mobile backends negotiate a different hardware sample rate.
-    const double dt = 1.0 / outputRate.load(std::memory_order_relaxed);
-    const double step = 22050 * dt;
-    const auto& target = m.target;
-    for (int f = 0; f < frames; f++) {
-        m.rpm += (target.rpm - m.rpm) * .0011f;
-        m.cabin += (target.cabin - m.cabin) * .00036f;
-        float l = 0, r = 0;
-        for (int i = 0; i < loopCount; i++) {
-            const auto& clip = clips[i][0];
-            if (!clip.frames) continue;
-            auto& tone = m.tone[i];
-            const auto& goal = target.tone[i];
-            tone.volume += (goal.volume - tone.volume) * (i == Horn ? .002f : .0008f);
-            tone.pan += (goal.pan - tone.pan) * .001f;
-            tone.rate += (goal.rate - tone.rate) * .0006f;
-            double& at = m.cursor[i];
-            if (tone.volume > .00005f) {
-                float x = clip.at(at) * tone.volume;
-                l += x * (1 - tone.pan);
-                r += x * (1 + tone.pan);
-            }
-            // One four-stroke crank advances all ten loaded/coasting loops,
-            // including muted pairs. Crossfades keep the firing pulses aligned.
-            at += i < Slow ? m.rpm * dt * clip.frames / (120 * turns[i / 2]) : step * tone.rate;
-            if (at >= clip.frames) at -= clip.frames;
-        }
-
-        for (int i = 0; i < locationCount; i++) {
-            auto& sound = m.ambience[i];
-            sound.volume += (target.ambience[i].volume - sound.volume) * .00045f;
-            sound.pan += (target.ambience[i].pan - sound.pan) * .0008f;
-            float value = nextMono(locations[i], m.locationAt[i], step * .5, sound.volume);
-            l += value * (1 - sound.pan);
-            r += value * (1 + sound.pan);
-        }
-        m.filterL += (l - m.filterL) * .16f;
-        m.filterR += (r - m.filterR) * .16f;
-        l += (m.filterL * .84f - l) * m.cabin;
-        r += (m.filterR * .84f - r) * m.cabin;
-        for (auto& voice : m.voices) {
-            if (!voice.clip) continue;
-            float x = voice.clip->at(voice.cursor) * voice.volume;
-            l += x * (1 - voice.pan);
-            r += x * (1 + voice.pan);
-            voice.cursor += 2 * step * voice.speed;
-            if (voice.cursor >= voice.clip->frames) voice.clip = nullptr;
-        }
-
-        // Both stations run continuously, even while the set is switched off.
-        float fm = 0;
-        for (int i = 0; i < 2; i++) {
-            m.radio[i] += (target.radio[i] - m.radio[i]) * .00065f;
-            fm += nextMono(stations[i], m.stationAt[i], step * .5, m.radio[i]);
-        }
-        m.staticGain += (target.staticGain - m.staticGain) * .0009f;
-        if (m.staticGain > .00001f) {
-            m.rng = m.rng * 1664525u + 1013904223u;
-            m.hiss += (float(m.rng >> 8) / 8388608.f - 1 - m.hiss) * .45f;
-            fm += m.hiss * m.staticGain;
-        }
-        const auto rainFrame = size_t(m.rainAt);
-        const float fraction = float(m.rainAt - rainFrame);
-        auto wet = [&](size_t channel) {
-            size_t base = rainFrame * 4;
-            size_t end = (base + 4 == rain.size() ? 0 : base + 4);
-            float a = sample(rain, base + channel);
-            return (a + (sample(rain, end + channel) - a) * fraction) * (.24f - .19f * m.cabin);
-        };
-        l += fm + wet(0);
-        r += fm + wet(2);
-        m.rainAt += step;
-        if (m.rainAt >= rain.size() / 4) m.rainAt -= rain.size() / 4;
-        m.volume = clamp(m.volume + (muted ? -.004f : .004f), 0.f, 1.f);
-        *out++ = clamp(l, -1.f, 1.f) * m.volume;
-        *out++ = clamp(r, -1.f, 1.f) * m.volume;
-    }
-    if (!muted) narration::mix(stereo,frames,outputRate.load(std::memory_order_relaxed));
-    if(!prefs::audible.load(std::memory_order_relaxed))std::fill_n(stereo,frames*channels,0.f);
-    if (muted)
-        for (auto& voice : m.voices)
-            voice = {};
-}
-
-bool active = false;
-int station = 0;
+bool active=false;
+int station=-1;
 struct Listener {
-    bool known = false, seated = false, running = false, left = false;
-    float x = 0, y = 0, gait = .5f, starter = 0, door = 0, knock = 0, splash = 0;
-    float lastLoad = 0, lastWipe = -1, tune = 0, lastEdge = 0;
-    int gear = 0;
+    bool known=false,seated=false,running=false;
+    float x=0,y=0,stride=0,door=0,knock=0,splash=0,lastWipe=-1,listened=0,shiftWait=0;
+    int gear=0,room=0;
+    float open=0;                       // the theatre's doors
+    float throttle=-1,brake=-1;
+    std::string bed;
+    At eye;float yaw=0;
+    std::vector<char> near;             // which of the city's emitters are going
+    std::string cue,mixed;
 } ear;
 
-void footfalls(Frame& f, const Drive& drive, float dt) {
-    const auto& p = drive.camera;
-    float distance = std::hypot(p.x - ear.x, p.y - ear.y);
-    if (!ear.known || ear.seated || distance > 4 * std::min(dt, .1f) + .08f) {
-        ear.gait = .5f;
-        return;
-    }
-    ear.gait += distance / (p.fast ? 1.14f : .79f);
-    if (ear.gait < 1) return;
-    ear.gait -= 1;
-    ear.left = !ear.left;
-    bool hard = drive.ground.surface(p.x, p.y) >= 2;
-    f.hit(hard ? Pavement : Asphalt, p.fast ? .4f : .31f, 1, ear.left ? -.11f : .11f);
+std::vector<unsigned char> shelter;      // half a metre a bit: something overhead keeps the rain off here
+bool sheltered(float x,float y){
+    if(x<-352 || y<-80)return false;
+    const int u=int((x+352)*2),v=int((y+80)*2);
+    if(u>=1408 || v>=1040 || shelter.size()!=1408*1040/8)return false;
+    const int i=u+v*1408;
+    return shelter[i/8]>>(i%8)&1;
 }
 
-void motor(Frame& f, const Drive& drive, float dt, bool horn, float wipe) {
-    const auto& car = drive.car;
-    float speed = std::abs(car.speed);
-    bool inside = drive.view == 1;
-    // Keep the roof patter while the open window lets the rain, passing
-    // traffic and street sounds through the cabin filter.
-    f.cabin = inside ? 1.f - (.4f / .55f) * clamp(drive.window, 0.f, 1.f) : 0.f;
-    f.tone[Roof].volume = inside ? .86f : 0.f;
-    if (drive.cold) {
-        ear.lastWipe = wipe;
-        return;
-    }
-    f.rpm = clamp(car.rpm, 300.f, 7000.f);
+// MARK: feet
 
-    // The starter clip has its own few turns at idle.
-    ear.starter = std::max(0.f, ear.starter - dt * (1 + car.load * 3));
-    float gain = (drive.view == 0 ? .71f : 1.f) * (1 - smooth(0, .5f, ear.starter));
-    int low = 0;
-    while (low < 3 && f.rpm > rates[low + 1])
-        low++;
-    float t = clamp((f.rpm - rates[low]) / (rates[low + 1] - rates[low]), 0.f, 1.f);
-    float load = clamp(car.load, 0.f, 1.f);
-    for (int i = 0; i < 2; i++)
-        for (int j = 0; j < 2; j++) {
-            float weight = (i ? t : 1 - t) * (j ? load : 1 - load);
-            f.tone[(low + i) * 2 + j].volume = gain * std::sqrt(weight);
+/// What the floors upstairs are made of: stone on the stairs and the landing, boards in the booth, wet steel outside.
+void roomStep(){
+    const auto& e=ear.eye;
+    if(ear.room<2)stagesound::step("terrazzo");
+    else if(e.x<-8.3f)stagesound::step("metal",true);
+    else stagesound::step(e.z>8.8f && e.x<2.05f?"boards":"pavement");
+}
+void feet(const Drive& drive,float dt){
+    const auto& p=drive.camera;
+    const float gone=std::hypot(p.x-ear.x,p.y-ear.y),v=gone/dt;
+    if(!ear.known || ear.seated || gone>=1){ear.stride=0;return;}
+    ear.stride+=gone;
+    const float reach=.62f+.13f*std::max(0.f,v-1.4f);
+    if(ear.stride<=reach)return;
+    ear.stride=std::min(ear.stride-reach,reach);
+    const int k=drive.ground.surface(p.x,p.y);
+    const char* name=k==2 || k==3?"pavement":k==5?"boards":k==6?"metal":k==4?"carpet":"asphalt";
+    stagesound::step(name,k!=4,v>2.6f?1:.75f);
+}
+
+// MARK: the car
+
+void motor(const Drive& drive,float dt,bool horn,float wipe,float through){
+    const auto& c=drive.car;
+    const bool inside=drive.driving && drive.view==1;
+    const float speed=std::abs(c.speed);
+    stagesound::car::Now now;
+    now.level=through;
+    now.rpm=c.rpm>0?c.rpm:820;now.load=clamp(c.load,0.f,1.f);
+    now.throttle=ear.throttle>=0?ear.throttle:now.load;
+    now.brake=ear.brake>=0?ear.brake:c.braking?1:0;
+    now.speed=c.speed;now.scrape=c.scrape;
+    now.surface=drive.ground.surface(c.x,c.y);
+    float spray=0;
+    for(auto& w:c.wheels){now.slip=std::max(now.slip,w.slip);spray=std::max(spray,w.spray);}
+    now.inside=inside;now.horn=drive.driving && horn;
+    if(drive.driving){now.distance=drive.view==0?4:.5f;now.bearing=0;}
+    else{
+        const float x=c.x-ear.eye.x,y=c.y-ear.eye.y,z=c.z-ear.eye.z;
+        now.distance=std::sqrt(x*x+y*y+z*z);now.bearing=std::atan2(x,y)-ear.yaw;
+    }
+    if(drive.driving && !drive.cold){
+        ear.shiftWait-=dt;
+        if(ear.running && c.gear!=ear.gear && ear.shiftWait<=0){stagesound::car::hit("car_gear",.5f);ear.shiftWait=.1f;}
+        if(inside && wipe>=0){
+            const float pace=speed<3?.72f:speed<19?.58f:.40f;      // seconds for one stroke
+            if(wipe<1 && (ear.lastWipe>=1 || ear.lastWipe<0))stagesound::car::hit("car_wipe_out",.35f,.58f/pace);
+            if(wipe>=1 && wipe<2 && ear.lastWipe>=0 && ear.lastWipe<1)stagesound::car::hit("car_wipe_back",.32f,.58f/pace);
         }
-    if (ear.running && car.gear != ear.gear) f.hit(Gear, .55f);
-    if (ear.running && ear.lastLoad > .25f && load <= .25f && f.rpm > 2400) f.hit(Pop, .52f);
-    ear.gear = car.gear;
-    ear.lastLoad = load;
-    if (inside && wipe >= 0) {
-        float pace = speed < 19 ? 1.f : .58f / .39f;
-        if (wipe < 1 && ear.lastWipe >= 1) f.hit(WipeOut, .32f, pace);
-        if (wipe >= 1 && wipe < 2 && ear.lastWipe >= 0 && ear.lastWipe < 1) f.hit(WipeBack, .31f, pace);
-    }
-    ear.lastWipe = wipe;
-    f.tone[Horn].volume = horn ? .87f : 0.f;
-    float slip = 0, spray = 0;
-    for (auto& w : car.wheels) {
-        slip = std::max(slip, w.slip);
-        spray = std::max(spray, w.spray);
-    }
-    int surface = drive.ground.surface(car.x, car.y);
-    const float stone[] = {0, 0, 1, .18f, .22f, .55f, .6f, .5f};
-    float fast = smooth(6, 17, speed);
-    f.tone[Slow] = {smooth(.3f, 6, speed) * (1 - .85f * fast), .72f + .045f * std::min(12.f, speed)};
-    f.tone[Fast] = {fast * (.55f + .45f * smooth(12, 34, speed)), .78f + .0115f * std::min(40.f, speed)};
-    f.tone[Setts] = {stone[surface] * smooth(.4f, 5, speed), clamp(speed / 8.3f, .4f, 1.9f)};
-    f.tone[Skid] = {smooth(1.05f, 2.8f, slip) * (.35f + .65f * smooth(.5f, 7, speed)),
-                    .88f + .012f * std::min(25.f, speed)};
-    f.tone[Squeal].volume = car.braking ? smooth(.35f, 1.2f, speed) * (1 - smooth(2.5f, 7, speed)) * .6f : 0;
-    f.tone[Scrape] = {smooth(.15f, 5, car.scrape), .8f + .03f * std::min(14.f, car.scrape)};
-
-    float edge = drive.ground.edge(car.x, car.y);
-    ear.knock -= dt;
-    if (car.impact > .4f && ear.knock <= 0) {
-        f.hit(car.impact > 5      ? Crash
-              : car.impact > 1.6f ? Dent
-                                  : Thump,
-              std::min(1.f, .25f + .12f * car.impact));
-        if (car.impact > 8) f.hit(Glass, .6f);
-        ear.knock = .24f;
-    } else if (ear.seated && ear.knock <= 0 && edge * ear.lastEdge < 0 && speed > .6f) {
-        f.hit(Kerb, std::min(.65f, .06f * speed));
-        ear.knock = .18f;
-    }
-    ear.lastEdge = edge;
-    ear.splash -= dt;
-    if (spray > .35f && ear.splash <= 0) {
-        f.hit(Splash, .37f * spray);
-        ear.splash = 1.1f + std::abs(std::sin(car.y * .5f + car.x)) * .9f;
-    }
-
-    ear.tune = std::max(0.f, ear.tune - dt);
-    if (station) {
-        // The local mast swamps the receiver. Reception also fades on the bridges.
-        float poor = .85f * (1 - smooth(14, 85, std::hypot(car.x - 13.4f, car.y - 103.8f)));
-        if (car.x > -226 && car.x < -198 && car.y > -60 && car.y < 176) poor = std::max(poor, .75f);
-        float volume = inside ? .74f : .43f;
-        f.radio[station - 1] = volume * (1 - .65f * poor) * (1 - smooth(0, .18f, ear.tune));
-        f.staticGain = volume * (.06f * poor + .12f * smooth(0, .18f, ear.tune));
-    }
-}
-
-void streetSounds(Frame& f, const Drive& drive) {
-    const auto& eye = drive.camera;
-    float sx = std::sin(eye.yaw), sy = std::cos(eye.yaw);
-    for (auto& p : emitters) {
-        float x = p.x - eye.x, y = p.y - eye.y, z = p.z - eye.z;
-        float d2 = x * x + y * y + z * z;
-        if (d2 > 45 * 45) continue;
-        float distance = std::sqrt(d2);
-        float gain = p.volume * p.radius / std::max(distance, p.radius);
-        gain *= (1 - smooth(28, 45, distance)) * (1 - .8f * f.cabin);
-        // Keep the strongest instance if neighbouring shops share the same loop.
-        auto& sound = f.ambience[p.id];
-        if (gain > sound.volume) {
-            sound.volume = gain;
-            sound.pan = .75f * (x * sy - y * sx) / std::max(distance, .5f);
+        ear.knock-=dt;ear.splash-=dt;
+        if(c.impact>.25f && ear.knock<=0){
+            stagesound::car::hit(c.impact>5?"car_crash_heavy":c.impact>1.6f?"car_crash_light":"car_thump",std::min(1.f,.25f+.12f*c.impact));
+            if(c.impact>8)stagesound::car::hit("car_glass",.6f);
+            ear.knock=.09f;
+        }
+        if(c.kerb>0)stagesound::car::hit("car_kerb",std::min(1.f,c.kerb*.5f));
+        if(c.landing>0)stagesound::car::hit("car_thump",std::min(1.f,c.landing*.35f));
+        if(spray>.35f && ear.splash<=0){
+            stagesound::car::hit("car_splash",.37f*spray);
+            ear.splash=1.1f+std::abs(std::sin(c.y*.5f+c.x))*.9f;
         }
     }
+    ear.gear=c.gear;ear.lastWipe=drive.driving?wipe:-1;
+    stagesound::car::update(dt,now);
 }
 
-void trafficSound(Frame& f, const Drive& drive, const Roads& roads) {
-    const auto& p = drive.camera;
-    float sx = std::sin(p.yaw), sy = std::cos(p.yaw);
-    for (auto& other : roads.visible) {
-        float x = other.x - p.x, y = other.y - p.y;
-        float dist = std::hypot(x, y);
-        if (dist > 38) continue;
-        bool bus = other.model == "bus" || other.model == "lorry";
-        auto& tone = f.tone[bus ? Diesel : Passing];
-        float gain = clamp(1 - dist / 38, 0.f, 1.f) * std::min(1.f, 4 / std::max(.1f, dist));
-        gain *= (bus ? .42f : .31f) * (.18f + .82f * smooth(.25f, 8, other.speed)) * (1 - .72f * f.cabin);
-        if (gain < tone.volume) continue;
-        float approach =
-            -other.speed * (x * std::sin(other.yaw) + y * std::cos(other.yaw)) / std::max(.1f, dist);
-        tone = {gain, clamp(.77f + other.speed * .02f + approach * .004f, .5f, 1.6f),
-                .68f * (x * sy - y * sx) / std::max(1.f, dist)};
+// MARK: places
+
+void quietStreet(float amount){
+    const auto& all=stagesound::emitters();
+    for(size_t i=0;i<all.size();i++)if(ear.near[i] && all[i].room=="city")stagesound::muffle("place "+std::to_string(i),amount);
+}
+/// Things that hum, drip and mutter, as the blocks and the rooms say.
+void things(){
+    const auto& all=stagesound::emitters();
+    ear.near.resize(all.size());
+    for(size_t i=0;i<all.size();i++){
+        const auto& p=all[i];
+        const float x=p.at.x-ear.eye.x,y=p.at.y-ear.eye.y,z=p.at.z-ear.eye.z,d=std::sqrt(x*x+y*y+z*z);
+        // The rooms stay heard for one another: the projector comes down the stairs.
+        const bool room=p.room!="city",wanted=room?ear.room>0:d<45;
+        const auto id="place "+std::to_string(i);
+        if(wanted && !ear.near[i]){ear.near[i]=1;stagesound::emit(id,p.sound,p.at,p.volume);}
+        else if(ear.near[i] && (room?!wanted:d>60)){ear.near[i]=0;stagesound::stop(id,1);}
     }
 }
-} // namespace
+void surroundings(const Drive& drive,float dt){
+    const bool indoors=ear.room>0;
+    // Doorway: the rain comes in through the front doors as far as they stand open.
+    const bool lobby=ear.room==1;
+    if(lobby)stagesound::emit("door.rain","loop_rain_door",{0,.75f,1.5f},.9f);
+    else stagesound::stop("door.rain",1.2f);
+    stagesound::muffle("door.rain",.8f*(1-ear.open));
+    if((ear.listened-=dt)>0)return;
+    ear.listened=.5f;
+    const std::string bed=lobby?"lobby":indoors?"stairs":stagesound::district(drive.driving?drive.car.x:ear.eye.x,drive.driving?drive.car.y:ear.eye.y);
+    if(bed!=ear.bed){
+        const bool walked=!ear.bed.empty();
+        stagesound::enter(bed,indoors || ear.bed=="lobby" || ear.bed=="stairs"?walked?2.2f:.6f:3);
+        ear.bed=bed;
+    }
+    stagesound::muffle("bed",drive.driving && drive.view==1?.55f-.4f*clamp(drive.window,0.f,1.f):!indoors && sheltered(ear.eye.x,ear.eye.y)?.35f:0);
+    things();
+    quietStreet(indoors?.75f*(1-ear.open):0);
+}
 
-void start() {
-    if (active) return;
-    rain = readAsset("rain.pcm");
-    if (rain.size() < 12 || rain.size() % 4) return;
-    for (int i = 0; i < Count; i++) {
-        for (int j = 0; j < sources[i].takes; j++) {
-            char path[80];
-            if (i >= Asphalt)
-                std::snprintf(path, sizeof path, "%s%d.pcm", sources[i].name, j + 1);
-            else
-                std::snprintf(path, sizeof path, "%s_%d.pcm", sources[i].name, j);
-            clips[i][j].load(path, i < Asphalt);
-        }
+// MARK: the story's own
+
+bool begins(const std::string& s,const char* with){return s.compare(0,std::strlen(with),with)==0;}
+void score(const story::Event& e){
+    const auto& n=e.name;
+    const std::string cue=begins(n,"score_stairs_")?"stairs":begins(n,"score_drive_")?"drive":n.empty()?"":n;
+    if(n=="silence"){stagesound::silence(true);return;}
+    if(cue!=ear.cue){
+        if(ear.cue=="stairs" || ear.cue=="drive")stagesound::stems::stop(ear.cue=="stairs"?1.2f:std::max(.5f,e.fade));
+        else if(!ear.cue.empty())stagesound::music("",ear.cue=="score_car"?3:std::max(.5f,e.fade));
+        ear.cue=cue;ear.mixed="";
+        if(cue=="stairs")stagesound::stems::play({"score_stairs_1","score_stairs_2","score_stairs_3"});
+        else if(cue=="drive")stagesound::stems::play({"score_drive_floor","score_drive_calm","score_drive_pressed","score_drive_broken"});
+        else if(!cue.empty())stagesound::music(cue,e.fade);
     }
-    loadLocations();
-    stations[0] = readAsset("slack_water.ulaw");
-    stations[1] = readAsset("after_hours.ulaw");
-    for (int i = 0; i < 256; i++) {
-        int v = (~i) & 255;
-        int amplitude = ((132 + 8 * (v & 15)) << ((v >> 4) & 7)) - 132;
-        mulaw[i] = float((v & 128) ? -amplitude : amplitude) / 32768.f;
+    if(n==ear.mixed)return;
+    ear.mixed=n;
+    if(cue=="stairs"){const char k=n.back();stagesound::stems::blend({1,k>'1'?1.f:0.f,k>'2'?1.f:0.f},k=='1'?5:8);}
+    if(cue=="drive"){
+        const bool calm=n=="score_drive_calm",pressed=n=="score_drive_pressed",broken=n=="score_drive_broken";
+        stagesound::stems::blend({broken?.7f:1,calm?1.f:0,pressed?1.f:0,broken?1.f:0},calm?10:pressed?6:broken?9:8);
     }
-    mixState = {};
-    mail.head = 0;
-    mail.tail = 0;
-    station = 0;
-    suspend(false);
+}
+/// What the game plays in the room, at the place it comes from. What Ear plays stays against the ear.
+bool effect(const story::Event& e){
+    std::string n=e.name;
+    if(begins(n,"step_")){roomStep();return true;}
+    // A take of a sound that has several: any of them will do, and never the same twice running.
+    if(!begins(n,"score_ring_") && n.size()>2 && n[n.size()-2]=='_' && std::isdigit(n.back()))n.resize(n.size()-2);
+    // A door the script opens is one of Ear's, with a level of its own. One opened by hand comes at episode.cpp's usual .6.
+    if(begins(n,"door_front") && e.gain!=.6f)return false;
+    if(begins(n,"phone_") || begins(n,"ui_") || begins(n,"keys") || !stagesound::known(n))return false;
+    const auto& p=ear.eye;
+    const At hand{p.x+std::sin(ear.yaw)*.9f,p.y+std::cos(ear.yaw)*.9f,p.z-.3f},front{0,.75f,1.2f},booth{1.6f,6.26f,8.8f},stair{6.6f,6.07f,1.3f},stalls{2.6f,11.1f,1.4f};
+    if(begins(n,"car_") || begins(n,"score_") || begins(n,"torch_"))stagesound::play(n,nullptr,e.gain);
+    else if(begins(n,"door_front"))stagesound::play(n,&front,n=="door_front_close"?.8f:1);
+    else if(n=="door_swing"){
+        // The two doors on the stairs are the offices' kind. The swing doors are the stalls'.
+        const bool atBooth=e.name=="door_swing_2",atStair=!atBooth && std::hypot(p.x-stair.x,p.y-stair.y)<2.4f;
+        if(atBooth || atStair)stagesound::play("door_office_open",atBooth?&booth:&stair,1);
+        else stagesound::play(n,&stalls,e.gain);
+    }else stagesound::play(n,&hand,e.gain);
+    return true;
+}
+bool take(const story::Event& e){
+    if(e.kind==story::Kind::score){score(e);return true;}
+    return e.kind==story::Kind::effect && effect(e);
+}
+void stage(int room){if(room!=ear.room){ear.room=room;ear.listened=0;}}
+void restart(){
+    stagesound::stems::stop(.5f);stagesound::music("",.5f);stagesound::silence(false);
+    ear.cue=ear.mixed="";ear.known=false;ear.listened=0;
+}
+constexpr narration::Host host{take,stage,restart};
+}
+
+void start(){
+    if(active)return;
+    if(!(ready=stagesound::load()))std::fprintf(stderr,"The city is silent: run tools/cook_sounds.py\n");
+#if defined(__ANDROID__) || (defined(TARGET_OS_IOS) && TARGET_OS_IOS)
+    speakers(true);
+#endif
+    if(ready)narration::host(&host);
+    shelter=readAsset("shelter.bin");
+    station=-1;ear={};
+    away=held=false;
     saudio_desc desc{};
-    desc.sample_rate = 48000;
-    desc.num_channels = 2;
+    desc.sample_rate=48000;
+    desc.num_channels=2;
 #ifdef __EMSCRIPTEN__
     // WebAudio pulls on the main thread. Leave room for scene uploads.
-    desc.buffer_frames = 2048;
+    desc.buffer_frames=2048;
 #elif defined(__APPLE__)
     // Two Core Audio buffers. Give the callback headroom during streaming.
-    desc.buffer_frames = 1024;
+    desc.buffer_frames=1024;
 #else
-    desc.buffer_frames = 512;
+    desc.buffer_frames=512;
 #endif
-    desc.stream_cb = mix;
-    outputRate = desc.sample_rate;
+    desc.stream_cb=mix;
+    outputRate=desc.sample_rate;
     saudio_setup(&desc);
-    active = saudio_isvalid();
-    if (active)
-        outputRate = std::max(8000, saudio_sample_rate());
-    else
-        saudio_shutdown();
+    active=saudio_isvalid();
+    if(active)outputRate=std::max(8000,saudio_sample_rate());
+    else saudio_shutdown();
 }
 
-void update(float dt, const Drive& drive, bool horn, const Roads* traffic, float wipePhase, bool indoors) {
-    if (!active || paused.load() || dt <= 0) return;
-    Frame frame;
-    if (ear.known && ear.seated != drive.driving) {
-        frame.hit(Open, .8f);
-        ear.door = .47f;
+void update(float dt,const Drive& drive,bool horn,Roads* roads,float wipe,bool indoors){
+    if(!active || !ready || away || held || dt<=0)return;
+    const auto& lens=indoors?drive.camera:drive.lens();     // in the rooms there is only the one eye
+    ear.eye={lens.x,lens.y,lens.z};ear.yaw=lens.yaw;
+    stagesound::listener(ear.eye,ear.yaw);
+    if(indoors && !ear.room)ear.room=1;     // when nobody has said which room
+    if(!indoors)ear.room=0;
+    const bool running=drive.driving && !drive.cold;
+    // Put somewhere else in one step: whatever was going on there is already going on.
+    const bool jumped=!ear.known || std::hypot(drive.camera.x-ear.x,drive.camera.y-ear.y)>6;
+    if(jumped){stagesound::car::running(running);ear.door=0;}
+    else if(ear.seated!=drive.driving){
+        // Roam.getIn and getOut: the door, and then, with it shut behind them, the starter.
+        if(!drive.driving)stagesound::car::stop();
+        stagesound::car::hit("car_door_open",.8f);
+        ear.door=.76f;
+    }else if(ear.running!=running && ear.door<=0){
+        if(running)stagesound::car::start();else stagesound::car::stop();
     }
-    const bool running = drive.driving && !drive.cold;
-    if (ear.known && ear.running != running) {
-        if (running) {
-            ear.starter = 1.62f;
-            frame.hit(Start, .95f);
-        } else
-            frame.hit(Stop, .9f);
+    if(ear.door>0 && (ear.door-=dt)<=0){
+        stagesound::car::hit("car_door_close",.9f);
+        if(running)stagesound::car::start();
     }
-    if (ear.door > 0 && (ear.door -= dt) <= 0) frame.hit(Close, .85f);
-    if (drive.driving)
-        motor(frame, drive, dt, horn, wipePhase);
-    else if(!indoors)
-        footfalls(frame, drive, dt);
-    streetSounds(frame, drive);
-    if (traffic) trafficSound(frame, drive, *traffic);
-    ear.x = drive.camera.x;
-    ear.y = drive.camera.y;
-    ear.known = true;
-    ear.seated = drive.driving;
-    ear.running = running;
-    mail.post(frame);
+    // From the lobby some of the street is seen through the glass, and heard as far as the doors stand open.
+    const float through=!indoors?1:ear.room==1?.22f+.78f*ear.open:0;
+    if(!drive.driving && !indoors)feet(drive,dt);
+    motor(drive,dt,horn,wipe,through);
+    std::vector<stagesound::traffic::Car> cars;
+    if(roads)for(auto& c:roads->visible)
+        cars.push_back({c.driverId,{c.x,c.y,c.z+.5f},c.speed,c.model=="bus" || c.model=="lorry"});
+    if(roads){
+        // What has been knocked over, and who has lost patience. Both are ours to empty.
+        static constexpr const char* names[]={"knock_cone","knock_bin","knock_crate","knock_sign","knock_bag","car_crash_light"}; // loose::Sound
+        for(auto& k:roads->knocks){
+            const At at{k.at.x,k.at.y,k.at.z};
+            const float some=.92f+.16f*std::abs(std::sin(k.at.x*7.3f+k.at.y*3.1f+k.hard*41));
+            if(!indoors)stagesound::play(names[int(k.make->sound)%6],&at,std::min(1.f,.2f+.8f*k.hard),k.make->rate*some);
+        }
+        for(auto& h:roads->horns){const At at{h.x,h.y,h.z};if(!indoors)stagesound::play(h.big?"horn_truck":"horn_small",&at,.8f);}
+        roads->knocks.clear();roads->horns.clear();
+    }
+    const bool cabin=drive.driving && drive.view==1;
+    stagesound::traffic::update(dt,cars,through,cabin);
+    stagesound::radio::update(dt,cabin && !drive.cold?1:drive.driving && !drive.cold?.3f:0,cabin?0:.8f,drive.car.x,drive.car.y,sheltered(drive.car.x,drive.car.y));
+    stagesound::stems::talk(narration::speaking()?1:0);
+    surroundings(drive,dt);
+    stagesound::update(dt);
+    ear.x=drive.camera.x;ear.y=drive.camera.y;
+    ear.known=true;ear.seated=drive.driving;ear.running=running;
 }
 
-int cycleRadio() {
-    station = (station + 1) % 3;
-    ear.tune = .18f;
-    return station;
+int cycleRadio(){
+    station=station+1<stagesound::radio::stations()?station+1:-1;
+    stagesound::radio::tune(station);
+    return station+1;
+}
+const char* radioRecord(){return ready?stagesound::radio::record():"";}
+const char* radioWords(){return ready?stagesound::radio::words():"";}
+std::string takeCaption(){return stagesound::takeCaption();}
+void play(const char* name,float x,float y,float z,float volume,float rate){const At p{x,y,z};stagesound::play(name,&p,volume,rate);}
+void doors(float open){ear.open=clamp(open,0.f,1.f);}
+void pedals(float throttle,float brake){ear.throttle=clamp(throttle,0.f,1.f);ear.brake=clamp(brake,0.f,1.f);}
+void speakers(bool yes){stagesound::speakers(yes);}
+
+void hold(bool value){held=value;}
+void suspend(bool value){
+    away=value;
+    stagesound::rest(value);
 }
 
-void suspend(bool value) {
-    paused.store(value);
-    ear = {};
-}
-
-void stop() {
-    if (active) saudio_shutdown();
-    active = false;
-    clips = {};
-    locationCount = 0;
-    emitters.clear();
-    for (auto& clip : locations)
-        clip = Bytes{};
-    for (auto& clip : stations)
-        clip = Bytes{};
-    rain = Bytes{};
+void stop(){
+    narration::host(nullptr);
+    if(active)saudio_shutdown();
+    active=ready=false;
+    shelter={};
+    stagesound::release();
 }
 } // namespace ambience

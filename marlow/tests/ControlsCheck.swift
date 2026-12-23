@@ -170,6 +170,41 @@ struct ControlsCheck {
         }
 
         update()
+        var felt: [Float] = []
+        controls.shake = { felt.append($0) }
+        let wanted = ControlPreferences.vibration
+        ControlPreferences.vibration = true
+        StubBump(0.5)
+        update(); update()
+        require(felt == [0.5], "a bump should be felt once, got \(felt)")
+        ControlPreferences.vibration = false
+        StubBump(0.5)
+        update()
+        ControlPreferences.vibration = true
+        update()
+        require(felt == [0.5], "a bump with vibration off should be dropped, got \(felt)")
+        // Ringing and refusing have their own shakes, and one ring is one shake.
+        var noticed: [Int32] = []
+        controls.notify = { noticed.append($0) }
+        state.story = 1
+        state.rings += 1
+        StubNotice(2)
+        update(); update()
+        ControlPreferences.vibration = false
+        StubNotice(3)
+        update()
+        ControlPreferences.vibration = true
+        update()
+        require(noticed == [2] && felt == [0.5], "a ring should be felt once, got \(noticed) and \(felt)")
+        state.story = 0
+        // Behind the map the car may still have just landed.
+        state.mapOpen = 1
+        StubBump(0.3)
+        update()
+        require(felt == [0.5, 0.3], "a bump was lost as the map opened")
+        state.mapOpen = 0
+        ControlPreferences.vibration = wanted
+        update()
         _ = button("Pause")
         hold("Sprint", MarlowRun)
         let enter = button("Get in")

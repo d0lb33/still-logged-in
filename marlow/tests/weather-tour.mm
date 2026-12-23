@@ -22,11 +22,12 @@
 // Supply an offline output device to the actual game mixer. Drain exactly
 // one frame of audio per tick, including warm-up ticks that are never saved.
 static saudio_desc stream{};
-void saudio_setup(const saudio_desc* desc){stream=*desc;}
+void saudio_setup(const saudio_desc* desc){stream=*desc;stream.sample_rate=44100;} // the device has the last word
 bool saudio_isvalid(){return stream.stream_cb!=nullptr;}
 int saudio_sample_rate(){return stream.sample_rate;}
 void saudio_shutdown(){stream={};}
 
+namespace prefs { bool calm() { return false; } } // the app asks the system
 namespace {
 constexpr int width=1280, height=720, row=4*width;
 constexpr int fps=30, duration=5*fps;

@@ -8,22 +8,44 @@ class Roads;
 
 namespace characters {
 enum class Sam { absent, street, passenger };
-enum class Hand { none, phone, torch, call, key, wheel };
+// Where the phone is. Jules's hands show when they hold it, or on the wheel.
+enum class Phone { away, hand, corner, cradle };
+// Draws what is on one of the two screens before the picture begins. far: as
+// large type to be read from the seat. mean: the colour it throws on a hand.
+using Page=sg_view (*)(bool maya,bool far,float scale,float* mean);
 struct Pose {
     Sam sam=Sam::absent;
-    Hand hand=Hand::none;
+    Phone phone=Phone::away;
     std::string line;       // Line ID as recorded in Slice/lips.json
     float lineSeconds=0, lamp=0;
+    float lineCut=-1;       // where the line was broken off, if it was
     bool listening=false;   // Jules is talking
-    bool calling=false,reading=false,widePage=false,maya=false,docked=false;
-    float raised=1;
-    handset::Motion motion;
+    bool calling=false;     // the phone in the clamp is on a call
+    bool maya=false,wide=false; // whose phone; turned on its side in both hands
+    bool ringing=false,cabin=false,clamp=false,still=false; // cabin: seen from the driver's seat
+    int rings=0;
+    float box[2]={852,393},edge[4]{}; // the picture in points; top, right, bottom, left
+    bool touching=false;
+    float touch[2]{};       // on the glass, 0...1 from the upper left
+    Page page=nullptr;
 };
+// Where the phone came to be seen, for fingers and for the words beside it.
+struct Held {
+    float quad[4][2]{};     // the glass in the picture, 0...1 from the upper left, clockwise
+    bool seen=false,up=false,parked=false;
+    float focus=0;          // how much everything behind it is out of focus
+};
+const Held& held();
+// One hand leaves the wheel for a moment. The place on the phone in metres.
+bool tapCradle(float x,float y);
+bool windWindow(bool up);
+bool winderAt(float* at);    // the window's handle in the picture, when it is in view
+float reaching();           // how far that movement has got; below 0 when it is over
 void set(const Pose&);
 handset::Glass glass(float aspect);
+// No longer needed: the page is on the phone itself, and her picture in the page.
 void drawGripMask(bool wide);
-// Optional borrowed view of the story UI portrait atlas.
-void setPortrait(sg_view);
+inline void setPortrait(sg_view){}
 // The studio and isolated tests have no city textures. In a live level the
 // caller supplies the same reflection bindings as vehicles and wet pavement.
 using ReflectionBinder=void (*)(sg_bindings&);

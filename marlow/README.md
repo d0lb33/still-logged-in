@@ -180,3 +180,9 @@ The extended tour samples three frames per simulated second over about 2 km. It 
 - [Blocks](src/blocks.cpp) reads distant geometry once. Detailed meshes, lighting and shared materials stream from disk on demand. The loader looks ahead 1.6 seconds and uploads on the render thread. Detail residency caps are eight on mobile and twelve on desktop. The renderer culls individual material groups by bounds and visibility.
 - [Renderer](src/renderer.cpp) and [Vehicles](src/vehicles.cpp) share the HDR scene, reflections and camera. GLSL is translated to Metal, D3D11 and GLES 3 sources. Android needs renderable and filterable float buffers. [Sokol](https://github.com/floooh/sokol/tree/31978f3d7ab41157be054b6864322a51658ed9cd) supplies the graphics, windowing and audio APIs. Its headers and license are vendored in third_party, alongside the DejaVu font license.
 - [Audio](src/ambience.cpp) mixes the engine, weather, tires, traffic, location sounds and two radio stations. FM tracks are compact mono versions of the original programs.
+- [Shared sound engine](src/stage_sound.inl) mixes voices, engine loops, districts, reverb and the score. `tools/test_sound.sh --native` plays the same scenes through the Swift engine and compares them.
+- [Car](src/motor.inl), [traffic](src/traffic.inl), [route guide](src/network.inl), [places](src/places.inl) and [loose things](src/loose.inl) follow the Swift city code. `tools/parity-city.sh` runs both side by side.
+
+The same-camera picture comparison is `tests/parity/swift.sh`, then `tests/parity/cpp.sh`, then `tests/parity/pairs.py`. Pictures and numbers go to `build/parity`.
+
+The eight-chapter case from the Swift title page ("The earlier version") is deliberately not part of this engine.

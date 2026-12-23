@@ -179,6 +179,7 @@ void letGo(){
     }
 }
 bool holding(){return player.liftedNode!=0;}
+float takeBump(){const float b=player.bump;player.bump=0;return b;}
 void spin(const Walk& w,float dx,float dy){
     if(!holding() || player.lowering)return;
     auto c=camera(w,0,1);

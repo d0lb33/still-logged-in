@@ -1,4 +1,5 @@
 #include "characters.hpp"
+#include "rooms.hpp"
 #include "assets.hpp"
 #include "samtex.hpp"
 #include "roads.hpp"
@@ -6,9 +7,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <future>
+#include <map>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -157,7 +161,6 @@ struct Mesh {
     }
 };
 
-#include "grip.inl"
 
 // The same 60 facial channels drive the camera-independent mesh in every
 // pass, including the reflection. Normals use matching subdivision stencils.
@@ -265,7 +268,7 @@ struct Performance {
         if(it!=takes.end()){
             float k=(pose.lineSeconds+lead)*fps;
             Sample line=at(it->second,k);
-            float end=(float(it->second.size())-1)/fps-lead;
+            float end=pose.lineCut>=0?pose.lineCut+.3f:(float(it->second.size())-1)/fps-lead;
             float alpha=smooth(std::min((pose.lineSeconds+.35f)/.3f,(end-pose.lineSeconds)/.4f));
             for(size_t i=0;i<w.size();i++)w[i]+=(line[i]-w[i])*alpha;
         }
@@ -814,66 +817,6 @@ struct Sit {
 };
 
 // Full cloth and rigid parts use the same time weights as the head bones.
-struct Walker {
-    struct Knot {std::int16_t p[3],n[3];};
-    std::vector<Vertex> vertices;
-    std::vector<Knot> posed;
-    std::vector<std::array<Frame,2>> bones;
-    int steps=0,idle=0;
-    float length=0,seconds=0;
-    void load(Mesh& mesh){
-        Reader file{readAsset("actor_walker.bin")};
-        check(!std::memcmp(file.take(4),"WLK1",4));
-        U32 n=file.get<U32>(),ni=file.get<U32>();
-        steps=file.get<int>();idle=file.get<int>();
-        length=file.get<float>();seconds=file.get<float>();
-        check(n && n<200000 && ni && ni<1200000 && steps>0 && steps<=120 && idle>0 && idle<=120 && length>0 && seconds>0);
-        file.read(vertices,n);
-        mesh.setup(nullptr,n,file.take(ni*4),ni);
-        file.read(bones,steps+idle);
-        file.read(posed,(steps+idle)*n);
-        file.end();
-    }
-    void animate(const Drive& d,float time,Mesh& mesh,Frame& head,Frame& chest){
-        std::array<int,8> index{};
-        std::array<float,8> weight{};
-        auto sample=[&](int first,int base,int n,float cycle,float share){
-            float f=(cycle-std::floor(cycle))*n;
-            int i=int(f);
-            float t=f-i,a=t*t,b=a*t;
-            float w[]={a-.5f*(b+t),1-2.5f*a+1.5f*b,.5f*t+2*a-1.5f*b,.5f*(b-a)};
-            for(int j=0;j<4;++j){
-                index[first+j]=base+(i+n+j-1)%n;
-                weight[first+j]=share*w[j];
-            }
-        };
-        float still=smooth(d.rest);
-        sample(0,0,steps,d.walked/length,1-still);
-        sample(4,steps,idle,time/seconds,still);
-        for(int k=0;k<2;++k){
-            Vec x{},y{},p{};
-            for(int j=0;j<8;++j){
-                const Frame& f=bones[index[j]][k];float w=weight[j];
-                x=x+f.x*w;y=y+f.y*w;p=p+f.p*w;
-            }
-            x=x.unit();Vec z=x.cross(y).unit();
-            (k?chest:head)=Frame{x,z.cross(x),z,p};
-        }
-        size_t n=vertices.size();
-        for(auto& v:vertices)v.p=v.n={};
-        for(int j=0;j<8;++j){
-            if(std::abs(weight[j])<.00001f)continue;
-            const Knot* knots=posed.data()+index[j]*n;
-            float a=weight[j]/16000.f,b=weight[j]/32767.f;
-            for(size_t i=0;i<n;++i){
-                const auto& q=knots[i];auto& v=vertices[i];
-                v.p=v.p+Vec{q.p[0]*a,q.p[1]*a,q.p[2]*a};
-                v.n=v.n+Vec{q.n[0]*b,q.n[1]*b,q.n[2]*b};
-            }
-        }
-        mesh.stream(vertices);
-    }
-};
 struct Actor {
     bool visible=false;
     Frame body,head;
@@ -919,56 +862,123 @@ struct Actor {
         for(auto& map:skin)map.clear();
     }
 };
+#include "air.inl"
 #include "crowd.inl"
+struct Walker {
+    struct Knot {std::int16_t p[3],n[3];};
+    std::vector<Vertex> vertices;
+    std::vector<Knot> posed;
+    std::vector<std::array<Frame,2>> bones;
+    int steps=0,idle=0;
+    float length=0,seconds=0;
+    Crowd::Model gait; // only its bones and boots
+    std::vector<std::array<unsigned char,2>> boots;
+    void load(Mesh& mesh){
+        Reader file{readAsset("actor_walker.bin")};
+        check(!std::memcmp(file.take(4),"WLK2",4),"Run tools/cook_walker.py");
+        U32 n=file.get<U32>(),ni=file.get<U32>();
+        steps=file.get<int>();idle=file.get<int>();
+        length=file.get<float>();seconds=file.get<float>();
+        check(n && n<200000 && ni && ni<1200000 && steps>0 && steps<=120 && idle>0 && idle<=120 && length>0 && seconds>0);
+        file.read(vertices,n);
+        mesh.setup(nullptr,n,file.take(ni*4),ni);
+        file.read(bones,steps+idle);
+        file.read(posed,(steps+idle)*n);
+        gait.walk=steps;gait.idle=idle;gait.length=length;gait.seconds=seconds;
+        std::memcpy(gait.floor,file.take(sizeof gait.floor),sizeof gait.floor);
+        for(auto& p:gait.rest)p=file.get<Vec>();
+        file.read(gait.track,size_t(steps+idle)*9);
+        file.read(boots,n);
+        gait.drips=file.get<int>();
+        check(gait.drips>=0 && gait.drips<200);
+        file.read(gait.hem,size_t(gait.drips)*(steps+idle));
+        file.end();
+    }
+    // The same steps as everybody else in the street: boots that are down stay down.
+    void animate(const Crowd::Visible& v,Mesh& mesh,Frame& head,Frame& chest){
+        const auto& index=v.all;
+        const auto& weight=v.whole;
+        for(int k=0;k<2;++k){
+            Vec x{},y{},p{};
+            for(int j=0;j<8;++j){
+                const Frame& f=bones[index[j]][k];float w=weight[j];
+                x=x+f.x*w;y=y+f.y*w;p=p+f.p*w;
+            }
+            x=x.unit();Vec z=x.cross(y).unit();
+            (k?chest:head)=Frame{x,z.cross(x),z,p};
+        }
+        size_t n=vertices.size();
+        for(auto& v:vertices)v.p=v.n={};
+        for(int j=0;j<8;++j){
+            if(std::abs(weight[j])<.00001f)continue;
+            const Knot* knots=posed.data()+index[j]*n;
+            float a=weight[j]/16000.f,b=weight[j]/32767.f;
+            for(size_t i=0;i<n;++i){
+                const auto& q=knots[i];auto& v=vertices[i];
+                v.p=v.p+Vec{q.p[0]*a,q.p[1]*a,q.p[2]*a};
+                v.n=v.n+Vec{q.n[0]*b,q.n[1]*b,q.n[2]*b};
+            }
+        }
+        for(int k=0;k<2;k++){
+            const auto* o=v.legs[k*2];
+            const auto* a=v.legs[k*2+1];
+            if(vec(o).squared()<1e-8f && std::abs(o[3])<1e-4f)continue;
+            const float bendX=std::sin(o[3]*.5f),bendY=-std::cos(o[3]*.5f);
+            for(size_t i=0;i<n;i++)if(boots[i][k]){
+                const float w=boots[i][k]/255.f,t=o[3]*w*w,c=std::cos(t),s=std::sin(t),knee=a[2]*4*w*(1-w);
+                auto& p=vertices[i].p;auto& q=vertices[i].n;
+                const float x=p.x-a[0],y=p.y-a[1];
+                p=p+Vec{c*x-s*y-x+bendX*knee+o[0]*w,s*x+c*y-y+bendY*knee+o[1]*w,o[2]*w};
+                q={c*q.x-s*q.y,s*q.x+c*q.y,q.z};
+            }
+        }
+        mesh.stream(vertices);
+    }
+};
+#include "hands.inl"
+#include "phone.inl"
 struct State {
     Crowd crowd;
     Pose pose;
     Studio controls;
     bool standalone=false;
     Sam previous=Sam::absent;
-    Hand hand=Hand::none;
-    Mesh hands[8];
-    Grip reach[2];
+    Arms arms;
+    Phones phones;
+    ArmPaint paint;
+    actor_light_t armLight{};
+    float armWet=0;
     Actor sam,lead;
     Walker walker;
     ReflectionBinder reflections=nullptr;
-    Maps jules,marquee;
+    Maps skin[3],marquee;
     struct SkySample { Vec direction,radiance; };
     std::vector<SkySample> sky;
     Sit sit;
-    Frame car,rim;
+    Frame car;
     sg_pipeline pipe{},lensPipe{};
     sg_shader shader{},strandShader{};
     sg_pipeline strandPipe{};
     sg_sampler sampler{};
     sg_image fallback{};
-    sg_view blank{},portrait{};
-    Lamp lamps[2]{};
+    sg_view blank{};
     bool mobile=false,look=false,ultra=false;
     float sceneHeight=1080,offscreen=0;
-    float last=-1,handTime=0,steering=0,dome=0,door=0;
+    float last=-1,offstage=0,dome=0,door=0;
     int outfit=0;
-    void loadJules(){
-        if(jules.view.id)return;
-        jules.load("actor_jules_maps.bin",2);
-        Reader file{readAsset("actor_jules.bin")};
-        check(!std::memcmp(file.take(4),"JUL3",4),"Recook actor_jules.bin with the handset reach tables");
-        for(int i=0;i<8;++i)hands[i].load(file,i==5 || i==6?&reach[i-5].rest:nullptr);
-        reach[0].load(file,false);
-        reach[1].load(file,true);
-        file.end();
-    }
-    void nearest(const Roads& roads,Vec p){
-        float d[2]={1.e10f,1.e10f};
-        lamps[0]=lamps[1]={0,0,10000,0};
-        for(const auto& l:roads.lamps){
-            float dist=(Vec{l.x,l.y,l.z}-p).squared();
-            if(dist>=d[1])continue;
-            int i=dist<d[0]?0:1;
-            if(i==0){lamps[1]=lamps[0];d[1]=d[0];}
-            d[i]=dist;lamps[i]=l;
+    sg_pixel_format hdr{};
+    int samples=1;
+    void loadArms(){
+        if(!skin[0].view.id){
+            const char* stems[]={"hand-c","hand-s","hand-m"};
+            for(int i=0;i<3;i++)skin[i].detail(stems[i],"jules");
         }
+        arms.load();phones.load(hdr,samples);paint.load(hdr,samples,mobile);
     }
+    // Reflection pictures of the rooms, boiled down to what lights a hand.
+    struct RoomLight { Vec at,lo,hi,key,keyColor,side,sideColor,sky[9]; };
+    std::vector<RoomLight> rooms;
+    void moveArms(const Pose&,const Drive&,const Roads&,const Walk&,const SceneView&,float dt);
 } s;
 
 void lightingMaps(Actor& actor,sg_bindings& b){
@@ -996,7 +1006,6 @@ void paint(Actor& actor,const Mesh& mesh,const Maps& map,const Frame& pose,const
     }
     lightingMaps(actor,b);
     b.views[VIEW_scattered]=light.rig[1]>.5f?actor.diffusion.energy.texture:s.blank;
-    b.views[VIEW_contactAtlas]=s.portrait.id?s.portrait:s.blank;
     for(int i=0;i<7;i++)b.views[VIEW_faceColor+i]=actor.skin[i].view.id?actor.skin[i].view:s.blank;
     b.samplers[SMP_actorLinear]=s.sampler;
     sg_apply_bindings(b);
@@ -1007,18 +1016,28 @@ void paint(Actor& actor,const Mesh& mesh,const Maps& map,const Frame& pose,const
 } // namespace
 
 void set(const Pose& pose){s.pose=pose;}
-handset::Glass glass(float aspect){
-    return s.pose.reading?handset::place(aspect,s.pose.widePage,!s.pose.maya,s.pose.raised):handset::Glass{};
+const Held& held(){return s.phones.out;}
+// The clear part of the picture: the glass before the eyes. While it comes up
+// or goes, the clear part is larger than the picture and shrinks onto it.
+handset::Glass glass(float){
+    const auto& h=s.phones.out;
+    if(!h.seen || h.focus<.02f)return {};
+    float x0=1e9f,x1=-1e9f,y0=1e9f,y1=-1e9f;
+    for(auto& q:h.quad){x0=std::min(x0,q[0]);x1=std::max(x1,q[0]);y0=std::min(y0,q[1]);y1=std::max(y1,q[1]);}
+    float more=2.4f*(1-h.focus);
+    return {(x0+x1)/2,(y0+y1)/2,x1-x0+more,y1-y0+more,s.phones.wide};
 }
-void drawGripMask(bool wide){
-    auto& mesh=s.hands[wide?6:5];
-    sg_bindings b{};
-    b.vertex_buffers[0]=mesh.vertices;
-    b.index_buffer=mesh.indices;
-    sg_apply_bindings(b);
-    sg_draw(0,mesh.count,1);
+void drawGripMask(bool){}
+bool tapCradle(float x,float y){
+    Frame at;at.p={x,y,Phones::deep};
+    return s.arms.reach(Arms::cradleTap,Phones::dash()*at,1.5f);
 }
-void setPortrait(sg_view image){s.portrait=image;}
+bool windWindow(bool up){return s.arms.reach(Arms::windowDown,Arms::winder(),1,up);}
+bool winderAt(float* at){
+    return s.phones.cabin && Phones::project(s.car.point({.77f,-.288f,.565f}),s.phones.eye,s.phones.across,s.phones.upward,at) &&
+        at[0]>=.04f && at[0]<=.96f && at[1]>=.04f && at[1]<=.96f;
+}
+float reaching(){return s.arms.lever.clip<0?-1:s.arms.lever.act;}
 
 void quality(bool ultra,int sceneHeight){
     if(s.ultra!=ultra && s.mobile){
@@ -1031,7 +1050,7 @@ void quality(bool ultra,int sceneHeight){
 void load(sg_pixel_format hdr,int samples,bool mobile,ReflectionBinder reflections){
     s.reflections=reflections;
     s.crowd.setup(hdr,samples);
-    s.mobile=mobile;
+    s.mobile=mobile;s.hdr=hdr;s.samples=samples;
     // Separate studio and offscreen runs do not load the handset atlas.
     U32 black=0xff000000u;
     sg_image_desc bitmap{};
@@ -1089,12 +1108,33 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
     s.dome=view.dome;s.door=view.door;
     s.standalone=false;
     float dt=std::clamp(time-s.last,0.f,.1f);
+    if(time-s.last>1 && s.last>=0){ // nobody saw what the hands did behind the black, or the map
+        s.arms.stop();s.phones.place=Phone::away;s.phones.shown=false;s.phones.carry=0;s.phones.out={};
+    }
     s.last=time;
     const auto& c=d.car;
     auto& actor=s.sam;
     const auto& camera=view.indoors?d.camera:d.lens();
     const Vec eye{camera.x,camera.y,camera.z};
-    s.crowd.prepare(roads,eye,view);
+    s.crowd.mobile=s.mobile;s.crowd.ultra=s.ultra;s.crowd.reflections=s.reflections;s.crowd.blank=s.blank;
+    if(view.front)s.crowd.pixel=2/(s.sceneHeight*view.front[3]);
+    auto& lead=s.lead;
+    lead.visible=&camera!=&d.camera && std::hypot(camera.x-d.camera.x,camera.y-d.camera.y)>.44f;
+    if(s.mobile && !lead.visible && lead.wardrobe.view.id){
+        s.offscreen+=dt;
+        // Keep rapid camera changes warm, but give back the long hair,
+        // animation streams and skin targets once the player drives away.
+        if(s.offscreen>(d.driving?2.f:24.f) && (d.driving || !d.onFoot)){
+            lead.clear();lead={};s.walker={};
+        }
+    }
+    s.crowd.starred=nullptr;
+    if(lead.visible){
+        lead.load(true);
+        if(!lead.coat[0].count)s.walker.load(lead.coat[0]);
+        s.crowd.starred=&s.walker.gait;
+    }
+    s.crowd.prepare(d,roads,eye,view,time);
     s.car=rz(pi-c.yaw)*rx(-c.pitch)*ry(-c.roll);
     s.car.p={c.x,c.y,c.z};
     if(s.previous!=s.pose.sam){
@@ -1140,22 +1180,10 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
             prepareFace(actor,time,needed && observer.squared()<(s.ultra?15.f:6.25f),&roads);
         }
     }
-    auto& lead=s.lead;
-    lead.visible=&camera!=&d.camera && std::hypot(camera.x-d.camera.x,camera.y-d.camera.y)>.44f;
-    if(s.mobile && !lead.visible && lead.wardrobe.view.id){
-        s.offscreen+=dt;
-        // Keep rapid camera changes warm, but give back the long hair,
-        // animation streams and skin targets once the player drives away.
-        if(s.offscreen>(d.driving?2.f:24.f) && (d.driving || !d.onFoot)){
-            lead.clear();lead={};s.walker={};
-        }
-    }
     if(lead.visible){
         s.offscreen=0;
-        lead.load(true);
-        if(!lead.coat[0].count)s.walker.load(lead.coat[0]);
         Frame neck,chest;
-        s.walker.animate(d,time,lead.coat[0],neck,chest);
+        s.walker.animate(s.crowd.star,lead.coat[0],neck,chest);
         lead.body=rz(pi-d.facing);
         lead.body.p={d.camera.x,d.camera.y,d.ground.height(d.camera.x,d.camera.y)};
         lead.head=lead.body*chest;
@@ -1167,25 +1195,14 @@ void update(const Drive& d,const Roads& roads,float time,SceneView view){
         lead.details.animate(perf);
         prepareFace(lead,time,observer.squared()<(s.ultra?15.f:4.f),&roads);
     }
-    Hand hand=lead.visible && !s.pose.reading?Hand::none:s.pose.hand;
-    if(hand==Hand::wheel && (!d.driving || d.view!=1))hand=Hand::none;
-    if(hand!=s.hand){s.handTime=0;s.hand=hand;}
-    s.handTime+=dt;
-    if(hand!=Hand::none || s.pose.docked){
-        s.loadJules();
-        if(s.pose.reading && view.front && view.right){
-            bool wide=glass(view.front[3]/view.right[3]).wide;
-            s.reach[wide].stream(s.hands[wide?6:5],s.pose.motion);
-        }
-        // The grip follows the rim. Past a comfortable lock let the wheel
-        // slide in the palms instead of turning the arms through the column.
-        s.steering+=(std::clamp(c.steer*15,-1.14f,1.14f)-s.steering)*(1-std::exp(-dt*14));
-        float tilt=std::atan2(.91355f,.40674f);
-        s.rim=rx(-tilt)*rz(-s.steering)*rx(tilt);
-        Vec center{.36f,-.262f,.878f};
-        s.rim.p=center-s.rim.apply(center);
-    }
-    if(actor.visible || hand!=Hand::none)s.nearest(roads,actor.visible?actor.head.p:eye);
+    // Jules's own hands and the phones. Seen over the shoulder there are none.
+    Pose pose=s.pose;
+    if(lead.visible)pose.phone=Phone::away;
+    pose.cabin=d.driving && d.view==1;
+    const bool wanted=pose.phone!=Phone::away || pose.cabin;
+    s.offstage=wanted?0:s.offstage+dt;
+    if(wanted || s.phones.shown || s.arms.busy())s.moveArms(pose,d,roads,camera,view,dt);
+    else{s.arms.stop();s.phones.shown=s.phones.clamp=false;s.phones.out={};s.phones.place=Phone::away;}
 }
 
 sg_view loadStudioSky(){
@@ -1229,7 +1246,7 @@ void studio(const Studio& controls,const float* eyeTime,float dt){
     actor.load(controls.jules);
     s.lead.visible=s.sam.visible=false;
     s.standalone=true;s.controls=controls;
-    actor.body={};actor.head={};s.hand=Hand::none;s.pose={};actor.visible=true;
+    actor.body={};actor.head={};s.pose={};actor.visible=true;
     actor.performance.animate(s.pose,vec(eyeTime),eyeTime[3],std::max(0.f,dt),actor.face,true,&s.controls);
     actor.details.animate(actor.performance);
     prepareFace(actor,eyeTime[3],!controls.old,nullptr);
@@ -1259,6 +1276,16 @@ struct Rig {
     void ambient(Vec color){
         local[0]=local[0]+color*(4*pi*.282095f);
         world[0]=local[0];
+    }
+    void street(Vec at,float ground,float power){
+        auto six=air.sample(at,ground);
+        for(int i=0;i<6;i++){
+            Vec d;
+            (&d.x)[i/2]=i%2?-1.f:1.f;
+            Vec e=six[i]*(power*2/3);
+            project(world,d,e);
+            project(local,(head.local(mid+d)-head.local(mid)).unit(),e);
+        }
     }
     void indirect(Source lamp,float weight){
         if(weight<=0 || lamp.power<=0)return;
@@ -1359,18 +1386,28 @@ void studioLights(Rig& rig,const Studio& q,float time){
     }
 }
 
+// Every street lamp near by, and the lamps of the cars. Inside a car only what
+// comes in at a window.
+// strength: how much of a lamp gets through a clear pane.
+void posts(Rig& rig,const Roads& roads,bool seated,float strength=2.4f*.85f);
 void streetLights(Actor& actor,Rig& rig,const Roads& roads){
     bool seated=!actor.performance.leadActor && s.pose.sam==Sam::passenger;
     float lamp=sat(std::max(s.dome,s.pose.lamp));
     if(seated){
-        rig.ambient(Vec{.022f,.023f,.026f}+Vec{1,.75f,.45f}*(.19f*lamp));
+        // The roof and the doors keep some two thirds of the street's light off.
+        rig.ambient(Vec{.004f,.004f,.004f}+Vec{1,.75f,.45f}*(.5f*(.03f+.16f*lamp)));
+        rig.street(rig.mid,s.car.p.z,2.4f*.35f);
         rig.add(s.car.point({-.08f,-.51f,.82f}),Vec{.55f,.85f,.75f}*.112f,.14f,true);
         if(lamp>0)rig.add(s.car.point({-.06f,.09f,1.45f}),Vec{1,.70f,.40f}*(.14f*lamp),.06f,true);
     }else{
-        rig.ambient({.058f,.072f,.11f});
+        rig.ambient({.002f,.002f,.002f});
+        rig.street(rig.mid,actor.body.p.z,1);
         if(!actor.performance.leadActor)rig.add(actor.body.point(s.look?Vec{-.04f,-.25f,1.28f}:Vec{-.06f,-.15f,1.58f}),
                 Vec{.51f,.70f,1}*(s.look?.048f:.002f),.085f,true);
     }
+    posts(rig,roads,seated);
+}
+void posts(Rig& rig,const Roads& roads,bool seated,float strength){
     auto window=[&](Vec pos){
         if(!seated)return 1.f;
         // Match the three raked planes and apertures in vehicles.glsl.
@@ -1400,7 +1437,7 @@ void streetLights(Actor& actor,Rig& rig,const Roads& roads){
             edge=std::min({width-std::abs(h.x),h.z-bottom,1.336f-h.z});
         }
         float blur=.095f+.035f*t;
-        return 2.4f*.85f*smooth(.5f+.5f*edge/blur);
+        return strength*smooth(.5f+.5f*edge/blur);
     };
     for(auto l:roads.lamps){
         Vec pos{l.x,l.y,l.z};
@@ -1423,6 +1460,76 @@ void streetLights(Actor& actor,Rig& rig,const Roads& roads){
     }
 }
 } // namespace
+
+void State::moveArms(const Pose& pose,const Drive& d,const Roads& roads,const Walk& camera,const SceneView& view,float dt){
+    loadArms();
+    if(rooms.empty()){
+        Reader f{readAsset("room_light.dat")};
+        check(!std::memcmp(f.take(4),"RML1",4),"Run tools/cook_room_light.py");
+        U32 n=f.get<U32>();
+        check(n && n<=32);
+        f.read(rooms,n);f.end();
+    }
+    Frame eye;
+    float across,upward;
+    if(view.front && view.right){
+        eye={vec(view.right),vec(view.front),vec(view.up),{camera.x,camera.y,camera.z}};
+        across=1/view.right[3];upward=1/view.front[3];
+    }else{
+        eye=rz(-camera.yaw)*rx(camera.pitch)*ry(camera.roll);
+        eye.p={camera.x,camera.y,camera.z};
+        const float aspect=pose.box[0]/pose.box[1];
+        across=std::tan(camera.fov*deg*.5f)*std::max(1.f,aspect);upward=across/aspect;
+    }
+    const bool out=!view.indoors && !pose.cabin;
+    phones.tick(arms,pose,eye,car,across,upward,d.car.steer*15,out,dt);
+    if(!arms.count && !phones.shown && !phones.clamp)return;
+    // The light where the hands are.
+    Frame here;
+    here.p=arms.count?arms.space.point(arms.middle()):phones.item.p;
+    Rig rig(here);
+    rig.mid=here.p;
+    armLight={};
+    armWet=pose.cabin?.2f:out?.4f:.2f;
+    const RoomLight* room=nullptr;
+    if(view.indoors){
+        float best=1e9f;
+        for(const auto& r:rooms){
+            Vec q{std::clamp(eye.p.x,r.lo.x,r.hi.x),std::clamp(eye.p.y,r.lo.y,r.hi.y),std::clamp(eye.p.z,r.lo.z,r.hi.z)};
+            float off=std::sqrt((q-eye.p).squared());
+            if(off>.6f)continue;
+            off=off*10+std::sqrt((r.at-eye.p).squared());
+            if(off<best){best=off;room=&r;}
+        }
+    }
+    if(room){
+        rig.ambient({.004f,.004f,.004f});
+        for(int i=0;i<9;i++)rig.world[i]=rig.world[i]+room->sky[i]*1.3f;
+        const Vec Y{.3f,.6f,.1f};
+        float help=std::clamp(1.9f*room->keyColor.dot(Y)/std::max(1e-5f,room->sideColor.dot(Y)),1.f,5.f);
+        rig.add(here.p+room->key*3,room->keyColor*(9*1.3f),.6f);
+        rig.add(here.p+room->side*3,room->sideColor*(9*2.4f*help),.9f);
+    }else{
+        const float inner=std::max(dome,s.pose.lamp);
+        if(pose.cabin){
+            rig.ambient(Vec{.002f,.002f,.002f}+Vec{1,.75f,.45f}*(.27f*(.03f+.16f*inner)));
+            rig.street(here.p,d.car.z,.23f);
+            rig.add(car.point({.36f,-.44f,.90f}),Vec{.80f,.78f,.62f}*.015f,.10f,true); // behind the dials
+            if(inner>0)rig.add(car.point({0,.09f,1.45f}),Vec{1,.70f,.40f}*(.10f*inner),.06f,true);
+        }else{
+            rig.ambient({.002f,.002f,.002f});
+            rig.street(here.p,eye.p.z-1.62f,1);
+        }
+        posts(rig,roads,pose.cabin,.8f);
+    }
+    actor_pose_t unused{};
+    int count=rig.finish(unused,armLight);
+    car.copy(armLight.carX,armLight.carY,armLight.carZ);
+    put(armLight.city,{0,0,0},0); // the windows are in the lamps already, for the hand as a whole
+    armLight.studioAmbient[0]=1;
+    paint.shadow.enabled=count>0 && arms.count>0;
+    if(paint.shadow.enabled)paint.cast(arms,arms.space.local(vec(armLight.emitter[0])),armLight);
+}
 
 static void prepareFace(Actor& actor,float time,bool close,const Roads* roads){
     actor.lighting={};actor.skinPose={};
@@ -1479,8 +1586,7 @@ static void prepareFace(Actor& actor,float time,bool close,const Roads* roads){
 
 static void drawActor(Actor& actor,const float* eyeTime,const float* right,const float* front,const float* up,float mirrorZ){
     bool mirrored=up[3]<0;
-    bool held=&actor==&s.sam && (s.hand!=Hand::none || s.pose.docked) && !mirrored;
-    if(!actor.visible && !held)return;
+    if(!actor.visible)return;
     sg_apply_pipeline(s.pipe);
     actor_pose_t frame=actor.skinPose;
     actor_light_t light=actor.lighting;
@@ -1491,9 +1597,6 @@ static void drawActor(Actor& actor,const float* eyeTime,const float* right,const
     std::copy_n(up,4,frame.camUp);
     std::copy_n(s.sit.now.data(),4,frame.posture);
     frame.mode[3]=mirrorZ;
-    for(int i=0;i<2;i++){
-        auto q=s.lamps[i];put(light.lamps[i],{q.x,q.y,q.z},q.tall);
-    }
     light.play[2]=up[3];light.play[3]=mirrorZ;
     bool seated=!actor.performance.leadActor && s.pose.sam==Sam::passenger;
     light.finish[1]=actor.performance.leadActor || (s.standalone && !s.controls.glasses)?0:1;
@@ -1563,61 +1666,24 @@ static void drawActor(Actor& actor,const float* eyeTime,const float* right,const
         if(actor.details.running)paint(actor,actor.details.tracks,actor.wardrobe,actor.head,actor.performance.turn,frame,light,0);
         if(light.finish[1] && actor.details.lens.count)
             paint(actor,actor.details.lens,actor.wardrobe,actor.head,actor.performance.turn,frame,light,0);
-        if(held)sg_apply_pipeline(s.pipe);
-    }
-    if(held){
-        Frame point{vec(right),vec(front),vec(up),vec(eyeTime)};
-        float t=eyeTime[3];
-        if(s.pose.docked){
-            Frame mount=rz(pi+.36f)*rx(-.26f);
-            mount.p={.15f,-.42f,1.06f};
-            put(light.source,point.point({-.22f,.18f,.39f}),.18f);
-            put(light.tint,{1,.66f,.39f},1);
-            put(light.panel,point.p,.014f);
-            put(light.bounce,{.52f,.76f,1},1);
-            light.play[1]=s.pose.calling?2:0;
-            paint(actor,s.hands[7],s.jules,s.car*mount,{},frame,light,4);
-            if(s.hand==Hand::none)return;
-        }
-        bool wheel=s.hand==Hand::wheel;
-        bool torch=s.hand==Hand::torch;
-        light.play[0]=torch?1:0;
-        light.play[1]=s.hand==Hand::phone?(s.pose.calling?2:1):0;
-        light.finish[3]=s.portrait.id?1:0;
-        int grip=int(s.hand)-1;
-        if(s.pose.reading){
-            auto box=glass(front[3]/right[3]);
-            float depth=(box.wide?.03215f:.0698f)*front[3]/box.h;
-            point.p=point.point({(2*box.x-1)*depth/right[3],depth,(1-2*box.y)*depth/front[3]});
-            grip=box.wide?6:5;
-            light.play[1]=s.pose.maya?4:3;
-        }else if(!wheel){
-            float raise=smooth(s.handTime/.35f);
-            Frame idle=rz(.008f*std::sin(1.83f*t))*rx(.006f*std::sin(2.4f*t)-.7f*(1-raise));
-            idle.p={.0018f*std::sin(2.69f*t),.002f*std::cos(1.62f*t),.003f*std::sin(1.91f*t)};
-            if(torch)idle.p.x-=.032f*sat((right[3]-1.2f)/.9f);
-            if(s.hand==Hand::key)idle.p={.015f,.095f,-.035f};
-            point=point*idle;
-        }
-        put(light.source,point.point({-.22f,.18f,.39f}),wheel?.22f:.44f);
-        put(light.tint,{1,.66f,.39f},wheel?1:0);
-        put(light.panel,point.point({.02f,.32f,-.07f}),torch?.012f:.047f);
-        put(light.bounce,{.52f,.76f,1},1);
-        paint(actor,s.hands[grip],s.jules,wheel?s.car:point,s.rim,frame,light,wheel?3:2);
     }
 }
 
 void draw(const float* eyeTime,const float* right,const float* front,const float* up,float mirrorZ){
-    if(!s.standalone)s.crowd.draw(eyeTime,right,front,up,mirrorZ,s.ultra,s.sceneHeight);
+    if(!s.standalone)s.crowd.draw(eyeTime,right,front,up,mirrorZ);
     drawActor(s.sam,eyeTime,right,front,up,mirrorZ);
     if(s.lead.visible)drawActor(s.lead,eyeTime,right,front,up,mirrorZ);
+    if(!s.standalone && up[3]>0){
+        s.paint.draw(s.arms,s.armLight,s.skin,s.blank,s.sampler,s.phones,s.armWet,eyeTime,right,front,up);
+        s.phones.draw(s.armLight,eyeTime,right,front,up);
+    }
 }
 void release(){
     s.crowd.clear();
     s.sam.clear();s.lead.clear();
-    for(int i=0;i<2;i++)s.reach[i].release(s.hands[5+i]);
-    for(auto& mesh:s.hands)mesh.clear();
-    s.jules.clear();s.marquee.clear();
+    s.arms.release();s.phones.release();s.paint.release();
+    for(auto& map:s.skin)map.clear();
+    s.marquee.clear();
     if(s.strandPipe.id)sg_destroy_pipeline(s.strandPipe);
     if(s.strandShader.id)sg_destroy_shader(s.strandShader);
     if(s.lensPipe.id)sg_destroy_pipeline(s.lensPipe);

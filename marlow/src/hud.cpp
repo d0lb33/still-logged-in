@@ -7,14 +7,26 @@
 #include <cstring>
 #include <stdexcept>
 
+#ifdef __APPLE__
+#include <CoreText/CoreText.h>
+#include <CoreGraphics/CoreGraphics.h>
+#endif
+
 namespace hud {
 namespace {
 using P=MapPoint;
 using Color=uint32_t;
-constexpr Color ivory=0xffedf2f7, gold=0xff78beff, dim=0xffabc0c9;
 constexpr float pi=3.14159265f;
+// CityInk and Ink in the native game.
+constexpr Color ink(uint32_t rgb,float a=1){
+    return (rgb>>16&255)|(rgb&0xff00)|((rgb&255)<<16)|(Color(a*255+.5f)<<24);
+}
+constexpr Color cream=ink(0xefe1c6),amber=ink(0xe3a857),soft=ink(0xb9aba6),night=ink(0x070609),
+    raised=ink(0x241b26),rule=ink(0xf3e3c6,.13f),sea=ink(0x080e18),dark=ink(0x0a0e17),white=ink(0xfff6e3);
+Color faded(Color c,float a){return (c&0xffffff)|(Color((c>>24)*std::clamp(a,0.f,1.f)+.5f)<<24);}
 struct Vertex {float x,y,u,v; Color c;};
 std::vector<Vertex> mesh;
+constexpr size_t vertexLimit=60000;
 sg_pipeline pipe{};
 sg_shader shader{};
 sg_view view{};
@@ -22,175 +34,250 @@ sg_sampler sampler{};
 sg_image atlas{}, maps[2]{};
 sg_view charts[2]{};
 sg_sampler chartSampler{};
-float panX=0,panY=0,zoom=1;
-float chartTop=0,chartBottom=0;
-struct Contact { uintptr_t id; P p,start; };
-std::vector<Contact> contacts;
-bool dragged=false;
 sg_buffer buffer{};
-float widths[96],width=1280,height=800,mapScale=1,centerY=400,miniX=94,miniY=94,radius=64;
+float width=1280,height=800,miniX=94,miniY=94;
+constexpr float radius=56;               // MiniMap.side/2
 std::string message;
 float until=-1;
 bool small=false,nativeControls=false;
-struct Hit {float x,y,r;MarlowAction action;};
+struct Hit {float x,y,r,half;MarlowAction action;};
 std::vector<Hit> controls;
 
-Vertex vertex(P a,Color c,float u=.9965f,float v=.992f){
-    return {a.x*2/width-1,1-a.y*2/height,u,v,c};
+// MARK: the sheet of letters and signs, tools/cook_signs.py
+
+struct Cell {float x,y,w,h,pen,base,step,size;};
+enum Font {plain,strong,serif};
+enum Sign {theatre,turnLeft=17,turnRight,ahead,turnRound,there,close,back,carDark,saloon,disc,glow,arrowBody,arrowEdge,pinBody,pinEdge,pipBody,pipEdge,solid,signs};
+constexpr int letters=96;
+std::vector<Cell> cells;
+float sheetW=1,sheetH=1;
+const Cell& sign(int n){return cells[size_t(3*letters+n)];}
+
+// Everything is cut to these edges while there are any: a x + b y >= c.
+struct Edge {float a,b,c;};
+std::vector<Edge> edges;
+void polygon(const Vertex* in,size_t n){
+    static std::vector<Vertex> now,next;
+    now.assign(in,in+n);
+    for(const auto& e:edges){
+        next.clear();
+        for(size_t i=0;i<now.size();i++){
+            const auto &p=now[i],&q=now[(i+1)%now.size()];
+            const float s=e.a*p.x+e.b*p.y-e.c,t=e.a*q.x+e.b*q.y-e.c;
+            if(s>=0)next.push_back(p);
+            if((s>=0)!=(t>=0)){
+                const float k=s/(s-t);
+                next.push_back({p.x+(q.x-p.x)*k,p.y+(q.y-p.y)*k,p.u+(q.u-p.u)*k,p.v+(q.v-p.v)*k,p.c});
+            }
+        }
+        now.swap(next);
+        if(now.size()<3)return;
+    }
+    for(size_t i=2;i<now.size();i++)mesh.insert(mesh.end(),{now[0],now[i-1],now[i]});
 }
 void quad(Vertex a,Vertex b,Vertex c,Vertex d){
-    mesh.insert(mesh.end(),{a,b,c,c,d,a});
+    const Vertex all[]={a,b,c,d};
+    polygon(all,4);
 }
+void within(float x,float y,float w,float h){edges={{1,0,x},{-1,0,-x-w},{0,1,y},{0,-1,-y-h}};}
+void withinCircle(float x,float y,float r){
+    edges.clear();
+    for(int i=0;i<72;i++){
+        const float a=2*pi*i/72,c=-std::cos(a),s=-std::sin(a);
+        edges.push_back({c,s,c*x+s*y-r});
+    }
+}
+// A place on a cell, 0...1, as a corner of something drawn.
+Vertex corner(float x,float y,const Cell& c,float u,float v,Color ink){
+    return {x,y,(c.x+u*c.w)/sheetW,(c.y+v*c.h)/sheetH,ink};
+}
+Vertex vertex(P a,Color c){return corner(a.x,a.y,sign(solid),.5f,.5f,c);}
 void rect(float x,float y,float w,float h,Color c){
     quad(vertex({x,y},c),vertex({x+w,y},c),vertex({x+w,y+h},c),vertex({x,y+h},c));
 }
-void disk(float x,float y,float r,Color c,int steps=40){
-    for(int i=0;i<steps;i++){
-        float a=2*pi*i/steps,b=2*pi*(i+1)/steps;
-        mesh.insert(mesh.end(),{vertex({x,y},c),vertex({x+r*std::cos(a),y+r*std::sin(a)},c),
-                     vertex({x+r*std::cos(b),y+r*std::sin(b)},c)});
-    }
+// One of the pictures. side is that of its 24-point square.
+void draw(int n,float x,float y,float side,Color c,float turn=0){
+    const Cell& cell=sign(n);
+    const float r=side*32/24*.5f,co=std::cos(turn)*r,si=std::sin(turn)*r;
+    quad(corner(x-co+si,y-si-co,cell,0,0,c),corner(x+co+si,y+si-co,cell,1,0,c),
+         corner(x+co-si,y+si+co,cell,1,1,c),corner(x-co-si,y-si+co,cell,0,1,c));
+}
+void disk(float x,float y,float r,Color c,int=0){draw(disc,x,y,2*r,c);}
+// A box with round corners: the disc in nine pieces.
+void round(float x,float y,float w,float h,float r,Color c){
+    r=std::min(r,std::min(w,h)*.5f);
+    const float m=std::min(1.f,r*.3f),q=(r+m)/(2*r)*.75f; // a little air for the soft edge
+    const float X[]={x-m,x+r,x+w-r,x+w+m},Y[]={y-m,y+r,y+h-r,y+h+m},T[]={.5f-q,.5f,.5f,.5f+q};
+    for(int i=0;i<3;i++)for(int j=0;j<3;j++)
+        quad(corner(X[i],Y[j],sign(disc),T[i],T[j],c),corner(X[i+1],Y[j],sign(disc),T[i+1],T[j],c),
+             corner(X[i+1],Y[j+1],sign(disc),T[i+1],T[j+1],c),corner(X[i],Y[j+1],sign(disc),T[i],T[j+1],c));
 }
 constexpr Color rgba(uint32_t c){
     return (c>>24)|((c>>8)&0xff00u)|((c<<8)&0xff0000u)|(c<<24);
 }
-void capsule(float x,float y,float width,float radius,Color c){
-    float span=std::max(0.f,width*.5f-radius);
-    rect(x-span,y-radius,2*span,2*radius,c);
-    for(float side:{-1.f,1.f}){
-        float cx=x+side*span;
-        auto point=[&](int i){
-            float a=(i/28.f-.5f)*pi;
-            return vertex({cx+side*radius*std::cos(a),y+radius*std::sin(a)},c);
-        };
-        for(int i=0;i<28;i++)mesh.insert(mesh.end(),{vertex({cx,y},c),point(i),point(i+1)});
+void capsule(float x,float y,float width,float radius,Color c){round(x-width/2,y-radius,width,2*radius,radius,c);}
+// Soft at both sides, square at its ends.
+void line(P a,P b,float w,Color c){
+    const float l=std::max(.001f,std::hypot(b.x-a.x,b.y-a.y)),m=std::min(.7f,w*.3f),k=(w*.5f+m)/l,q=(w*.5f+m)/w*.75f;
+    const P n{(a.y-b.y)*k,(b.x-a.x)*k};
+    const Cell& cell=sign(disc);
+    quad(corner(a.x+n.x,a.y+n.y,cell,.5f,.5f-q,c),corner(b.x+n.x,b.y+n.y,cell,.5f,.5f-q,c),
+         corner(b.x-n.x,b.y-n.y,cell,.5f,.5f+q,c),corner(a.x-n.x,a.y-n.y,cell,.5f,.5f+q,c));
+}
+void ring(float x,float y,float r,float w,Color c){
+    const Cell& cell=sign(disc);
+    const float m=std::min(.6f,w*.3f),q=(w*.5f+m)/w*.75f,in=r-w/2-m,out=r+w/2+m;
+    for(int i=0;i<96;i++){
+        const float a=2*pi*i/96,b=2*pi*(i+1)/96;
+        quad(corner(x+in*std::cos(a),y+in*std::sin(a),cell,.5f,.5f-q,c),corner(x+out*std::cos(a),y+out*std::sin(a),cell,.5f,.5f+q,c),
+             corner(x+out*std::cos(b),y+out*std::sin(b),cell,.5f,.5f+q,c),corner(x+in*std::cos(b),y+in*std::sin(b),cell,.5f,.5f-q,c));
     }
 }
-void line(P a,P b,float w,Color c){
-    float k=w*.5f/std::max(.001f,std::hypot(b.x-a.x,b.y-a.y));
-    P n{(a.y-b.y)*k,(b.x-a.x)*k};
-    quad(vertex({a.x+n.x,a.y+n.y},c),vertex({a.x-n.x,a.y-n.y},c),
-         vertex({b.x-n.x,b.y-n.y},c),vertex({b.x+n.x,b.y+n.y},c));
+// A line through many points with round joins.
+void path(const std::vector<P>& p,float w,Color c){
+    for(size_t i=0;i<p.size();i++){
+        if(i)line(p[i-1],p[i],w,c);
+        disk(p[i].x,p[i].y,w/2,c);
+    }
 }
-
-float measure(const std::string& t,float size){
+// ASCII and the one curly mark the city's words have.
+template<class F> void each(const std::string& t,F f){
+    for(size_t i=0;i<t.size();i++){
+        const unsigned char c=(unsigned char)t[i];
+        if(c>=32 && c<127)f(c-32);
+        else if(c==0xe2 && i+2<t.size()){f(95);i+=2;}
+        else if(c>=0xc0)f('?'-32);
+    }
+}
+float measure(const std::string& t,float size,Font font=strong){
     float x=0;
-    for(unsigned char c:t)if(c>=32 && c<128)x+=size*widths[c-32]/40;
+    each(t,[&](int n){const auto& c=cells[size_t(font*letters+n)];x+=c.step*size/c.size;});
     return x;
 }
+// y is the line the letters stand on. even: digits that keep their places.
+void letter(float x,float y,const std::string& t,float size,Color color,Font font,bool shade,bool even){
+    const float digit=cells[size_t(font*letters+16)].step;
+    each(t,[&](int n){
+        const auto& c=cells[size_t(font*letters+n)];
+        const float k=size/c.size,step=even && n>=16 && n<26?digit:c.step;
+        if(n){
+            Vertex q[]={corner(x-c.pen*k,y-c.base*k,c,0,0,color),corner(x+(c.w-c.pen)*k,y-c.base*k,c,1,0,color),
+                        corner(x+(c.w-c.pen)*k,y+(c.h-c.base)*k,c,1,1,color),corner(x-c.pen*k,y+(c.h-c.base)*k,c,0,1,color)};
+            const float move=(step-c.step)*k*.5f;
+            for(auto& v:q){v.x+=move;if(shade)v.u+=8;}
+            polygon(q,4);
+        }
+        x+=step*k;
+    });
+}
+void words(float x,float y,const std::string& t,float size,Color color,Font font=plain,float shadow=0,bool even=false){
+    if(shadow>0)letter(x,y,t,size,faded(ink(0,shadow),(color>>24)/255.f),font,true,even);
+    letter(x,y,t,size,color,font,false,even);
+}
+// Centred on y, and on x when asked.
 void text(float x,float y,const std::string& t,float size,Color color,bool middle=false){
     if(middle)x-=measure(t,size)/2;
-    float k=size/40.f;
-    for(unsigned char ch:t)if(ch>=32 && ch<128){
-        int i=ch-32;
-        float u=(i%16)*64.f,v=(i/16)*64.f;
-        auto at=[&](float a,float b){
-            return vertex({x+(a-6)*k,y+(b-32)*k},color,(u+a)/1024,(v+b)/384);
-        };
-        quad(at(1,1),at(62,1),at(62,62),at(1,62));
-        x+=widths[i]*k;
+    words(x,y+size*.35f,t,size,color,strong);
+}
+std::vector<std::string> wrap(const std::string& t,float room,float size,Font font){
+    std::vector<std::string> out(1);
+    size_t at=0;
+    while(at<t.size()){
+        const size_t end=std::min(t.find(' ',at),t.size());
+        const std::string word=t.substr(at,end-at),longer=out.back().empty()?word:out.back()+" "+word;
+        if(!out.back().empty() && measure(longer,size,font)>room)out.push_back(word);else out.back()=longer;
+        at=end+1;
     }
+    return out;
 }
-P city(P p){return {width/2+panX+p.x*mapScale*zoom,centerY+panY+(156-p.y)*mapScale*zoom};}
-void constrain(){
-    float dx=std::max(0.f,380*mapScale*zoom-width/2+20);
-    float dy=std::max(0.f,306*mapScale*zoom-(chartBottom-chartTop)/2);
-    panX=std::clamp(panX,-dx,dx);panY=std::clamp(panY,-dy,dy);
-}
-void arrow(P a,float angle,float r,Color c){
-    auto v=[&](float x,float y){
-        return vertex({a.x+(std::cos(angle)*x-std::sin(angle)*y)*r,
-                       a.y+(std::sin(angle)*x+std::cos(angle)*y)*r},c);
-    };
-    quad(v(0,-1.15f),v(.72f,.89f),v(0,.52f),v(-.72f,.89f));
-}
-void hint(float,float,const std::string&,float,Color);
-void map(const Drive& d,const Roads& roads,bool full){
-    P at=d.driving ? P{d.car.x,d.car.y}:P{d.camera.x,d.camera.y};
-    float yaw=d.driving?d.car.yaw:d.camera.yaw;
-    bool fixed=prefs::on(PrefNorth);
-    float sx=fixed?0:std::sin(yaw),sy=fixed?1:std::cos(yaw);
-    float scale=radius/(d.driving?100:52);
-    auto project=[&](P p){
-        if(full)return city(p);
-        float x=p.x-at.x,y=p.y-at.y;
-        return P{miniX+(x*sy-y*sx)*scale,miniY-(x*sx+y*sy)*scale};
-    };
-    auto stroke=[&](P a,P b,float w,Color ink){
-        a=project(a);b=project(b);
-        if(!full){
-            // Clip to a circle without a stencil buffer.
-            float x=a.x-miniX,y=a.y-miniY,dx=b.x-a.x,dy=b.y-a.y;
-            float l=dx*dx+dy*dy, dot=x*dx+y*dy;
-            float r=radius-3-w*.5f;
-            float det=dot*dot-l*(x*x+y*y-r*r);
-            if(det<=0 || l<.0001f)return;
-            float from=std::max(0.f,(-dot-std::sqrt(det))/l),to=std::min(1.f,(-dot+std::sqrt(det))/l);
-            if(from>=to)return;
-            b={a.x+dx*to,a.y+dy*to};a={a.x+dx*from,a.y+dy*from};
+#ifdef __APPLE__
+// The system's own letters, as the native game has them, set into the same cells.
+void ownLetters(std::vector<unsigned char>& sheet){
+    CGColorSpaceRef gray=CGColorSpaceCreateDeviceGray();
+    CGContextRef c=CGBitmapContextCreate(sheet.data(),size_t(sheetW),size_t(sheetH),8,size_t(sheetW),gray,kCGImageAlphaNone);
+    CGColorSpaceRelease(gray);
+    if(!c)return;
+    const float size=cells[0].size;
+    CTFontRef base=CTFontCreateUIFontForLanguage(kCTFontUIFontSystem,size,nullptr);
+    for(int f=plain;base && f<=strong;f++){
+        const float weight=f?.3f:0,optical=16;
+        CFNumberRef w=CFNumberCreate(nullptr,kCFNumberFloatType,&weight),o=CFNumberCreate(nullptr,kCFNumberFloatType,&optical);
+        const void *traitKey=kCTFontWeightTrait,*traitValue=w;
+        CFDictionaryRef traits=CFDictionaryCreate(nullptr,&traitKey,&traitValue,1,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+        const void *keys[]={kCTFontTraitsAttribute,kCTFontOpticalSizeAttribute},*values[]={traits,o};
+        CFDictionaryRef wish=CFDictionaryCreate(nullptr,keys,values,2,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+        CTFontDescriptorRef from=CTFontCopyFontDescriptor(base),to=CTFontDescriptorCreateCopyWithAttributes(from,wish);
+        CTFontRef font=CTFontCreateWithFontDescriptor(to,size,nullptr);
+        for(int n=0;font && n<letters;n++){
+            const UniChar ch=UniChar(n<95?32+n:0x2019);
+            CGGlyph g=0;
+            if(!CTFontGetGlyphsForCharacters(font,&ch,&g,1))continue;
+            CGSize step;
+            CTFontGetAdvancesForGlyphs(font,kCTFontOrientationHorizontal,&g,&step,1);
+            auto& cell=cells[size_t(f*letters+n)];
+            cell.step=float(step.width);
+            CGContextSaveGState(c);
+            CGContextClipToRect(c,CGRectMake(cell.x,sheetH-cell.y-cell.h,cell.w,cell.h));
+            CGContextSetGrayFillColor(c,0,1);
+            CGContextFillRect(c,CGRectMake(cell.x,sheetH-cell.y-cell.h,cell.w,cell.h));
+            CGContextSetGrayFillColor(c,1,1);
+            const CGPoint at=CGPointMake(cell.x+cell.pen,sheetH-cell.y-cell.base);
+            CTFontDrawGlyphs(font,&g,&at,1,c);
+            CGContextRestoreGState(c);
         }
-        line(a,b,w,ink);
-    };
-    if(full){
-        rect(0,0,width,height,0xf5180e08);
-        quad(vertex(city({-380,462}),ivory,2,0),vertex(city({380,462}),ivory,3,0),
-             vertex(city({380,-150}),ivory,3,1),vertex(city({-380,-150}),ivory,2,1));
-    }else{
-        disk(miniX,miniY,radius+1.5f,0xbf96b7d0,80);
-        auto local=[&](float dx,float dy){
-            float east=at.x+(dx*sy-dy*sx)/scale;
-            float north=at.y+(-dx*sx-dy*sy)/scale;
-            return vertex({miniX+dx,miniY+dy},0xf7ffffff,4+(east+352)/704,(440-north)/520);
-        };
-        auto atAngle=[&](int n){
-            float a=2*pi*n/80;
-            return local(radius*std::cos(a),radius*std::sin(a));
-        };
-        for(int i=0;i<80;i++)mesh.insert(mesh.end(),{local(0,0),atAngle(i),atAngle(i+1)});
+        if(font)CFRelease(font);
+        CFRelease(to);CFRelease(from);CFRelease(wish);CFRelease(traits);CFRelease(w);CFRelease(o);
     }
-    for(size_t i=1;i<roads.route.size();++i)
-        stroke(roads.route[i-1],roads.route[i],full?4.2f:3.1f,gold);
-    auto marker=[&](P p,float r,Color c){
-        P a=project(p);
-        if(!full && std::hypot(a.x-miniX,a.y-miniY)>radius-r-2)return;
-        disk(a.x,a.y,r+1.6f,0xff160e08,20);
-        disk(a.x,a.y,r,c,20);
-    };
-    marker({0,0},3.6f,0xff655af3);
-    if(!d.driving)marker({d.car.x,d.car.y},3.5f,0xffefc88a);
-    if(roads.navigating && !roads.route.empty())marker(roads.route.back(),5,gold);
-    if(!full)text(miniX-sx*(radius-11),miniY-sy*(radius-11),"N",10,ivory,true);
-    arrow(project(at),(full || fixed)?yaw:0,small?9:11,0xff100e0a);
-    arrow(project(at),(full || fixed)?yaw:0,small?7:9,gold);
-    if(full){
-        rect(0,0,width,chartTop,0xff180e08);
-        rect(0,chartBottom,width,height-chartBottom,0xff180e08);
-        float y=chartBottom+26;
-        text(width/2,chartTop-22,small?"Tap a road to set a route":"Click a road to set a route",small?13:17,ivory,true);
-        text(width/2,y,small?"Pinch to zoom":"Scroll to zoom",small?11:14,dim,true);
-        hint(width/2-(small?125:185),y,small?"Close":"M   Close",small?13:15,gold);
-        if(roads.navigating)hint(width/2+(small?125:185),y,"Clear route",small?12:15,gold);
-    }
+    if(base)CFRelease(base);
+    CGContextRelease(c);
 }
+#endif
 
-void hint(float x,float y,const std::string& label,float size,Color ink=ivory){
-    float w=measure(label,size)+36;
-    float radius=small?21.f:size+6;
-    capsule(x,y,w+2,radius+1,rgba(MARLOW_EDGE));
-    capsule(x,y,w,radius,rgba(MARLOW_SURFACE));
-    text(x,y,label,size,ink,true);
+// Seconds of real time since the last picture, for things that move while the
+// game waits. A picture taken without a clock shows everything settled.
+float tickTime=0;
+bool settled=true,calm=false;
+void ease(float& v,float want,float in,float out){
+    if(settled)v=want;
+    else {v+=(want-v)*(1-std::exp(-tickTime*(want>v?in:out)));if(std::abs(v-want)<.004f)v=want;}
 }
+float smoothstep(float a,float b,float x){x=std::clamp((x-a)/(b-a),0.f,1.f);return x*x*(3-2*x);}
+#include "city_map.inl"
 }
 void load(sg_pixel_format format,bool mobile,bool native){
     small=mobile; nativeControls=native;
-    auto data=readAsset("hud.font");
-    if(data.size()!=sizeof(widths)+1024*384)throw std::runtime_error("Bad HUD atlas");
-    std::memcpy(widths,data.data(),sizeof widths);
-    sg_image_desc im{};im.width=1024;im.height=384;im.pixel_format=SG_PIXELFORMAT_R8;
-    im.data={data.data()+sizeof(widths),1024*384};
+    auto data=readAsset("city.font");
+    uint32_t head[4]{};
+    if(data.size()<sizeof head || std::memcmp(data.data(),"SGN1",4))throw std::runtime_error("Bad HUD atlas. Run tools/cook_signs.py");
+    std::memcpy(head,data.data(),sizeof head);
+    const size_t want=3*letters+signs,pixels=size_t(head[1])*head[2];
+    if(head[1]>4096 || head[2]>4096 || head[3]!=want || data.size()!=sizeof head+want*sizeof(Cell)+pixels)throw std::runtime_error("Bad HUD atlas");
+    cells.resize(want);
+    std::memcpy(cells.data(),data.data()+sizeof head,want*sizeof(Cell));
+    sheetW=float(head[1]);sheetH=float(head[2]);
+    for(const auto& c:cells)if(!(c.x>=0 && c.y>=0 && c.w>0 && c.h>0 && c.x+c.w<=sheetW && c.y+c.h<=sheetH))throw std::runtime_error("Bad HUD atlas");
+    for(int i=0;i<3*letters;i++)if(!(cells[size_t(i)].size>0))throw std::runtime_error("Bad HUD atlas");
+    const auto* first=reinterpret_cast<const unsigned char*>(data.data())+data.size()-pixels;
+    std::vector<unsigned char> sheet(first,first+pixels);
+#ifdef __APPLE__
+    ownLetters(sheet);
+#endif
+    size_t at=0;
+    int w=int(head[1]),h=int(head[2]);
+    for(int level=1;level<5;level++,w/=2,h/=2){
+        const size_t to=sheet.size();
+        sheet.resize(to+size_t(w/2)*(h/2));
+        for(int y=0;y<h/2;y++)for(int x=0;x<w/2;x++){
+            const auto* p=&sheet[at+size_t(y)*2*w+x*2];
+            sheet[to+size_t(y)*(w/2)+x]=(unsigned char)((p[0]+p[1]+p[w]+p[w+1]+2)/4);
+        }
+        at=to;
+    }
+    sg_image_desc im{};im.width=int(head[1]);im.height=int(head[2]);im.num_mipmaps=5;im.pixel_format=SG_PIXELFORMAT_R8;
+    im.data={sheet.data(),sheet.size()};
     atlas=sg_make_image(im);
     sg_view_desc v{};v.texture.image=atlas;view=sg_make_view(v);
-    sg_sampler_desc sd{};sd.min_filter=sd.mag_filter=SG_FILTER_LINEAR;
+    sg_sampler_desc sd{};sd.min_filter=sd.mag_filter=sd.mipmap_filter=SG_FILTER_LINEAR;
     sampler=sg_make_sampler(sd);
     sd.mipmap_filter=SG_FILTER_LINEAR;
     sd.wrap_u=sd.wrap_v=SG_WRAP_CLAMP_TO_EDGE;
@@ -207,7 +294,7 @@ void load(sg_pixel_format format,bool mobile,bool native){
         maps[i]=sg_make_image(im);
         v.texture.image=maps[i];charts[i]=sg_make_view(v);
     }
-    sg_buffer_desc b{};b.size=sizeof(Vertex)*48000;b.usage.write_transient=true;
+    sg_buffer_desc b{};b.size=sizeof(Vertex)*vertexLimit;b.usage.write_transient=true;
     buffer=sg_make_buffer(b);
     sg_pipeline_desc p{};
     shader=sg_make_shader(hud_shader_desc(sg_query_backend()));p.shader=shader;
@@ -224,17 +311,11 @@ void load(sg_pixel_format format,bool mobile,bool native){
     if(sg_query_pipeline_state(pipe)!=SG_RESOURCESTATE_VALID)throw std::runtime_error("HUD pipeline failed");
 }
 void size(int w,int h){
-    float k=std::min(w,h)/(small?416.f:840.f);
+    float k=std::min(w,h)/(small?416.f:700.f);
     width=w/k;height=h/k;
-    bool tall=width<height;
-    radius=small?36:63;
-    miniX=radius+(small?(tall?16:56):26);
-    miniY=radius+(small?(tall?67:16):26);
-    chartTop=small?(tall?105:43):68;
-    chartBottom=height-(small?70:76);
-    centerY=(chartTop+chartBottom)*.5f;
-    mapScale=std::min((width-20)/760,(chartBottom-chartTop)/612);
-    constrain();
+    const bool tall=width<height;
+    miniX=radius+(small?(tall?16:56):22);
+    miniY=radius+(small?(tall?67:16):20);
 }
 void toast(const std::string& t,float time){
     message=t;until=time+2.6f;
@@ -245,6 +326,7 @@ static void fadeFrom(size_t first,float opacity){
         color=(color&0xffffffu)|(Color((color>>24)*opacity)<<24);
     }
 }
+static float offered=0,dimmed=0;
 static void glyph(float x,float y,MarlowAction action,Color color){
     auto stroke=[&](float u,float v,float a,float b){
         line({x+u,y+v},{x+a,y+b},2,color);
@@ -267,7 +349,7 @@ static void glyph(float x,float y,MarlowAction action,Color color){
         stroke(-10,-6,3,-6);stroke(-10,6,3,6);stroke(-10,-6,-10,6);stroke(3,-6,3,6);
         stroke(4,-2,10,-6);stroke(4,2,10,6);stroke(10,-6,10,6);break;
     case MarlowRadio:
-        disk(x,y,2.5f,color,12);
+        disk(x,y,2.5f,color);
         for(float r:{6.f,10.f})for(float a:{0.f,pi})arc(0,0,r,a-.86f,a+.86f);
         break;
     default:{
@@ -305,49 +387,42 @@ static void pedal(float x,float bottom,float w,float h,float amount,Color tint){
 void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
     mesh.clear();
     controls.clear();
-    if(state.indoors || state.modal || state.parkedIntro)return;
-    map(d,roads,state.mapOpen);
+    if((state.indoors && !state.mapOpen) || state.modal || state.parkedIntro)return;
+    if(state.mapOpen)bigMap(d,roads,state);
+    else {
+        table.open=false;
+        roundMap(d,roads);
+        if(!state.nativeHUD)besideMap(d,roads,state);
+        if(!state.story)foundTitle(roads);
+    }
     if(!state.mapOpen && !state.nativeHUD){
-        float x=miniX+radius+11,y=miniY;
-        auto label=[&](float py,const std::string& str,Color color,float size){
-            text(x+1,py+1,str,size,0xee000000);text(x,py,str,size,color);
-        };
-        label(y-11,roads.street,ivory,small?12:17);
-        if(d.driving){
-            bool miles=prefs::on(PrefMiles);
-            char speed[48];std::snprintf(speed,sizeof speed,"%s   %d %s",int(d.car.gear)<0?"R":"D",
-                int(state.speedKmh*(miles?.621371f:1.f)+.5f),miles?"mph":"km/h");
-            // Keep the numerals legible over bright instrument and glass reflections.
-            const float fs=small?13.f:19.f;
-            const float sw=measure(speed,fs);
-            const float r=fs*.73f;
-            rect(x,y+9-r,sw,r*2,0xa009080a);
-            disk(x,y+9,r,0xa009080a,20);
-            disk(x+sw,y+9,r,0xa009080a,20);
-            label(y+9,speed,gold,fs);
-        }else label(y+8,small?"City map":"M   /   City map",gold,small?11:14);
-        if(roads.navigating){
-            bool miles=prefs::on(PrefMiles);
-            label(y+28,std::to_string(int(roads.metres*(miles?1.09361f:1)))+(miles?" yd":" m"),ivory,small?11:14);
-        }
-        if(time<until)hint(width/2,height*(small?.31f:.21f),message,small?12:16,gold);
+        // On a phone the button is down by the wheel; the words stand in the empty corner over it.
+        radioWords(d,state,width-(small?72:24),small?miniY-radius:24,false);
+        if(time<until)hint(width/2,height*(small?.31f:.21f),message,small?12:14,amber);
         if(!small && !state.story){
             if((!d.driving && state.canEnter) || (d.driving && state.canLeave))
-                hint(width/2,height-88,d.driving?"E    Get out":"E    Get in the Halden",16,gold);
+                hint(width/2,height-76,d.driving?"E    Get out":"E    Get in",14,amber);
             if(time<16 || state.canEnter || (d.driving && state.speedKmh<3))
-                hint(width/2,height-39,d.driving?"W S   Pedals       A D   Steer       Space   Handbrake       V   Camera       Q   Radio":
-                     "W A S D   Walk       Click to look       Shift   Run       M   Map",14);
+                hint(width/2,height-34,d.driving?"W S   Pedals       A D   Steer       Space   Handbrake       V   Camera       Q   Radio":
+                     "W A S D   Walk       Click to look       Shift   Run       M   Map",12);
         }else if(small && !nativeControls){
             auto button=[&](float bx,float by,MarlowAction a){
                 size_t start=mesh.size();
                 disk(bx,by,27,0x64000000);
-                if(a==MarlowEnterExit && !d.driving)text(bx,by,"Get in",12,ivory,true);
-                else glyph(bx,by,a,rgba(MARLOW_TYPE));
+                glyph(bx,by,a,rgba(MARLOW_TYPE));
                 if(d.driving && a!=MarlowEnterExit)fadeFrom(start,d.pad.opacity[a==MarlowHandbrake?1:2]);
-                controls.push_back({bx,by,27,a});
+                controls.push_back({bx,by,27,0,a});
             };
             PadLayout p{width,height};
-            if(state.canEnter)button(p.right-27,p.bottom-111,MarlowEnterExit);
+            ease(offered,state.canEnter?1.f:0.f,14,14);
+            if(offered>0){
+                // CityHud's "Get in", above where the right thumb already is.
+                const float w=147,x=p.right-w/2,y=p.bottom-90+(1-offered)*8;
+                capsule(x,y,w,26,ink(0,.55f*offered));
+                draw(saloon,x-44,y-1,40,faded(cream,offered));
+                words(x-12,y+6,"Get in",17,faded(cream,offered),strong);
+                if(state.canEnter)controls.push_back({x,y,28,w/2-26,MarlowEnterExit});
+            }
             if(!d.driving && (!state.story || prefs::on(PrefSprint)))button(p.right-27,p.bottom-27,MarlowRun);
             if(!d.driving && !state.story){
                 button(p.right-93,p.bottom-27,MarlowCamera);
@@ -364,14 +439,14 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
                     for(float side:{-1.f,1.f}){
                         float x=p.buttonX(side),y=p.buttonY();
                         disk(x,y,34,pad.steering && side*pad.aim>0?0xaa3777ae:0x70000000);
-                        for(float dy:{-9.f,9.f})line({x-side*4,y+dy},{x+side*5,y},2.4f,ivory);
+                        for(float dy:{-9.f,9.f})line({x-side*4,y+dy},{x+side*5,y},2.4f,cream);
                     }
                 }else{
                 capsule(cx,cy,192,22,0x62090706);
                 for(float side:{-1.f,1.f})for(float dy:{-5.f,5.f})
                     line({cx+side*75,cy+dy},{cx+side*80,cy},1.5f,0x99e1ecfa);
                 line({cx,cy-9},{cx,cy+9},1.2f,0x99e1ecfa);
-                disk(cx+(pad.steering?pad.aim:pad.steer)*p.reach,cy,17,pad.steering?gold:0x99e1ecfa);
+                disk(cx+(pad.steering?pad.aim:pad.steer)*p.reach,cy,17,pad.steering?amber:0x99e1ecfa);
                 }
                 fadeFrom(start,pad.opacity[0]);
                 button(p.left+27,p.bottom-97,MarlowHorn);
@@ -385,7 +460,11 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
             }
         }
     }
-    if(mesh.empty() || mesh.size()>48000)return;
+    if(dimmed>.004f)rect(0,0,width,height,ink(0,std::min(1.f,dimmed)));
+    if(mesh.empty())return;
+    // Rather a line too few than no picture at all.
+    if(mesh.size()>vertexLimit)mesh.resize(vertexLimit);
+    for(auto& v:mesh){v.x=v.x*2/width-1;v.y=1-v.y*2/height;}
     sg_range bytes{mesh.data(),mesh.size()*sizeof(Vertex)};
     sg_write_buffer_desc update{}; update.src.data=bytes;update.dst.buffer=buffer;
     sg_write_buffer_transient(update);
@@ -395,11 +474,11 @@ void draw(const Drive& d,const Roads& roads,MarlowState state,float time){
 }
 bool overMinimap(float nx,float ny){
     float x=nx*width,y=ny*height;
-    return std::hypot(x-miniX,y-miniY)<radius+6 ||
-        (small && x>miniX && x<miniX+radius+94 && std::abs(y-miniY)<24);
+    return std::hypot(x-miniX,y-miniY)<radius+6;
 }
+static bool over(const Hit& h,float x,float y){return std::hypot(std::max(0.f,std::abs(h.x-x)-h.half),h.y-y)<h.r;}
 bool overControl(float nx,float ny,MarlowAction action){
-    for(auto& hit:controls)if(hit.action==action && std::hypot(hit.x-nx*width,hit.y-ny*height)<hit.r)return true;
+    for(auto& hit:controls)if(hit.action==action && over(hit,nx*width,ny*height))return true;
     return false;
 }
 bool pointer(float nx,float ny,bool down,bool open, MarlowAction* pressed){
@@ -410,52 +489,20 @@ bool pointer(float nx,float ny,bool down,bool open, MarlowAction* pressed){
         MarlowInput(MarlowMap,1);
         return true;
     }
-    for(auto& hit:controls)if(std::hypot(hit.x-x,hit.y-y)<hit.r){
+    for(auto& hit:controls)if(over(hit,x,y)){
         if(pressed)*pressed=hit.action;
         if(!pressed || heldAction(hit.action))MarlowInput(hit.action,1);
         return true;
     }
     return false;
 }
-void resetMap(){
-    contacts.clear();dragged=false;zoom=1;panX=panY=0;
+void tick(float real,float black,bool still){
+    settled=false;tickTime=std::clamp(real,0.f,.1f);dimmed=black;calm=still;
+    table.move(tickTime);
 }
-void scroll(float delta,float nx,float ny){
-    float before=zoom;
-    zoom=std::clamp(zoom*std::exp(delta*.11f),1.f,5.f);
-    panX+=(nx*width-width/2-panX)*(1-zoom/before);
-    panY+=(ny*height-centerY-panY)*(1-zoom/before);
-    constrain();
-}
-void mapContact(uintptr_t id,int phase,float nx,float ny){
-    P point{nx*width,ny*height};
-    if(!phase){
-        dragged=!contacts.empty();
-        contacts.push_back({id,point,point});
-        return;
-    }
-    auto it=std::find_if(contacts.begin(),contacts.end(),[id](auto& c){return c.id==id;});
-    if(it==contacts.end())return;
-    float dx=point.x-it->p.x,dy=point.y-it->p.y;
-    if(std::hypot(point.x-it->start.x,point.y-it->start.y)>4)dragged=true;
-    if(phase==1){
-        if(contacts.size()==2){
-            auto q=contacts[it==contacts.begin()?1:0].p;
-            float old=std::max(4.f,std::hypot(it->p.x-q.x,it->p.y-q.y));
-            float size=std::max(4.f,std::hypot(point.x-q.x,point.y-q.y));
-            scroll(std::log(size/old)/.11f,q.x/width,q.y/height);
-        }else if(dragged){panX+=dx;panY+=dy;constrain();}
-        it->p=point;
-        return;
-    }
-    contacts.erase(it);
-    if(phase!=2 || dragged || !contacts.empty())return;
-    if(point.y>chartBottom && point.x>width/2+60)MarlowDestination(NAN,NAN);
-    else if(point.y>=chartTop && point.y<chartBottom &&
-            std::abs(point.x-width/2-panX)<380*mapScale*zoom && std::abs(point.y-centerY-panY)<306*mapScale*zoom)
-        MarlowDestination((point.x-width/2-panX)/(mapScale*zoom),156-(point.y-centerY-panY)/(mapScale*zoom));
-    else MarlowInput(MarlowMap,1);
-}
+void resetMap(){table.contacts.clear();}
+void scroll(float delta,float nx,float ny){table.wheel(delta,{nx*width,ny*height});}
+void mapContact(uintptr_t id,int phase,float nx,float ny){table.contact(id,phase,{nx*width,ny*height});}
 void release(){
     for(int i=0;i<2;i++){sg_destroy_view(charts[i]);sg_destroy_image(maps[i]);}
     sg_destroy_sampler(chartSampler);

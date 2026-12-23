@@ -1,23 +1,33 @@
 #include "roads.hpp"
 #include "assets.hpp"
+#include "settings.hpp"
 #include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
-#include <queue>
+#include "plan.inl"
+#include "network.inl"
+#include "traffic.inl"
+#include "loose.inl"
+#include "places.inl"
 
+using space::V2;
+using space::V3;
 namespace {
-float gap(MapPoint a,MapPoint b) {return std::hypot(a.x-b.x,a.y-b.y);}
-float sq(float x){return x*x;}
+// The lamps are asked for by anybody, so their clock belongs to nobody.
+network::Signals clocks;
+V2 plain(MapPoint p) {return {p.x,p.y};}
+bool same(const motor::Mover& a,const motor::Mover& b) {return a.half.x==b.half.x && a.half.y==b.half.y && a.mass==b.mass;}
 }
+
 void Roads::load() {
     *this=Roads{};
-    auto data=readAsset("roads.dat");
+    const auto data=readAsset("roads.dat");
     std::istringstream in(std::string(data.begin(),data.end()));
     int n,m,l,p,s;
     if(!(in>>n>>m>>l>>p>>s) || n<=0 || n>100 || m<1 || m>500 || l<0 || l>999 ||
        p<1 || p>100 || s<0 || s>999) throw std::runtime_error("Missing road network");
-    auto cast=readAsset("crowd.dat");
+    const auto cast=readAsset("crowd.dat");
     std::istringstream meta(std::string(cast.begin(),cast.end()));
     int count;
     if(!(meta>>count>>crowdLayers) || count!=10 || crowdLayers<2 || crowdLayers>96)
@@ -28,313 +38,338 @@ void Roads::load() {
         if(!(meta>>name>>f.pace>>f.mouth>>f.ahead) || !(f.pace>.2f && f.pace<3))
             throw std::runtime_error("Invalid street performer");
     }
-    names.resize(n);
-    for(auto& name:names) {in>>name; std::replace(name.begin(),name.end(),'_',' ');}
+    std::string name;
+    for(int i=0;i<n;i++)in>>name;
     streets.resize(m);
     for(auto& e:streets) {
         int count;
         if(!(in>>e.road>>e.width>>count) || e.road<0 || e.road>=n || count<2 || count>2048)
             throw std::runtime_error("Bad street");
         e.points.resize(count);
-        int prev=-1;
-        for(int i=0;i<count;i++){
-            auto& q=e.points[i];
-            in>>q.x>>q.y;
-            int subdivisions=i ? std::max(1,int(std::ceil(gap(q,e.points[i-1])/4))):1;
-            for(int j=1;j<=subdivisions;j++) {
-                auto a=i ? e.points[i-1]:q;
-                MapPoint point{a.x+(q.x-a.x)*j/subdivisions,a.y+(q.y-a.y)*j/subdivisions};
-                int id=int(graph.size());
-                if(!i || i+1==count){
-                    int k=nearest(point);
-                    if(k>=0 && gap(point,graph[k].p)<.25f)id=k;
-                }
-                if(id==int(graph.size()))graph.push_back({point,e.road,{}});
-                if(prev>=0 && id!=prev) {
-                    graph[prev].links.push_back(id); graph[id].links.push_back(prev);
-                }
-                prev=id;
-            }
-        }
+        for(auto& q:e.points)in>>q.x>>q.y;
     }
     lamps.resize(l);
     for(auto& post:lamps) in>>post.x>>post.y>>post.z>>post.tall;
     signals.resize(s);
     for(auto& v:signals)in>>v.x>>v.y>>v.z>>v.fx>>v.fy>>v.step>>v.node>>v.branch;
-    lanes.resize(p);
-    const char* fleet[]={"sedan","taxi","hatch","van","estate","coupe","pickup","sedan","police","hatch"};
-    constexpr float colors[][3]={{.09,.13,.18},{.44,.39,.31},{.22,.025,.02},{.035,.045,.048},{.12,.18,.14},{.28,.25,.21}};
-    for(int k=0;k<p;k++){
-        auto& lane=lanes[k];
-        int count;
-        if(!(in>>count) || count<2 || count>5000)throw std::runtime_error("Bad traffic lane");
-        lane.resize(count);
-        for(auto& q:lane)in>>q.x>>q.y>>q.limit>>q.node>>q.branch>>q.stop;
-        if(!in)throw std::runtime_error("Truncated traffic route");
-        // cook_world connects the two stop lines with a 12-segment curve.
-        // Mark its interior separately: signals only apply on the approach.
-        constexpr int curve=12;
-        for(int i=0;i<count;++i) {
-            const auto& entry=lane[i];
-            if(entry.node<0 || entry.stop!=0) continue;
-            const auto& prev=lane[(i+count-1)%count];
-            const auto& exit=lane[(i+curve)%count];
-            float in=std::atan2(entry.x-prev.x,entry.y-prev.y);
-            float out=std::atan2(exit.x-entry.x,exit.y-entry.y);
-            bool left=std::remainder(out-in,6.283185307f)<-.3f;
-            for(int j=1;j<curve;++j) {
-                auto& point=lane[(i+j)%count];
-                point.crossing=entry.node;
-                point.left=left;
-            }
-            for(int j=i;j>=0 && lane[j].node==entry.node;--j) lane[j].left=left;
-        }
-        for(int j=0;j<3;j++) {
-            int i=(count*(j*13+2+(k*7)%9)/39)%count;
-            auto& a=lane[i];
-            if(gap({a.x,a.y},{-10,-22})<19)continue;
-            bool busy=false;
-            for(auto& other:actors) if(gap({a.x,a.y},{other.car.x,other.car.y})<13)busy=true;
-            if(busy) continue;
-            vehicles::Car car;
-            car.x=a.x;car.y=a.y;car.speed=5;car.lights=1;
-            car.model=fleet[(k*3+j)%10];
-            if(car.model!="taxi" && car.model!="police")
-                std::copy_n(colors[(k+3*j)%6],3,car.paint);
-            car.driverId=int(actors.size())+1;
-            actors.push_back({car,k,i,0});
-        }
+    if(!in)throw std::runtime_error("Truncated road network");
+
+    plan=std::make_shared<Plan>();
+    plan->load();
+    if(plan->signals.size()!=signals.size())throw std::runtime_error("The city plan is of another city. Run tools/cook_plan.py");
+    for(size_t i=0;i<signals.size();i++){signals[i].node=plan->signals[i].node;signals[i].branch=plan->signals[i].road;}
+    clocks=network::Signals{};
+    clocks.make(*plan);
+    known=std::make_shared<places::Streets>();
+    known->make(*plan);
+    guide.streets=known.get();
+    things=std::make_shared<loose::Things>();
+    things->make(plan->loose);
+    visited.assign(plan->places.size(),false);
+}
+// 0 = stop, 1 = amber, 2 = go.
+int Roads::light(int node,int branch,float time) {return clocks.light(node,branch,time);}
+
+const std::vector<Plan::Place>& Roads::spots() const {
+    static const std::vector<Plan::Place> none;
+    return plan?plan->places:none;
+}
+int Roads::places() const {return int(std::count(visited.begin(),visited.end(),true));}
+places::Way Roads::wayTo(int place,MapPoint from,float yaw) const {
+    return known && place>=0 && place<int(plan->places.size())?known->route(plain(from),&yaw,plan->places[place].at):places::Way{};
+}
+
+// MARK: the way there
+
+void Roads::follow() {
+    navigating=guide.active && !guide.route.empty();
+    if(!navigating){route.clear();metres=0;return;}
+    if(route.size()!=guide.route.points.size() || (!route.empty() && !(plain(route.front())==guide.route.points.front()))) {
+        route.clear();
+        for(auto q:guide.route.points)route.push_back({q.x,q.y});
+    }
+    metres=std::max(0.f,guide.route.length()-guide.done);
+}
+void Roads::destination(MapPoint point,MapPoint at) {
+    // Somewhere with a name is said by its name.
+    places::Goal goal{plain(point),{},-1};
+    for(size_t i=0;i<plan->places.size();i++)if(space::gap(plan->places[i].at,goal.at)<12)
+        goal={plan->places[i].at,plan->places[i].name,int(i)};
+    target=point;route.clear();
+    guide.head(goal,plain(at),0,-100);
+    if(guide.route.empty()){cancel();return;}
+    follow();
+}
+void Roads::head(int place,MapPoint at) {
+    if(place<0 || place>=int(plan->places.size())){cancel();return;}
+    destination({plan->places[place].at.x,plan->places[place].at.y},at);
+}
+void Roads::cancel() {guide.stop();follow();}
+void Roads::navigate(MapPoint at) {
+    street=guide.road=known->road(plain(at),guide.road);
+    if(navigating && space::gap(plain(at),guide.goal.at)<17)cancel();
+}
+void Roads::discover(V2 at,float dt) {
+    if(found>=0 && (foundLeft-=dt)<=0)found=-1;
+    if((wait-=dt)>=0)return;
+    wait=1;
+    for(size_t i=0;i<visited.size();i++)if(!visited[i] && space::gap(plan->places[i].at,at)<13) {
+        visited[i]=true;found=int(i);foundLeft=5;unsaved=true;
+        break;
     }
 }
 
-int Roads::nearest(MapPoint p) const {
-    float best=1e9; int index=-1;
-    for(size_t i=0;i<graph.size();++i){
-        auto q=graph[i].p;
-        float d=sq(p.x-q.x)+sq(p.y-q.y);
-        if(d<best){best=d;index=int(i);}
+// MARK: arriving, leaving, saving
+
+// The car at the kerb beside a place, pointing the way the traffic goes.
+void Roads::park(Drive& d,MapPoint near,bool seated) {
+    const V2 p=plain(near);
+    float best=network::forever,wide=5;
+    V2 at,u{0,1};
+    for(auto& e:plan->edges)if(e.lanes>0)for(size_t i=1;i<e.points.size();i++) {
+        const V2 a=e.points[i-1].plan(),b=e.points[i].plan();
+        const float l=space::gap(a,b);
+        if(!(l>.1f))continue;
+        const V2 way=(b-a)/l,q=a+way*space::clamp(space::dot(p-a,way),0,l);
+        const float far=space::gap(p,q);
+        if(far<best){best=far;at=q;u=way;wide=e.width;}
     }
-    return index;
-}
-void Roads::destination(MapPoint point, MapPoint at){
-    target=point;
-    lastNode=-1;
-    navigating=true;
-    navigate(at);
-}
-void Roads::navigate(MapPoint at){
-    int start=nearest(at);
-    if(start<0)return;
-    street=names[graph[start].road];
-    if(!navigating)return;
-    int finish=nearest(target);
-    if(gap(at,graph[finish].p)<9){cancel();return;}
-    if(start==lastNode)return;
-    lastNode=start;
-    std::vector<float> dist(graph.size(),1.e9f);
-    std::vector<int> prev(graph.size(),-1);
-    using Pair=std::pair<float,int>;
-    std::priority_queue<Pair,std::vector<Pair>,std::greater<Pair>> queue;
-    dist[start]=0;
-    queue.emplace(0,start);
-    while(!queue.empty()){
-        auto [cost,i]=queue.top();
-        queue.pop();
-        if(cost>dist[i])continue;
-        if(i==finish)break;
-        for(int j:graph[i].links){
-            float next=cost+gap(graph[i].p,graph[j].p);
-            if(next<dist[j]){
-                prev[j]=i; dist[j]=next; queue.emplace(next,j);
-            }
-        }
+    V2 r{u.y,-u.x};
+    if(space::dot(p-at,r)<0){u=-u;r=-r;}
+    // A parked car may already stand there.
+    for(float k:{0.f,6.f,-6.f,12.f,-12.f,18.f,-18.f}) {
+        const V2 q=at+r*(wide/2-1.35f)+u*k;
+        if(d.ground.clear(q).distance<=1 && k!=-18)continue;
+        d.spawn(q.x,q.y,std::atan2(u.x,u.y),seated);
+        break;
     }
-    route.clear();
-    if(dist[finish]>1e8f){cancel();return;}
-    metres=dist[finish];
-    for(int i=finish;i>=0;i=prev[i])route.push_back(graph[i].p);
-    std::reverse(route.begin(),route.end());
+    fresh=true;
+}
+void Roads::begin(Drive& d) {
+    d.view=0;d.onFoot=1;
+    park(d,{-95.9f,389.3f},false);
+    d.stand(-86,362.5f,std::atan2(86.f,-362.5f));
+    guide.stop();follow();
+}
+bool Roads::resume(Drive& d,const std::string& text) {
+    places::Saved s;
+    if(!places::understand(text,s))return false;
+    for(size_t i=0;i<visited.size();i++)
+        visited[i]=std::find(s.visited.begin(),s.visited.end(),plan->places[i].id)!=s.visited.end();
+    d.view=s.view;
+    d.spawn(s.car.x,s.car.y,s.carYaw,s.driving);
+    if(!s.driving)d.stand(s.at.x,s.at.y,s.yaw);
+    d.onFoot=s.shoulder && !d.own;
+    guide.stop();follow();
+    fresh=true;found=-1;
+    return true;
+}
+std::string Roads::remember(const Drive& d) const {
+    places::Saved s;
+    s.car={d.car.x,d.car.y,d.car.z};s.carYaw=d.car.yaw;
+    s.at=d.driving?V2{d.car.x,d.car.y}:V2{d.camera.x,d.camera.y};
+    s.yaw=d.driving?d.car.yaw:d.camera.yaw;
+    // Never left inside a building: the city starts again on the step outside.
+    if(s.at.x>-9 && s.at.x<9 && s.at.y>.15f && s.at.y<24)s.at={0,-2.55f};
+    s.driving=d.driving;s.view=d.view;s.shoulder=d.onFoot!=0;
+    for(size_t i=0;i<visited.size();i++)if(visited[i])s.visited.push_back(plan->places[i].id);
+    return places::words(s);
+}
+// Straight there, in the car.
+void Roads::travel(Drive& d,MapPoint to) {
+    park(d,to,true);
 }
 
-// 0 = stop, 1 = amber, 2 = go. Crossroads share their clock with the lamps.
-int Roads::light(int node,int branch,float time){
-    float cycle=std::fmod(time+float(node)*5.75f+float(branch)*14,28.f);
-    return cycle<10.5f ? 2:cycle<12.5f ? 1:0;
+// MARK: each frame
+
+// What the car and the walker did to the others in their last step.
+void Roads::react(Drive& d) {
+    const bool ours=d.movers.size()==sent.size() && sent.size()==cars.size()+small.size();
+    if(ours)for(size_t i=0;i<sent.size();i++) {
+        const auto& m=d.movers[i];
+        if(!(m.struck>0) || !same(m,sent[i]))continue;
+        if(i<cars.size())city->pushed(cars[i],m,m.struck);
+        else things->struck(small[i-cars.size()],m.velocity,m.struck);
+    }
+    for(auto& k:d.kicks)if(k.thing>=0 && k.thing<int(things->things.size()))things->kicked(k.thing,k.pace);
+    d.kicks.clear();
+    // Other people drive over things too.
+    const V2 p{d.car.x,d.car.y};
+    std::vector<int> under;
+    for(auto& a:city->autos)if(a->speed>.5f && space::len2(a->at-p)<6400) {
+        things->near(a->at,4,under);
+        for(int i:under)if(!things->things[i].moving) {
+            traffic::Touch t;
+            if(traffic::touch(city->solid(*a),things->things[i].solid(),t))things->struck(i,V3(a->ahead()*(a->speed*1.1f),0),1);
+        }
+    }
 }
-void Roads::update(Drive& d,float dt,float time){
-    visible.clear(); obstacles.clear();
-    const auto& eye=d.camera;
-    navigate(d.driving ? MapPoint{d.car.x,d.car.y}:MapPoint{eye.x,eye.y});
-    for(auto& driver:actors){
-        auto& c=driver.car;
-        auto& lane=lanes[driver.lane];
-        const int size=int(lane.size());
-        auto tangent=[&](int index) {
-            const auto& a=lane[(index+size-1)%size];
-            const auto& b=lane[(index+1)%size];
-            return std::atan2(b.x-a.x,b.y-a.y);
-        };
-        auto angle=[](float a){return std::remainder(a,6.283185307f);};
-        const auto& now=lane[driver.index];
-        if(c.spin==0) c.yaw=tangent(driver.index);
-        float goal=now.limit;
-        bool yield=now.node>=0 && light(now.node,now.branch,time)!=2;
-        float sx=std::sin(c.yaw), sy=std::cos(c.yaw);
-        auto follow=[&](float x,float y,float half){
-            float dx=x-c.x,dy=y-c.y;
-            float ahead=dx*sx+dy*sy;
-            if(ahead>0 && ahead<26 && std::abs(dx*sy-dy*sx)<half)
-                goal=std::min(goal,std::max(0.f,(ahead-6)*.92f));
-        };
-        const Driver* oncoming=nullptr;
-        float nearestStop=1e9f;
-        for(const auto& other:actors) if(&other!=&driver) {
-            follow(other.car.x,other.car.y,1.85f);
-            if(now.node<0 || yield) continue;
-            const auto& peer=lanes[other.lane][other.index];
-            // Opposing approaches share green. Hold a left turn outside
-            // until through traffic passes, then let it finish crossing.
-            if(peer.crossing==now.node && (now.left || peer.left)) yield=true;
-            if(now.left && peer.node==now.node && peer.branch==now.branch &&
-               peer.stop<nearestStop && std::cos(other.car.yaw-c.yaw)<-.5f) {
-                nearestStop=peer.stop;
-                oncoming=&other;
-            }
-        }
-        // Only the front vehicle can enter. A through car queued behind a
-        // left-turner must not make both front drivers wait for each other.
-        if(oncoming) {
-            const auto& first=lanes[oncoming->lane][oncoming->index];
-            if(!first.left || oncoming->lane<driver.lane) yield=true;
-        }
-        if(yield) goal=std::min(goal,std::max(0.f,(now.stop-3)*.85f));
-        follow(d.car.x,d.car.y,2.15f);
-        if(!d.driving)follow(eye.x,eye.y,1.35f);
-        c.brake=goal<c.speed-.35f || c.speed<.4f;
-        const float previous=c.speed;
-        c.speed+=std::clamp(goal-c.speed,-8.5f*dt,2.35f*dt);
-        float ease=1-std::exp(-dt*7);
-        float accel=(c.speed-previous)/std::max(.001f,dt);
-        c.lean+=(std::clamp(-.016f*accel,-.015f,.13f)-c.lean)*ease;
-        c.sway+=(std::clamp(.013f*c.speed*c.speed*std::tan(c.steer)/2.65f,-.1f,.1f)-c.sway)*ease;
-        c.glance+=(-.7f*c.steer-.11f*c.blink-c.glance)*ease;
-        driver.along+=dt*c.speed;
-        c.spin=angle(c.spin+dt*c.speed/.31f);
-        for(int step=0;step<4;step++){
-            auto& a=lane[driver.index];
-            int next=(driver.index+1)%int(lane.size());
-            auto& b=lane[next];
-            float length=std::max(.01f,std::hypot(b.x-a.x,b.y-a.y));
-            if(driver.along>=length){driver.along-=length;driver.index=next;continue;}
-            float f=driver.along/length;
-            c.x=a.x+(b.x-a.x)*f;c.y=a.y+(b.y-a.y)*f;
-            // Blend the two knot tangents through the wrap at ±pi. Steering
-            // follows signed curvature, using a typical sedan wheelbase.
-            float from=tangent(driver.index), bend=angle(tangent(next)-from);
-            c.yaw=angle(from+f*bend);
-            float target=std::clamp(std::atan2(2.65f*bend,length),-.55f,.55f);
-            c.steer+=(target-c.steer)*(1-std::exp(-dt*12));
-            // Look ahead far enough to indicate before stopping at the light.
-            int k=next;
-            float reach=length-driver.along;
-            for(int n=0;n<15 && reach<14;++n){
-                int j=(k+1)%size;
-                reach+=std::hypot(lane[j].x-lane[k].x,lane[j].y-lane[k].y);
-                k=j;
-            }
-            float turn=angle(tangent(k)-c.yaw);
-            if(std::abs(turn)>.50f)c.blink=turn>0?1.f:-1.f;
-            else if(std::abs(turn)<.16f && std::abs(c.steer)<.08f)c.blink=0;
-            break;
-        }
-        if(std::hypot(c.x-eye.x,c.y-eye.y)>115)continue;
-        sx=std::sin(c.yaw);sy=std::cos(c.yaw);
-        c.z=d.ground.rise(c.x,c.y);
-        c.pitch=std::atan2(d.ground.rise(c.x+sx,c.y+sy)-d.ground.rise(c.x-sx,c.y-sy),2.f);
+void Roads::surround(Drive& d) {
+    const V2 p{d.car.x,d.car.y},at{d.camera.x,d.camera.y};
+    cars.clear();sent.clear();
+    city->solids(p,9+std::abs(d.car.speed)*.4f,sent,cars);
+    things->near(p,6+std::abs(d.car.speed)*.2f,small);
+    for(int i:small)sent.push_back(things->things[i].solid());
+    d.movers=sent;
+    d.around.clear();
+    std::vector<motor::Mover> boxes;
+    std::vector<int> ids;
+    city->solids(at,9,boxes,ids);
+    for(auto& b:boxes)d.around.push_back({b,-1});
+    things->near(at,2,ids);
+    for(int i:ids)d.around.push_back({things->things[i].solid(),i});
+}
+
+void Roads::update(Drive& d,float dt,float time) {
+    if(!city) {
+        city=std::make_shared<traffic::City>();
+        city->make(*plan,d.ground);
+        // Everybody walks as they were recorded, or up to a quarter faster.
+        auto& cast=figures;
+        city->paceOf=[cast](int id){return cast[size_t(id)%cast.size()].pace*(1.05f+float(id*37%21)*.01f);};
+    }
+    const Walk& lens=d.lens();
+    const V3 eye(lens.x,lens.y,lens.z);
+    const V3 ahead(std::sin(lens.yaw)*std::cos(lens.pitch),std::cos(lens.yaw)*std::cos(lens.pitch),std::sin(lens.pitch));
+    const V2 me=d.driving?V2{d.car.x,d.car.y}:V2{d.camera.x,d.camera.y},foot{d.camera.x,d.camera.y};
+    const motor::Mover mine=d.solid();
+    if(space::gap(me,last)>30)fresh=true;  // put somewhere else in one step
+    last=me;
+    city->fov=std::max(.5f,lens.fov*space::pi/180*1.7f);
+    if(fresh) {
+        city->settle(time,eye,ahead,&mine,d.driving?nullptr:&foot);
+        d.kicks.clear();seats.clear();still.clear();
+        fresh=false;
+    } else if(dt>0) {
+        react(d);
+        things->step(dt,d.ground,{d.car.x,d.car.y});
+        city->step(dt,time,eye,ahead,&mine,d.driving?nullptr:&foot);
+    }
+    surround(d);
+    for(auto& k:things->knocks)knocks.push_back(k);
+    things->knocks.clear();
+    for(auto& a:city->autos)if(a->horn) {
+        auto it=honked.find(a->id);
+        if(it!=honked.end() && time>=it->second && time-it->second<3)continue;
+        honked[a->id]=time;
+        horns.push_back({a->at.x,a->at.y,a->z+.8f,a->make.length>6});
+    }
+    // Nobody listening: a test, or the sound is off.
+    if(horns.size()>32)horns.clear();
+    if(knocks.size()>64)knocks.clear();
+
+    guide.miles=prefs::on(PrefMiles);
+    guide.driving=d.driving;
+    if(guide.streets!=known.get())guide.streets=known.get();
+    const auto goal=guide.goal;
+    if(guide.update(me,d.driving?d.car.yaw:d.camera.yaw,time) && exploring && goal.place>=0 && !visited[goal.place]) {
+        visited[goal.place]=true;found=goal.place;foundLeft=5;unsaved=true;
+    }
+    street=guide.road;
+    follow();
+    if(exploring)discover(me,dt);else found=-1;
+    show(d,dt,time);
+}
+
+void Roads::show(const Drive& d,float dt,float time) {
+    visible.clear();
+    for(auto& p:city->autos) {
+        const auto& a=*p;
+        vehicles::Car c;
+        c.model=traffic::kindNames[a.kind];
+        c.driverId=a.id;
+        c.x=a.at.x;c.y=a.at.y;c.z=a.z;c.yaw=a.yaw();
+        c.pitch=std::asin(space::clamp(-a.along.z,-1,1));
+        c.roll=std::asin(space::clamp(a.across.z/std::max(.1f,std::cos(c.pitch)),-1,1));
+        c.dive=a.lean.x;c.tip=a.lean.y;c.pitch+=c.dive;c.roll+=c.tip;
+        c.steer=-a.steer;c.spin=a.wheel;c.speed=a.speed;
+        c.lights=a.lamps&traffic::head?1:0;c.brake=a.lamps&traffic::brake?1:0;
+        const bool left=a.lamps&traffic::left,right=a.lamps&traffic::right;
+        c.blink=left && right?2:right?1:left?-1:0;
+        c.paint[0]=a.paint.x;c.paint[1]=a.paint.y;c.paint[2]=a.paint.z;
+        ride(c,a,dt,time);
         visible.push_back(c);
-        obstacles.push_back({c.x,c.y,c.yaw,.92f,2.24f,c.speed*sx,c.speed*sy});
     }
-    stroll(d,dt);
-    d.setTraffic(obstacles);
+    people.clear();
+    for(auto& w:city->walkers) {
+        auto& rest=still.emplace(w.id,w.speed>.15f?0.f:1.f).first->second;
+        rest=space::clamp(rest+(w.speed>.15f?-dt:dt)*3.5f,0,1);
+        const int model=w.id%int(figures.size());
+        const auto& f=figures[size_t(model)];
+        people.push_back({w.id,model,w.at.x,w.at.y,w.at.z,w.yaw(),w.walked,w.speed,rest,f.mouth,f.ahead});
+    }
+    if(still.size()>200)for(auto it=still.begin();it!=still.end();)
+        it=std::any_of(people.begin(),people.end(),[&](auto& p){return p.id==it->first;})?std::next(it):still.erase(it);
+
+    auto& props=vehicles::props;
+    props.clear();
+    const Walk& lens=d.lens();
+    std::vector<int> close;
+    things->near({lens.x,lens.y},75,close);
+    for(int i:close) {
+        const auto& t=things->things[i];
+        const V3 x=t.turn.act({1,0,0}),y=t.turn.act({0,1,0}),z=t.turn.act({0,0,1}),at=t.foot();
+        const auto box=t.solid();
+        vehicles::Prop p{t.kind,{{x.x,x.y,x.z},{y.x,y.y,y.z},{z.x,z.y,z.z}},{at.x,at.y,at.z},
+                         {t.middle.x,t.middle.y,d.ground.height(t.middle.x,t.middle.y)},box.half.x,box.half.y,box.yaw,
+                         !t.moving || t.velocity.z<.4f};
+        props.push_back(p);
+    }
 }
 
-// Sample each side of the authored centre lines at half-metre intervals.
-// Split at driveways, walls and intersections instead of crossing live lanes.
-void Roads::makePavements(const CityGround& g){
-    for(const auto& street:streets)for(int side:{-1,1}){
-        Walkway run;
-        float offset=street.width*.5f+(street.road==0?2.2f:street.road==3?2.f:1.75f);
-        auto finish=[&]{
-            if(run.path.size()>=24){
-                int id=int(residents.size()),model=(7*id+3)%int(figures.size());
-                auto f=figures[model];
-                Person p{id,model};
-                p.mouth=f.mouth;p.ahead=f.ahead;
-                float start=(.15f+.7f*((id*43)%97)/97.f)*(run.path.size()-1);
-                residents.push_back({p,int(pavements.size()),start,f.pace*(1.05f+.01f*(id*37%21)),0,id%2?1:-1});
-                pavements.push_back(std::move(run));
+// How somebody in a car is pressed forward, back and aside, and what they
+// look at: a port of Jules.seat and Jules.glance.
+void Roads::ride(vehicles::Car& c,const traffic::Auto& a,float dt,float time) {
+    auto chance=[](unsigned seed) {
+        unsigned x=seed*747796405u+2891336453u;
+        x=((x>>((x>>28)+4))^x)*277803737u;
+        return float((x>>22)^x)/4294967296.f;
+    };
+    auto& s=seats[a.id];
+    const V3 p(a.at,a.z),ahead=-a.along,left=a.across;
+    if(!s.known || dt>.5f || space::gap(p,s.at)>3) {
+        const float hit=s.hit;
+        s=Sitting{};
+        s.known=true;s.hit=time-hit<20 && time>=hit?hit:-100;s.yaw=a.heading;
+    } else if(dt>0) {
+        // A single jump of the car counts for little.
+        const V3 v=(p-s.at)/dt,was=s.speed;
+        s.speed+=(v-was)*(1-std::exp(-dt/.09f));
+        s.before+=(s.speed-s.before)*(1-std::exp(-dt/.16f));
+        s.push=(s.speed-was)/dt;
+        if(space::gap(s.speed,s.before)>2.6f && time-s.hit>1)s.hit=time;
+        s.bend+=(space::turnOf(a.heading-s.yaw)/dt-s.bend)*(1-std::exp(-dt/.25f));
+        s.yaw=a.heading;
+        const float held=time-s.hit<1.4f?1.7f:1,h=std::min(dt,.1f)/4;
+        const V2 want{std::min(.13f*held,std::max(-.015f,-.016f*space::dot(s.push,ahead))),
+                      space::clamp(-.013f*space::dot(s.push,left),-.10f,.10f)};
+        for(int i=0;i<4;i++){s.going+=((want-s.lean)*70-s.going*11)*h;s.lean+=s.going*h;}
+        for(int i=0;i<2;i++) {
+            // Where they would like to look: how far to their left and how far down.
+            const int me=a.id*2+i;
+            const float since=time-s.hit;
+            const V2 road{space::clamp(s.bend*.85f,-.5f,.5f),.02f};
+            V2 to=road;
+            if(since<1.5f)to={0,.10f};   // holding on
+            else if(since<11) {          // is everybody all right, what was that
+                const int k=int((since-1.5f)/1.5f);
+                const float r=chance(me*31+k);
+                to={((k+me)%2?-1:1)*(.35f+.65f*r),.12f*r-.05f};
+            } else {
+                const bool stands=space::len(s.speed)<.7f;
+                const float every=stands?3.1f:4.6f,x=time/every+chance(me)*9;
+                const int k=int(x);
+                const float t=(x-k)*every,r=chance(me*131+k),r2=chance(me*17+k*7);
+                if(i)to=r<.45f?V2{-.55f-.5f*r2,.03f}:r<.60f?V2{.6f,0}:r<.75f?V2{0,.38f}:road; // out of the window, at the driver, down into the lap
+                else if(std::abs(s.bend)<=.12f && t<=(stands?2.4f:.95f))
+                    to=r<.30f?V2{-.42f,-.06f}:r<.52f?V2{.62f,.05f}:r<.60f && stands?V2{-.75f,0}:road; // the mirrors, the other side
             }
-            run={};
-        };
-        for(size_t i=1;i<street.points.size();++i){
-            auto a=street.points[i-1],b=street.points[i];
-            float length=gap(a,b);
-            if(length<.01f)continue;
-            float dx=(b.x-a.x)/length,dy=(b.y-a.y)/length;
-            for(float t=0;t<length;t+=.5f){
-                MapPoint q{a.x+t*dx+side*dy*offset,a.y+t*dy-side*dx*offset};
-                if(g.edge(q.x,q.y)<.38f || g.clearance(q.x,q.y)<.5f){finish();continue;}
-                if(!run.path.empty()){
-                    auto prev=run.path.back();
-                    float len=gap(q,prev);
-                    if(len<.22f)continue;
-                    if(len>1.1f || g.clearance((q.x+prev.x)*.5f,(q.y+prev.y)*.5f)<.44f)finish();
-                }
-                run.path.push_back(q);
-            }
+            const float slow=time-s.hit<12?5:7;
+            for(int n=0;n<4;n++){s.turning[i]+=((to-s.look[i])*(slow*slow)-s.turning[i]*(2*slow))*h;s.look[i]+=s.turning[i]*h;}
         }
-        finish();
     }
-}
-void Roads::stroll(const Drive& d,float dt){
-    if(figures.empty())return;
-    if(pavements.empty())makePavements(d.ground);
-    people.clear();
-    for(auto& r:residents){
-        auto& w=r.who;
-        const auto& points=pavements[r.path].path;
-        float end=float(points.size()-1);
-        auto position=[&](float t){
-            t=std::clamp(t,0.f,end);
-            int i=std::min(int(t),int(end)-1);
-            auto a=points[i],b=points[i+1];
-            return MapPoint{a.x+(b.x-a.x)*(t-i),a.y+(b.y-a.y)*(t-i)};
-        };
-        auto here=position(r.along);
-        auto forward=position(r.along+2*r.direction),back=position(r.along-2*r.direction);
-        float target=std::atan2(forward.x-back.x,forward.y-back.y);
-        float turn=std::remainder(target-w.yaw,6.2831853f);
-        if(!w.walked)w.yaw=target;
-        else w.yaw+=std::clamp(turn,-dt*3,dt*3);
-        float pace=r.pace;
-        if(r.wait>0 || (w.walked && std::abs(turn)>.6f))pace=0;
-        auto q=position(r.along+1.3f*r.direction);
-        if(!d.driving && gap(q,{d.camera.x,d.camera.y})<.73f)pace=0;
-        float dx=q.x-d.car.x,dy=q.y-d.car.y,s=std::sin(d.car.yaw),c=std::cos(d.car.yaw);
-        if(std::abs(dx*c-dy*s)<1.35f && std::abs(dx*s+dy*c)<2.8f)pace=0;
-        r.wait=std::max(0.f,r.wait-dt);
-        w.speed+=std::clamp(pace-w.speed,-dt*3,dt*2);
-        float step=gap(position(r.along+.5f),position(r.along-.5f));
-        r.along=std::clamp(r.along+r.direction*w.speed*dt/std::max(.28f,step),0.f,end);
-        if((r.direction==1 && r.along==end)||(r.direction==-1 && r.along==0)){
-            r.direction=-r.direction;r.wait=1.6f+.45f*(w.id%7);w.speed=0;
-        }
-        auto at=position(r.along);
-        w.walked+=gap(here,at);
-        w.rest=std::clamp(1-w.speed/r.pace,0.f,1.f);
-        w.x=at.x;w.y=at.y;
-        if(gap(at,{d.camera.x,d.camera.y})>78)continue;
-        w.z=d.ground.height(w.x,w.y);
-        people.push_back(w);
-    }
+    s.at=p;s.seen=time;
+    c.lean=s.lean.x;c.sway=s.lean.y;c.glance=s.look[0].x;
+    for(int i=0;i<2;i++){c.look[i][0]=s.look[i].x;c.look[i][1]=s.look[i].y;}
+    if(seats.size()>60)for(auto it=seats.begin();it!=seats.end();)it=time-it->second.seen>5 || time<it->second.seen?seats.erase(it):std::next(it);
 }

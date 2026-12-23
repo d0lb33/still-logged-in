@@ -34,8 +34,8 @@ for _ in range(n):
     offset += 56 + 2 * frames
 assert offset == len(bank)
 # Literal voice and sound IDs in the script, plus runtime-composed stair cues.
-cues = set(re.findall(r'"((?:[sj]\.|vm|line_|ring_|score_|ui_|phone_|car_door_|take_|rain_)[a-z0-9_.]*)"', source))
-cues.discard('score_ring_')
+cues = set(re.findall(r'"((?:[sj]\.|vm|line_|ring_|score_|ui_|phone_|keys_|door_|car_door_|take_|rain_)[a-z0-9_.]*)"', source))
+cues -= {'score_ring_', 'vm.marlow'}
 spoken = {k for k in cues if k == 'vm' or k.startswith(('j.', 's.'))}
 assert spoken and not (spoken - voices.keys()), f'No subtitle data for {spoken - voices.keys()}'
 cues.update(f'score_ring_{i}' for i in range(1,5))

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <set>
 #include <string>
@@ -11,6 +12,11 @@ enum class Beat { car, marlow, booth, street, drive, lookout, after };
 enum class Screen { none, jules, maya };
 enum class Page { tape, messages };
 enum class Line { idle, calling, declined };
+// How hard a knock is felt in the car, 0 to 1: from a blow and a landing, in m/s.
+inline double knock(double blow, double landing) {
+    return std::max(blow > .25 ? std::min(1., .2 + blow * .12) : 0., std::min(.8, landing * .3));
+}
+enum class Feel { none, soft, warning, error }; // how the phone in the hand shakes
 enum class Side { left = -1, ahead = 0, right = 1 };
 enum class Statement { message, right, happy, desk };
 enum class Exhibit { fall, back, speakers, messages, voicemail };
@@ -42,7 +48,12 @@ struct Saved {
     bool caught = false, gone = false, rode = false;
     double t = 0;
 };
-struct Subtitle { std::string who, text; };
+struct Subtitle {
+    std::string who, text;
+    // What the voice comes out of when it is not the person: a phone, a recording.
+    std::string on = {};
+    std::string name() const { return who.empty() || on.empty() ? who : who + ", " + on; }
+};
 struct Mark { double at, to; std::string who, text; };
 struct Recording {
     double start, length, ring;
@@ -75,6 +86,7 @@ struct View {
     Subtitle subtitle, standing;
     std::string caption, hint, digits;
     int ripples = 0, tries = 0;
+    Feel feel = Feel::none; // for the host to take
     Side side = Side::ahead;
     bool window = false, wound = false, black = true, title = false;
     bool incoming = false, picked = false, choices = false, showing = false;
@@ -86,6 +98,8 @@ struct View {
     Sam sam = Sam::none;
     std::string voice; // speaker ID, Sam starts at voiceTime=-.35 in the car
     double voiceTime = 0;
+    std::string broken; // the line a player cut short, whose face still has to settle
+    double brokenAt = 0, brokenTime = 0;
     float pan = 0, loud = 1, jaw = 0, round = 0, faceYaw = 0, facePitch = 0;
 };
 
@@ -114,6 +128,8 @@ public:
     bool tapeOpen() const { return reach() > 0; }
     std::vector<Exhibit> exhibits() const;
     std::string what() const;
+    // After four wrong tries the player may hand the passcode to Jules.
+    bool canGiveUp() const;
 
 private:
     struct Script;

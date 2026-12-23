@@ -1,0 +1,12 @@
+#!/bin/bash
+# Pictures of the ten strangers from fixed places, by the production renderer.
+# Run from a cooked checkout on a Mac with Metal, after tools/shaders.sh.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build/people
+clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG \
+    -Ithird_party/sokol -Ibuild/generated -Isrc tests/people.mm \
+    src/{walk,assets,renderer,rooms,characters,roads,vehicles,drive,blocks,atmosphere,pond,glass,rays,hud}.cpp \
+    -framework AppKit -framework Metal -framework QuartzCore -o build/people/people_test
+cd build
+people/people_test "${1:-people}" "${2:-}"

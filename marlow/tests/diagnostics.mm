@@ -24,8 +24,11 @@ static void governorTest(){
     assert(g.effort().fps==30);
     g.review(1,0,false);assert(g.tier==0);
     g.review(1,2,false);assert(g.tier==2);
-    g.review(1,0,true);assert(g.tier==5);
-    g.review(2,0,false);assert(g.tier==3);
+    g.review(1,0,true);assert(g.tier==0); // Sharpest was asked for
+    g.review(1,3,false);assert(g.tier==5 && g.lighter);
+    g.review(1,0,false);assert(g.tier==0 && !g.lighter);
+    g.review(1,2,false);assert(g.tier==2 && g.lighter);
+    g.review(2,0,false);assert(g.tier==3 && g.lighter);
     g.review(3,0,false);assert(g.tier==5);
     g.review(0,0,false);assert(g.tier==1);
     g.review(0,0,false,10,8);g.review(0,0,false,10,8);

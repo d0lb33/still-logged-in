@@ -19,6 +19,12 @@ typedef struct MarlowState {
     float x,y,yaw,carX,carY,waypointMetres;
     char street[64];
     int story, modal, indoors, rings, nativeHUD, parkedIntro, paused;
+    // One line about the next corner. side: -1 left, 1 right, 2 straight on, 0 none.
+    char hint[96];
+    int side, about;
+    // What the car radio plays and says, or empty. Good until the next frame.
+    const char *record, *radioWords;
+    int found, places; // of the city, for the pause page
 } MarlowState;
 
 // The native overlay copies these UTF-8 strings on the UI thread before
@@ -57,6 +63,15 @@ int MarlowStoryHit(float nx, float ny);
 void MarlowInput(MarlowAction action, float value);
 void MarlowLook(float deltaX,float deltaY);
 void MarlowDestination(float east,float north);
+// Straight to a place that was found before, by its number on the map.
+void MarlowTravel(int place);
+// How hard the phone should be shaken, 0 to 1, for what the car met or the hand
+// met since the last call. Taken once: none is lost between two frames and none comes twice.
+float MarlowTakeBump(void);
+// The other ways the phone shakes, taken once as well: 0 not at all, 1 a soft
+// knock (her phone, somewhere), 2 a warning (a phone rings here), 3 an error
+// (she declined, a wrong code).
+int MarlowTakeNotice(void);
 void MarlowClearInput(void);
 
 #if defined(__APPLE__)

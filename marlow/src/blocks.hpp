@@ -12,14 +12,22 @@ struct Surface {
 };
 struct Tile {
     sg_buffer verts{},indices{};
-    sg_image image{};
-    sg_view light{};
+    sg_image image{},lean{};
+    sg_view light{},way{}; // baked light, and the direction it comes from
     std::vector<Surface> parts;
     float distance=0;
     bool detailed=false;
+    int index=0;           // place in the city's list of blocks
+    std::vector<uint8_t> sight;        // s_NAME.bin: which parts are seen from each 4 m of ground
+    const uint8_t* seen[2]={};         // the sets for the two places look() was given; null: draw it all
+    bool inSight(size_t part) const {
+        return !seen[0] || !seen[1] || ((seen[0][part>>3]|seen[1][part>>3])>>(part&7)&1);
+    }
 };
 void load(bool mobile);
 void stream(const Drive& drive, bool wait);
+// Before each picture: leave out what can be seen from neither place.
+void look(float ax,float ay,float bx,float by);
 const std::vector<const Tile*>& visible();
 sg_view material(unsigned id);
 void release();

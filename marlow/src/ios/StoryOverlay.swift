@@ -102,7 +102,7 @@ final class StoryOverlay: UIView {
         dots.isHidden = dots.empty
         func copy(_ text: UnsafePointer<CChar>?) -> String { text.map { String(cString: $0) } ?? "" }
         let next = Content(speaker: copy(data.speaker), words: copy(data.words),
-                           caption: ControlPreferences.captions ? copy(data.caption) : "",
+                           caption: state.story != 0 || ControlPreferences.captions ? copy(data.caption) : "",
                            hint: copy(data.hint), phone: data.phone != 0, torch: data.flashlight != 0,
                            lit: data.lit != 0, hang: data.hangingUp != 0, replies: data.replies != 0,
                            inside: state.indoors != 0, driving: state.driving != 0,
@@ -164,7 +164,7 @@ final class StoryOverlay: UIView {
         let talking = !model.words.isEmpty
         let words = talking ? model.words : model.hint
         let line = NSMutableAttributedString()
-        if talking && !model.speaker.isEmpty && model.speaker != "Jules" {
+        if talking && !model.speaker.isEmpty {
             line.append(NSAttributedString(string: model.speaker + "   ", attributes: [
                 .font: UIFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: CityInk.amber]))
         }

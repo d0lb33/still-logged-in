@@ -44,6 +44,13 @@ int MarlowStoryHit(float x, float y) { return 0; }
 int MarlowOverMinimap(float x, float y) { return 0; }
 void MarlowLook(float dx, float dy) {}
 void MarlowDestination(float east, float north) {}
+void MarlowTravel(int place) {}
+static float bump;
+void StubBump(float strength) { bump = strength; }
+static int notice;
+void StubNotice(int kind) { notice = kind; }
+int MarlowTakeNotice(void) { int k = notice; notice = 0; return k; }
+float MarlowTakeBump(void) { float b = bump; bump = 0; return b; }
 
 static int holding, released, taps;
 static float pull, spin, pinch;

@@ -2,12 +2,29 @@
 #if TARGET_OS_IOS
 #import <UIKit/UIKit.h>
 #import <CoreMotion/CoreMotion.h>
+#import <AVFoundation/AVFoundation.h>
+#include "ambience.hpp"
 #include "sokol_app.h"
 #import "ios/ControlsBridge.h"
 #import "Marlow-Swift.h"
 
 static MRFreeRoamControls* overlay;
+// The phone's own two speakers need another mix than a pair of headphones.
+static void route() {
+    bool head=false;
+    for(AVAudioSessionPortDescription* port in AVAudioSession.sharedInstance.currentRoute.outputs)
+        for(NSString* kind in @[AVAudioSessionPortHeadphones,AVAudioSessionPortBluetoothA2DP,AVAudioSessionPortBluetoothLE,
+                                AVAudioSessionPortBluetoothHFP,AVAudioSessionPortUSBAudio])
+            head|=[port.portType isEqualToString:kind];
+    ambience::speakers(!head);
+}
 void MarlowInstallControls(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*){route();}];
+        route();
+    });
     UIWindow* window=(__bridge UIWindow*)sapp_ios_get_window();
     UIView* root=window.rootViewController.view;
     if (!root || overlay) return;

@@ -20,7 +20,7 @@ struct Area {char name[24]; float x0,y0,x1,y1;};
 static_assert(sizeof(Area)==40 && sizeof(Surface)==88);
 struct Block {Area box{}; Tile full,far; float dist=0;};
 struct Payload {
-    Bytes geo,tex;
+    Bytes geo,tex,way,see;
     std::vector<std::pair<unsigned,Bytes>> maps;
 };
 using Loaded=std::bitset<512>;
@@ -29,6 +29,7 @@ struct Material {sg_image image{}; sg_view view{};};
 std::vector<Block> all;
 std::vector<const Tile*> view;
 std::vector<Material> materials;
+Material level; // light from nowhere in particular
 #if !defined(__EMSCRIPTEN__)
 std::future<Payload> loading;
 int pending=-1;
@@ -68,7 +69,11 @@ static Payload fetch(std::string name,Loaded residentMaps={}){
     auto geo=readAsset((name+".bin").c_str());
     auto tex=readAsset((name+".tex").c_str());
     if(geo.empty() || tex.empty()) throw std::runtime_error("Missing block "+name);
-    Payload result{std::move(geo),std::move(tex),{}};
+    // The browser may leave the w_ sheets out. The stones then look flatter.
+    auto way=name[0]=='t'?readAsset(("w"+name.substr(1)+".tex").c_str()):Bytes{};
+    // Without it the whole block is drawn. Slower, but the same picture.
+    auto see=name[0]=='t'?readAsset(("s"+name.substr(1)+".bin").c_str()):Bytes{};
+    Payload result{std::move(geo),std::move(tex),std::move(way),std::move(see),{}};
     auto count=u32(result.geo,8);
     check(count<=4000 && result.geo.size()>=12+sizeof(Surface)*count,"Incomplete material table");
     for(unsigned i=0;i<count;++i){
@@ -86,6 +91,7 @@ static Payload fetch(std::string name,Loaded residentMaps={}){
     }
     return result;
 }
+constexpr size_t sightHead=28; // counts, corner and cell of s_NAME.bin
 static void upload(Tile& tile,const Payload& data,bool detailed) {
     auto& geo=data.geo;
     Header h{u32(geo,0),u32(geo,4),u32(geo,8)};
@@ -112,21 +118,51 @@ static void upload(Tile& tile,const Payload& data,bool detailed) {
     check(sg_query_buffer_state(tile.verts)==SG_RESOURCESTATE_VALID &&
           sg_query_buffer_state(tile.indices)==SG_RESOURCESTATE_VALID,"City geometry allocation failed");
     texture(data.tex,tile.image,tile.light,phone && detailed ? 1024:2048);
+    if(data.way.empty())tile.way=level.view;
+    else texture(data.way,tile.lean,tile.way,512);
     tile.detailed=detailed;
+    if(!data.see.empty()){
+        uint32_t count=u32(data.see,0),w=u32(data.see,4),h=u32(data.see,8),sets=u32(data.see,12);
+        check(count==tile.parts.size() && w && h && w<4096 && h<4096 && sets<0xffff &&
+              data.see.size()==sightHead+size_t(w)*h*2+size_t(sets)*((count+7)/8),"Old sight sets. Run tools/cook_sight.py");
+        tile.sight=data.see;
+    }
+}
+// A set of bits per place, or null where nothing is known.
+static const uint8_t* sightFrom(const Tile& t,float x,float y){
+    if(t.sight.empty())return nullptr;
+    float at[3];
+    uint32_t w=u32(t.sight,4),h=u32(t.sight,8);
+    std::memcpy(at,t.sight.data()+16,sizeof at);
+    float u=(x-at[0])/at[2],v=(y-at[1])/at[2];
+    if(!(u>=0 && v>=0 && u<float(w) && v<float(h)))return nullptr;
+    const uint8_t* place=t.sight.data()+sightHead+2*(size_t(v)*w+size_t(u));
+    unsigned row=place[0]|place[1]<<8;
+    if(row>=u32(t.sight,12))return nullptr;
+    return t.sight.data()+sightHead+size_t(w)*h*2+row*((t.parts.size()+7)/8);
 }
 static void discard(Tile& t){
     if(!t.verts.id)return;
     sg_destroy_view(t.light);sg_destroy_image(t.image);
+    if(t.lean.id){sg_destroy_view(t.way);sg_destroy_image(t.lean);}
     sg_destroy_buffer(t.verts);sg_destroy_buffer(t.indices); t={};
 }
 } // namespace
 
+void look(float ax,float ay,float bx,float by){
+    for(auto& b:all){
+        b.full.seen[0]=sightFrom(b.full,ax,ay);
+        b.full.seen[1]=sightFrom(b.full,bx,by);
+    }
+}
 void load(bool mobile){
     phone=mobile;
     auto index=readAsset("tiles.bin");
     auto count=u32(index,0);
     check(count>0 && count<100 && index.size()==4+count*sizeof(Area),"Invalid city index");
     all.resize(count);materials.resize(512);
+    const unsigned char flat[16]={1,0,0,0,1,0,0,0,1,0,0,0,128,128,128,128};
+    texture(Bytes(flat,flat+16),level.image,level.view,1);
     for(unsigned i=0;i<count;i++){
         auto& b=all[i];
         std::memcpy(&b.box,index.data()+4+i*sizeof(Area),sizeof(Area));
@@ -203,6 +239,7 @@ void stream(const Drive& d,bool wait){
         auto& box=b.box;
         float ahead=(x>0 ? box.x1-p.x:box.x0-p.x)*x+(y>0 ? box.y1-p.y:box.y0-p.y)*y;
         if(ahead < -22 && std::abs(p.pitch)<.52f)continue;
+        b.full.index=b.far.index=id;
         view.push_back(b.full.verts.id ? &b.full:&b.far);
     }
 }
@@ -214,6 +251,7 @@ void release(){
 #endif
     for(auto& b:all){discard(b.full);discard(b.far);}
     for(auto& m:materials)if(m.view.id){sg_destroy_view(m.view);sg_destroy_image(m.image);}
+    if(level.view.id){sg_destroy_view(level.view);sg_destroy_image(level.image);level={};}
     shared.reset();materials.clear();all.clear();view.clear();
 }
 }

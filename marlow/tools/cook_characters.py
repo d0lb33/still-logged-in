@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Bake Voicemail's original wardrobe, face rig and hands to portable vertex buffers.
+"""Bake Voicemail's original wardrobe, face rig and Sam's hands to portable vertex buffers.
+Jules's own arms are packed by cook_hands.py.
 
 Usage: tools/cook_characters.py /path/to/game3d/packs/city
 Uses numpy, scipy, and the same Metal texture decoder as cook_cars.py.
@@ -86,7 +87,6 @@ def face_maps(source):
 
 
 def textures():
-    maps('jules', [THINGS / 'hands_jules' / n for n in ['color', 'shape']])
     face_maps(SAM)
     face_maps(JULES)
     walkers=JULES.parent / 'walkers'
@@ -458,70 +458,6 @@ def hand(mesh, who, clip, target=None, pressed=False):
             item('key' if clip == 'key_turn' else 'phone', H @ np.array(hold['R']).T, at + H @ hold['at'] * .001)
 
 
-def phone_mesh(mesh, wide=False, dash=False):
-    """Place the grip in glass coordinates. UVs on the artist's screen are
-    the reference for both the camera transform and the portable touch UI."""
-    screen=next(v[v[:,8]==36] for v in mesh.vertices if np.any(v[:,8]==36))
-    u,v,center=np.linalg.lstsq(np.c_[screen[:,6:8]-.5,np.ones(len(screen))],screen[:,:3],rcond=None)[0]
-    assert abs(np.linalg.norm(u)-.0643)<.004 and abs(np.linalg.norm(v)-.1396)<.005
-    right,up=unit(u),unit(-v)
-    if wide:
-        right,up=(up,-right) if up[0]>0 else (-up,right)
-    basis=np.stack([right,np.cross(up,right),up]).T
-    result=Mesh()
-    base=0
-    for a,indices in zip(mesh.vertices,mesh.triangles):
-        start=base
-        base+=len(a)
-        if dash and not np.any(a[:,8]==36): continue
-        p=(a[:,:3]-center)@basis
-        n=a[:,3:6]@basis
-        result.part(p,n,a[:,6:8],a[:,8],indices-start,a[:,9],a[:,10],a[:,11])
-    if dash:
-        # The rubber jaws sit just outside the glass. The stem reaches the dash.
-        def block(at,half):
-            for axis in range(3):
-                for side in (-1,1):
-                    normal=np.eye(3)[axis]*side
-                    q=np.array([normal+np.eye(3)[(axis+1)%3]*i+np.eye(3)[(axis+2)%3]*j
-                                for i,j in [(-1,-1),(1,-1),(1,1),(-1,1)]])
-                    result.part(at+q*half,normal,np.zeros((4,2)),35,[0,1,2,0,2,3])
-        block([0,.017,0],[.027,.007,.04])
-        block([0,.045,-.044],[.006,.029,.05])
-        block([0,.047,-.095],[.026,.024,.006])
-        for side in (-1,1):
-            block([side*.033,.015,0],[.009,.004,.017])
-            block([side*.039,.005,0],[.003,.01,.016])
-            block([side*.016,.007,-.075],[.006,.012,.003])
-    return result
-
-
-def phone_reaches(out, grip, wide):
-    """Sample the original joint + corrective solver in fixed glass space.
-    The two sideways grips have the same reach with opposite handedness.
-    Store only one displacement field and reflect it at runtime."""
-    rig, read = packed(THINGS / 'hands_jules/hands')
-    x0,x1,nx = rig['thumbX']
-    y0,y1,ny = rig['wideY' if wide else 'thumbY']
-    assert (nx,ny)==(5,6)
-    poses = read('thumb2' if wide else 'thumb', np.dtype(('<f4',(ny,nx,28))))
-    ref = phone_mesh(grip,wide)
-    rest = np.concatenate(ref.vertices[:2])[:,:6]
-    left = sum(map(len,ref.vertices[:3])) if wide else 0
-    out.write(struct.pack('<II4f',len(rest),left,x0,x1,y0,y1))
-    for down,layer in enumerate(poses):
-        for pose in layer.reshape(-1,28):
-            m = Mesh()
-            hand(m,'jules','wide_hold' if wide else 'phone_hold',pose,down)
-            m.vertices[2] = grip.vertices[2]  # glass always defines the same basis
-            moved = np.concatenate(phone_mesh(m,wide).vertices[:2])[:,:6]
-            delta = moved-rest
-            delta[:,:3] *= 100000
-            delta[:,3:] *= 15000
-            assert np.isfinite(delta).all() and abs(delta).max()<32767
-            out.write(np.rint(delta).astype('<i2').tobytes())
-
-
 def actors():
     with (CACHE / 'sam.tmp').open('wb') as out:
         out.write(b'SAM1')
@@ -531,20 +467,6 @@ def actors():
             body(out, pose, layer)
         out.write(struct.pack('<4sI', b'SHT2', len(transfer)))
         out.write(transfer.tobytes())
-    with (CACHE / 'jules.tmp').open('wb') as out:
-        out.write(b'JUL3')
-        for clip in ['phone_hold','torch_hold','ear_hold','key_turn','steer']:
-            mesh = Mesh()
-            hand(mesh, 'jules', clip)
-            mesh.write(out)
-            if clip=='phone_hold': portrait=mesh
-        wide=Mesh()
-        hand(wide,'jules','wide_hold')
-        phone_mesh(portrait).write(out)
-        phone_mesh(wide,wide=True).write(out)
-        phone_mesh(portrait,dash=True).write(out)
-        phone_reaches(out,portrait,False)
-        phone_reaches(out,wide,True)
     with (CACHE / 'jules_face.tmp').open('wb') as out:
         out.write(b'JFC1')
         info = json.loads((JULES / 'face.json').read_text())
@@ -556,7 +478,7 @@ def actors():
         out.write(transfer.tobytes())
     from cook_walker import walker
     walker(JULES.parent/'walkers',CACHE/'walker.tmp')
-    for name in ['sam', 'jules', 'sam_groom','jules_groom','jules_face','walker']:
+    for name in ['sam', 'sam_groom','jules_groom','jules_face','walker']:
         target = name
         (CACHE / f'{name}.tmp').replace(OUT / f'actor_{target}.bin')
 

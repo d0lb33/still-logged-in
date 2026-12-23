@@ -8,19 +8,24 @@ struct Menu {
     bool scrolling=false,sliding=false;
     string credits;
 } menu;
-constexpr Color amber=0xffc486ff, paper=0xfff2ddff, muted=0xc7c3c0ff;
+constexpr Color paper=cream, muted=0xc7c3c0ff;
 void home(const State& st){
+    auto choice=[&](Rect b,const char* label,Cmd cmd,Color c){
+        quad(b,0x303034ff,14);
+        text(b.x+b.w/2,b.y+b.h/2,label,17,alpha(c,1-.4f*pressure(b)),bold);
+        target(b,cmd);
+    };
     float x=wide?max(margin,28.f):28.f,w=min(460.f,W-2*x);
     float y=H-bottom-14;
-    quad({0,H*.3f,W,H*.7f},0x00000000,0,1,{},0x000000ca);
+    quad({0,H*.5f,W,H*.5f},0x00000001,0,1,{},0x000000c7);
     if(ui.confirm){
         quad({0,0,W,H},0x050508ba);
         w=min(w,356.f);x=mid-w/2;
         quad({x-12,H/2-121,w+24,242},0x1c1c20ff,24);
-        text(mid,H/2-82,"Start over?",22,paper,bold);
-        lines(mid,H/2-40,wrap("This will replace your saved progress in Voicemail.",w-14,15),15,muted);
-        button({x,H/2,w,50},"Start over",Cmd::restart,0x39272aff,0xff8e87ff,16,14);
-        button({x,H/2+58,w,50},"Keep my save",Cmd::cancel,0x303034ff,paper,16,14);
+        text(mid,H/2-76,"Start over?",20,paper,bold);
+        lines(mid,H/2-38,wrap("Everything found so far will be lost.",w-14,15),15,muted);
+        choice({x,H/2,w,50},"Start over",Cmd::restart,0xff6b5cff);
+        choice({x,H/2+58,w,50},"Cancel",Cmd::cancel,paper);
         return;
     }
     auto link=[&](float left,float anchor,const string& label,Cmd cmd){
@@ -36,7 +41,7 @@ void home(const State& st){
         float press=pressure(box),dx=press*w*.013f;
         Rect b{x+dx,box.y+press,w-2*dx,h-2*press};
         quad(b,primary?paper:0x00000062,14);
-        if(!primary)quad(b,0xfff2dd7a,14,4);
+        if(!primary)quad(b,alpha(paper,.45f),14,4,{1,0,0,0});
         if(press>0)quad(b,alpha(ink,.16f*press),14);
         text(x+w/2,y-h/2,label,primary?19:18,primary?ink:paper,primary?bold:body);
         target(box,cmd);y-=h+10;
@@ -48,7 +53,7 @@ void home(const State& st){
     y-=16+teaser.size()*fs*1.32f;
     float cy=y+teaser.size()*fs*.66f;
     lines(x+1,cy+1,teaser,fs,0x000000ed,0);
-    lines(x,cy,teaser,fs,0xfff2dde0,0);
+    lines(x,cy,teaser,fs,alpha(paper,.85f),0);
     float size=min(60.f,w*60/width("The Last Showing",60,serif));
     y-=size*.67f+6;
     text(x+1,y+2,"The Last Showing",size,0x000000cc,serif,0);
@@ -89,7 +94,7 @@ void sheet(const State& st,const Story& s,const MarlowState& info,float dt){
     float ox=mid-w/2,oy=(docked?H-h:(H-h)*.5f)+menu.drag+(.32f*h)*(1-menu.open);
     float safe=docked?bottom:10;
     quad({0,0,W,H},alpha(0x04040893,menu.open));
-    quad({ox,oy,w,h+(docked?30:0)},0x19191cfb,26);
+    quad({ox,oy,w,h+(docked?30:0)},0x1c1c1efb,26);
     quad({mid-18,oy+9,36,4},0x69696dff,2);
     string title=page==3?"Credits":page==2?"Settings":"Paused";
     if(page==4)title=st.picker==PrefSteering?"Steering":st.picker==PrefMiles?"Distances":"Picture";
@@ -102,7 +107,8 @@ void sheet(const State& st,const Story& s,const MarlowState& info,float dt){
         target(back,Cmd::back);
     }
     Rect done{ox+w-81,oy+15,72,49};
-    text(done.x+36,oy+39,"Done",16,alpha(amber,1-.4f*pressure(done)),bold);
+    quad({done.x+1,oy+20,70,38},pressure(done)>.5f?0x606062ff:0x4a4a4cff,19);
+    text(done.x+36,oy+39,"Done",16,paper,bold);
     target(done,st.settings?Cmd::dismiss:Cmd::resume);
     target({ox+92,oy,w-184,62},Cmd::menuScroll);
     menu.top=clipTop=oy+64;
@@ -170,8 +176,8 @@ void sheet(const State& st,const Story& s,const MarlowState& info,float dt){
             row(names[i],select,i==0,i==last);
             if(i==int(prefs::get(key)))symbol(Icon::check,x+rw-27,y-26,20,amber);
         }
-        if(key==PrefPicture)note("Sharpest uses the highest resolution. Balanced reduces the rendering load. Coolest also caps the game at 30 fps.");
-        if(key==PrefSteering && prefs::tilt)note("With tilt steering, hold the phone in your driving position as you get in.");
+        if(key==PrefPicture)note("Automatic lowers the picture a little when the phone warms up. Coolest runs at 30 frames a second.");
+        if(key==PrefSteering && prefs::tilt)note("Hold the phone the way you like as you get in. That is straight ahead.");
     }else if(st.credits){
         if(menu.credits.empty()){
             auto data=readAsset("Voicemail-Credits.txt");
@@ -182,14 +188,14 @@ void sheet(const State& st,const Story& s,const MarlowState& info,float dt){
     }else if(st.settings){
         header("Looking and walking");
         slider("Look speed",PrefLook);
-        row("Invert vertical look",{Cmd::option,PrefInvert},true,false);
+        row("Turn up and down the other way",{Cmd::option,PrefInvert},true,false);
         row("Steady camera",{Cmd::option,PrefSteady},false,false);
         row("Open doors with a tap only",{Cmd::option,PrefTapDoors},false,false);
         row("Sprint button in stories",{Cmd::option,PrefSprint},false,true);
         y+=22;header("Driving");
         row("Steering",{Cmd::picker,PrefSteering},true,true,steering[int(prefs::get(PrefSteering))],true);
         y+=8;slider("Steering speed",PrefFeel);
-        if(prefs::get(PrefSteering)==2)note("Hold your phone level as you get in to set straight ahead.");
+        if(prefs::get(PrefSteering)==2)note("Hold the phone the way you like as you get in. That is straight ahead.");
         y+=14;header("Map");
         row("Keep north at the top",{Cmd::option,PrefNorth},true,false);
         row("Distances",{Cmd::picker,PrefMiles},false,true,prefs::on(PrefMiles)?"Miles":"Kilometres",true);
@@ -207,16 +213,16 @@ void sheet(const State& st,const Story& s,const MarlowState& info,float dt){
         row("Show measurements",{Cmd::option,PrefStats},false,false);
 #if defined(__APPLE__) && TARGET_OS_IOS
         row("Share Metal log",Cmd::log,false,true);
-        note(prefs::hot?"Cooling down. Picture quality is temporarily reduced.":"Automatic adjusts for heat. Coolest limits the game to 30 fps.");
+        note(prefs::hot?"Cooling down. Picture quality is temporarily reduced.":"Automatic lowers the picture a little when the phone warms up. Coolest runs at 30 frames a second.");
 #else
         row("Save frame log",Cmd::log,false,true);
-        note("Coolest limits the game to 30 fps. The log includes up to 30 minutes of frame measurements.");
+        note("Coolest runs at 30 frames a second. The log keeps up to 30 minutes of measurements.");
 #endif
         if(!st.notice.empty())note(st.notice);
         y+=10;row("Credits",Cmd::credits,true,true,"",true);
         note("Built with Fish Audio");
-        if(st.mode!=Mode::title){
-            y+=10;row(st.mode==Mode::story?"Reload checkpoint":"Return to the quay",Cmd::reset,true,true);
+        if(st.mode==Mode::story){
+            y+=10;row("Reload checkpoint",Cmd::reset,true,true);
         }
     }else{
         if(st.mode==Mode::story){
@@ -227,12 +233,15 @@ void sheet(const State& st,const Story& s,const MarlowState& info,float dt){
             lines(x+15,y+size/2,words,16,paper,0);
             y+=size;
         }else if(!info.indoors){
-            row("Map",Cmd::map,true,true,"",true);
+            row("Map",Cmd::map,true,!info.driving,"",true);
+            if(info.driving)row("Put the car back on the road",Cmd::reset,false,true);
+            note(to_string(info.found)+" of "+to_string(info.places)+" places found. You can go straight back to any of them from the map.");
         }
         y+=20;
         row("Settings",Cmd::settings,true,false,"",true);
         row("Back to the title",Cmd::home,false,true);
         if(st.mode==Mode::story)note(st.failed?"Couldn’t save progress.":"Your place is saved as you go.");
+        else note("Your place in the city is saved as you go.");
     }
     float viewport=clipBottom-clipTop;
     menu.limit=max(0.f,y+menu.offset+12-clipBottom);

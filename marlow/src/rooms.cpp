@@ -1,5 +1,6 @@
 #include "rooms.hpp"
 #include "MarlowBridge.h"
+#include "settings.hpp"
 #include "things.hpp"
 #include <string>
 #include "assets.hpp"
@@ -78,12 +79,30 @@ struct Scene {
     sg_buffer vertices{}, indices{};
 };
 
+// Every room was graded on film of its own. These rows, fitted to the packs'
+// film tables, make the city's film answer as theirs do (within .002).
+constexpr float films[3][9]={
+    {1,0,0, 0,1,0, 0,0,1},
+    {.9772f,-.1015f,-.0181f, .0056f,1.0713f,-.0060f, .0086f,.0300f,1.3711f},
+    {1.8646f,-.1219f,-.0182f, .0058f,1.9733f,-.0060f, .0098f,.0332f,2.3047f}};
+struct Film {
+    float now[9]={1,0,0, 0,1,0, 0,0,1},was[9]{};
+    int place=0;
+    float t=1;
+    void tend(int where,float dt){
+        if(where!=place){std::copy_n(now,9,was);place=where;t=0;}
+        t=std::min(1.f,t+dt/1.1f);
+        for(int i=0;i<9;i++)now[i]=was[i]+(films[place][i]-was[i])*t;
+    }
+} film_;
+
 struct Play {
     bool playing=false, entered=false, lifted=false, tried=false;
     bool stair=false, booth=false, dark=false, picked=false;
     float frontAngle=0, stairAngle=0, boothAngle=0, swing=0;
     float x=0,y=0,z=.16f;
-    float glow=0, lamp=0;
+    float glow=0, lamp=0, power=1, house=0, mains=-1, ear=0, lampYaw=0, lampPitch=0, clock=0, pace=0;
+    bool phone=false;
     Event offer=Event::none;
     const props::Thing *item=nullptr,*used=nullptr;
     Point target{};
@@ -92,8 +111,10 @@ struct Play {
     bool lowering=false;
     const Door* drag=nullptr;
     float lift=0,pinch=1;
+    float bump=0,stride=0,bob=0; // what the hand feels: doors, things, steps
     float lens=1,hold=0,align=0,zoom=1,flash=0,lastYaw=0,lastPitch=0;
 } player;
+void feel(float k){player.bump=std::max(player.bump,k);}
 struct Lamp {
     sg_shader shader{};
     sg_pipeline pipe{};
@@ -148,8 +169,8 @@ struct Theatre {
     Scene halls[2];
     std::vector<Map> maps;
     sg_sampler clamp{}, tile{};
-    sg_shader shader{};
-    sg_pipeline opaque{}, glass{};
+    sg_shader shader{}, cutShader{};
+    sg_pipeline opaque{}, cut{}, glass{}; // cut: what has holes in it
     U age[2]{};
     bool ready=false;
 } theatre;
@@ -299,13 +320,18 @@ bool makePipelines(sg_pixel_format hdr,int samples) {
     d.layout.attrs[2].format=SG_VERTEXFORMAT_FLOAT2; d.layout.attrs[2].offset=16;
     d.layout.attrs[3].format=SG_VERTEXFORMAT_USHORT2N; d.layout.attrs[3].offset=24;
     theatre.opaque=sg_make_pipeline(d);
+    theatre.cutShader=sg_make_shader(interior_cut_shader_desc(sg_query_backend()));
+    d.shader=theatre.cutShader;
+    theatre.cut=sg_make_pipeline(d);
+    d.shader=theatre.shader;
     d.depth.write_enabled=false;
     auto& blend=d.colors[0].blend;
     blend.enabled=true;
-    blend.src_factor_rgb=SG_BLENDFACTOR_SRC_ALPHA;
+    blend.src_factor_rgb=SG_BLENDFACTOR_ONE; // what shines in a pane comes on top of what is behind it
     blend.dst_factor_rgb=SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     theatre.glass=sg_make_pipeline(d);
     return sg_query_pipeline_state(theatre.opaque)==SG_RESOURCESTATE_VALID &&
+           sg_query_pipeline_state(theatre.cut)==SG_RESOURCESTATE_VALID &&
            sg_query_pipeline_state(theatre.glass)==SG_RESOURCESTATE_VALID;
 }
 
@@ -345,12 +371,40 @@ room_camera_t camera(const Walk& w,float time,float aspect) {
             {0,0,1,0}};
 }
 
-// Keep the light with the handheld phone as the camera pitches and rolls.
-// Its projection encloses the full cone, independent of display aspect.
-room_camera_t lampCamera(room_camera_t c) {
-    for (int i=0;i<3;i++)
-        c.roomEye[i]+=.075f*c.roomForward[i]-.14f*c.roomRight[i]-.17f*c.roomUp[i];
-    c.roomRight[3]=c.roomForward[3]=.635f;
+// The phone's lamp in the hand, a little behind where the eyes go; at the ear
+// it looks at the floor. With it out, the light of a phone that lies there.
+// The projection encloses the full cone, independent of display aspect.
+room_camera_t lampCamera(room_camera_t c,float* power=nullptr) {
+    const auto& p=player;
+    float at[3],to[3],strength=0;
+    if(p.lamp>.01f){
+        float tilt=p.lampPitch+(-1.25f-p.lampPitch)*p.ear;
+        float sy=std::sin(p.lampYaw),cy=std::cos(p.lampYaw),f[3]={sy*std::cos(tilt),cy*std::cos(tilt),std::sin(tilt)},r[3]={cy,-sy,0};
+        float sway=prefs::calm()?0:.012f+.03f*p.pace,a=sway*std::sin(p.clock*1.7f),b=sway*std::cos(p.clock*1.3f);
+        for(int i=0;i<3;i++){
+            at[i]=c.roomEye[i]+r[i]*.17f+f[i]*.08f-(i==2?.24f:0);
+            to[i]=f[i]*3.2f+r[i]*(a-.14f)+(i==2?.18f+b:0);
+        }
+        strength=10.5f*p.power*p.lamp*(1-.72f*p.ear);
+    }else{
+        bool hall=c.roomEye[0]>1.65f;
+        const float phone[3][7]={
+            {-1.2f,8.3f,8.53f,4.2f,-1.7f,-.5f,2.6f*(1+.12f*std::sin(p.clock*2.1f))},
+            {-7.8f,9.93f,8.45f,.12f,.1f,1,1.1f},
+            {-7.45f,8.45f,9.01f,-1,.05f,-.1f,.55f}}; // held up to the marks on the door frame
+        const auto& q=phone[hall?0:reading()?2:1];
+        std::copy_n(q,3,at);std::copy_n(q+3,3,to);
+        strength=5*q[6]*p.glow;
+    }
+    float n=1/std::sqrt(to[0]*to[0]+to[1]*to[1]+to[2]*to[2]);
+    for(auto& v:to)v*=n;
+    float r[3]={to[1],-to[0],0};
+    if(std::abs(to[2])>.95f){r[0]=-to[2];r[1]=0;r[2]=to[0];}
+    n=1/std::sqrt(r[0]*r[0]+r[1]*r[1]+r[2]*r[2]);
+    for(int i=0;i<3;i++){c.roomEye[i]=at[i];c.roomForward[i]=to[i];c.roomRight[i]=r[i]*n;}
+    for(int i=0;i<3;i++){int j=(i+1)%3,k=(i+2)%3;c.roomUp[i]=c.roomRight[j]*to[k]-c.roomRight[k]*to[j];}
+    c.roomRight[3]=c.roomForward[3]=1.376f;
+    if(power)*power=strength;
     return c;
 }
 
@@ -377,6 +431,34 @@ void nodePose(const Scene& r,U node,room_camera_t& cam) {
         cam.hinge[2]=1;
     }
     uniforms(UB_room_camera,cam);
+}
+
+struct Floor { float z=0, clearance=-1; };
+Floor floorAt(float x,float y,float z);
+
+// What shines into the lobby from the street, and the openings it comes by.
+// The leaves that swing show their glass narrower and narrower.
+void street(room_light_t& u){
+    float pane[9][4]={{-2.954f,-2.248f,.57f,2.305f},{-2.f,-1.294f,.57f,2.305f},{-.834f,-.128f,.57f,2.305f},
+        {.128f,.834f,.57f,2.305f},{1.286f,1.992f,.57f,2.305f},{2.248f,2.954f,.57f,2.305f},
+        {-3.07f,-1.06f,2.56f,3.02f},{-.95f,.95f,2.56f,3.02f},{1.06f,3.07f,2.56f,3.02f}};
+    constexpr float hinge=.962f;
+    float shut[2]={1,1};
+    for(const auto& d:theatre.halls[0].doors)if(d.front())shut[d.x>0]=std::clamp(std::abs(std::cos(angle(d))),0.f,1.f);
+    for(int i=0;i<2;i++){pane[2][i]=(pane[2][i]+hinge)*shut[0]-hinge;pane[3][i]=(pane[3][i]-hinge)*shut[1]+hinge;}
+    auto set=[](float* v,float x,float y,float z,float w){v[0]=x;v[1]=y;v[2]=z;v[3]=w;};
+    set(u.door,.75f,.74f,3,.026f*(1+.6f*(2-shut[0]-shut[1])));
+    set(u.gap,-hinge+hinge*shut[0],hinge-hinge*shut[1],.17f,2.45f);
+    set(u.band,.57f,2.305f,2.56f,3.02f);
+    for(int i=0;i<9;i++){u.from[i/3][i%3]=pane[i][0];u.to[i/3][i%3]=pane[i][1];}
+    set(u.roof,-4.375f,4.375f,-3.35f,-.25f);
+    set(u.ground,-5,5,-4.6f,-.4f);
+    constexpr float bulb[3]={8.5f,3.655f,.9775f},neon[3]={.20f,.018f,.010f};
+    set(u.bulbs,bulb[0],bulb[1],bulb[2],3.7f);
+    set(u.wet,bulb[0]*.05f+neon[0],bulb[1]*.05f+neon[1],bulb[2]*.05f+neon[2],.17f);
+    set(u.post[0],6.1f,-4.45f,3.61f,34);
+    set(u.post[1],-10.6f,-4.45f,3.61f,34);
+    set(u.post[2],17.6f,-4.45f,3.61f,34);
 }
 
 void cast(const Scene& r,room_camera_t cam) {
@@ -413,6 +495,8 @@ void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
     light.encoding[1]=mirrorPass?-1.f:reflection.id?1.f:0.f;
     light.encoding[2]=theatre.plane;
     light.encoding[3]=sg_query_features().origin_top_left?-1.f:1.f;
+    float power=0;
+    lampCamera(cam,&power);
     std::copy_n(lamp.roomEye,3,light.handset);
     light.handset[3]=theatre.lamp.valid?1.f:0.f;
     std::copy_n(lamp.roomRight,4,light.beamX);
@@ -420,26 +504,49 @@ void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
     light.beamY[3]=lamp.roomForward[3];
     std::copy_n(cam.roomEye,4,light.viewer);
     std::copy_n(lamp.roomForward,3,light.torch);
-    light.torch[3]=player.lamp*4.8f;
-    bool hall=cam.roomEye[0]>1.65f;
-    light.signal[0]=hall?-1.2f:-7.8f;
-    light.signal[1]=hall?8.3f:9.93f;
-    light.signal[2]=hall?8.5f:8.42f;
-    light.signal[3]=(hall?2.6f*(1+.12f*std::sin(cam.roomEye[3]*2.1f)):1.1f)*player.glow;
+    light.torch[3]=power;
     light.state[0]=upper?1.f:0.f;
     light.state[1]=player.glow;
-    light.state[2]=cam.roomEye[3];
-    light.state[3]=upper?2.37f:1.27f;
-    if(player.flash>0)light.state[3]*=1+player.flash*(.52f+.42f*std::sin(player.flash*80));
+    // Tried while the power is off, the switches light the way up for a moment.
+    light.state[2]=upper?std::max(0.f,player.mains):player.house;
+    if(power>.001f){
+        // Where the beam lands, roughly, so the room catches some of it back.
+        if(player.lamp>.01f){
+            float d=.6f;
+            for(;d<7;d+=.25f){
+                float at[3];
+                for(int i=0;i<3;i++)at[i]=lamp.roomEye[i]+lamp.roomForward[i]*d;
+                if(at[2]<player.z+.03f || at[2]>player.z+3.6f)break;
+                auto floor=floorAt(at[0],at[1],player.z);
+                if(floor.clearance<0 || (floor.clearance<.06f && at[2]<player.z+1.8f))break;
+            }
+            for(int i=0;i<3;i++)light.bounce[i]=lamp.roomEye[i]+lamp.roomForward[i]*std::max(.5f,d-.4f);
+            light.bounce[3]=power*.13f/(d*d+1.6f)*1.8f;
+        }else{
+            std::copy_n(lamp.roomEye,3,light.bounce);
+            light.bounce[2]+=.19f;light.bounce[3]=power/5;
+        }
+    }
+    if(!upper)street(light);
     for (int i=0;i<4;++i) {
         std::copy_n(r.probes[i].at,3,light.origin[i]);
         std::copy_n(r.probes[i].lo,3,light.lower[i]);
         std::copy_n(r.probes[i].hi,3,light.upper[i]);
     }
+    sg_apply_pipeline(glass?theatre.glass:theatre.opaque);
     uniforms(UB_room_light,light);
     U prior=~U(0), material=~U(0);
+    // What has holes comes after all that has none: only the plain shader lets
+    // the GPU leave out what is hidden.
+    for (int holes=0;holes<(glass?1:2);++holes) {
+    if (holes) {
+        sg_apply_pipeline(theatre.cut);
+        uniforms(UB_room_light,light);
+        prior=material=~U(0);
+    }
     for (const auto& p:r.parts) {
         const auto& m=r.materials[p.material];
+        if (!glass && (m.tint[3]==1)!=(holes==1)) continue;
         if (glass!=(m.tint[3]==2) || (p.node==255 && player.picked) || !visible(p,cam)) continue;
         if (mirrorPass && p.hi[2]<theatre.plane+.007f) continue;
         if (prior!=p.node) { nodePose(r,p.node,cam); prior=p.node; }
@@ -457,9 +564,9 @@ void drawHall(const Scene& r,bool upper,bool glass,room_camera_t cam,
         }
         sg_draw(int(p.first),int(p.count),1);
     }
+    }
 }
 
-struct Floor { float z=0, clearance=-1; };
 Floor floorAt(float x,float y,float z) {
     Floor best;
     // The short strip beneath the marquee overlaps the lobby's field.
@@ -598,6 +705,8 @@ void release() {
     theatre.lamp.clear();
     if (theatre.opaque.id) sg_destroy_pipeline(theatre.opaque);
     if (theatre.glass.id) sg_destroy_pipeline(theatre.glass);
+    if (theatre.cut.id) sg_destroy_pipeline(theatre.cut);
+    if (theatre.cutShader.id) sg_destroy_shader(theatre.cutShader);
     if (theatre.shader.id) sg_destroy_shader(theatre.shader);
     if (theatre.tile.id) sg_destroy_sampler(theatre.tile);
     if (theatre.clamp.id) sg_destroy_sampler(theatre.clamp);
@@ -615,9 +724,10 @@ void release() {
 
 void prepare(const Walk& w,float time,float aspect) {
     auto& lamp=theatre.lamp;
-    lamp.valid=theatre.ready && active() && player.lamp>.002f;
+    float power=0;
+    const auto cam=lampCamera(camera(w,time,aspect),&power);
+    lamp.valid=theatre.ready && active() && power>.001f;
     if (!lamp.valid) return;
-    const auto cam=lampCamera(camera(w,time,aspect));
     sg_pass pass{};
     pass.attachments.colors[0]=lamp.target;
     pass.attachments.depth_stencil=lamp.z;
@@ -643,7 +753,6 @@ void mirror(const Walk& w,float time,float aspect,float plane) {
     c.roomEye[2]=2.f*plane-w.z;
     c.roomRight[2]*=-1; c.roomForward[2]*=-1; c.roomUp[2]*=-1;
     for (bool glass:{false,true}) {
-        sg_apply_pipeline(glass?theatre.glass:theatre.opaque);
         drawHall(theatre.halls[0],false,glass,c,lamp,true,{});
     }
 }
@@ -654,7 +763,6 @@ void draw(const Walk& w,float time,float aspect,sg_view reflection) {
     bool lobby=w.z<4.6f || !active();
     bool stair=active() && (w.z>2.5f || player.stair || (w.x>3.5f && w.y>3));
     for (bool glass:{false,true}) {
-        sg_apply_pipeline(glass?theatre.glass:theatre.opaque);
         if (lobby) drawHall(theatre.halls[0],false,glass,c,lamp,false,reflection);
         if (stair) drawHall(theatre.halls[1],true,glass,c,lamp,false,{});
     }
@@ -667,6 +775,7 @@ void begin(Walk& w,Spawn where) {
     theatre.lamp.valid=false;
     auto& p=player;
     p.playing=true;
+    p.lampYaw=w.yaw;p.lampPitch=w.pitch;
     bool high=where==Spawn::landing || where==Spawn::booth;
     p.z=high?7.6f:.16f;
     p.entered=p.lifted=p.tried=where!=Spawn::approach;
@@ -690,6 +799,7 @@ void begin(Walk& w,Spawn where) {
     }
     p.x=w.x; p.y=w.y;
     if(where!=Spawn::approach)w.z=p.z+eyeHeight;
+    film_.tend(!inside()?0:upstairs()?2:1,9);
     findOffer(w);
 }
 void end() { player={}; theatre.lamp.valid=false; }
@@ -699,21 +809,25 @@ void leave() {
     player.frontAngle=angle;
 }
 void settleDoors(float dt) {
-    if(!active())player.frontAngle=std::max(0.f,player.frontAngle-dt*1.25f);
+    if(!active()){
+        player.frontAngle=std::max(0.f,player.frontAngle-dt*1.25f);
+        film_.tend(0,dt);
+    }
 }
+float frontOpening() { return player.frontAngle; }
 float zoom() { return player.lens; }
 bool active() { return player.playing; }
 bool inside() { return active() && player.entered; }
 bool upstairs() { return inside() && (player.z>.6f || (player.y>6.07f && player.x>5.46f)); }
 float height() { return player.z; }
 
-Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool picked,float glow,float swing) {
+Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool picked,float glow,float swing,float power) {
     if (!active()) return Event::none;
     auto& p=player;
     dt=std::clamp(dt,0.f,.1f);
     p.dark=dark; p.picked=picked;
     p.glow=dark && !picked?std::clamp(glow,0.f,1.f):0;
-    p.swing=swing;
+    p.swing=swing; p.power=power;
     p.lamp+=((torch?1.f:0.f)-p.lamp)*(1-std::exp(-22*dt));
     float right=input.right, forward=input.forward;
     if (!right && !forward) { right=w.rightAxis(); forward=w.forwardAxis(); }
@@ -745,11 +859,28 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
         if(!p.drag || !p.drag->is("booth"))p.boothAngle+=((p.booth?1.f:dark?.55f:0.f)-p.boothAngle)*open;
         w.paceX+=(vx-w.paceX)*ease; w.paceY+=(vy-w.paceY)*ease;
         float dx=w.paceX*h,dy=w.paceY*h;
+        const float wasX=p.x,wasY=p.y;
         if (!settle(dx,dy) && dx && dy && !settle(dx,0)) settle(0,dy);
+        const float gone=std::hypot(p.x-wasX,p.y-wasY);
+        p.bob+=(std::min(1.f,gone/h/1.4f)-p.bob)*std::min(1.f,h*6);
+        p.stride+=gone;
+        if(p.stride>.66f){
+            p.stride-=.66f;
+            if(p.bob>.4f)feel(.12f);
+        }
         w.z+=(p.z+eyeHeight-w.z)*ease;
     }
     w.x=p.x; w.y=p.y; w.roll*=std::exp(-12*dt);
     p.flash=std::max(0.f,p.flash-dt);
+    p.clock+=dt;
+    p.pace=std::min(1.f,std::hypot(w.paceX,w.paceY)/1.75f);
+    float follow=std::min(1.f,dt*9);
+    p.lampYaw+=std::remainder(w.yaw-p.lampYaw,6.2831853f)*follow;
+    p.lampPitch+=(w.pitch-p.lampPitch)*follow;
+    p.ear+=((p.phone?1.f:0.f)-p.ear)*std::min(1.f,dt*5);
+    float mains=p.house>0 || p.flash>0?1.f:0.f;
+    p.mains=p.mains<0?mains:p.mains+std::clamp(mains-p.mains,-.8f*dt,.8f*dt);
+    film_.tend(!inside()?0:upstairs()?2:1,dt);
     if(p.hold>0){
         const auto& t=p.target;
         float yaw=std::atan2(t.x-w.x,t.y-w.y);
@@ -777,7 +908,14 @@ Event tick(Walk& w,float dt,const Controls& input,bool torch,bool dark,bool pick
 
 #include "room_touch.inl"
 
+void house(bool on){player.house=on?1.f:0.f;}
+void calling(bool on){player.phone=on;}
+const float* response(){return film_.now;}
+const float* film(){return films[0];}
 Event focus() { return player.offer; }
+bool reading(){
+    return player.dark && !player.picked && player.hold>0 && player.item && !std::strcmp(player.item->key,"upstairs/jamb");
+}
 
 const char* prompt() {
     switch (focus()) {
@@ -799,6 +937,8 @@ Event use() {
     auto& p=player;
     if(p.liftedNode){p.lowering=true;return Event::none;}
     Event e=p.offer;
+    if(e==Event::doorStuck)feel(.7f);
+    else if(e!=Event::none)feel(p.drag?.9f:e==Event::phone?.25f:.4f); // by hand it comes free with a jerk
     p.used=nullptr;
     if(e==Event::examine || e==Event::fire || e==Event::paper || e==Event::jamb){
         if((p.used=p.item)){
@@ -819,7 +959,7 @@ Event use() {
                 if(e==Event::jamb)p.target.z=8.96f;
             }
             if(!std::strcmp(p.item->key,"upstairs/switchboard") ||
-               !std::strcmp(p.item->key,"lobby/booth.button"))p.flash=1.25f;
+               !std::strcmp(p.item->key,"lobby/booth.button"))p.flash=.75f;
         }
     }
     switch (e) {

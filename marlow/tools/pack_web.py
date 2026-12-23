@@ -17,12 +17,13 @@ START = ("base", "t_quay", "t_marlow", "t_gusset", "t_terrace")
 
 
 def bundles(source):
-    files = {p.name: p for p in source.iterdir() if p.is_file() and p.suffix != ".astc" and not p.name.startswith(".")}
+    files = {p.name: p for p in source.iterdir() if p.is_file() and p.suffix != ".astc" and not p.name.startswith(".")
+             and not (p.name.startswith("actor_p") and p.name.endswith("_near.bin"))}
     for name in ("tiles.bin", "street.bin", "ground.bin", "roads.dat", "rays.bin",
-                 "vehicles.bin", "v-cabin.array", "wind.tex", "rain.pcm", "hud.font",
-                 "room_lobby.bin", "room_upstairs.bin", "actor_sam.bin", "actor_jules.bin",
+                 "vehicles.bin", "v-cabin.array", "wind.tex", "sounds.bank", "sounds.dat", "plan.dat", "loose.bin", "city.font",
+                 "room_lobby.bin", "room_upstairs.bin", "actor_sam.bin", "jules_hands.bin", "room_light.dat",
                  "actor_jules_face.bin", "actor_jules_groom.bin", "actor_walker.bin", "actor_walker_maps.bin",
-                 "crowd.dat", "actor_crowd_maps.bin", *(f"actor_p{i:02}.bin" for i in range(1,11)),
+                 "crowd.dat", "actor_crowd_maps.bin", *(f"actor_p{i:02}_far.bin" for i in range(1,11)),
                  "episode.ui", "episode.pcm", "episode.ima"):
         if name not in files:
             raise SystemExit(f"Missing {source / name}. Run tools/prepare.sh first.")

@@ -11,6 +11,8 @@ clang++ -std=c++17 -O2 -Wall -Wextra -Isrc tests/drive_test.cpp src/{walk,drive,
 clang++ -std=c++17 -O2 -Wall -Wextra -Ithird_party/sokol -Isrc tests/touch_test.cpp src/{walk,drive,assets}.cpp -framework CoreFoundation -o build/touch_test
 build/touch_test
 clang++ -std=c++17 -O2 -Wall -Wextra -Ithird_party/sokol -Isrc tests/roads_test.cpp src/{roads,walk,drive,assets}.cpp -framework CoreFoundation -o build/roads_test
-(cd build && ./roads_test)
+# Its saved evening goes beside it, never over the player's own.
+mkdir -p build/roads_save
+(cd build && MARLOW_SAVE_DIR=roads_save ./roads_test)
 clang++ -std=c++17 -O1 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG -Ithird_party/sokol -Ibuild/generated -Isrc tests/capture.mm src/{walk,assets,renderer,rooms,characters,roads,vehicles,drive,blocks,atmosphere,pond,glass,rays,hud}.cpp -framework AppKit -framework Metal -framework QuartzCore -o build/capture
 (cd build && ./capture "$@")

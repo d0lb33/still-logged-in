@@ -1,14 +1,21 @@
 #pragma once
 #include "drive.hpp"
 #include "vehicles.hpp"
-#include <array>
+#include "loose.hpp"
+#include "places.hpp"
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct MapPoint { float x=0, y=0; };
 struct Road { int road; float width; std::vector<MapPoint> points; };
 struct Lamp { float x,y,z,tall; };
-struct Signal { float x,y,z,fx,fy,step; int node,branch; };
+struct Signal { float x,y,z,fx,fy,step; int node,branch; }; // branch: the road it speaks to
+
+// The streets of the open city and whatever moves in them. Traffic, loose
+// things and the guide are ports of the native game's; this ties them to the
+// car and the walker, and hands the pictures and the sounds what they need.
 class Roads {
 public:
     void load();
@@ -24,39 +31,67 @@ public:
     };
     std::vector<Person> people;
     int crowdLayers=0;
+    int trafficCount() const { return city?int(city->autos.size()):0; }
+
+    // What there was to hear since the last look. Emptied by whoever plays it.
+    struct Horn { float x,y,z; bool big; };
+    std::vector<Horn> horns;
+    std::vector<loose::Knock> knocks;
+
+    // The way there. route, target and metres say the same as guide.
+    places::Guide guide;
     std::string street;
-    // Navigation follows the real road centre lines, including the curved hill.
     std::vector<MapPoint> route;
     MapPoint target{};
     bool navigating=false;
     float metres=0;
     void destination(MapPoint point, MapPoint at);
-    void cancel() { navigating=false; route.clear(); metres=0; }
+    void head(int place, MapPoint at);
+    void cancel();
     void navigate(MapPoint at);
-    int trafficCount() const { return int(actors.size()); }
+
+    // The seventeen places. They are found by going there, outside the story.
+    const std::vector<Plan::Place>& spots() const;
+    places::Way wayTo(int place,MapPoint from,float yaw) const;
+    bool exploring=false;
+    std::vector<bool> visited;
+    int found=-1;                        // just reached for the first time
+    float foundLeft=0;                   // seconds its name still stands there
+    int places() const;                  // how many have been found
+    bool unsaved=false;                  // found one: worth writing down at once
+
+    // Arriving, leaving, saving. The first evening starts at the lookout.
+    void begin(Drive&);
+    bool resume(Drive&,const std::string& saved);
+    std::string remember(const Drive&) const;
+    void park(Drive&,MapPoint near,bool seated);
+    void travel(Drive&,MapPoint to);
+    void recover(Drive& d) {travel(d,{d.car.x,d.car.y});}
 private:
-    struct Knot {
-        float x,y,limit;
-        int node,branch;
-        float stop;
-        int crossing=-1;
-        bool left=false;
-    };
-    struct Driver { vehicles::Car car; int lane, index; float along; };
-    std::vector<Driver> actors;
-    std::vector<std::vector<Knot>> lanes;
-    std::vector<Obstacle> obstacles;
-    std::vector<std::string> names;
-    struct Node { MapPoint p; int road; std::vector<int> links; };
-    std::vector<Node> graph;
-    struct Walkway { std::vector<MapPoint> path; };
-    struct Stroller { Person who; int path; float along,pace,wait; int direction; };
     struct Figure {float pace,mouth,ahead;};
+    // How whoever sits in a car is thrown about, and where they look.
+    struct Sitting {
+        space::V3 at,speed,before,push;
+        space::V2 lean,going,look[2],turning[2];
+        float yaw=0,bend=0,hit=-100,time=0,seen=0;
+        bool known=false;
+    };
+    std::shared_ptr<Plan> plan;
+    std::shared_ptr<places::Streets> known;
+    std::shared_ptr<traffic::City> city;
+    std::shared_ptr<loose::Things> things;
     std::vector<Figure> figures;
-    std::vector<Walkway> pavements;
-    std::vector<Stroller> residents;
-    void makePavements(const CityGround&);
-    void stroll(const Drive&,float);
-    int nearest(MapPoint p) const;
-    int lastNode=-1;
+    std::unordered_map<int,Sitting> seats;
+    std::unordered_map<int,float> still,honked;
+    std::vector<int> cars,small;
+    std::vector<motor::Mover> sent;
+    bool fresh=true;
+    float wait=5;
+    space::V2 last;
+    void react(Drive&);
+    void surround(Drive&);
+    void show(const Drive&,float dt,float time);
+    void ride(vehicles::Car&,const traffic::Auto&,float dt,float time);
+    void discover(space::V2 at,float dt);
+    void follow();
 };

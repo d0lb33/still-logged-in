@@ -60,6 +60,9 @@ bool smoke=false;
 int smokeFrames=0;
 std::chrono::steady_clock::time_point beginTest;
 float startX=0;
+// Out in the city, not in a story. Its evening is kept apart from the story's.
+bool exploring=false,wasInside=false;
+float sinceKept=0,dark=0;
 void stopInput(){
     axes.fill(0);
     held.fill(false);
@@ -77,6 +80,25 @@ void clear(){
     MarlowCancelControls();
 #endif
     if(!mobile && sapp_mouse_locked())sapp_lock_mouse(false);
+}
+void keep(){
+    // Not on the title: whoever stands there has already left.
+    if(!exploring || smoke || episode::storyMode() || (episode::modal() && !episode::paused()))return;
+    sinceKept=0;roads.unsaved=false;
+    if(!places::keep(roads.remember(game)))std::fprintf(stderr,"Could not save the place in the city\n");
+}
+void visit(float dt){
+    const bool now=!episode::storyMode() && (episode::paused() || !episode::modal());
+    if(now!=exploring){
+        exploring=roads.exploring=now;
+        if(now){
+            if(smoke)roads.park(game,{-10,-24},false);
+            else if(!roads.resume(game,places::recall()))roads.begin(game);
+            dark=smoke?0:1;sinceKept=0;
+            roads.update(game,0,clockTime);
+        }
+    }
+    if(exploring && ((sinceKept+=dt)>10 || roads.unsaved))keep();
 }
 void init(){
     sg_desc desc{};
@@ -129,6 +151,9 @@ void frame(){
     previous=now;
     episode::frame(real,w);
     float dt=std::clamp(real,.001f,.067f);
+    visit(dt);
+    dark=dark>.004f?dark*std::exp(-dt*2.4f):0;
+    hud::tick(dt,dark,prefs::calm());
     hud::size(w,h);
     game.setAspect(float(w)/h);
     if(smoke){
@@ -145,6 +170,12 @@ void frame(){
         if(smokeFrames==45)MarlowInput(MarlowRadio,1);
         if(smokeFrames==60 || smokeFrames==100 || smokeFrames==120)MarlowInput(MarlowCamera,1);
         if(smokeFrames==135 || smokeFrames==144)MarlowInput(MarlowMap,1);
+        if(smokeFrames==150){
+            const auto at=roads.spots()[0].at;
+            roads.visited[0]=true;
+            MarlowTravel(0);
+            if(std::hypot(game.car.x-at.x,game.car.y-at.y)>25)std::fprintf(stderr,"Smoke test could not travel to a place\n");
+        }
     }
     frameStep=dt;
     if(!mapOpen && !episode::paused()){
@@ -183,10 +214,14 @@ void frame(){
         }
         roads.update(game,dt,clockTime);
         episode::tick(game,roads,dt,controls);
+        if(wasInside && !rooms::active())game.follow();
+        wasInside=rooms::active();
         vehicles::cockpit(controls.handbrake, station);
         float wipe=vehicles::player(game,clockTime).wipePhase;
         bool horn=axes[MarlowHorn]>0 || held[SAPP_KEYCODE_H];
         episode::horn(game.driving && horn);
+        ambience::pedals(controls.throttle,controls.brake);
+        ambience::doors(rooms::frontOpening());
         ambience::update(dt,game,horn,&roads,wipe,rooms::inside());
     }
     if(lockedUI!=episode::modal()){
@@ -329,16 +364,17 @@ void event(const sapp_event* e){
         break;
     }
     case SAPP_EVENTTYPE_RESIZED:
-    case SAPP_EVENTTYPE_UNFOCUSED:episode::save();clear();break;
+    case SAPP_EVENTTYPE_UNFOCUSED:episode::save();keep();clear();break;
     case SAPP_EVENTTYPE_SUSPENDED:
-    case SAPP_EVENTTYPE_ICONIFIED:episode::save();clear();suspended=true;ambience::suspend(true);break;
+    case SAPP_EVENTTYPE_ICONIFIED:episode::save();keep();clear();suspended=true;ambience::suspend(true);break;
     case SAPP_EVENTTYPE_RESUMED:
-    case SAPP_EVENTTYPE_RESTORED:suspended=false;ambience::suspend(mapOpen || episode::paused());break;
+    case SAPP_EVENTTYPE_RESTORED:suspended=false;ambience::suspend(false);break;
     default:break;
     }
 }
 void cleanup(){
     if(loaded){
+        keep();
 #ifdef __APPLE__
         MarlowRemoveControls();
 #endif
@@ -365,6 +401,10 @@ MarlowState MarlowGetState(){
     s.yaw=s.driving?game.car.yaw:game.camera.yaw;
     s.waypointMetres=roads.metres;
     std::snprintf(s.street,sizeof s.street,"%s",roads.street.c_str());
+    std::snprintf(s.hint,sizeof s.hint,"%s",roads.guide.hint.c_str());
+    s.found=roads.places();s.places=int(roads.spots().size());
+    s.side=roads.guide.side;s.about=roads.guide.about;
+    s.record=ambience::radioRecord();s.radioWords=prefs::on(PrefCaptions)?ambience::radioWords():"";
     episode::state(s);
 #if defined(__APPLE__) && TARGET_OS_IOS
     s.nativeHUD=!s.modal && !s.mapOpen;
@@ -414,7 +454,7 @@ void MarlowInput(MarlowAction action,float value){
             if(game.toggleCar()){
                 stopInput();
                 if(episode::storyMode() && !game.driving){
-                    game.onFoot=0;game.orbit=false;
+                    game.onFoot=0;
                     game.camera.yaw=std::atan2(-game.camera.x,-game.camera.y);
                     game.camera.pitch=.14f;
                 }
@@ -423,34 +463,40 @@ void MarlowInput(MarlowAction action,float value){
             break;
         case MarlowCamera:
             if(game.driving)game.cycleView();
-            else if(!rooms::active()){
-                game.cycleFoot();
-                hud::toast(game.onFoot==1?"Over shoulder":game.onFoot==2?"Close orbit":"First person",clockTime);
-            }
+            else if(!rooms::active())game.cycleFoot();
             break;
         case MarlowRadio:
-            if(game.driving){
-                station=ambience::cycleRadio();
-                hud::toast(station==1?"FM   /   Slack Water":station==2?"FM   /   After Hours":"Radio off",clockTime);
-            }
+            if(game.driving)station=ambience::cycleRadio();
             break;
         case MarlowReset:
             mapOpen=false;roads.cancel();clear();
-            if(!episode::retry(game,roads))game.reset();
-            ambience::suspend(suspended);
+            if(!episode::retry(game,roads)){roads.recover(game);dark=1;keep();}
+            ambience::hold(false);
             break;
         case MarlowMap:
             if(!mapOpen && !episode::canMap())break;
-            mapOpen=!mapOpen;clear();ambience::suspend(suspended || mapOpen);break;
+            mapOpen=!mapOpen;clear();keep();ambience::hold(mapOpen || episode::paused());break;
         default:break;
     }
 }
 void MarlowDestination(float east,float north){
     if(!loaded || !episode::canMap())return;
     auto s=MarlowGetState();
-    if(!std::isfinite(east) || !std::isfinite(north))roads.cancel();
-    else roads.destination({east,north},{s.x,s.y});
+    if(!std::isfinite(east) || !std::isfinite(north)){roads.cancel();return;}
+    roads.destination({east,north},{s.x,s.y});
     if(mapOpen)MarlowInput(MarlowMap,1);
+}
+float MarlowTakeBump(){return loaded?std::max(game.takeBump(),episode::takeBump()):0;}
+int MarlowTakeNotice(){return loaded?episode::takeNotice():0;}
+// Straight to a place that was found before, in the car at its kerb.
+void MarlowTravel(int place){
+    if(!loaded || !exploring || !episode::canMap() || place<0 || place>=int(roads.visited.size()) || !roads.visited[size_t(place)])return;
+    rooms::end();wasInside=false;
+    const auto at=roads.spots()[size_t(place)].at;
+    if(roads.navigating && roads.guide.goal.place==place)roads.cancel();
+    roads.travel(game,{at.x,at.y});
+    dark=1;
+    if(mapOpen)MarlowInput(MarlowMap,1);else keep();
 }
 void MarlowLook(float dx,float dy){
     if(!loaded || mapOpen || episode::modal() || !std::isfinite(dx) || !std::isfinite(dy))return;

@@ -1,245 +1,859 @@
-// Shares the actor asset reader, camera basis, and HDR/depth targets.
-// One draw for cloth, one for weighted parts, and one for strand ribbons.
+// The people of the street and in the cars: a port of Jules.swift and its
+// drawing. Shares the actor asset reader, camera basis and HDR/depth targets.
+//
+// All ten are kept light: what is seen of them from some metres away. Whoever
+// comes close is read whole before it shows, in the original pictures where
+// the device can read them, and let go again when they have gone.
 struct Crowd {
+    static sg_buffer buffer(const void* src,size_t bytes,bool index=false){
+        sg_buffer_desc d{};d.data={src,bytes};d.usage.index_buffer=index;
+        auto b=sg_make_buffer(d);
+        check(sg_query_buffer_state(b)==SG_RESOURCESTATE_VALID,"Crowd allocation failed");
+        return b;
+    }
+    struct Group {U32 cloth=0,head=0,counts[4]{};};
     struct Part {
         sg_buffer look{},frames{},indices{};
-        int stride=0,counts[4]{};
-        void load(Reader& file,int mode,int poses){
-            int n=file.get<int>(),total=0;
-            check(n>0 && n<500000);
-            for(int& count:counts){
-                count=file.get<int>();check(count>=0 && count<2000000 && count%3==0);total+=count;
+        int stride=0;
+        std::vector<Group> groups;
+        void load(Reader& file,int poses,size_t materials){
+            const U32 n=file.get<U32>(),sets=file.get<U32>();
+            check(n>0 && n<500000 && sets>0 && sets<24);
+            file.read(groups,sets);
+            size_t total=0;
+            for(auto& g:groups){
+                check(g.cloth<materials);
+                for(U32 c:g.counts){check(c<2000000 && c%3==0);total+=c;}
             }
-            auto buffer=[](const void* src,size_t bytes,bool index=false){
-                sg_buffer_desc d{};d.data={src,bytes};d.usage.index_buffer=index;
-                auto b=sg_make_buffer(d);check(sg_query_buffer_state(b)==SG_RESOURCESTATE_VALID,"Crowd allocation failed");
-                return b;
-            };
-            if(mode==2){
-                check(n%2==0);
-                std::vector<std::array<float,12>> expanded(n);
-                for(int i=0;i<n;i+=2){
-                    expanded[i]=file.get<std::array<float,12>>();
-                    expanded[i+1]=expanded[i];expanded[i+1][10]*=-1;
-                }
-                look=buffer(expanded.data(),n*48);
-            }else{
-                look=buffer(file.take(n*64),n*64);
-                stride=n*12;
-                size_t bytes=size_t(stride)*(mode==0?poses:1);
-                frames=buffer(file.take(bytes),bytes);
-            }
-            indices=buffer(file.take(total*4),total*4,true);
+            look=buffer(file.take(size_t(n)*64),size_t(n)*64);
+            stride=int(n)*12;
+            const size_t bytes=size_t(stride)*poses;
+            frames=buffer(file.take(bytes),bytes);
+            const auto* ids=file.take(total*4);
+            for(size_t i=0;i<total;i++){U32 id;std::memcpy(&id,ids+i*4,4);check(id<n);}
+            indices=buffer(ids,total*4,true);
         }
         void clear(){for(auto b:{look,frames,indices})if(b.id)sg_destroy_buffer(b);}
     };
-    struct Seat { float crown; Vec pivot[3]; float bone[3][12]; };
-    static_assert(sizeof(Seat)==46*sizeof(float));
+    struct Seat {float crown=0;Vec pivot[3];float bone[3][12]{};Part body;};
+    // Hairs lie one after the other, those that show most first.
+    struct Locks {U32 kind=0,points=0,strands=0,all=0;float r[2]{},colour[3]{},grey=0,even=0;sg_buffer hairs{};};
+    struct Track {float q[4],p[4];};
+    struct Cloth {std::string names[2];sg_image images[2]{};sg_view views[2]{};bool there=false;};
     struct Model {
-        int walk=0,idle=0;
-        float length=0,seconds=0;
-        Vec coats[4]{};
-        std::vector<std::array<float,108>> bones;
-        Part parts[5];
+        int walk=0,idle=0,drips=0;
+        float length=0,seconds=0,size=1;
+        Vec skull,eyes,rest[9],coats[4];
+        float floor[9]{};
+        std::vector<Track> track;
+        std::vector<Cloth> cloths;
+        Part cloth,stiff;
         Seat seats[2];
-        void load(int model){
-            char name[]="actor_p00.bin";
-            name[7]+=char((model+1)/10);name[8]+=char((model+1)%10);
-            Reader file{readAsset(name)};
-            check(!std::memcmp(file.take(4),"PPL2",4),name);
+        std::vector<Locks> locks;
+        std::vector<std::array<std::int16_t,3>> hem;
+        double seen=0;
+        void load(std::vector<unsigned char> bytes){
+            Reader file{std::move(bytes)};
+            check(!std::memcmp(file.take(4),"PPL3",4),"Invalid person");
             walk=file.get<int>();idle=file.get<int>();
-            length=file.get<float>();seconds=file.get<float>();
-            check(walk>0 && walk<=120 && idle>0 && idle<=120 && length>0 && seconds>0);
-            file.read(bones,walk+idle);
-            for(auto& dye:coats)dye=file.get<Vec>();
-            for(int i=0;i<3;i++)parts[i].load(file,i,walk+idle);
-            for(int i=0;i<2;i++){
-                seats[i]=file.get<Seat>();
-                parts[3+i].load(file,1,1);
+            length=file.get<float>();seconds=file.get<float>();size=file.get<float>();
+            check(walk>3 && walk<=120 && idle>3 && idle<=120 && length>0 && seconds>0);
+            skull=file.get<Vec>();eyes=file.get<Vec>();
+            std::memcpy(floor,file.take(sizeof floor),sizeof floor);
+            for(auto& p:rest)p=file.get<Vec>();
+            for(auto& c:coats)c=file.get<Vec>();
+            const int poses=walk+idle;
+            file.read(track,size_t(poses)*9);
+            const U32 stuffs=file.get<U32>();
+            check(stuffs>0 && stuffs<24);
+            cloths.resize(stuffs);
+            for(auto& c:cloths)for(auto& name:c.names){
+                const char* s=reinterpret_cast<const char*>(file.take(32));
+                check(!s[31]);name=s;
             }
+            cloth.load(file,poses,stuffs);stiff.load(file,1,stuffs);
+            for(auto& seat:seats){
+                seat.crown=file.get<float>();
+                for(auto& p:seat.pivot)p=file.get<Vec>();
+                std::memcpy(seat.bone,file.take(sizeof seat.bone),sizeof seat.bone);
+                seat.body.load(file,1,stuffs);
+            }
+            const U32 n=file.get<U32>();
+            check(n<16);
+            for(U32 i=0;i<n;i++){
+                Locks l;
+                l.kind=file.get<U32>();l.points=file.get<U32>();l.strands=file.get<U32>();l.all=file.get<U32>();
+                std::memcpy(l.r,file.take(28),28);
+                check(l.kind<6 && l.points>1 && l.points<=32 && l.strands>0 && l.strands<=20000 && l.all>0);
+                const size_t bytes=size_t(l.strands)*l.points*2*28;
+                l.hairs=buffer(file.take(bytes),bytes);
+                locks.push_back(l);
+            }
+            drips=file.get<int>();
+            check(drips>=0 && drips<200);
+            file.read(hem,size_t(drips)*poses);
             file.end();
         }
-    } models[10];
-    struct Cabin {const char* model; Vec seat; float wheelY,wheelZ,roof; bool beside;};
+        void clear(){
+            cloth.clear();stiff.clear();
+            for(auto& s:seats)s.body.clear();
+            for(auto& l:locks)if(l.hairs.id)sg_destroy_buffer(l.hairs);
+            *this={};
+        }
+    } models[10],whole[10];
+
+    // An original ASTC picture of the pack, shared by all who wear it.
+    struct Wear {sg_image image{};sg_view view{};int worn=0;};
+    std::map<std::string,Wear> wardrobe;
+    using Pages=std::map<std::string,std::vector<unsigned char>>;
+    static sg_pixel_format format(U32 kind){
+        return kind==0x93b0?SG_PIXELFORMAT_ASTC_4x4_RGBA:kind==0x93d0?SG_PIXELFORMAT_ASTC_4x4_SRGBA:
+            kind==0x93b4?SG_PIXELFORMAT_ASTC_6x6_RGBA:kind==0x93d4?SG_PIXELFORMAT_ASTC_6x6_SRGBA:SG_PIXELFORMAT_NONE;
+    }
+    // smaller: a phone without much memory leaves the largest size out.
+    static bool hang(Wear& w,const std::vector<unsigned char>& data,bool smaller){
+        if(data.size()<16)return false;
+        U32 h[4];
+        std::memcpy(h,data.data(),sizeof h);
+        const auto kind=format(h[3]);
+        if(kind==SG_PIXELFORMAT_NONE || !sg_query_pixelformat(kind).sample)return false;
+        check(h[0]==h[1] && h[0]>=64 && h[0]<=4096 && !(h[0]&(h[0]-1)) && h[2]>0 && h[2]<=13 && (h[0]>>(h[2]-1))>0,"Damaged clothes");
+        const U32 side=h[3]==0x93b4 || h[3]==0x93d4?6:4,skip=smaller && h[0]>1024?h[0]>2048?2:1:0;
+        size_t before=16,bytes=16;
+        for(U32 i=0;i<h[2];i++){
+            const size_t n=((h[0]>>i)+side-1)/side;
+            if(i==skip)before=bytes;
+            bytes+=16*n*n;
+        }
+        check(bytes==data.size() && skip<h[2],"Damaged clothes");
+        sg_image_desc d{};
+        d.width=d.height=int(h[0]>>skip);d.num_mipmaps=int(h[2]-skip);d.pixel_format=kind;
+        d.data={data.data()+before,bytes-before};d.label="clothes";
+        w.image=sg_make_image(d);
+        sg_view_desc v{};v.texture.image=w.image;
+        w.view=sg_make_view(v);
+        check(sg_query_view_state(w.view)==SG_RESOURCESTATE_VALID,"Clothes");
+        return true;
+    }
+    void dress(Model& m,const Pages& pages){
+        for(auto& c:m.cloths){
+            if(c.names[0].empty())continue;
+            c.there=true;
+            for(int i=0;i<2;i++){
+                if(c.names[i].empty())continue;
+                auto& w=wardrobe[c.names[i]];
+                if(!w.view.id){
+                    auto page=pages.find(c.names[i]);
+                    if(page==pages.end() || !hang(w,page->second,mobile && !ultra)){wardrobe.erase(c.names[i]);c.there=false;break;}
+                }
+                w.worn++;c.views[i]=w.view;
+            }
+        }
+    }
+    void undress(Model& m){
+        for(auto& c:m.cloths)for(int i=0;i<2;i++)if(c.views[i].id){
+            auto w=wardrobe.find(c.names[i]);
+            if(w!=wardrobe.end() && --w->second.worn<=0){
+                sg_destroy_view(w->second.view);sg_destroy_image(w->second.image);wardrobe.erase(w);
+            }
+        }
+        m.clear();
+    }
+    // Somebody whole is 30 MB: read beside the game, one at a time.
+    struct Read {int who=-1;std::vector<unsigned char> body;Pages pages;};
+    std::future<Read> reading;
+    Read next;
+    int awaited=-1;
+    static Read fetch(int who,std::vector<std::string> names){
+        Read r;r.who=who;
+        char name[]="actor_p00_near.bin";
+        name[7]+=char((who+1)/10);name[8]+=char((who+1)%10);
+        r.body=readAsset(name);
+        for(auto& n:names)r.pages[n]=readAsset(("actor_wear_"+n+".astc").c_str());
+        return r;
+    }
+    // Whoever this is as their file has them, if they are near and it has been read. Asks for it if not.
+    const Model& closer(int who,float far,bool seated,double now){
+        const float reach=seated?6:12;
+        auto& near=whole[who];
+        if(near.walk){
+            if(far<reach*1.3f)near.seen=now;
+            return near;
+        }
+#if !defined(__EMSCRIPTEN__)
+        const int most=!mobile?10:ultra?5:3;
+        int count=0;
+        for(auto& m:whole)count+=m.walk>0;
+        if(far<reach && awaited<0 && count<most){
+            std::vector<std::string> names;
+            for(auto& c:models[who].cloths)for(auto& n:c.names)
+                if(!n.empty() && sg_query_pixelformat(SG_PIXELFORMAT_ASTC_4x4_RGBA).sample && !wardrobe.count(n))names.push_back(n);
+            awaited=who;
+            reading=std::async(std::launch::async,fetch,who,std::move(names));
+        }
+#endif
+        return models[who];
+    }
+    void arrive(double now){
+        if(awaited>=0 && reading.valid() && reading.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+            Read r=reading.get();
+            awaited=-1;
+            if(!r.body.empty()){
+                auto& m=whole[r.who];
+                m.load(std::move(r.body));
+                dress(m,r.pages);
+                m.seen=now;
+            }
+        }
+        for(auto& m:whole)if(m.walk && (now-m.seen>3 || now<m.seen))undress(m);
+    }
+
+    struct Cabin {const char* model;Vec seat;float wheelY,wheelZ,roof;bool beside;};
+    struct Boot {bool held=true;Vec at,off,from;float yaw=0,twist=0,bent=0,t=1,takes=.3f,high=0;};
+    // How somebody goes, from one picture to the next. The walk was recorded
+    // going straight on for ever; this is what lets them set off, turn and stop
+    // with their boots on the ground.
+    struct Gait {Vec at,speed;float phase=0,time=0;bool going=false,fresh=true;Boot boots[2];double seen=0;};
+    std::map<int,Gait> gaits;
     struct Visible {
         Roads::Person p;
-        float dist;
+        const Model* model=nullptr;
+        float dist=0;
         Lamp lamps[4];
         int seat=-1;
         const Cabin* cabin=nullptr;
-        float pitch=0,roll=0,lean=0,sway=0,glance=0;
+        float dye[3]{},pitch=0,roll=0,lean=0,sway=0,look[2]{},speed[2]{};
+        bool bus=false;
+        int frames[4]{},all[8]{};
+        float share[4]{},whole[8]{},rest=1;
+        float legs[4][4]{},joints[27][4]{};
+        std::array<Vec,6> air[2];
     };
+    std::vector<Visible> visible;
+    // Jules, when seen from over the shoulder: the same steps, marks and drips.
+    // The body itself is drawn with their finished head, in characters.cpp.
+    Visible star;
+    const Model* starred=nullptr;
     static float chance(U32 seed){
         U32 x=seed*747796405u+2891336453u;
         x=((x>>((x>>28)+4))^x)*277803737u;
         return float((x>>22)^x)/4294967296.f;
     }
-    static void seated(walking_t& u,const Visible& v,const Seat& s,float time){
+    static float bend(float a){return a-2*pi*std::round(a/(2*pi));}
+    static void joint(Visible& v,int i,const Frame& f){
+        put(v.joints[i*3],{f.x.x,f.y.x,f.z.x},f.p.x);
+        put(v.joints[i*3+1],{f.x.y,f.y.y,f.z.y},f.p.y);
+        put(v.joints[i*3+2],{f.x.z,f.y.z,f.z.z},f.p.z);
+    }
+    // How far the seat has to go down for them to fit under the roof.
+    static float down(const Cabin& c,const Model& m,int seat){
+        return std::min(seat?0.f:c.wheelZ-.375f,c.roof-.015f-m.seats[seat].crown);
+    }
+    static void seated(Visible& v,float time){
         const auto& c=*v.cabin;
+        const Seat& s=v.model->seats[v.seat];
         Vec seat=c.seat;
         if(v.seat)seat.x*=-1;else seat.y+=c.wheelY+.61f;
-        seat.z+=std::min(v.seat?0.f:c.wheelZ-.375f,c.roof-.015f-s.crown);
+        seat.z+=down(c,*v.model,v.seat);
         Frame base=rx(-v.pitch)*ry(-v.roll);
         base.p=base.apply(seat);
-        auto about=[](Vec pivot,Frame rotation){
-            rotation.p=pivot-rotation.apply(pivot);
-            return rotation;
-        };
-        float phase=time*1.5f+v.p.id;
-        float look=v.glance+(v.seat?.25f:.07f)*std::sin(phase*.45f);
-        Frame chest=base*about(s.pivot[2],rx(v.lean+.004f*std::sin(phase))*ry(v.sway));
-        Frame neck=chest*about(s.pivot[1],rz(look*.35f)*rx(-.3f*v.lean)*ry(-.3f*v.sway));
-        Frame head=neck*about(s.pivot[0],rz(look*.65f)*rx(-.3f*v.lean)*ry(-.3f*v.sway));
-        auto joint=[&](int i,Frame f){
-            put(u.joints[i*3],{f.x.x,f.y.x,f.z.x},f.p.x);
-            put(u.joints[i*3+1],{f.x.y,f.y.y,f.z.y},f.p.y);
-            put(u.joints[i*3+2],{f.x.z,f.y.z,f.z.z},f.p.z);
-        };
+        auto about=[](Vec pivot,Frame turn){turn.p=pivot-turn.apply(pivot);return turn;};
+        const float breath=.004f*std::sin(time*1.5f+float(v.p.id/2)),yaw=v.look[0],low=v.look[1];
+        Frame chest=base*about(s.pivot[2],rx(v.lean+breath)*ry(v.sway));
+        Frame neck=chest*about(s.pivot[1],rz(yaw*.35f)*rx(low*.4f-v.lean*.3f)*ry(-.3f*v.sway));
+        Frame head=neck*about(s.pivot[0],rz(yaw*.65f)*rx(low*.6f-v.lean*.3f)*ry(-.3f*v.sway));
         Frame body[]={head,neck,chest,base};
-        for(int i=0;i<4;i++)joint(i+4,body[i]);
+        for(int i=0;i<4;i++)joint(v,i+4,body[i]);
+        joint(v,8,base);
         for(int i=0;i<3;i++){
             auto a=s.bone[i];
             Frame bind{{a[0],a[4],a[8]},{a[1],a[5],a[9]},{a[2],a[6],a[10]},{a[3],a[7],a[11]}};
-            joint(i,body[i]*bind);
+            joint(v,i,body[i]*bind);
         }
     }
-    std::vector<Visible> visible;
+    static void cubic(float t,float* w){
+        const float a=t*t,b=a*t;
+        w[0]=a-.5f*(b+t);w[1]=1-2.5f*a+1.5f*b;w[2]=.5f*t+2*a-1.5f*b;w[3]=.5f*(b-a);
+    }
+    // A boot on the ground stays there while the body goes over it. It is lifted
+    // when the picture lifts it, or when it has been left too far behind or too
+    // far turned; one at a time.
+    static void plant(Visible& v,Gait& g,Frame* bones,float still,float dt){
+        const Model& m=*v.model;
+        const float yaw=pi-v.p.yaw;
+        const Vec here{v.p.x,v.p.y,v.p.z};
+        const Frame body=rz(yaw);
+        const bool stands=still>.6f;
+        for(int i=0;i<2;i++){
+            Boot& f=g.boots[i];
+            const int b=5+i;
+            const Vec heel=m.rest[b],ball=m.rest[b+2];
+            // The ball of the foot is what stays put: the ankle goes on forward as the heel comes up.
+            const Vec ankle=bones[b].point({ball.x,ball.y,0}),a=here+body.apply(ankle);
+            const float low=std::min(bones[b].point({heel.x,heel.y+.03f,0}).z,bones[b+2].point({ball.x*1.06f,ball.y-.07f,0}).z)-m.floor[b];
+            if(g.fresh){f={};f.at=a;f.yaw=yaw;}
+            if(f.held){
+                f.off={f.at.x-a.x,f.at.y-a.y,0};f.twist=bend(f.yaw-yaw);
+                const float gone=std::sqrt(f.off.squared());
+                const bool lift=!stands && low>.012f,left=gone>(stands?.045f:.34f) || std::abs(f.twist)>(stands?.20f:.75f);
+                // At rest the other one waits its turn; on the move nobody waits.
+                if(lift || (left && (!stands || g.boots[1-i].held))){
+                    f.held=false;f.t=0;f.from=f.off;f.bent=f.twist;
+                    f.takes=lift?.24f:stands?.30f:.20f;
+                    f.high=lift?0:std::min(.055f,.02f+gone*.12f+std::abs(f.twist)*.04f);
+                }
+            }else{
+                f.t=std::min(1.f,f.t+dt/f.takes);
+                const float k=smooth(f.t);
+                f.off=f.from*(1-k);f.off.z=f.high*std::max(0.f,std::sin(pi*f.t));f.twist=f.bent*(1-k);
+                if(f.t>=1 && (stands || low<.008f)){f.held=true;f.at=a;f.yaw=yaw;}
+            }
+            const Vec o=rz(-yaw).apply(f.off);
+            if(f.off.squared()>1e-8f || std::abs(f.twist)>1e-4f){
+                const Frame turn=rz(f.twist);
+                for(int x:{b,b+2}){
+                    const Vec to=turn.apply(bones[x].p-ankle)+ankle+o;
+                    bones[x]=turn*bones[x];bones[x].p=to;
+                }
+            }
+            put(v.legs[i*2],o,f.twist);
+            put(v.legs[i*2+1],{ankle.x,ankle.y,std::sqrt(std::max(0.f,.38f*f.off.z))},0);
+        }
+    }
+    void walking(Visible& v,float time,double now){
+        const Model& m=*v.model;
+        auto& w=v.p;
+        const Vec here{w.x,w.y,w.z};
+        const float at=time+float(w.id%97)*1.7f;
+        Gait& g=gaits[w.id];
+        if(!g.seen || std::sqrt((g.at-here).squared())>=1 || std::abs(at-g.time)>=.5f){g={};g.at=here;g.time=at;g.phase=w.walked/m.length;}
+        const float dt=std::max(0.f,at-g.time);
+        const Vec step{here.x-g.at.x,here.y-g.at.y,0};
+        const float far=std::sqrt(step.squared()),pace=dt>0?far/dt:0;
+        if(dt>0){
+            if(pace>.25f && !g.going && !g.fresh){ // off they go: the boot farther behind is lifted first
+                const Vec d=step*(1/far);
+                g.phase=g.boots[0].at.dot(d)<g.boots[1].at.dot(d)-.04f?.70f:.20f;
+            }
+            g.going=pace>.25f;g.phase+=far/m.length;
+            g.speed=g.speed+(step*(1/dt)-g.speed)*std::min(1.f,dt*12);
+        }
+        g.phase-=std::floor(g.phase);
+        const float still=smooth(w.rest);
+        int index[8];
+        float weight[8];
+        auto four=[&](float x,int first,int n,int slot,float share){
+            const float y=(x-std::floor(x))*n;
+            const int i=std::min(int(y),n-1);
+            cubic(y-i,weight+slot);
+            for(int k=0;k<4;k++){index[slot+k]=first+(i+k-1+n)%n;weight[slot+k]*=share;}
+        };
+        four(g.phase,0,m.walk,0,1-still);
+        four(at/m.seconds,m.walk,m.idle,4,still);
+        std::copy_n(index,8,v.all);std::copy_n(weight,8,v.whole);
+        // Four pictures reach the card. While one way of being there turns into
+        // the other they are the two middle ones of each.
+        if(still<=0 || still>=1)for(int k=0;k<4;k++){v.frames[k]=index[still>0?4+k:k];v.share[k]=weight[still>0?4+k:k];}
+        else for(int k=0;k<4;k++){
+            const int from=k<2?1+k:3+k,base=k<2?0:4;
+            const float all=weight[base+1]+weight[base+2];
+            v.frames[k]=index[from];v.share[k]=(k<2?1-still:still)*weight[from]/std::max(1e-6f,all);
+        }
+        Frame bones[9];
+        for(int b=0;b<9;b++){
+            float q[4]{},hold[4]{};
+            Vec t;
+            for(int i=0;i<8;i++){
+                const auto& x=m.track[size_t(index[i])*9+b];
+                float same=0;
+                for(int k=0;k<4;k++){if(!i)hold[k]=x.q[k];same+=x.q[k]*hold[k];}
+                for(int k=0;k<4;k++)q[k]+=x.q[k]*(same<0?-weight[i]:weight[i]);
+                t=t+vec(x.p)*weight[i];
+            }
+            const float k=1/std::sqrt(std::max(1e-12f,q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3]));
+            const float x=q[0]*k,y=q[1]*k,z=q[2]*k,r=q[3]*k;
+            Frame f{{1-2*(y*y+z*z),2*(x*y+r*z),2*(x*z-r*y)},{2*(x*y-r*z),1-2*(x*x+z*z),2*(y*z+r*x)},{2*(x*z+r*y),2*(y*z-r*x),1-2*(x*x+y*y)}};
+            f.p=t-f.apply(m.rest[b]);
+            bones[b]=f;
+        }
+        plant(v,g,bones,still,dt);
+        for(int b=0;b<9;b++)joint(v,b,bones[b]);
+        v.rest=still;v.speed[0]=g.speed.x;v.speed[1]=g.speed.y;
+        g.at=here;g.time=at;g.fresh=false;g.seen=now+1;
+    }
+
+    // Everything flat: the dark under each boot, the shadow the nearest lamps
+    // throw along the wet ground, and the water that leaves the hem.
+    struct Corner {float p[3],st[4],glow[3];};
+    std::vector<Corner> corners;
+    sg_buffer flat{};
+    void quad(Vec at,Vec x,Vec y,float dark,bool drop,Vec glow={}){
+        static constexpr float s[6][2]={{-1,-1},{1,-1},{-1,1},{-1,1},{1,-1},{1,1}};
+        for(auto& c:s){
+            const Vec p=at+x*c[0]+y*c[1];
+            corners.push_back({{p.x,p.y,p.z},{c[0],c[1],dark,float(drop)},{glow.x,glow.y,glow.z}});
+        }
+    }
+    void shadows(const Visible& v){
+        const Model& m=*v.model;
+        const Vec here{v.p.x,v.p.y,v.p.z};
+        const Frame body=rz(pi-v.p.yaw);
+        auto over=[&](int b,Vec p){
+            Vec q;
+            for(int i=0;i<3;i++)(&q.x)[i]=vec(v.joints[b*3+i]).dot(p)+v.joints[b*3+i][3];
+            return here+body.apply(q);
+        };
+        auto mark=[&](Vec at,Vec along,float wide,float length,float dark){
+            along.z=0;
+            const Vec d=along.unit(),s{-d.y,d.x,0};
+            quad({at.x,at.y,here.z+.010f},s*wide,d*length,dark,false);
+        };
+        for(int b:{5,6}){
+            const Vec p=over(b,{m.rest[b].x,m.rest[b].y+.03f,0}),q=over(b+2,{m.rest[b+2].x*1.06f,m.rest[b+2].y-.07f,0});
+            const float high=std::max(0.f,std::min(p.z,q.z)-here.z);
+            mark((p+q)*.5f,q-p,.085f+high*.3f,std::sqrt((p-q).squared())*.5f+.05f,.85f/(1+high*22));
+        }
+        mark(here,body.apply({0,-1,0}),.42f,.42f,.40f);
+        for(int i=0;i<2;i++){
+            const Vec to{here.x-v.lamps[i].x,here.y-v.lamps[i].y,0};
+            const float d=std::sqrt(to.squared()),h=std::max(1.9f,v.lamps[i].z-here.z);
+            if(d<=.6f || d>=15)continue;
+            const float length=std::min(3.2f,1.6f*d/(h-1.6f)),k=(i?.32f:.50f)*std::min(1.f,9/(d+2));
+            mark(here+to*(length*.5f/d),to,.26f+.06f*length,length*.62f,k);
+        }
+    }
+    void water(const Visible& v,Vec eye,float time,float rain,float pixel){
+        const Model& m=*v.model;
+        const Frame body=rz(pi-v.p.yaw);
+        const Vec here{v.p.x,v.p.y,v.p.z};
+        for(int i=0;i<m.drips*3;i++){
+            const U32 s=U32(i);
+            const float every=.9f+2.5f*chance(s*31+5),t=time/every+chance(s*17+3),k=(t-std::floor(t))*every;
+            if(chance(U32(int(t))*57+s)>=.75f*rain)continue;
+            Vec p;
+            for(int j=0;j<4;j++){
+                const auto& q=m.hem[size_t(v.frames[j])*m.drips+i/3];
+                p=p+Vec{float(q[0]),float(q[1]),float(q[2])}*(v.share[j]/16000.f);
+            }
+            p=here+body.apply(p);
+            // It gathers, hangs, and goes.
+            const float hang=.45f,fall=k-hang,g=fall<0?smooth(k/hang):1;
+            p.z-=.004f*g+(fall>0?4.9f*fall*fall:0);
+            if(fall>0){p.x-=v.speed[0]*fall*.7f;p.y-=v.speed[1]*fall*.7f;}
+            p.x+=(chance(s*7+1)-.5f)*.02f;p.y+=(chance(s*7+2)-.5f)*.02f;
+            if(p.z<=here.z+.004f)continue;
+            const Vec to=eye-p;
+            const float far=std::sqrt(to.squared()),wide=std::max(.0016f*g,.6f*pixel*far),tall=std::max(.0022f*g+(fall>0?9.8f*fall*.006f:0),wide);
+            Vec glow=(v.air[0][4]+v.air[0][0]+v.air[0][2])*.22f;
+            for(auto& l:v.lamps){
+                const float r2=(Vec{l.x,l.y,l.z}-p).squared();
+                if(r2<900)glow=glow+(l.tall>.5f?Vec{95,47.5f,16.15f}:Vec{40,12.8f,1.2f})*(.012f/(r2+1));
+            }
+            quad(p,Vec{0,0,1}.cross(to).unit()*wide,{0,0,tall},std::min(1.f,.0016f*g/wide+.25f),true,glow);
+        }
+    }
+
     Maps maps;
-    sg_shader shaders[2]{};
-    sg_pipeline pipes[2]{};
-    sg_sampler linear{};
+    std::vector<sg_shader> shaders;
+    sg_pipeline body{},hair{},bodyShade{},hairShade{},patches{};
+    sg_sampler linear{},nearest{};
+    // The strongest lamp's view of whoever is nearest.
+    static constexpr int darkSize=1024;
+    sg_image darkColor{},darkDepth{};
+    sg_view darkTarget{},darkZ{},dark{};
+    int shaded=-1;
+    float lampRows[4][4]{};
+    std::map<int,std::pair<sg_buffer,int>> strips; // for so many points on a hair, in the order of the hairs; below 0: every second point
+    bool mobile=false,ultra=true;
+    float rain=1,flip=1,beam[4]{},beamWay[4]{};
+
+    const std::pair<sg_buffer,int>& strip(int points,bool coarse){
+        coarse=coarse && points%2==1;
+        auto& s=strips[coarse?-points:points];
+        if(!s.first.id){
+            const int step=coarse?2:1,most=points>=12?9008:points>=8?6016:2000;
+            std::vector<U32> ids;
+            for(int h=0;h<most;h++)for(int k=0;k+step<points;k+=step){
+                const U32 a=U32((h*points+k)*2),b=a+U32(step)*2;
+                ids.insert(ids.end(),{a,a+1,b,b,a+1,b+1});
+            }
+            s={buffer(ids.data(),ids.size()*4,true),most};
+        }
+        return s;
+    }
     void setup(sg_pixel_format hdr,int samples){
         sg_sampler_desc sd{};
         sd.min_filter=sd.mag_filter=sd.mipmap_filter=SG_FILTER_LINEAR;
-        sd.wrap_u=sd.wrap_v=SG_WRAP_CLAMP_TO_EDGE;
+        sd.wrap_u=sd.wrap_v=SG_WRAP_CLAMP_TO_EDGE;sd.max_anisotropy=6;
         linear=sg_make_sampler(sd);
-        for(int k=0;k<2;k++){
+        sd={};sd.wrap_u=sd.wrap_v=SG_WRAP_CLAMP_TO_EDGE;
+        nearest=sg_make_sampler(sd);
+        flip=sg_query_features().origin_top_left?-1.f:1.f;
+        sg_image_desc d{};
+        d.width=d.height=darkSize;d.usage.color_attachment=true;d.pixel_format=SG_PIXELFORMAT_RGBA8;d.sample_count=1;
+        darkColor=sg_make_image(d);
+        d.usage.color_attachment=false;d.usage.depth_stencil_attachment=true;d.pixel_format=SG_PIXELFORMAT_DEPTH;
+        darkDepth=sg_make_image(d);
+        sg_view_desc v{};
+        v.color_attachment.image=darkColor;darkTarget=sg_make_view(v);
+        v={};v.depth_stencil_attachment.image=darkDepth;darkZ=sg_make_view(v);
+        v={};v.texture.image=darkColor;dark=sg_make_view(v);
+        enum Kind {cloth,fibre,plate};
+        auto make=[&](const sg_shader_desc* desc,Kind kind,bool shade,bool blend){
             sg_pipeline_desc p{};
-            p.shader=shaders[k]=sg_make_shader(k?pedestrian_hair_shader_desc(sg_query_backend()):pedestrians_shader_desc(sg_query_backend()));
-            p.colors[0].pixel_format=hdr;p.sample_count=samples;
-            p.depth.pixel_format=SG_PIXELFORMAT_DEPTH;p.depth.compare=SG_COMPAREFUNC_LESS_EQUAL;p.depth.write_enabled=true;
-            p.index_type=SG_INDEXTYPE_UINT32;
+            p.shader=sg_make_shader(desc);
+            shaders.push_back(p.shader);
+            p.colors[0].pixel_format=shade?SG_PIXELFORMAT_RGBA8:hdr;p.sample_count=shade?1:samples;
+            p.depth.pixel_format=SG_PIXELFORMAT_DEPTH;p.depth.compare=SG_COMPAREFUNC_LESS_EQUAL;p.depth.write_enabled=!blend;
             auto a=p.layout.attrs;
-            for(int i=0;i<4;i++)a[i].format=k?SG_VERTEXFORMAT_FLOAT3:SG_VERTEXFORMAT_FLOAT4;
-            if(!k)for(int i=0;i<4;i++){
-                a[4+i*2].buffer_index=a[5+i*2].buffer_index=i+1;
-                a[4+i*2].format=SG_VERTEXFORMAT_SHORT4N;
-                a[5+i*2].format=SG_VERTEXFORMAT_SHORT2N;
-            }
-            pipes[k]=sg_make_pipeline(p);
-            check(sg_query_pipeline_state(pipes[k])==SG_RESOURCESTATE_VALID,"Street people pipeline failed");
-        }
-    }
-    void prepare(const Roads& roads,Vec eye,const SceneView& view){
-        visible.clear();
-        if(!view.front || !view.right || (view.indoors && (eye.z>=4 || eye.y>13)))return;
-        auto add=[&](const Roads::Person& person,const vehicles::Car* car=nullptr,const Cabin* cabin=nullptr,int seat=-1){
-            Vec at{person.x,person.y,person.z+1};
-            Vec delta=at-eye;
-            float distance=std::sqrt(delta.squared());
-            if(distance>(car?38:65) || std::abs(delta.dot(vec(view.right)))*view.right[3]>delta.dot(vec(view.front))+ (car?5.f:2.5f))return;
-            Visible one{person,distance,{}};
-            if(car){
-                one.seat=seat;one.cabin=cabin;one.pitch=car->pitch;one.roll=car->roll;
-                one.lean=car->lean;one.sway=car->sway;one.glance=car->glance;
-            }
-            float near[4]={1e8,1e8,1e8,1e8};
-            for(auto& q:one.lamps)q.z=10000;
-            for(auto& l:roads.lamps){
-                float d=(Vec{l.x,l.y,l.z}-at).squared();
-                if(d>=near[3])continue;
-                int i=3;
-                while(i && d<near[i-1]){one.lamps[i]=one.lamps[i-1];near[i]=near[i-1];i--;}
-                one.lamps[i]=l;near[i]=d;
-            }
-            visible.push_back(one);
-        };
-        for(auto& person:roads.people)add(person);
-        // Cabin measurements match the authored steering wheels and roof lines.
-        static constexpr Cabin cabins[]={
-            {"sedan",{.36,.28,.50},-.61,.37,.81,true},{"police",{.36,.28,.50},-.61,.37,.82,true},
-            {"hatch",{.33,.30,.49},-.59,.365,.83,true},{"estate",{.36,.24,.50},-.61,.38,.86,true},
-            {"taxi",{.39,.20,.53},-.63,.385,.875,false},{"coupe",{.34,.60,.40},-.61,.425,.795,true},
-            {"pickup",{.38,.16,.63},-.49,.34,.89,true},{"van",{.44,-.36,.73},-.69,.33,1.20,true},
-            {"lorry",{.48,-2.14,1.07},-.55,.19,1.10,true},{"bus",{.62,-4.08,1.20},-.58,.17,1.54,false}
-        };
-        for(auto& car:roads.visible)if(car.driverId){
-            for(auto& cabin:cabins)if(car.model==cabin.model){
-                int id=car.driverId;
-                int count=cabin.beside && chance(id*7+3)<.38f?2:1;
-                for(int side=0;side<count;side++){
-                    int model=(int(chance(id*13+1)*10)+3*side)%10;
-                    add({id*2+side,model,car.x,car.y,car.z,car.yaw},&car,&cabin,side);
+            if(kind==cloth){
+                for(int i=0;i<4;i++)a[i].format=SG_VERTEXFORMAT_FLOAT4;
+                for(int i=0;i<4;i++){
+                    a[4+i*2].buffer_index=a[5+i*2].buffer_index=i+1;
+                    a[4+i*2].format=SG_VERTEXFORMAT_SHORT4N;
+                    a[5+i*2].format=SG_VERTEXFORMAT_SHORT2N;
                 }
-                break;
+            }else if(kind==fibre){
+                a[0].format=a[1].format=SG_VERTEXFORMAT_SHORT4N;
+                a[2].format=a[3].format=a[4].format=SG_VERTEXFORMAT_BYTE4N;
+                p.layout.buffers[0].stride=28;
+                p.alpha_to_coverage_enabled=!shade && samples>1;
+            }else{
+                a[0].format=a[2].format=SG_VERTEXFORMAT_FLOAT3;a[1].format=SG_VERTEXFORMAT_FLOAT4;
+            }
+            if(kind!=plate)p.index_type=SG_INDEXTYPE_UINT32;
+            if(blend){
+                auto& b=p.colors[0].blend;
+                b.enabled=true;
+                b.src_factor_rgb=b.src_factor_alpha=SG_BLENDFACTOR_ONE;
+                b.dst_factor_rgb=b.dst_factor_alpha=SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            }
+            auto made=sg_make_pipeline(p);
+            check(sg_query_pipeline_state(made)==SG_RESOURCESTATE_VALID,"Street people pipeline failed");
+            return made;
+        };
+        const auto backend=sg_query_backend();
+        body=make(pedestrians_shader_desc(backend),cloth,false,false);
+        hair=make(pedestrian_hair_shader_desc(backend),fibre,false,false);
+        bodyShade=make(pedestrian_shade_shader_desc(backend),cloth,true,false);
+        hairShade=make(pedestrian_hair_shade_shader_desc(backend),fibre,true,false);
+        patches=make(crowd_patch_shader_desc(backend),plate,false,true);
+        sg_buffer_desc b{};
+        b.size=most*sizeof(Corner);b.usage.write_transient=true;
+        flat=sg_make_buffer(b);
+    }
+    static constexpr size_t most=16384;
+
+    void prepare(const Drive& d,const Roads& roads,Vec eye,const SceneView& view,float time){
+        visible.clear();corners.clear();shaded=-1;
+        const double now=time;
+        arrive(now);
+        if(starred){
+            star.model=starred;
+            const auto& w=d.camera;
+            star.p={97*1000000,0,w.x,w.y,d.ground.height(w.x,w.y),d.facing,d.walked};
+            star.p.rest=d.rest;
+            star.dist=std::max(.4f,std::sqrt((Vec{w.x,w.y,star.p.z+1.3f}-eye).squared()));
+            walking(star,time,now);
+        }
+        if(!view.front || !view.right || (view.indoors && (eye.z>=4 || eye.y>13)))return;
+        const Vec right=vec(view.right),front=vec(view.front);
+        auto lamps=[&](Visible& one,Vec at){
+            float near[4]={1e8,1e8,1e8,1e8};
+            for(auto& q:one.lamps)q.z=-10000;
+            for(auto& l:roads.lamps){
+                float far=(Vec{l.x,l.y,l.z}-at).squared();
+                if(far>=near[3])continue;
+                int i=3;
+                while(i && far<near[i-1]){one.lamps[i]=one.lamps[i-1];near[i]=near[i-1];i--;}
+                one.lamps[i]=l;near[i]=far;
+            }
+        };
+        auto light=[&](Visible& one){
+            // Low and high, which is all the picture of the air has.
+            const Vec at{one.p.x,one.p.y,0};
+            one.air[0]=air.sample({at.x,at.y,.7f},0);one.air[1]=air.sample({at.x,at.y,2.6f},0);
+        };
+        auto loaded=[&](int who)->Model&{
+            auto& m=models[who];
+            if(!m.walk){
+                char name[]="actor_p00_far.bin";
+                name[7]+=char((who+1)/10);name[8]+=char((who+1)%10);
+                m.load(readAsset(name));
+            }
+            return m;
+        };
+        // On foot. All of them walk, seen or not, so that nobody starts when they come into the picture.
+        std::vector<Roads::Person> folk=roads.people;
+        auto away=[&](const Roads::Person& p){return (Vec{p.x,p.y,p.z+1.3f}-eye).squared();};
+        std::sort(folk.begin(),folk.end(),[&](auto& a,auto& b){return away(a)<away(b);});
+        int count=0;
+        for(auto& p:folk){
+            const float far=std::max(.4f,std::sqrt(away(p)));
+            if(far>125 || count++>=40)break;
+            loaded(p.model);
+            Visible one;
+            one.p=p;one.dist=far;one.model=&closer(p.model,far,false,now);
+            walking(one,time,now);
+            const Vec delta=Vec{p.x,p.y,p.z+1}-eye;
+            // A little beside and behind too: their shadows and what the puddles show of them.
+            if(std::abs(delta.dot(right))*view.right[3]>delta.dot(front)+4)continue;
+            const Vec dye=one.model->coats[p.id/10%4];
+            one.dye[0]=dye.x;one.dye[1]=dye.y;one.dye[2]=dye.z;
+            lamps(one,{p.x,p.y,p.z});light(one);
+            visible.push_back(one);
+        }
+        if(gaits.size()>200)for(auto it=gaits.begin();it!=gaits.end();)it=now+1-it->second.seen>5 || now+1<it->second.seen?gaits.erase(it):std::next(it);
+        // In the cars: no more than twenty, and none beyond 38 m.
+        static constexpr Cabin cabins[]={
+            {"sedan",{.36f,.28f,.50f},-.61f,.37f,.81f,true},{"police",{.36f,.28f,.50f},-.61f,.37f,.82f,true},
+            {"hatch",{.33f,.30f,.49f},-.59f,.365f,.83f,true},{"estate",{.36f,.24f,.50f},-.61f,.38f,.86f,true},
+            {"taxi",{.39f,.20f,.53f},-.63f,.385f,.875f,false},{"coupe",{.34f,.60f,.40f},-.61f,.425f,.795f,true},
+            {"pickup",{.38f,.16f,.63f},-.49f,.34f,.89f,true},{"van",{.44f,-.36f,.73f},-.69f,.33f,1.20f,true},
+            {"lorry",{.48f,-2.14f,1.07f},-.55f,.19f,1.10f,true},{"bus",{.62f,-4.08f,1.20f},-.58f,.17f,1.54f,false}
+        };
+        std::vector<std::pair<float,const vehicles::Car*>> cars;
+        for(auto& car:roads.visible)if(car.driverId){
+            const float far=(Vec{car.x,car.y,car.z+1.1f}-eye).squared();
+            if(far<40*40)cars.push_back({far,&car});
+        }
+        std::sort(cars.begin(),cars.end(),[](auto& a,auto& b){return a.first<b.first;});
+        int riding=0;
+        for(auto& entry:cars){
+            const auto& car=*entry.second;
+            const Cabin* cabin=nullptr;
+            for(auto& c:cabins)if(car.model==c.model)cabin=&c;
+            if(!cabin)continue;
+            const Frame stand=rz(pi-car.yaw);
+            const Vec at=Vec{car.x,car.y,car.z}+stand.apply(cabin->seat+Vec{0,0,.6f}),delta=at-eye;
+            const float far=std::max(.4f,std::sqrt(delta.squared()));
+            if(far>38 || std::abs(delta.dot(right))*view.right[3]>delta.dot(front)+5)continue;
+            const U32 id=U32(car.driverId);
+            const int sides=cabin->beside && chance(id*7+3)<.38f?2:1,first=int(chance(id*13+1)*10);
+            for(int side=0;side<sides && riding<20;side++,riding++){
+                // Whoever fits under the roof.
+                int who=(first+side*3)%10;
+                for(int i=0;i<10 && down(*cabin,loaded(who),side)<-.125f && cabin->roof<1;i++)who=(who+1)%10;
+                loaded(who);
+                Visible one;
+                one.p={int(id)*2+side,who,car.x,car.y,car.z,car.yaw};
+                one.dist=far;one.seat=side;one.cabin=cabin;one.model=&closer(who,far,true,now);
+                one.pitch=car.pitch;one.roll=car.roll;one.lean=car.lean;one.sway=car.sway;
+                one.look[0]=car.look[side][0];one.look[1]=car.look[side][1];
+                one.bus=car.model=="bus";
+                const Vec dye=one.model->coats[int(chance(id*5+side)*4)%4];
+                one.dye[0]=dye.x;one.dye[1]=dye.y;one.dye[2]=dye.z;
+                seated(one,time);
+                lamps(one,at);light(one);
+                visible.push_back(one);
             }
         }
-        if(visible.empty())return;
+        if(starred){lamps(star,{star.p.x,star.p.y,star.p.z});light(star);}
+        if(visible.empty() && !starred)return;
         if(!maps.view.id)maps.load("actor_crowd_maps.bin",roads.crowdLayers,512);
-        for(auto& v:visible){
-            auto& m=models[v.p.model];
-            if(!m.walk)m.load(v.p.model);
+        // The player's own headlamps.
+        const auto& c=d.car;
+        const float sx=std::sin(c.yaw),sy=std::cos(c.yaw);
+        put(beam,{c.x+2.21f*sx,c.y+2.21f*sy,c.z+.66f+2.21f*c.pitch},!d.cold && (d.driving || std::hypot(d.camera.x-c.x,d.camera.y-c.y)<32)?1.f:0.f);put(beamWay,{sx,sy,c.pitch},0);
+        cast();
+        for(auto& v:visible)if(v.seat<0 && v.dist<60 && v.dist>.4f)shadows(v);
+        if(starred)shadows(star);
+        for(auto& v:visible)if(v.seat<0 && v.dist<9 && rain>0)water(v,eye,time,rain,pixel);
+        if(starred && star.dist<9 && rain>0)water(star,eye,time,rain,pixel);
+        if(corners.size()>most)corners.resize(most);
+        if(!corners.empty()){
+            sg_write_buffer_desc w{};
+            w.src.data={corners.data(),corners.size()*sizeof(Corner)};w.dst.buffer=flat;
+            sg_write_buffer_transient(w);
         }
     }
-    void draw(const float* eye,const float* right,const float* front,const float* up,float floor,bool ultra,float height){
-        bool mirror=up[3]<0;
-        for(const auto& v:visible){
-            const auto& w=v.p;
-            const auto& model=models[w.model];
-            float far=v.dist*(mirror?2.f:1.f)*(ultra?1.f:1.4f);
-            bool riding=v.seat>=0;
-            if(mirror && (far>64 || riding))continue;
-            int lod=far<4?0:far<11?1:far<25?2:3;
+    float pixel=.001f;
+
+    void figure(walking_t& u,const Visible& v) const {
+        put(u.pOrigin,{v.p.x,v.p.y,v.p.z},pi-v.p.yaw);
+        std::copy_n(v.share,4,u.pShare);
+        u.pMix[1]=v.rest;u.pMix[3]=float(v.seat>=0);
+        std::copy_n(v.dye,3,u.pDye);u.pDye[3]=flip;
+        std::copy_n(&v.legs[0][0],16,&u.pLeg[0][0]);
+        std::copy_n(&v.joints[0][0],108,&u.joints[0][0]);
+    }
+    // Every group of one part; bare: head and hat only.
+    void pieces(walking_t& u,const Visible& v,const Part& part,bool joints,int level,int only,pedestrian_light_t* light) const {
+        sg_bindings bind{};
+        bind.vertex_buffers[0]=part.look;bind.index_buffer=part.indices;
+        for(int j=0;j<4;j++){
+            bind.vertex_buffers[1+j]=part.frames;
+            bind.vertex_buffer_offsets[1+j]=joints?0:v.frames[j]*part.stride;
+        }
+        u.pMix[0]=float(joints);
+        size_t first=0;
+        for(int l=0;l<level;l++)for(auto& g:part.groups)first+=g.counts[l];
+        auto show=[&](size_t from,size_t count,const Cloth* own){
+            if(!count)return;
+            if(light){
+                bind.views[VIEW_fabric]=maps.view;bind.views[VIEW_ownShade]=dark;
+                bind.views[VIEW_ownColor]=own && own->views[0].id?own->views[0]:blank;
+                bind.views[VIEW_ownShape]=own && own->views[1].id?own->views[1]:blank;
+                bind.samplers[SMP_weave]=linear;bind.samplers[SMP_nearest]=nearest;
+                if(reflections)reflections(bind);
+                else{
+                    bind.views[VIEW_localField]=bind.views[VIEW_localPairs]=blank;
+                    bind.views[VIEW_localPanoramas]=maps.view;bind.samplers[SMP_localSampler]=linear;
+                }
+                light->weather[2]=float(own!=nullptr);
+            }
+            sg_apply_bindings(bind);
+            sg_apply_uniforms(UB_walking,sg_range{&u,sizeof u});
+            if(light)sg_apply_uniforms(UB_pedestrian_light,sg_range{light,sizeof *light});
+            sg_draw(int(from),int(count),1);
+        };
+        size_t run=0,start=first;
+        for(auto& g:part.groups){
+            const size_t n=g.counts[level];
+            const bool wanted=only<0 || int(g.head)==only;
+            const Cloth* own=light && v.model->cloths[g.cloth].there?&v.model->cloths[g.cloth]:nullptr;
+            if(!wanted || own){
+                show(start,run,nullptr);
+                if(wanted)show(first,n,own);
+                run=0;start=first+n;
+            }else run+=n;
+            first+=n;
+        }
+        show(start,run,nullptr);
+    }
+    // share: how many of all their hairs are worth drawing from here; the others are made up for by wider ones.
+    void locks(walking_t& u,const Visible& v,float share,bool shade,pedestrian_light_t* light) const {
+        const bool riding=v.seat>=0;
+        u.pMix[0]=1;
+        bool covered=false;
+        if(riding)for(auto& l:v.model->locks)covered|=int(l.kind)==4+v.seat;
+        for(auto& l:v.model->locks){
+            if(l.kind>3 && (!riding || int(l.kind)!=4+v.seat))continue;
+            if(l.kind==0 && covered)continue;
+            const bool head=l.kind==0 || l.kind>3;
+            if(!head && (shade || v.dist>=(riding?5:l.kind==1?14:5)))continue;
+            // Brows, lashes and beard thin out later than the hair, so each stands in for fewer.
+            const float fine=std::min(1.f,share*4);
+            const int n=std::max(1,std::min(int(l.strands),int(float(l.all)*(head?share:fine)))/16)*16;
+            const float thin=head?1:std::sqrt(share/fine)*(l.kind==3?.8f:1);
+            lock_of_hair_t h{};
+            put(h.hSkull,v.model->skull,1/std::sqrt(std::max(.001f,share)));
+            h.hLook[0]=l.r[0]*thin;h.hLook[1]=l.r[1]*thin;h.hLook[2]=l.grey;h.hLook[3]=l.even;
+            std::copy_n(l.colour,3,h.hDye);h.hDye[3]=float(head);
+            h.hPixel[0]=pixel;
+            for(int j=0;j<4;j++)put(h.hPosts[j],{v.lamps[j].x,v.lamps[j].y,v.lamps[j].z},v.lamps[j].tall);
+            const bool coarse=shade || v.dist>1.6f;
+            auto found=strips.find(coarse && l.points%2==1?-int(l.points):int(l.points));
+            if(found==strips.end())continue;
+            sg_bindings bind{};
+            bind.vertex_buffers[0]=l.hairs;bind.index_buffer=found->second.first;
+            if(light){bind.views[VIEW_hairShade]=dark;bind.samplers[SMP_hairNearest]=nearest;}
+            sg_apply_bindings(bind);
+            sg_apply_uniforms(UB_walking,sg_range{&u,sizeof u});
+            sg_apply_uniforms(UB_lock_of_hair,sg_range{&h,sizeof h});
+            if(light)sg_apply_uniforms(UB_pedestrian_light,sg_range{light,sizeof *light});
+            const int step=coarse && l.points%2==1?2:1;
+            sg_draw(0,std::min(n,found->second.second)*((int(l.points)-1)/step)*6,1);
+        }
+    }
+    float hairs(const Visible& v) const {
+        const bool light=mobile && !ultra;
+        return v.seat>=0?std::min(.35f,std::max(.018f,(light?.12f:.24f)/v.dist)):std::min(1.f,std::max(.06f,(light?.25f:.5f)/v.dist));
+    }
+    // The nearest lamp's own view of whoever is nearest on foot.
+    void cast(){
+        for(auto& v:visible)for(auto& l:v.model->locks)for(bool coarse:{false,true})strip(int(l.points),coarse);
+        for(auto& row:lampRows)std::fill_n(row,4,0.f);
+        for(size_t i=0;i<visible.size() && shaded<0;i++)if(visible[i].seat<0)shaded=int(i);
+        if(shaded<0)return;
+        const auto& v=visible[size_t(shaded)];
+        const Vec lamp{v.lamps[0].x,v.lamps[0].y,v.lamps[0].z},feet{v.p.x,v.p.y,v.p.z},p=feet+Vec{0,0,.86f};
+        if((lamp-feet).squared()>=26*26){shaded=-1;return;}
+        const Vec f=(p-lamp).unit(),r=f.cross(std::abs(f.z)>.95f?Vec{0,1,0}:Vec{0,0,1}).unit(),up=r.cross(f);
+        const float far=std::sqrt((p-lamp).squared()),near=std::max(.2f,far-1.1f),g=std::max(.5f,far)/1.06f;
+        put(lampRows[0],r*g,-g*r.dot(lamp));put(lampRows[1],up*g,-g*up.dot(lamp));put(lampRows[2],f,-f.dot(lamp));
+        lampRows[3][0]=1;lampRows[3][1]=1.f/darkSize;lampRows[3][2]=near;lampRows[3][3]=far+1.1f-near;
+        sg_pass pass{};
+        pass.attachments.colors[0]=darkTarget;pass.attachments.depth_stencil=darkZ;
+        pass.action.colors[0].load_action=SG_LOADACTION_CLEAR;pass.action.colors[0].clear_value={1,1,1,1};
+        pass.label="person's shade";
+        sg_begin_pass(pass);
+        walking_t u{};
+        figure(u,v);
+        std::copy_n(&lampRows[0][0],16,&u.pDark[0][0]);
+        sg_apply_pipeline(bodyShade);
+        const int level=mobile && !ultra?1:0;
+        pieces(u,v,v.model->cloth,false,level,-1,nullptr);
+        pieces(u,v,v.model->stiff,true,level,-1,nullptr);
+        sg_apply_pipeline(hairShade);
+        locks(u,v,.12f,true,nullptr);
+        sg_end_pass();
+    }
+    ReflectionBinder reflections=nullptr;
+    sg_view blank{};
+
+    void draw(const float* eye,const float* right,const float* front,const float* up,float floor){
+        const bool mirror=up[3]<0,light=mobile && !ultra;
+        for(size_t i=0;i<visible.size();i++){
+            const auto& v=visible[i];
+            const bool riding=v.seat>=0;
+            if(mirror && (v.dist>=40 || riding))continue;
+            const float far=v.dist;
             walking_t u{};
             std::copy_n(eye,4,u.pEye);std::copy_n(right,4,u.pRight);
             std::copy_n(front,4,u.pFront);std::copy_n(up,4,u.pUp);
-            put(u.pOrigin,{w.x,w.y,w.z},pi-w.yaw);
-            float a=std::fmod(w.walked/model.length,1.f)*model.walk;
-            float b=std::fmod((eye[3]+w.id*1.7f)/model.seconds,1.f)*model.idle;
-            int idx[]={int(a),(int(a)+1)%model.walk,model.walk+int(b),model.walk+(int(b)+1)%model.idle};
-            a-=int(a);b-=int(b);
-            float rest=smooth(w.rest);
-            put(u.pDye,model.coats[w.id/10%4],b);
-            put(u.pMix,{a,0,floor},rest);
-            if(riding)seated(u,v,model.seats[v.seat],eye[3]);
-            else for(int i=0;i<108;i++){
-                auto sample=[&](int frame){return model.bones[idx[frame]][i];};
-                u.joints[i/4][i%4]=(1-rest)*((1-a)*sample(0)+a*sample(1))+rest*((1-b)*sample(2)+b*sample(3));
+            figure(u,v);
+            u.pMix[2]=floor;
+            pedestrian_light_t l{};
+            put(l.observer,vec(eye),mirror?floor:-1000.f);
+            for(int j=0;j<4;j++)put(l.posts[j],{v.lamps[j].x,v.lamps[j].y,v.lamps[j].z},v.lamps[j].tall);
+            for(int j=0;j<12;j++)put(l.around[j],v.air[j/6][j%6],0);
+            l.weather[0]=eye[3];l.weather[1]=riding?-.538f:rain;l.weather[3]=float(mirror);
+            l.seat[0]=float(riding);l.seat[1]=v.seat==0?1.f:.4f;l.seat[2]=v.bus?.11f:0;l.seat[3]=v.p.z;
+            put(l.place,{v.p.x,v.p.y,v.p.z+1},0);put(l.heading,rz(pi-v.p.yaw).apply({0,-1,0}),flip);
+            if(int(i)==shaded){
+                std::copy_n(&lampRows[0][0],16,&u.pDark[0][0]);
+                std::copy_n(lampRows[0],4,l.lampX);std::copy_n(lampRows[1],4,l.lampY);
+                std::copy_n(lampRows[2],4,l.lampZ);std::copy_n(lampRows[3],4,l.lampMeta);
             }
-            pedestrian_light_t lights{};
-            put(lights.observer,vec(eye),mirror?floor:-1000.f);
-            for(int j=0;j<4;j++){
-                auto l=v.lamps[j];put(lights.posts[j],{l.x,l.y,l.z},l.tall);
+            std::copy_n(beam,4,l.beam);std::copy_n(beamWay,4,l.beamWay);
+            sg_apply_pipeline(body);
+            if(riding){
+                pieces(u,v,v.model->seats[v.seat].body,true,far<2.6f && !light?0:far<11?1:2,-1,&l);
+                pieces(u,v,v.model->stiff,true,far<3.4f && !light?0:far<11?1:3,1,&l);
+            }else{
+                const int level=far>38?3:mirror || light?(far<12?1:2):far<7?0:far<18?1:2;
+                pieces(u,v,v.model->cloth,false,level,-1,&l);
+                pieces(u,v,v.model->stiff,true,level,-1,&l);
             }
-            for(int k=riding?1:0;k<3;k++){
-                const auto& part=model.parts[riding && k==1?3+v.seat:k];
-                sg_bindings bind{};
-                bind.vertex_buffers[0]=part.look;bind.index_buffer=part.indices;
-                if(k<2){
-                    u.pMix[1]=float(k);
-                    for(int j=0;j<4;j++){
-                        bind.vertex_buffers[1+j]=part.frames;
-                        bind.vertex_buffer_offsets[1+j]=k?0:idx[j]*part.stride;
-                    }
-                }else{
-                    u.pMix[0]=2.f/(height*front[3]);
-                    u.pMix[1]=float(1<<lod);
-                }
-                bind.views[VIEW_fabric]=maps.view;bind.samplers[SMP_weave]=linear;
-                sg_apply_pipeline(pipes[k==2]);sg_apply_bindings(bind);
-                sg_apply_uniforms(UB_walking,sg_range{&u,sizeof u});
-                sg_apply_uniforms(UB_pedestrian_light,sg_range{&lights,sizeof lights});
-                int first=0;
-                for(int i=0;i<lod;i++)first+=part.counts[i];
-                sg_draw(first,part.counts[lod],1);
-            }
+            if(mirror && far>=12)continue;
+            sg_apply_pipeline(hair);
+            locks(u,v,hairs(v)*(mirror?.35f:1),false,&l);
         }
+        if(mirror || corners.empty())return;
+        patch_view_t u{};
+        std::copy_n(eye,4,u.vEye);std::copy_n(right,4,u.vRight);std::copy_n(front,4,u.vFront);std::copy_n(up,4,u.vUp);
+        sg_apply_pipeline(patches);
+        sg_bindings bind{};
+        bind.vertex_buffers[0]=flat;
+        sg_apply_bindings(bind);
+        sg_apply_uniforms(UB_patch_view,sg_range{&u,sizeof u});
+        sg_draw(0,int(corners.size()),1);
     }
     void clear(){
-        for(auto& model:models)for(auto& part:model.parts)part.clear();
-        maps.clear();
-        for(auto p:pipes)if(p.id)sg_destroy_pipeline(p);
-        for(auto sh:shaders)if(sh.id)sg_destroy_shader(sh);
-        if(linear.id)sg_destroy_sampler(linear);
+        if(reading.valid())reading.wait();
+        reading={};awaited=-1;
+        for(auto& m:whole)undress(m);
+        for(auto& m:models)m.clear();
+        maps.clear();maps={};
+        for(auto& s:strips)sg_destroy_buffer(s.second.first);
+        strips.clear();gaits.clear();visible.clear();corners.clear();
+        if(!body.id)return;
+        sg_destroy_view(dark);sg_destroy_view(darkTarget);sg_destroy_view(darkZ);
+        sg_destroy_image(darkColor);sg_destroy_image(darkDepth);sg_destroy_buffer(flat);
+        for(auto p:{body,hair,bodyShade,hairShade,patches})sg_destroy_pipeline(p);
+        for(auto sh:shaders)sg_destroy_shader(sh);
+        shaders.clear();body={};
+        sg_destroy_sampler(linear);sg_destroy_sampler(nearest);
     }
 };

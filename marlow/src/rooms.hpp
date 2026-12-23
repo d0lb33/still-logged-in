@@ -29,6 +29,7 @@ void begin(Walk& eye, Spawn where);
 void end();
 void leave();
 void settleDoors(float dt);
+float frontOpening(); // how far the front doors stand open, 0...1
 float zoom();
 bool active();
 bool inside();    // Past the front doors
@@ -38,7 +39,7 @@ float height();   // Feet above sea level
 // Consumes Controls, including left stick if present in right/forward.
 // Returns frontOpen on entry, exit when back out on the pavement.
 Event tick(Walk& eye, float dt, const Controls& input, bool torch,
-           bool dark, bool picked, float glow=0, float swing=0);
+           bool dark, bool picked, float glow=0, float swing=0, float power=1);
 // Normalized screen coordinates from the top left, same lens as draw().
 int dots(const Walk&,float aspect,MarlowDot*,int capacity);
 Event tap(const Walk&,float aspect,float x,float y);
@@ -47,6 +48,16 @@ Event pull(const Walk&,float aspect,float dx,float dy);
 void letGo();
 void pinch(float factor);
 bool holding();
+float takeBump(); // How hard the phone should be shaken, 0...1, since the last call
+// The film of the room the eye is in, as three rows to apply before the
+// city's: exposure and white balance. The identity in the street.
+const float* response();
+// What the arms and the phone are to apply themselves: nothing, since the lens
+// grades the whole picture.
+const float* film();
+void calling(bool on); // The phone goes to the ear, and its lamp to the floor
+void house(bool on); // Mains power: off until the story is over
+bool reading();    // Held before the marks on the door frame
 void spin(const Walk&,float dx,float dy);
 Event focus();
 const char* prompt(); // Empty if no action is available

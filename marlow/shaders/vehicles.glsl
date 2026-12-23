@@ -64,6 +64,8 @@ layout(binding=1) uniform car_light {
     vec4 cabinState;         // dome, instruments, driver door angle, mirror orientation
     vec4 bounce[4];      // indirect streetlight entering each window
     vec4 headlamp[4];    // traffic beams facing the car
+    vec4 glint[10];      // what burns brightest around: place and size
+    vec4 glow[10];       // its colour, as the wet air shows it
     vec4 air[6];         // baked directional lighting at this car
     vec4 probeAt[2], probeLow[2], probeHigh[2];
 };
@@ -149,10 +151,7 @@ float cabinDrops(vec3 h,float farM) {
 }
 @end
 
-@fs car_paint_fs
-@include_block local_rays
-@include_block car_light
-@include_block wet_glass
+@block car_paint_fs_1
 layout(binding=7) uniform texture2DArray cabins;
 layout(binding=8) uniform texture2DArray trimNormals;
 layout(binding=9) uniform texture2D rearStreet;
@@ -199,7 +198,8 @@ float ggx(float nh,float nv,float nl,float rough){
     return a2*.07957747/(d*d*(nv*(1.-k)+k)*(nl*(1.-k)+k));
 }
 
-@include_block cabin_windows
+@end
+@block car_paint_fs_2
 vec4 throughPane(vec3 p,vec3 dir,float blur){
     return throughPane(p,dir,blur,cabinState.z);
 }
@@ -267,20 +267,12 @@ vec3 cabin(vec3 v,vec3 ng,vec3 n,vec3 base,float metal,float rough,float coat){
     e*=1.+.5*(cn.z-cg.z);
     // Each channel was baked separately, including interreflection.
     vec3 soft=sees.x*bounce[0].rgb+sees.y*bounce[1].rgb+sees.z*bounce[2].rgb+sees.w*bounce[3].rgb;
-    // Warm window tint. Reduce the adaptation near the light-coloured
-    // headliner so it stays in the same exposure range as the road.
-    soft=mix(vec3(dot(soft,vec3(.30,.59,.11))),soft,.72)*vec3(9.,7.1,5.7);
-    soft*=1.-.35*smoothstep(.98,1.28,p.z);
+    // In the dark the eye loses some of the colour, and gets used to the rest.
+    soft=mix(vec3(dot(soft,vec3(.30,.59,.11))),soft,.72)*11.;
     soft*=1.+.4*(1.-smoothstep(.72,.98,p.z))*max(smoothstep(.58,.68,abs(p.x)),1.-smoothstep(-.25,-.05,p.y));
     float sum=dot(sees,vec4(1.));
     vec3 way=vec3(sees.y-sees.z,sees.w-sees.x,.35*sum)/max(sum,.0001);
     e+=soft*max(.25,1.+.9*dot(cn-cg,way));
-    // Amber spill from the dial lamps and radio lights the recessed trim,
-    // gear lever and steering wheel beyond the baked direct highlights.
-    vec3 radio=vec3(.14,-.13,.79)-p;
-    float r2=.14+dot(radio,radio);
-    float warmth=.33+.67*sat(dot(cn,radio)*inversesqrt(r2));
-    e+=dial*cabinState.y*(.007+.022*warmth/r2);
 
     vec3 f0=mix(vec3(.04),base,metal),spec=vec3(0.);
     float nv=sat(abs(dot(n,v)))+.0001;
@@ -308,7 +300,7 @@ vec3 cabin(vec3 v,vec3 ng,vec3 n,vec3 base,float metal,float rough,float coat){
     float aperture=throughPane(p,localAxis(d),.02+rough*.30).w;
     vec3 seen=dim;
     if(aperture>.01)seen=mix(dim,sceneAt(world,d,max(rough,.18)*5.),aperture*(.85-.35*rough));
-    c+=seen*envelope(f0,rough,nv)*sat(3.*sum+.25+cabinState.x);
+
     if(coat>.05){
         vec3 g=reflect(-v,ng);
         float fr=(.045+.955*pow(1.-sat(dot(ng,v)),5.))*coat;
@@ -360,7 +352,9 @@ float lacquer(vec2 q,float px,float flow,out vec2 tilt){
     return wet;
 }
 void main(){
+#ifdef CUT
     if(weather.z<0. && world.z<weather.w+.004)discard;
+#endif
     vec4 map=vec4(1.),shape=vec4(.5);
     if(material.z==1.)map=texture(sampler2D(coach,wrapped),uv);
     if(material.z==2.)map=texture(sampler2D(cockpit,wrapped),uv);
@@ -369,7 +363,9 @@ void main(){
         map=texture(sampler2DArray(upholstery,wrapped),vec3(uv,material.z-4.));
         shape=texture(sampler2DArray(trimNormals,wrapped),vec3(uv,material.z-4.));
     }
+#ifdef CUT
     if(map.a<.45) discard;
+#endif
     vec3 v=viewTime.xyz-world;
     float dist=length(v);
     v/=max(.001,dist);
@@ -435,11 +431,32 @@ void main(){
     if(paint.w>0.){
         float intensity=lamp.x;
         if(material.y==2.) intensity=colorBrake.a;
-        if(material.y==3.) intensity=(lamp.y*home.x<0.?1.:0.)*step(.5,fract(viewTime.w*1.6));
+        // The traffic says when its indicators shine. The bar on a police
+        // car's roof has the same lenses and stays dark.
+        if(material.y==3.) intensity=home.z<1.42 && (lamp.y>1.5 || lamp.y*home.x<0.)?1.:0.;
         color+=base*paint.w*(.002+intensity);
     }
     frag=vec4(mix(vec3(.010,.017,.024),color,exp(-dist*.0045)),1.);
 }
+@end
+@fs car_paint_fs
+@include_block local_rays
+@include_block car_light
+@include_block wet_glass
+@include_block car_paint_fs_1
+@include_block cabin_windows
+@include_block car_paint_fs_2
+@end
+// A shader that may discard cannot be sorted behind what hides it, so only what
+// has holes is drawn with this one.
+@fs car_paint_cut_fs
+#define CUT 1
+@include_block local_rays
+@include_block car_light
+@include_block wet_glass
+@include_block car_paint_fs_1
+@include_block cabin_windows
+@include_block car_paint_fs_2
 @end
 
 @fs car_windows_fs
@@ -506,7 +523,17 @@ void main(){
             vec2 repeatMM=fract(mm/vec2(1350,360))*vec2(1350,360);
             w=glassAt(repeatMM+vec2(40,40),2);
         }
-        float visible=(1.-smoothstep(3.,14.,px))*(1.-smoothstep(7.,18.,dist));
+        // Further off a pixel takes in many drops: their mean, not one of them.
+        if(!seated && px>1.2){
+            vec2 a=vec2(.375,.125)*px,b=vec2(-.125,.375)*px;
+            vec2 at=mine?mm:fract(mm/vec2(1350,360))*vec2(1350,360)+vec2(40,40);
+            int sheet=mine?k:2;
+            vec4 sum=glassAt(at+a,sheet)+glassAt(at-a,sheet)+glassAt(at+b,sheet)+glassAt(at-b,sheet);
+            a*=2.7;b*=2.7;
+            sum+=glassAt(at+a,sheet)+glassAt(at-a,sheet)+glassAt(at+b,sheet)+glassAt(at-b,sheet);
+            w=mix(w,sum*.125,smoothstep(1.2,2.4,px));
+        }
+        float visible=(seated?1.-smoothstep(3.,14.,px):1.-smoothstep(1.5,8.,px))*(1.-smoothstep(7.,18.,dist));
         cover=w.a*visible;
         film=w.b*(1.-cover)*visible;
         slope=(2.*w.rg-w.aa)/max(.06,w.a);
@@ -534,45 +561,44 @@ void main(){
         // Focus stays on the street. Integrate a small cone of rays around
         // the lens bend, reducing tiny hot pixels from the previous frame.
         float edge=sat(dot(slope,slope));
-        float resolved=smoothstep(.16,.84,cover);
-        vec3 ray=normalize(-v-bend*mix(.14,.48,resolved));
+        vec3 ray=normalize(-v-bend*.85);
+        float turned=max(length(dFdx(ray)),length(dFdy(ray)));
         vec3 through=refractStreet(ray);
         if(seated && probes.w!=0.){
-            vec2 middle=projectGlass(ray),radius=vec2(.0035,.0055)*(1.+edge);
+            vec2 middle=projectGlass(ray),radius=min(vec2(screenX.w,screenZ.w)*turned*.25+.002,.04);
             vec2 a=radius*vec2(.98,.2),b=radius*vec2(-.2,.98);
             vec2 safe=smoothstep(vec2(.01),vec2(.07),min(middle,1.-middle));
             vec3 neighborhood=.25*(roadAt(middle+a)+roadAt(middle-a)+roadAt(middle+b)+roadAt(middle-b));
-            through=mix(through,neighborhood,.60*safe.x*safe.y);
+            through=mix(through,neighborhood,.80*safe.x*safe.y);
         }
-        float peak=max(max(through.x,through.y),through.z);
-        through/=1.+peak*mix(3.8,1.45,resolved);
-        // A contact rim and a clear body. Highlights inherit the lights
-        // behind the glass, so an unlit surface stays dark.
-        float opacity=cover*mix(.46,.75,resolved);
-        color*=1.-opacity;
-        color+=through*opacity*(.93-.47*edge);
-        alpha=mix(alpha,1.,opacity);
+        // Every lamp about is a point of light in every drop.
+        float sharp=max(.028,turned*.8);
+        for(int i=0;i<10;i++){
+            vec3 l=glint[i].xyz-world;
+            float len=length(l),a=length(cross(l/len,ray));
+            if(glint[i].w>0. && dot(l,ray)>0. && a<sharp*2.)
+                through+=glow[i].rgb*7.*exp(-len*.012-2.*a*a/(sharp*sharp))*min(1.,.045/sharp);
+        }
+        color=color*(1.-.7*cover)+through*cover*(.80-.35*edge);
+        alpha=mix(alpha,1.,cover*.93);
         if(seated){
             // The upper part of each run catches diffuse incident light
             // from its own opening, including red signage and passing cars.
             vec3 light=bounce[k==0?0:k==1?3:k-1].rgb;
             float ridge=smoothstep(.04,.47,-slope.y)*smoothstep(.02,.27,edge);
-            color+=light/(1.+4.*light)*(.115*opacity*ridge);
+            color+=light/(1.+4.*light)*(.115*cover*ridge);
         }else{
             vec3 h=normalize(n+bend*1.1);
             float shine=.03+.97*pow(1.-sat(dot(h,v)),5.);
-            color+=sceneAt(world,reflect(-v,h),1.3)*(shine*cover*1.2);
-        }
-        for(int i=0;i<4;i++){
-            vec3 l=bulbs[i].xyz-world;
-            float len=max(.1,length(l));
-            float a=1.-sat(dot(ray,l/len));
-            if(a<.024)color+=lampColor(bulbs[i].w)*(.006*opacity*exp(-a*340.)/(1.+.018*len*len));
-            if(headlamp[i].w>0.) {
-                vec3 h=headlamp[i].xyz-world;
-                float d=1.-sat(dot(ray,normalize(h)));
-                if(d<.02)color+=vec3(1.,.84,.58)*(headlamp[i].w*.0045*opacity*exp(-d*375.)/(1.+dot(h,h)*.008));
+            vec3 mirror=reflect(-v,h),back=sceneAt(world,mirror,1.3)*1.2;
+            float wide=max(.05,2.*max(length(dFdx(h)),length(dFdy(h))));
+            for(int i=0;i<10;i++){
+                vec3 l=glint[i].xyz-world;
+                float len=length(l),a=length(cross(l/len,mirror));
+                if(glint[i].w>0. && dot(l,mirror)>0.)
+                    back+=glow[i].rgb*26.*exp(-len*.012-2.*a*a/(wide*wide))*min(1.,.09/wide);
             }
+            color+=back*(shine*cover);
         }
     }
     if(seated && glass){
@@ -606,6 +632,7 @@ void main(){
 @end
 
 @program auto_paint car_body_vs car_paint_fs
+@program auto_paint_cut car_body_vs car_paint_cut_fs
 @program auto_glass car_body_vs car_windows_fs
 
 // Soft contact patch, the two tail lamps on the wet road and a spill of
@@ -627,9 +654,9 @@ void main(){
     coord=vec2(float(gl_VertexIndex&1),float(gl_VertexIndex>>1))*2.-1.;
     int which=gl_InstanceIndex;
     level=vec4(energy.xyz,float(which));
-    vec2 scale=vec2(side.w*1.48,ahead.w*1.32);
+    vec2 scale=vec2(side.w*1.5,ahead.w*1.2);
     float offset=0.;
-    if(which==1){ scale=vec2(1.55,1.98); offset=-ahead.w-1.05; }
+    if(which==1){ scale=vec2(1.5); offset=-ahead.w-.9; }
     if(which==2){ scale=vec2(4.6,8.8); offset=ahead.w+7.8; }
     vec3 p=origin.xyz+coord.x*scale.x*side.xyz+(offset+coord.y*scale.y)*ahead.xyz;
     vec3 rel=p-markEye.xyz;
@@ -645,11 +672,11 @@ out vec4 frag;
 void main() {
     float r=length(coord);
     if(level.w==0.) {
-        float shadow=1.-smoothstep(.52,1.,length(max(abs(coord)-.17,vec2(0.)))*1.24);
-        frag=vec4(0.,0.,0.,shadow*.88);
+        float shadow=1.-smoothstep(0.,1.,length(max(abs(coord)-vec2(.62,.80),vec2(0.))/vec2(.38,.20)));
+        frag=vec4(0.,0.,0.,shadow*level.z);
     } else if(level.w==1.) {
-        float pool=1.-smoothstep(.03,.62,length(vec2(abs(coord.x)-.41,coord.y*.66)));
-        frag=vec4(vec3(1.,.025,.007)*pool*(level.x*.033+level.y*.19),0.);
+        float pool=max(0.,1.-dot(coord,coord));
+        frag=vec4(vec3(1.,.05,.02)*pool*pool*(level.x*.012+level.y*.10),0.);
     } else {
         float cone=1.-smoothstep(.09,.42+(coord.y+1.)*.3,abs(abs(coord.x)-.22));
         float glow=cone*smoothstep(-1.,-.64,coord.y)*(1.-smoothstep(-.58,1.,coord.y));

@@ -68,6 +68,7 @@ void wait(float seconds) {
     for (int i=0; i<int(std::round(seconds*60)); ++i) tick();
 }
 
+void settle(float seconds);
 template<class F> void until(const char* condition, F ready, int seconds=75) {
     for (int i=0; i<seconds*60 && !ready(); ++i) tick();
     check(ready(), condition);
@@ -80,7 +81,10 @@ void overlay() {
     episode::draw(state, width, height, 1.5f);
 }
 
-void capture(const char* name) {
+void picture(const char* name);
+// A picture as a player would see it: with the frames that led up to it.
+void capture(const char* name) { if(!episode::paused() && !script.black)settle(.8f); picture(name); }
+void picture(const char* name) {
     @autoreleasepool {
         sg_image_desc d{};
         d.width=width; d.height=height; d.usage.color_attachment=true; d.pixel_format=SG_PIXELFORMAT_RGBA8;
@@ -122,6 +126,40 @@ void capture(const char* name) {
     }
 }
 
+// Hands, phone and page only move when the picture is drawn. Draw some without keeping them.
+void settle(float seconds) {
+    static sg_image image{};
+    static sg_view target{};
+    if (!image.id) {
+        sg_image_desc d{};
+        d.width=width; d.height=height; d.usage.color_attachment=true; d.pixel_format=SG_PIXELFORMAT_RGBA8;
+        image=sg_make_image(d);
+        sg_view_desc view{};
+        view.color_attachment.image=image;
+        target=sg_make_view(view);
+    }
+    for (int i=0; i<int(std::round(seconds*20)); ++i) @autoreleasepool {
+        for (int k=0;k<3;k++) tick();
+        sg_pass pass{};
+        pass.attachments.colors[0]=target;
+        hud::size(width,height);
+        street::draw(game,roads,width,height,frames*dt,pass,true,[]{
+            auto state=MarlowGetState();
+            hud::draw(game,roads,state,frames*dt);
+            episode::draw(state,width,height,.05f);
+        },episode::paused());
+        sg_commit();
+    }
+}
+// A thumb on whatever does this, on the glass or beside it.
+void press(Input in, const char* label) {
+    settle(.2f);
+    float at[2];
+    if (!storyui::find(in,at)) capture("missing");
+    check(storyui::find(in,at), label);
+    tap(at[0],at[1]);
+}
+
 float gap(MapPoint a, MapPoint b) { return std::hypot(a.x-b.x,a.y-b.y); }
 
 void look(float yaw, float pitch=0) {
@@ -153,7 +191,7 @@ void use(rooms::Event expected) {
 }
 
 void continueFromDisk(Beat expected) {
-    if (script.screen!=Screen::none) key(SAPP_KEYCODE_ESCAPE);
+    if (episode::modal()) key(SAPP_KEYCODE_ESCAPE);
     episode::choose(MarlowPause,game,roads);
     check(episode::paused() && muted, "pause and silence");
     if (expected==Beat::lookout) capture("20-pause");
@@ -240,15 +278,19 @@ void opening() {
     until("Jules phone", [] { return script.screen==Screen::jules && !script.hint.empty(); });
     capture("01-call");
     check(street::renderWidth()==int(width*.85f),"automatic startup scale");
+    settle(2.5f);
+    capture("01b-held");
+    check(characters::held().up,"the phone came up");
     if(reload){
-        check(episode::contact(99,0,.65f,.48f,game,roads),"upright thumb");
-        wait(.22f);capture("01-touch");
-        episode::contact(99,1,.73f,.7f,game,roads);
-        wait(.17f);capture("01-drag");
-        episode::contact(99,3,.73f,.7f,game,roads);
-        wait(.6f);capture("01-release");
-        check(!storyui::idle(),"allow time for the thumb to lift");
-        wait(1.f);capture("01-idle");
+        float at[2];
+        check(storyui::landing(60,200,at) && episode::contact(99,0,at[0],at[1],game,roads),"upright thumb");
+        settle(.3f);capture("01-touch");
+        check(storyui::landing(120,260,at),"glass");
+        episode::contact(99,1,at[0],at[1],game,roads);
+        settle(.3f);capture("01-drag");
+        episode::contact(99,3,at[0],at[1],game,roads);
+        settle(.6f);capture("01-release");
+        settle(1.6f);
         check(storyui::idle(),"upright release");
         performance::governor.review(0,2,false);
         street::setUltra(false);
@@ -258,14 +300,21 @@ void opening() {
         performance::governor.review(0,0,false);
         street::setUltra(true);
     }
-    tap(.69f,.85f);
+    press(Cmd::callMaya,"Call Maya on the glass");
+    check(script.line==story::Line::calling,"calling");
+    settle(1.2f);
+    capture("01c-dash");
+    check(characters::held().parked && !episode::modal(),"set down on the dash, still calling");
     until("window", [] { return script.window; });
-    key(SAPP_KEYCODE_ENTER);
-    wait(2);
+    settle(.3f);
+    press(Cmd::wind,"Window");
+    settle(2.2f);capture("01d-winder");
+    settle(3.5f);
     check(script.wound && game.window>.9f, "lower window");
+    capture("01e-window");
     until("declined", [] { return script.s.declined; });
     capture("02-declined");
-    until("key", [] { return script.s.said.count("j.key") && script.voice.empty(); });
+    until("free to go", [] { return episode::canLeave() && script.screen==Screen::none && script.voice.empty(); });
     check(episode::canLeave() && game.canLeave(), "get out enabled");
     run(Cmd::use);
     wait(1);
@@ -390,32 +439,39 @@ void climb(bool revisiting=false) {
 }
 
 void hear(const char* label, double start) {
-    // Hit the coarse waveform in the actual mobile landscape layout.
-    auto glass=characters::glass(float(width)/height);
-    check(glass.wide,"landscape grip");
-    const float scaledWidth=glass.w*600/676.f;
-    tap(.5f+scaledWidth*float(start/story::recording().length-.5),.61f);
+    // The whole recording, on the glass of the phone on its side in both hands.
+    settle(1.6f);
+    check(characters::held().up && episode::ui.side,"phone on its side");
+    float at[2];
+    check(storyui::landing(86-58/2.f+13,186.7f+238*float(start/story::recording().length-.5),at),"on the glass");
+    tap(at[0],at[1]);
+    if (std::abs(script.t-start)>=20) std::printf("Landed at %.1f for %.1f\n",script.t,start);
+    check(std::abs(script.t-start)<20, "waveform seek");
+    run(Input(Action::seek,start));run(Action::drop);
     check(std::abs(script.t-start)<.05, "waveform seek");
     if (!script.playing) key(SAPP_KEYCODE_SPACE);
     until(label,[&] { return script.s.heard.count(label); },30);
 }
 
 void phone() {
-    wait(2);
+    settle(2.5f);
     capture("10-lock");
-    tap(.5f,.75f);
+    press(Cmd::pad,"tap to unlock");
     check(storyui::keypad(),"tap to unlock");
-    capture("11-pad");
-    for (int digit : {0,9,2,8}) { key(SAPP_KEYCODE_0+digit); wait(.2f); }
+    settle(.3f);capture("11-pad");
+    for (int digit : {0,9,2,8}) press(Input(Action::digit,digit),"keypad");
     until("unlocked", [] { return script.s.unlocked && !script.hint.empty(); });
+    settle(1.5f);
     capture("12-tape");
     if(reload){
-        check(episode::contact(99,0,.31f,.44f,game,roads),"left thumb");
-        wait(.25f);capture("12-left");
-        episode::contact(99,1,.68f,.48f,game,roads);
-        wait(.25f);capture("12-right");
-        episode::contact(99,3,.68f,.48f,game,roads);
-        wait(.5f);capture("12-release");
+        float at[2];
+        check(storyui::landing(140,80,at) && episode::contact(99,0,at[0],at[1],game,roads),"left thumb");
+        settle(.3f);capture("12-left");
+        check(storyui::landing(140,290,at),"glass");
+        episode::contact(99,1,at[0],at[1],game,roads);
+        settle(.3f);capture("12-right");
+        episode::contact(99,3,at[0],at[1],game,roads);
+        settle(.5f);capture("12-release");
     }
     hear("fall",474);
     until("slip", [] { return script.s.said.count("j.slip") && script.voice.empty(); });
@@ -423,14 +479,15 @@ void phone() {
         continueFromDisk(Beat::booth);
         check(rooms::upstairs() && script.s.heard.count("fall") && script.screen==Screen::maya,
               "restored booth reel");
-        wait(.35f);
+        settle(1.5f);
         capture("12b-reopen");
     }
     hear("back",540);
     hear("speakers",784);
     until("incoming", [] { return script.incoming; });
+    settle(1.5f);
     capture("13-incoming");
-    key(SAPP_KEYCODE_ENTER);
+    press(Action::answer,"Answer");
     until("head downstairs", [] { return script.s.beat==Beat::street && !script.hint.empty(); });
     check(!episode::modal() && script.sam==Sam::none,"answered Sam");
 }
@@ -465,12 +522,7 @@ void meetSam() {
     check(!game.driving && script.sam==Sam::looking,"Sam on foot");
     capture("15-Sam");
     game.cycleFoot();wait(.25f);
-    check(game.orbit,"shoulder camera");
-    capture("15a-both");
-    game.cycleFoot();look(0,-.03f);wait(.2f);
-    check(game.orbit,"Jules close orbit");
-    capture("15b-jules");
-    game.cycleFoot();look(pi);
+    check(!game.orbit,"only ever through Jules's own eyes");
     until("passenger", [] { return script.sam==Sam::passenger && !script.black; });
     check(game.driving && !game.cold && roads.navigating,"drive unlocked");
     game.look(510,-18);
@@ -556,6 +608,7 @@ void finish() {
     } else {
         episode::choose(MarlowPlayEvidence,game,roads);
         check(script.showing,"show evidence");
+        settle(2.f);
         capture("18-exhibits");
         key(SAPP_KEYCODE_3);
         until("caught", [] { return script.s.caught; });
@@ -570,9 +623,9 @@ void finish() {
             return script.screen==Screen::maya && script.page==story::Page::messages;
         });
         check(script.s.gone && !script.s.caught && game.window>.6f, "door left open");
-        wait(.35f);
+        settle(2.f);
         capture("18b-messages");
-        tap(.5f,.66f);
+        press(Action::playSeven,"take seven");
         wait(5);
         check(script.subtitle.text=="All right, Kit.", "take seven subtitle");
         capture("19b-take-seven");
@@ -583,7 +636,7 @@ void finish() {
     check(script.s.gone && script.sam==Sam::none && script.s.done.size()==4, "passenger left");
     continueFromDisk(Beat::lookout);
     until("lookout restored", [] { return script.screen==Screen::maya; });
-    wait(.35f);
+    settle(2.f);
     capture("20b-final-reel");
     hear("chair",5817);
     until("last ring", [] { return script.black; });
@@ -602,9 +655,15 @@ void finish() {
 // Only window state, the native audio pause and the host input boundary are
 // stand-ins. Movement and room/vehicle interactions use the production paths.
 bool sapp_mouse_locked() { return false; }
-namespace ambience { void suspend(bool value) { muted=value; } }
+float sapp_dpi_scale() { return height/393.f; }
+namespace ambience {
+void suspend(bool value) { muted=value; }
+void hold(bool value) { muted=value; }
+std::string takeCaption() { return {}; }
+}
 void MarlowClearInput() { game.clearInput(); }
 void MarlowDestination(float x, float y) { roads.destination({x,y},{game.car.x,game.car.y}); }
+void MarlowTravel(int) {}
 void MarlowInput(MarlowAction action,float value) {
     if (episode::modal() || action!=MarlowEnterExit || value<=0 || episode::use()) return;
     if (game.driving?!episode::canLeave():!episode::canEnter()) return;

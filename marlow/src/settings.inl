@@ -1,5 +1,26 @@
 // Included in episode.cpp to share the host's private save directory. Settings
 // are deliberately independent of story checkpoints and Start over.
+}
+}
+#if defined(__APPLE__) && TARGET_OS_IOS
+extern "C" bool UIAccessibilityIsReduceMotionEnabled(void);
+#endif
+namespace prefs {
+#ifdef __EMSCRIPTEN__
+EM_JS(int, lessMotion,(),{return matchMedia('(prefers-reduced-motion: reduce)').matches?1:0;});
+#endif
+bool calm(){
+#if defined(__APPLE__) && TARGET_OS_IOS
+    return UIAccessibilityIsReduceMotionEnabled();
+#elif defined(__EMSCRIPTEN__)
+    return lessMotion()!=0;
+#else
+    return std::getenv("MARLOW_CALM")!=nullptr;
+#endif
+}
+}
+namespace episode {
+namespace {
 namespace settings {
 std::string report;
 bool dirty=false;

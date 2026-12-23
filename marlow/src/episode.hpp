@@ -19,6 +19,8 @@ bool canEnter();
 bool canMap();
 bool capture();
 void state(MarlowState&);
+float takeBump();  // from the rooms: doors, things, steps, the torch
+int takeNotice();  // MarlowTakeNotice
 MarlowDialogue dialogue();
 void choose(MarlowStoryAction,Drive&,Roads&);
 void draw(MarlowState,int width,int height,float dt);

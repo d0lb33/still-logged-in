@@ -4,7 +4,7 @@ Voicemail
 Voices
 
 Built with Fish Audio
-The character voices were generated for this game.
+Every voice in this game was made by a computer. None belongs to a real person.
 
 People
 

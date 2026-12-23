@@ -109,19 +109,29 @@ struct Story::Script {
                 if (p.soundBusy()) return false;
                 if (once) { p.s.said.insert(id); p.keep(); }
                 end = p.speak(id) + after;
+                p.speaker = this;
                 return false;
             });
         }
         void once(const char* id) { say(id, .35, true); }
         void clear() { steps.clear(); }
+        // Broken off, together with the line it was in the middle of.
+        void stop() {
+            steps.clear();
+            if (p.speech && p.speaker == this) p.silence();
+        }
     };
-    Track scene{*this}, aside{*this}, phone{*this};
+    // Calls, remarks and answers share one track, as in Slice.aside: a new one
+    // takes the place of the last. The scene goes on underneath.
+    Track scene{*this}, aside{*this};
+    const Track* speaker = nullptr;
     const Spoken *speech = nullptr;
     bool sentVoice = false, entered = false, leaving = false, ending = false;
     double voiceStart = 0, noteEnd = 0, lastRing = 0, settle = -10, accentAt = -1;
     int accent = 0;
     float glowGoal = 0, lampGoal = 0;
     double seven = -1, listened = 0;
+    const char* touched = nullptr;
     std::array<double, std::size(places)> along{};
     double hard = 0, soft = 0, stopped = 0, spoke = 0, tense = 0;
     float before = 0;
@@ -141,7 +151,21 @@ struct Story::Script {
         s.t = v.t;
         if (events.empty() || events.back().kind != Kind::save) emit(Kind::save);
     }
-    void note(const char* text) { v.caption = text; noteEnd = v.now + 3; }
+    void note(const std::string& text, double seconds = 3) { v.caption = text; noteEnd = v.now + seconds; }
+    void unnote(const char* text) { if (v.caption == text) v.caption.clear(); }
+    // Words over the black, before there is anywhere to put a caption.
+    void shown(const char* text) { v.subtitle = {"", text}; }
+    void silence() { hush(); emit(Kind::voice); }
+    // Room for a new aside. A call that was still ringing is over.
+    Track& fresh() {
+        aside.stop();
+        if (v.line != Line::idle) { v.line = Line::idle; emit(Kind::hangUp); }
+        v.knowing = false;
+        return aside;
+    }
+    static const char* through(const std::string& id) {
+        return id == "vm" ? "voicemail" : id == "s.breath" ? "on the phone" : "";
+    }
     double distance(float x, float y) const { return std::hypot(x-world.x, y-world.y); }
     bool soundBusy() const { return speech || v.clipEnd > 0 || seven >= 0; }
 
@@ -150,9 +174,11 @@ struct Story::Script {
         if (it == voices.end()) return v.now;
         speech = &it->second;
         v.voice = id;
+        v.broken.clear();
         sentVoice = false;
         bool passenger = speech->who == "Sam" && v.sam == Sam::passenger;
-        voiceStart = v.now + (passenger ? .35 : 0);
+        // His face starts before his voice, in the seat and across the street.
+        voiceStart = v.now + (speech->who == "Sam" && v.sam != Sam::none ? .35 : 0);
         if (passenger) {
             for (auto i = speech->words.rbegin(); i != speech->words.rend(); ++i)
                 if (!i->text.empty()) { v.standing = {"Sam", i->text}; break; }
@@ -162,7 +188,13 @@ struct Story::Script {
     }
 
     void hush() {
+        if (speech && v.now - voiceStart < speech->spoken) {
+            v.broken = v.voice;
+            v.brokenAt = v.now;
+            v.brokenTime = v.now - voiceStart;
+        }
         speech = nullptr;
+        speaker = nullptr;
         v.voice.clear();
         v.voiceTime = 0;
         v.jaw = v.round = 0;
@@ -201,7 +233,7 @@ struct Story::Script {
         for (const auto& w : speech->words)
             if (w.at <= u + .05 && u < w.to + .45) word = &w;
         if (word) {
-            if (v.subtitle.text != word->text) v.subtitle = {speech->who, word->text};
+            if (v.subtitle.text != word->text) v.subtitle = {speech->who, word->text, through(v.voice)};
         } else v.subtitle = {};
     }
 
@@ -238,7 +270,7 @@ struct Story::Script {
         case Beat::marlow:
             spawn(s.dark ? Spawn::landing : Spawn::entrance);
             entered = true;
-            marlow();
+            marlow(false);
             break;
         case Beat::booth:
             spawn(Spawn::booth);
@@ -254,79 +286,113 @@ struct Story::Script {
 
     void car() {
         if (!s.rang) {
+            // Black. The line rings, and she answers the only way she can.
             scene.wait(1.6);
-            scene.then([this] { emit(Kind::line, "line_ringing"); });
+            scene.then([this] { shown("[You are calling Maya.]"); emit(Kind::line, "line_ringing"); });
             scene.wait(4.4);
+            scene.then([this] { v.subtitle = {}; });
             scene.say("vm", .2);
-            scene.then([this] { emit(Kind::line, "line_beep"); });
+            scene.then([this] { shown("[Beep.]"); emit(Kind::line, "line_beep"); });
             scene.wait(1.9);
-            scene.then([this] { emit(Kind::hangUp); v.black = false; });
+            scene.then([this] { v.subtitle = {}; emit(Kind::hangUp); v.black = false; });
             scene.wait(2.4);
-        } else v.black = false;
-        scene.then([this] { v.screen = Screen::jules; });
-        if (!s.rang) scene.wait(1);
+            scene.then([this] { v.screen = Screen::jules; });
+            scene.wait(1);
+        } else { v.black = false; v.screen = Screen::jules; }
         if (!s.declined) {
-            scene.then([this] { if (v.line == Line::idle) v.hint = "Call her."; });
+            scene.then([this] { v.hint = "Call her."; });
             scene.until([this] { return s.declined; });
             scene.then([this] { v.hint.clear(); });
             scene.wait(1.4);
+            scene.then([this] { v.screen = Screen::jules; });   // with "Call declined" in front of them
             scene.say("j.who");
-            scene.wait(1.6);
+            scene.wait(.8);
         }
-        scene.then([this] { v.screen = Screen::none; });
-        scene.once("j.key");
-        scene.then([this] { v.hint = "Get out and go to the Marlow’s doors."; });
+        scene.then([this] { v.screen = Screen::none; v.hint = "Get out and go to the Marlow’s doors."; });
+        // The key is talked about when it comes out of the pocket.
+        scene.until([this] { return !world.driving && world.room == Room::street && !speech; });
+        scene.then([this] {
+            if (s.said.count("j.key")) return;
+            scene.wait(.7);
+            scene.then([this] { emit(Kind::effect, "keys_1", .8f); note("[Keys.]", 1.6); });
+            scene.wait(1);
+            scene.once("j.key");
+        });
     }
 
+    // The call from the car is heard ringing inside, and then somebody turns it
+    // off. In the Marlow it rings long enough to be found.
     void call() {
+        auto& t = fresh();
         v.line = Line::calling;
-        v.hint.clear();
         s.battery = std::max(1, s.battery - 1);
         ++s.calls;
         keep();
         const bool declines = s.beat == Beat::car && !s.declined;
-        phone.wait(.9);
-        for (int i = 0; i < (s.beat == Beat::marlow ? 10 : 4); ++i) {
-            if (declines && i == 3) {
-                phone.then([this] {
-                    emit(Kind::hangUp);
-                    emit(Kind::line, "line_declined");
-                    v.line = Line::declined;
-                    s.declined = true;
-                    keep();
-                });
-                phone.wait(3.2);
-                phone.then([this] { v.line = Line::idle; });
-                return;
-            }
-            phone.then([this] { emit(Kind::line, "line_ringing", v.screen == Screen::none ? .35f : .8f); });
-            if (s.beat == Beat::car && i == 0) { phone.wait(4.4); continue; }
-            phone.wait(.7);
-            phone.then([this] { ring(); });
-            if (declines && i == 1) {
-                phone.then([this] {
-                    v.window = s.rang = true;
-                    if (!v.wound) v.hint = "Wind the window down.";
-                    keep();
-                });
-                phone.wait(1.3);
-                phone.say("j.inside", .9);
-            } else phone.wait(3.7);
+        const int rings = s.beat == Beat::marlow ? 10 : 4;
+        t.wait(.9);
+        t.then([this, rings, declines] { ringing(0, rings, declines); });
+    }
+    void ringing(int n, int rings, bool declines) {
+        auto& t = aside;
+        if (n == rings) { unanswered(); return; }
+        if (declines && n == 3) {
+            emit(Kind::hangUp);
+            emit(Kind::line, "line_declined");
+            v.line = Line::declined;
+            v.feel = Feel::error;
+            s.declined = true;
+            keep();
+            t.wait(3.2);
+            t.then([this] { v.line = Line::idle; });
+            return;
         }
-        phone.say("vm", .1);
-        phone.then([this] { emit(Kind::line, "line_beep"); });
-        phone.wait(.9);
-        phone.then([this] {
+        emit(Kind::line, "line_ringing", v.screen == Screen::none ? .35f : .8f);
+        if (declines && n == 1) {
+            t.wait(.7);
+            t.then([this] {
+                ring();
+                note("[A phone is ringing inside the Marlow.]");
+                v.window = s.rang = true;
+                if (v.wound) v.hint.clear(); else v.hint = "Wind the window down.";
+                keep();
+            });
+            t.wait(1.3);
+            t.say("j.inside", .9);
+        } else if (s.beat == Beat::marlow && n > 0 && world.room == Room::upstairs && !s.said.count("j.where")) {
+            t.wait(.7);                                         // they ask her, while she rings
+            t.then([this] { ring(); });
+            t.wait(2.2);
+            t.once("j.where");
+            t.wait(.7);
+        } else if (s.beat != Beat::car || n > 0) {
+            t.wait(.7);
+            t.then([this] { ring(); });
+            t.wait(3.7);
+        } else t.wait(4.4);
+        t.then([this, n, rings, declines] { ringing(n + 1, rings, declines); });
+    }
+    void unanswered() {
+        auto& t = aside;
+        // Once in this building is enough. After that they do what everybody does.
+        if (s.beat == Beat::marlow && s.said.count("vm.marlow")) {
+            emit(Kind::line, "line_declined", .4f);
+            note("[Her voicemail. You hang up before she speaks.]");
+            t.wait(1.2);
+        } else {
+            if (s.beat == Beat::marlow) { s.said.insert("vm.marlow"); keep(); }
+            t.say("vm", .1);
+            t.then([this] { emit(Kind::line, "line_beep"); });
+            t.wait(.9);
+        }
+        t.then([this] {
             v.line = Line::idle;
             if (s.battery <= 1 && s.beat == Beat::marlow) v.hint = "One percent. It’s upstairs.";
         });
     }
     void hangUp() {
-        if (v.line == Line::idle) return;
-        phone.clear();
-        if (v.voice == "vm" || v.voice == "j.inside") { hush(); emit(Kind::voice); }
-        emit(Kind::hangUp);
-        v.line = Line::idle;
+        if (v.line != Line::calling) return;
+        fresh();
         if (s.beat == Beat::car && !s.declined) v.hint = "Call her.";
     }
     void ring() {
@@ -344,122 +410,158 @@ struct Story::Script {
         } else name = "ring_4_booth";
         double angle = std::remainder(std::atan2(x-world.x, y-world.y) - world.yaw - world.look, 2*pi);
         v.side = std::abs(angle) < .5 ? Side::ahead : angle < 0 ? Side::left : Side::right;
-        emit(Kind::ring, name, gain, .85f * float(std::sin(angle)));
+        emit(Kind::ring, name, gain, float(std::sin(angle)));
         ++v.ripples;
+        v.feel = Feel::soft;
         if (world.room == Room::upstairs && !s.dark) {
             accent = world.z < 2 ? 1 : world.z < 4.6 ? 2 : world.z < 6.9 ? 3 : 4;
             accentAt = v.now + 2.45;
         }
     }
 
-    void marlow() {
+    // walked: with their own hand on the door. Otherwise the front doors are
+    // heard, and when it is light again they are on the carpet.
+    void marlow(bool walked) {
         scene.wait(.4);
-        scene.then([this] { v.black = false; });
         if (!s.dark) {
+            if (!s.crossed && !walked) {
+                scene.then([this] { emit(Kind::effect, "door_front_stuck_1", .8f); });
+                scene.wait(1.1);
+                scene.then([this] { emit(Kind::effect, "door_front_stuck_2", .8f); });
+                scene.wait(.7);
+                scene.once("j.lift");
+                scene.then([this] { emit(Kind::effect, "door_front_open_1", .8f); });
+                scene.wait(.9);
+                scene.then([this] { v.black = false; });
+                scene.wait(.7);
+                scene.then([this] { emit(Kind::effect, "door_front_close", .7f); });
+            } else scene.then([this] { v.black = false; });
             scene.then([this] {
                 v.torch = true;
-                if (!s.crossed) {
-                    settle = v.now; note("[Across the lobby, a door swings shut.]");
-                    emit(Kind::effect,"door_swing_1",.6f);
-                }
-                else v.hint = "Light, or a call. Not both.";
+                if (s.crossed) v.hint = "Light, or a call. Not both."; else v.hint.clear();
             });
+            scene.until([this] { return world.room == Room::lobby; });
             if (!s.crossed) {
-                scene.wait(3.4);
+                // One of the doors to the seats is still moving. It can be seen,
+                // and just heard, and it is what makes them call out.
+                scene.then([this] {
+                    settle = v.now;
+                    double way = std::atan2(2.6 - world.x, 11.1 - world.y) - world.yaw;
+                    emit(Kind::effect, "door_swing_1", .6f, .8f * float(std::sin(way)));
+                });
+                scene.wait(4.6);
+                scene.then([this] { note("[Across the lobby, a door swings shut.]"); });
+                scene.wait(.9);
                 scene.say("j.hello");
-                scene.wait(2.6);
+                scene.wait(1.2);
                 scene.then([this] { s.crossed = true; keep(); });
             }
             scene.then([this] { v.hint = "Call her, and follow the ring."; });
             scene.until([this] { return world.room == Room::upstairs; });
-            scene.then([this] { v.hint.clear(); });
-            scene.wait(5);
-            scene.once("j.where");
-            // Walking quickly can carry the player through the landing while
-            // Jules is still speaking. The corridor beyond it also counts.
+            scene.then([this] { if (s.battery > 1) v.hint = "Higher. Call again if you lose it."; });
+            // The corridor beyond the landing counts too, for anybody who runs.
             scene.until([this] {
                 return world.room == Room::upstairs && world.z > 6.9 &&
                        (distance(5.85f, 6.78f) < 1.9 || world.x < 5.85f);
             });
-            scene.until([this, cut = -1.]() mutable {
-                if (v.line == Line::idle) return true;
-                if (cut < 0) cut = v.now + 1.6;
-                return v.now >= cut;
-            });
+            // It dies in the middle of the ring.
             scene.then([this] {
-                hangUp();
-                v.screen = Screen::none;
-                v.hint.clear();
-                v.torch = false;
-                emit(Kind::effect, "phone_down_1", .6f);
-                s.dark = true;
-                s.battery = 0;
-                note("[Your phone dies.]");
-                keep();
+                if (v.line != Line::idle) { scene.wait(1.6); scene.then([this] { hangUp(); }); }
+                scene.then([this] { dies(); });
             });
-            scene.wait(1.2);
-            scene.say("j.battery");
-            scene.wait(2.2);
+            return;
         }
-        scene.then([this] {
-            glowGoal = 1;
-            emit(Kind::effect, "phone_buzz", .25f);
-            note("[A phone buzzes on wood, further in.]");v.hint="One light left. Go to it.";
-        });
+        scene.then([this] { v.black = false; });
+        scene.then([this] { buzzes(); });
+    }
+    // The last one percent. Then the only light is hers.
+    void dies() {
+        hangUp();
+        v.screen = Screen::none;
+        v.hint.clear();
+        v.torch = false;
+        emit(Kind::effect, "phone_down_1", .6f);
+        s.dark = true;
+        s.battery = 0;
+        note("[Your phone dies.]");
+        keep();
+        scene.wait(1.2);
+        scene.say("j.battery");
+        scene.wait(2.2);
+        scene.then([this] { buzzes(); });
+    }
+    void buzzes() {
+        glowGoal = 1;
+        emit(Kind::effect, "phone_buzz", .25f);
+        note("[A phone buzzes on wood, further in.]");
+        scene.wait(1.6);
+        scene.then([this] { v.hint = "One light left. Go to it."; });
     }
 
     void open() {
-        v.hint.clear();
         v.digits.clear();
         v.knowing = false;
         emit(Kind::effect, "ui_unlock", .4f);
         s.unlocked = true;
         glowGoal = 0;
-        if (v.t < 1) v.t = 440;
         keep();
     }
+    // The fourth number is the answer. Nothing here is ever typed for the
+    // player, and the tries never run out.
     void digit(char d) {
         v.digits += d;
         emit(Kind::effect, "ui_key", .3f);
         if (v.digits.size() != 4) return;
-        v.knowing = true;
-        phone.wait(.25);
-        if (v.digits == passcode) {
-            phone.then([this] { open(); });
-        } else {
-            phone.then([this] { ++v.tries; v.digits.clear(); });
-            if (v.tries == 0) {
-                phone.then([this]{ v.hint="Somebody’s birthday, but not hers."; });
-                phone.say("j.pass", .6);
-                phone.say("j.hers");
-                phone.then([this] { v.knowing = false; });
+        const bool right = v.digits == passcode;
+        auto& t = fresh();
+        t.wait(.25);
+        t.then([this, right] {
+            if (right) { open(); return; }
+            ++v.tries;
+            v.feel = Feel::error;
+            v.digits.clear();
+            if (v.tries == 1) {
+                v.hint = "Somebody’s birthday, but not hers.";
+                aside.say("j.pass", .6);
+                aside.say("j.hers");
             } else {
-                phone.then([this] { v.hint="Your own birthday. Check the chalk on the balcony door frame. Month, then day."; });
-                phone.wait(.4);
-                phone.once("j.mine");
-                phone.then([this] { v.knowing=false; });
+                v.hint = "Your own birthday. It’s chalked on the door frame by the balcony: month, then day.";
+                aside.wait(.4);
+                aside.once("j.mine");
             }
-        }
+        });
+    }
+    void pickUp() {
+        if (!v.knowing) v.digits.clear();
+        emit(Kind::effect, "phone_up_1", .7f);
+        v.screen = Screen::maya;
+        v.page = Page::tape;
     }
     void booth(bool pickup) {
         v.black = false;
-        v.screen = Screen::maya;
         v.page = Page::tape;
         if (pickup) {
-            emit(Kind::effect, "phone_up_1", .7f);
+            pickUp();
+            v.hint.clear();
             scene.wait(1);
             scene.say("j.name");
         }
         if (!s.unlocked) {
             glowGoal = 1;
-            v.hint="It’s locked. Four numbers.";
+            scene.then([this] { if (v.hint.empty() || !v.tries) v.hint = "It’s locked. Four numbers."; });
             scene.until([this] { return s.unlocked; });
+            scene.then([this] { v.hint.clear(); });
             scene.wait(.5);
-            scene.then([this] { if(!s.said.count("j.mine") && !v.tries && !soundBusy())speak("j.right"); });
-            scene.until([this]{return !soundBusy();});
-            scene.wait(1.3);
-            scene.once("j.left");
-        }
+            scene.then([this] {
+                scene.once(v.tries ? "j.mine" : "j.right");
+                scene.then([this] { v.screen = Screen::maya; v.page = Page::tape; });
+                scene.wait(1.3);
+                scene.once("j.left");                           // it is on the glass in front of them, still open
+                scene.then([this] { reel(); });
+            });
+        } else reel();
+    }
+    void reel() {
         scene.then([this] {
             v.screen = Screen::maya;
             if (v.t < 1) v.t = 440;
@@ -471,6 +573,7 @@ struct Story::Script {
             scene.wait(.5);
             scene.once("j.slip");
         }
+        scene.then([this] { v.hint = "It goes on after that. Keep going along it."; });
         scene.until([this] {
             return s.heard.count("speakers") && (s.heard.count("back") || v.t > 830 || v.screen != Screen::maya);
         });
@@ -505,6 +608,7 @@ struct Story::Script {
             if (v.now - lastRing >= 4) {
                 emit(Kind::ring, "ring_4_booth", .7f);
                 ++v.ripples;
+                v.feel = Feel::warning;
                 lastRing = v.now;
             }
             return false;
@@ -514,6 +618,7 @@ struct Story::Script {
             emit(Kind::effect, "rain_line", .5f);
         });
         scene.wait(.8);
+        scene.then([this] { note("[Rain, and somebody breathing.]"); });
         scene.say("s.breath", .5);
         scene.say("j.sam", 1.2);
         scene.then([this] {
@@ -535,6 +640,11 @@ struct Story::Script {
         scene.then([this] { street(); });
     }
 
+    static Subtitle onTape(double at) {
+        auto line = maya.line(at);
+        if (!line.who.empty()) line.on = "on the recording";
+        return line;
+    }
     void playTape(double from, double to, float gain = 1) {
         auto& e = emit(Kind::tape, "recording", gain);
         e.start = from;
@@ -551,7 +661,6 @@ struct Story::Script {
         v.dragging = resume;
         v.t = std::clamp(to, 0., v.reach());
         s.t = v.t;
-        listened = 0;
     }
     void toggle() {
         v.dragging = false;
@@ -596,7 +705,7 @@ struct Story::Script {
             }
         }
         s.t = v.t;
-        if (!soundBusy()) v.subtitle = maya.line(v.t);
+        if (!soundBusy()) v.subtitle = onTape(v.t);
         if (v.t >= v.reach() - .05) pauseTape();
     }
 
@@ -606,13 +715,14 @@ struct Story::Script {
         v.hint.clear();
         lastRing = -10;
         scene.wait(2.6);
-        scene.then([this] { v.hint = "Somebody is standing across the road."; });
+        scene.then([this] { v.hint = "Somebody is standing across the road. Go over to him."; });
         scene.until([this] {
             if (world.room != Room::street) return false;
             if (!world.driving && distance(samX, samY) <= 9) return true;
             if (v.now - lastRing >= 4.2) {
                 emit(Kind::ring, "ring_4_booth", .55f);
                 ++v.ripples;
+                v.feel = Feel::warning;
                 v.side = Side::ahead;
                 lastRing = v.now;
             }
@@ -665,9 +775,8 @@ struct Story::Script {
             scene.once("s.lookout");
             scene.wait(.8);
             scene.once("s.anyway");
-            scene.then([this] { v.hint = "The lookout is marked. Any road will do."; });
+            scene.then([this] { v.hint = "Drive to the lookout. It’s marked, and any road will do."; });
             scene.wait(9);
-            scene.then([this] { v.hint.clear(); });
             scene.once("s.quiet");
             scene.wait(6);
         }
@@ -730,7 +839,7 @@ struct Story::Script {
         }
         scene.then([this] {
             s.done.insert(v.statement);
-            v.hint.clear();
+            v.hint = "Drive on to the lookout. Any road will do.";
             keep();
         });
         scene.wait(v.statement == Statement::desk ? 5 : 9);
@@ -746,7 +855,7 @@ struct Story::Script {
             }
             v.clipTime = a + v.now - start;
             if (v.clipTime < b) {
-                v.subtitle = maya.line(v.clipTime);
+                v.subtitle = onTape(v.clipTime);
                 return false;
             }
             emit(Kind::pauseTape);
@@ -810,9 +919,11 @@ struct Story::Script {
     }
     void finishDrive() {
         if (!s.gone) {
+            if (v.atHill()) v.hint.clear();
             if (s.caught) {
                 scene.until([this] { return v.atHill(); });
                 quiet(1);
+                scene.then([this] { v.hint.clear(); });
                 scene.once("s.parked");
                 scene.wait(5);
                 scene.say("s.walk", .5); scene.say("j.walk", .6); scene.say("s.walk2", 1.2);
@@ -874,6 +985,7 @@ struct Story::Script {
         });
     }
     void remark(const char* id, const char* more = nullptr) {
+        fresh();
         aside.say(id);
         if (more) { aside.wait(1.4); aside.say(more); }
         aside.then([this] { spoke = v.now; });
@@ -926,7 +1038,7 @@ struct Story::Script {
             if (dist>6 && dist<r.radius && std::abs(rel)<.5 && !s.said.count(r.id)) {
                 static constexpr const char* names[]={"[Harbor TV]","[The clock on the Flatiron]","[The gardens]",
                     "[St Brannoc’s hospital]","[The quay]","[Bell Street market, and its diner]","[The funfair]"};
-                note(names[&r-sights]);
+                note(names[&r-sights], 4);
                 s.said.insert(r.id);
                 keep();
                 remark(r.id);
@@ -947,7 +1059,7 @@ struct Story::Script {
         double elapsed = v.now - seven;
         for (const auto& m : lines) {
             if (m.at <= elapsed && elapsed < m.to) {
-                v.subtitle = {m.who, m.text};
+                v.subtitle = {m.who, m.text, m.who.empty() ? "" : "take 7"};
                 return;
             }
         }
@@ -962,11 +1074,14 @@ struct Story::Script {
         v.black = false;
         v.sam = Sam::none;
         scene.wait(3);
-        scene.once("j.alone");
         scene.then([this] {
+            if (v.t < 1000) v.t = 1000;
             v.screen = Screen::maya;
             v.page = Page::tape;
-            if (v.t < 1000) v.t = 1000;
+        });
+        scene.wait(1.4);
+        scene.once("j.alone");                                  // the rest of it is what they are looking at
+        scene.then([this] {
             v.hint = "Two hours. The rest of it is nearly flat.";
         });
         scene.until([this] { return s.heard.count("chair") != 0; });
@@ -1039,19 +1154,21 @@ struct Story::Script {
                 aside.wait(.5);aside.once("x.horn");return true;
             }
             if(s.beat==Beat::drive && v.sam==Sam::passenger && !s.said.count("s.horn")){
-                aside.once("s.horn");return true;
+                s.said.insert("s.horn");keep();
+                remark("s.horn");return true;
             }
             return false;
         case Action::doorStuck:
         case Action::fire:
         case Action::marks:
         case Action::seats: {
-            if (s.beat == Beat::after || aside.busy() || soundBusy()) return false;
+            if (s.beat == Beat::after || v.line != Line::idle ||
+                (action != Action::doorStuck && (aside.busy() || soundBusy()))) return false;
             if (action == Action::seats) aside.say("j.seats");
             else {
                 auto id = action == Action::doorStuck ? "j.lift" : action == Action::fire ? "j.fire" : "j.marks";
                 if (s.said.count(id)) return false;
-                aside.once(id);
+                fresh().once(id);
             }
             return true;
         }
@@ -1066,35 +1183,36 @@ struct Story::Script {
                 s.beat = Beat::marlow;
                 keep();
             }
-            if (s.beat == Beat::marlow) { scene.clear(); marlow(); }
+            if (s.beat == Beat::marlow) { scene.stop(); marlow(true); }
             return true;
         case Action::outside:
             if (!entered) return false;
             entered = false;
             v.torch = false;
             if (s.beat == Beat::marlow) {
-                scene.clear();
+                scene.stop();
                 v.hint = "The Marlow is where her phone is.";
             } else if (s.beat == Beat::after) v.hint.clear();
             // A player can backtrack here without skipping the recording.
             return true;
         case Action::pickup:
-            if (s.beat == Beat::booth) { v.screen = Screen::maya; return true; }
+            if (s.beat == Beat::booth && world.room == Room::upstairs) { pickUp(); return true; }
             if (s.beat != Beat::marlow || !s.dark || world.room != Room::upstairs) return false;
-            scene.clear();
+            scene.stop();
             s.beat = Beat::booth;
             keep();
             booth(true);
             return true;
         case Action::birthday:
-            if(s.beat!=Beat::booth || v.screen!=Screen::maya || v.tries<4 || v.knowing || s.unlocked)return false;
+            if(v.screen!=Screen::maya || !v.canGiveUp())return false;
+            fresh();
             v.knowing=true; v.digits.clear();
-            phone.wait(.5);
+            aside.wait(.5);
             for(char c:std::string(passcode)){
-                phone.then([this,c]{v.digits+=c;emit(Kind::effect,"ui_key",.3f);});
-                phone.wait(.42);
+                aside.then([this,c]{v.digits+=c;emit(Kind::effect,"ui_key",.3f);});
+                aside.wait(.42);
             }
-            phone.then([this]{open();});
+            aside.then([this]{open();});
             return true;
         case Action::digit:
         case Action::erase:
@@ -1167,13 +1285,12 @@ struct Story::Script {
         talk();
         takeSeven();
         tape(dt);
-        phone.tick();
         aside.tick();
         scene.tick();
         ride(dt);
         score();
         v.glow += (glowGoal - v.glow) * float(std::min(1., dt*1.6));
-        v.swing = .62f * float(std::pow(std::max(0., 1 - (v.now-settle)/6.5), 1.7));
+        v.swing = .62f * float(std::pow(std::max(0., 1 - (v.now-settle)/4.6), 1.7));
         s.t = v.t;
     }
 };
@@ -1203,20 +1320,22 @@ bool Story::act(Action action, double value) {
 void Story::examine(const char* key) {
     if(!script || !key)return;
     for(const auto& item:props::all)if(std::string(key)==item.key){
-        if(!script->speech)script->note(item.caption);
-        if(s.beat==Beat::after || script->aside.busy() || script->soundBusy() ||
-           line!=Line::idle || incoming || playing || black || knowing || choices || screen==Screen::maya)return;
-        const char* id=*item.after && s.heard.count(item.after)?item.late:
-                       *item.first && !s.said.count(item.first)?item.first:item.second;
-        if(*id && !s.said.count(id)){
-            script->aside.wait(item.pause);
-            script->aside.then([this,id]{
-                if(!script->soundBusy() && line==Line::idle && !incoming && !playing && !black && !knowing &&
-                   !choices && screen!=Screen::maya && s.said.insert(id).second){
-                    script->speak(id);script->keep();
-                }
-            });
+        // The thing answers at once. Then Jules, if there is anything left to say
+        // about it and nobody else is talking.
+        if(script->touched)script->unnote(script->touched);
+        script->touched=item.caption;
+        const bool quiet=s.beat!=Beat::after && !script->aside.busy() && !script->soundBusy() &&
+            line==Line::idle && !incoming && !playing && !black && !knowing && !choices && screen!=Screen::maya;
+        const char* id="";
+        if(quiet)id=*item.after && s.heard.count(item.after)?item.late:
+                    *item.first && !s.said.count(item.first)?item.first:item.second;
+        if(!*id || s.said.count(id)){
+            if(!script->speech)script->note(item.caption,2.4);
+            return;
         }
+        script->aside.wait(item.pause);
+        // The story may have had something to say first. This will keep.
+        script->aside.then([this,id]{if(!script->soundBusy())script->aside.once(id);});
         return;
     }
 }
@@ -1228,10 +1347,11 @@ std::vector<Event> Story::takeEvents() {
 bool Story::canCall() const {
     return !black && line == Line::idle && !s.dark && (s.beat == Beat::car || s.beat == Beat::marlow);
 }
+// Her phone, while it is locked, is picked up off the desk like anything else.
 bool Story::canPhone() const {
-    return !black && !incoming && (s.beat == Beat::car || (s.beat == Beat::marlow && !s.dark) ||
-                                  s.beat == Beat::booth || s.unlocked);
+    return !black && !incoming && (s.beat == Beat::car || (s.beat == Beat::marlow && !s.dark) || s.unlocked);
 }
+bool Story::canGiveUp() const { return s.beat == Beat::booth && tries >= 4 && !s.unlocked && !knowing; }
 bool Story::hasTorch() const {
     return script && script->world.room != Room::street &&
            ((s.beat == Beat::marlow && !s.dark) || s.unlocked || s.beat == Beat::after);
@@ -1261,10 +1381,9 @@ std::string Story::what() const {
                         "Her phone is ringing somewhere above. Call, and follow it up the stairs.";
     case Beat::booth:
         return s.unlocked ? "Listen to the recording. Three places in it stand out." :
-                            "It’s locked with four numbers. The door frame might help.";
+                            "It’s locked with four numbers: a birthday, but not hers. Yours is chalked on the door frame by the balcony, month and day. Put the phone down and look.";
     case Beat::street: return "Sam is across the road from the Marlow.";
     case Beat::drive:
-        if (s.gone && !s.caught && !s.heard.count("seven")) return "Listen to Thursday’s message on Maya’s phone.";
         return s.gone ? "Go up to the lookout." : "Drive Sam to the lookout. Answer him when you like.";
     case Beat::lookout: return "Listen to the rest of the recording. It is almost flat, but not quite.";
     case Beat::after: return "The first fifteen minutes are over. The city is open.";
@@ -1307,9 +1426,9 @@ bool Story::restore(const std::string& saved) {
         if (!(in >> id) || (id != "fall" && id != "back" && id != "speakers" && id != "chair" && id != "seven") ||
             !state.heard.insert(id).second) return false;
     }
-    if (!(in >> n) || n < 0 || size_t(n) > voices.size()) return false;
+    if (!(in >> n) || n < 0 || size_t(n) > voices.size() + 1) return false;
     for (int i = 0; i < n; ++i) {
-        if (!(in >> id) || !voices.count(id) || !state.said.insert(id).second) return false;
+        if (!(in >> id) || (!voices.count(id) && id != "vm.marlow") || !state.said.insert(id).second) return false;
     }
     if (!(in >> n) || n < 0 || n > 4) return false;
     for (int i = 0, st; i < n; ++i) {

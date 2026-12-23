@@ -98,10 +98,11 @@ final class ObjectDots: UIView {
 
 // Match CityHud typography and timing. Only the map itself remains in Metal.
 final class StreetLabels: UIView {
-    private let road = UILabel(), speed = UILabel(), unit = UILabel(), hint = UILabel(), plate = UIView()
+    private let road = UILabel(), sign = UIImageView(), speed = UILabel(), unit = UILabel(), hint = UILabel(), plate = UIView()
     private var sinceRoad: Float = 9
     private var wasRoad = ""
-    private var previousDistance = -1
+    private var wasHint = "", wasSide: Int32 = 9, wasAbout: Int32 = 9
+    private var shown: CGFloat = 0
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
@@ -121,7 +122,11 @@ final class StreetLabels: UIView {
         let base = UIFont.systemFont(ofSize: 25)
         road.font = UIFont(name: "InstrumentSerif-Regular", size: 25) ?? UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: 25)
         hint.font = .systemFont(ofSize: 15, weight: .medium)
-        road.alpha = 0
+        sign.contentMode = .center
+        sign.tintColor = CityInk.amber
+        sign.shadow(radius: 4)
+        addSubview(sign)
+        road.alpha = 0; hint.alpha = 0; sign.alpha = 0
     }
     required init?(coder: NSCoder) { fatalError() }
     func tick(_ dt: Float) {
@@ -129,6 +134,9 @@ final class StreetLabels: UIView {
         let target: CGFloat = sinceRoad < 3.6 && !wasRoad.isEmpty ? 1 : 0
         let a = road.alpha + (target - road.alpha) * CGFloat(1 - exp(-dt * (target > road.alpha ? 9 : 3)))
         road.alpha = abs(target-a) < 0.004 ? target : a
+        let b = hint.alpha + (shown - hint.alpha) * CGFloat(1 - exp(-dt * (shown > hint.alpha ? 9 : 3)))
+        hint.alpha = abs(shown-b) < 0.004 ? shown : b
+        sign.alpha = hint.alpha
     }
     func update(_ state: MarlowState) {
         var chars = state.street
@@ -141,12 +149,17 @@ final class StreetLabels: UIView {
         let miles = ControlPreferences.miles
         let number = String(Int((state.speedKmh * (miles ? 0.621371 : 1)).rounded()))
         let units = miles ? "mph" : "km/h"
-        // Format only when the displayed distance actually changes.
-        let distance = state.waypointMetres > 0 ? Int((state.waypointMetres / (miles ? 160.9344 : 100)).rounded()) : -1
-        if distance != previousDistance || units != unit.text {
-            previousDistance = distance
-            hint.text = distance < 0 ? "" : Measurement(value: Double(distance) / 10, unit: miles ? UnitLength.miles : .kilometers)
-                .formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(1))))
+        var line = state.hint
+        let words = withUnsafeBytes(of: &line) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        // The old words fade away as they were. New ones replace them at once.
+        if words != wasHint || state.side != wasSide || state.about != wasAbout {
+            wasHint = words; wasSide = state.side; wasAbout = state.about
+            shown = words.isEmpty ? 0 : 1
+            if !words.isEmpty {
+                hint.text = words
+                let name = state.side == -1 ? "arrow.turn.up.left" : state.side == 1 ? "arrow.turn.up.right" : state.about != 0 ? "arrow.uturn.down" : state.side == 2 ? "arrow.up" : "mappin"
+                sign.image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
+            }
         }
         if speed.text != number || units != unit.text || speed.isHidden != (state.driving == 0) {
             speed.text = number; unit.text = units
@@ -158,13 +171,14 @@ final class StreetLabels: UIView {
         super.layoutSubviews()
         let wide = bounds.width > bounds.height
         let unitScale = min(bounds.width,bounds.height)/416
-        let x = (wide ? 128 : 88) * unitScale + 14
+        let x = (wide ? 168 : 128) * unitScale + 14
         let y = max(safeAreaInsets.top + 4, (wide ? 16 : 67)*unitScale)
         let width = max(1, min(320, bounds.width - safeAreaInsets.right - 82 - x))
         road.frame = CGRect(x: x, y: y, width: width, height: road.font.lineHeight)
-        hint.frame = CGRect(x: x, y: road.frame.maxY + 2, width: width, height: hint.font.lineHeight + 4)
+        sign.frame = CGRect(x: x, y: road.frame.maxY + 2, width: 17, height: hint.font.lineHeight + 4)
+        hint.frame = CGRect(x: x + 23, y: road.frame.maxY + 2, width: max(1, width - 23), height: hint.font.lineHeight + 4)
         speed.sizeToFit(); unit.sizeToFit()
-        speed.frame.origin = CGPoint(x: x, y: max(y+72*unitScale-speed.bounds.height, hint.frame.maxY + 2))
+        speed.frame.origin = CGPoint(x: x, y: max(y+(wide ? 109 : 107)*unitScale-speed.bounds.height, hint.frame.maxY + 2))
         unit.frame.origin = CGPoint(x: speed.frame.maxX + 4, y: speed.frame.maxY-unit.bounds.height-3)
         plate.frame = speed.frame.union(unit.frame).insetBy(dx: -8, dy: -2)
     }

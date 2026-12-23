@@ -1,5 +1,6 @@
 #include "rays.hpp"
 #include "assets.hpp"
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
@@ -30,6 +31,7 @@ struct Map {
 Map scene, table;
 sg_sampler linear{};
 int layers=0;
+float starts[176]{};
 sg_view checked{};
 } // namespace
 
@@ -42,6 +44,16 @@ void load(){
        data.size()!=16+8*w*(h*5+1) || std::memcmp(data.data(),"RAY1",4))
         throw std::runtime_error("Invalid ray field. Run tools/cook_rays.py");
     layers=int(header[2]);
+    // Half floats. These are small whole numbers, so the exponent is all there is to undo.
+    const auto* row=data.data()+16+8*w*(h*5);
+    auto half=[&](int column,int part){
+        uint16_t v;
+        std::memcpy(&v,row+column*8+part*2,2);
+        float size=std::ldexp(1.f+(v&1023)/1024.f,((v>>10)&31)-15);
+        return v&0x7fff ? (v&0x8000?-size:size):0.f;
+    };
+    if(layers>176 || half(352,0)<=half(176,0))throw std::runtime_error("Old ray field. Run tools/cook_rays.py");
+    for(int i=0;i<176;++i)starts[i]=half(528+i,0);
     scene.create(w*2,h*2,data.data()+16,"facade distance and height");
     table.create(w,h+1,data.data()+16+8*w*h*4,"probe pairs and centres");
     sg_sampler_desc d{};
@@ -50,6 +62,8 @@ void load(){
     d.wrap_v=d.wrap_w=SG_WRAP_CLAMP_TO_EDGE;
     linear=sg_make_sampler(d);
 }
+
+float first(int block){return block>=0 && block<176 ? starts[block]:0.f;}
 
 void bind(sg_bindings& b,sg_view panoramas) {
     if(!checked.id || checked.id!=panoramas.id) {

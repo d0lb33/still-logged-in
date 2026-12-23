@@ -94,4 +94,33 @@ vec3 localReflection(vec3 p,vec3 dir,float rough,vec3 fallback) {
     float total=weights.x+weights.y;
     return fallback+confidence*(.60+.40*correct)*(image-total*fallback);
 }
+
+// The capture that was taken for this very wall. The ray goes to the sides of
+// its box, so the picture sits still as you walk. The blur is as wide as the
+// lobe of that roughness, or bumpy stone sparkles.
+vec3 boxReflection(vec3 p,vec3 d,float id,float rough) {
+    int k=int(id+.5);
+    vec3 lo=texelFetch(sampler2D(localPairs,localSampler),ivec2(176+k,520),0).xyz;
+    vec3 hi=texelFetch(sampler2D(localPairs,localSampler),ivec2(352+k,520),0).xyz;
+    vec3 way=d+mix(vec3(-1e-5),vec3(1e-5),step(vec3(0),d));
+    vec3 far=max((hi+.05-p)/way,(lo-.05-p)/way);
+    float t=max(.05,min(far.x,min(far.y,far.z)));
+    return localPanorama(id,normalize(p+d*t-captureAt(id)),clamp(6.7+2.0*log2(max(rough,.05)),.22,4.0));
+}
+
+// The same captures without the walk along the ray, for rough surfaces and
+// slower machines.
+vec3 nearReflection(vec3 p,vec3 dir,float rough,vec3 fallback) {
+    ivec2 slot=ivec2(clamp(p.xy+dir.xy*1.3+vec2(352,80),vec2(0),vec2(703,519)));
+    vec4 pair=texelFetch(sampler2D(localPairs,localSampler),slot,0);
+    vec3 a=captureAt(pair.x);
+    float confidence=1.0-smoothstep(21.0,48.0,distance(a,p)+pair.z);
+    float lod=clamp(sqrt(max(0.0,rough))*4.0,.22,4.0);
+    // How far to the next wall, from the wall's own distance a step ahead.
+    vec4 f=facadeField(p.xy+dir.xy*1.4);
+    float wall=wallDistance(f,p.z+dir.z*1.4);
+    float t=wall<.1?.8:clamp(1.4+f.x*1.3,1.4,24.0);
+    vec3 at=normalize(dir*t+(p-a)*(1.0-clamp(dir.z*1.6,0.0,1.0))+vec3(1e-5));
+    return mix(fallback,localPanorama(pair.x,at,lod),confidence);
+}
 @end

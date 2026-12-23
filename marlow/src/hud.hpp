@@ -8,6 +8,9 @@ void size(int w,int h);
 void resetMap();
 void scroll(float delta,float x,float y);
 void mapContact(uintptr_t id,int phase,float nx,float ny);
+// Once a frame, also while the map is up. real: seconds. black: how dark it is
+// while the city changes round the player, 0 to 1. calm: nothing glides.
+void tick(float real,float black,bool calm);
 void draw(const Drive& d,const Roads& roads,MarlowState state,float time);
 bool overMinimap(float nx,float ny);
 inline bool heldAction(MarlowAction a){return a==MarlowHorn || a==MarlowRun || a==MarlowHandbrake;}

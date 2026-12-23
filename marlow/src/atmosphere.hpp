@@ -26,5 +26,6 @@ private:
     std::vector<unsigned char> roof;
     std::array<Instance,3000> particles{};
     unsigned write=0;
+    float owed[4]={}; // mist each tyre has still to let go
     float previous=-1,oldX=0,oldY=0;
 };

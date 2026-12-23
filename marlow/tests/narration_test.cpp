@@ -99,7 +99,7 @@ void tape(const char* reference) {
         for (size_t i = 0; i < original.size(); i += 2) {
             int16_t sample;
             CHECK(input.read(reinterpret_cast<char*>(&sample), sizeof(sample)));
-            maxDelta = std::max(maxDelta, std::abs(int(sample) - int(original[i]*32768)));
+            maxDelta = std::max(maxDelta, int(std::lround(std::abs(sample - original[i]*32768*std::sqrt(2.f)))));   // three decibels down in the middle
         }
         std::cout << "Maximum IMA difference from FFmpeg " << maxDelta << " PCM units.\n";
         CHECK(maxDelta <= 1);
@@ -137,12 +137,44 @@ void interruptions() {
 }
 }
 
+int taken=0, room=-1;
+bool take(const Event& e) { if (e.kind != Kind::score && e.name != "door_swing_1") return false; ++taken; return true; }
+void stage(int n) { room = n; }
+void hosted() {
+    // A host is given what belongs to the world, and told how far the world should step back.
+    static const narration::Host host{take, stage, []{}};
+    narration::host(&host);
+    Event e{Kind::score, "score_car"}; narration::send(e);
+    e = {Kind::effect, "door_swing_1"}; narration::send(e);
+    narration::stage(2, .5f, 0, 1);
+    CHECK(taken == 2 && room == 2);
+    silence();
+    CHECK(narration::hush() == 0 && !narration::speaking());
+    narration::send({Kind::voice, "s.maya"});
+    // The street that is already in the buffer goes through as it is: the host has seen to it.
+    Stereo world(512, .1f);
+    render(1, 48000);
+    narration::mix(world.data(), 256, 48000);
+    CHECK(narration::hush() == .57f && narration::speaking());
+    narration::send({Kind::voice, {}});
+    world.assign(512, .1f);
+    narration::mix(world.data(), 256, 48000);
+    CHECK(world == Stereo(512, .1f) && narration::hush() == 0 && !narration::speaking());
+    narration::send({Kind::voice, "vm"});
+    render(256, 48000);
+    CHECK(narration::hush() == .57f);
+    narration::reset();
+    silence();
+    narration::host(nullptr);
+}
+
 int main(int argc, char** argv) {
     narration::load();
     silence();
     pcm();
     tape(argc > 1 ? argv[1] : nullptr);
     interruptions();
+    hosted();
     narration::release();
-    std::cout << "Episode mixer playback, voice pan, seek, clip ends, fade and silence passed.\n";
+    std::cout << "Episode mixer playback, voice pan, seek, clip ends, fade, silence and host passed.\n";
 }

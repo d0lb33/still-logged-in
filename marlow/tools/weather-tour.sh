@@ -12,7 +12,7 @@ for pass in street vehicles pond glass characters rooms; do
         --ifdef --no-log-cmdline -l metal_macos
 done
 clang++ -std=c++17 -O2 -fobjc-arc -DSOKOL_METAL -DSOKOL_DEBUG \
-    -Ithird_party/sokol -Ibuild/weather-tour-shaders -Isrc tests/weather-tour.mm \
+    -Ithird_party/sokol -Ibuild/weather-tour-shaders -Ibuild/generated -Isrc tests/weather-tour.mm \
     src/{walk,assets,renderer,rooms,characters,roads,narration,ambience,vehicles,drive,blocks,atmosphere,pond,glass,rays}.cpp \
     -framework AppKit -framework Metal -framework QuartzCore -o build/weather-tour
 cd build

@@ -13,3 +13,5 @@ int StubReleased(void);
 float StubPull(void);
 float StubSpin(void);
 float StubPinch(void);
+void StubBump(float strength);
+void StubNotice(int kind);

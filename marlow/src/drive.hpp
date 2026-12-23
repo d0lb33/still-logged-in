@@ -2,6 +2,7 @@
 
 #include "walk.hpp"
 #include "drive_pad.hpp"
+#include "motor.hpp"
 
 #include <array>
 #include <memory>
@@ -33,21 +34,27 @@ struct Car {
     float vx = 0, vy = 0, vz = 0, speed = 0, yawRate = 0;
     float rpm = 0, load = 0, steer = 0, spin = 0;
     float ahead = 0, aside = 0, slide = 0;
-    float impact = 0, scrape = 0, rough = 0;
+    // How hard, in this step: a blow, a wheel over a kerb, coming down.
+    float impact = 0, kerb = 0, landing = 0;
+    float scrape = 0, rough = 0;
     int gear = 1;
     bool braking = false;
     std::array<Wheel, 4> wheels{}; // Front left, front right, rear left, rear right.
 };
 
-class CityGround {
+class CityGround:public space::Floor {
 public:
     bool load();
+    // What the car, the traffic and loose things ask, as in CityGround.swift.
+    float height(space::V2 p) const override { return height(p.x,p.y); }
+    space::V3 normal(space::V2) const override;
+    int surface(space::V2 p) const override { return surface(p.x,p.y); }
+    space::Clear clear(space::V2) const override;
     float height(float x, float y) const;
     float rise(float x, float y) const; // Terrain without the kerb step.
     float clearance(float x, float y) const;
     float edge(float x, float y) const;
     int surface(float x, float y) const;
-    void normalAway(float x, float y, float& nx, float& ny) const;
 private:
     float read(float x, float y, int channel) const;
     std::vector<unsigned char> cells;
@@ -63,7 +70,11 @@ public:
     DrivePad pad;
     Walk camera; // Physical eye and interaction origin.
     Walk shoulder;
-    int onFoot=0; // First person, over shoulder, close orbit.
+    int onFoot=1; // Through Jules's eyes, or over their shoulder.
+    // A story is only ever seen through Jules's own eyes: no eye behind the
+    // car or the shoulder.
+    bool own=false;
+    void ownEyes(bool only);
     float facing=0,walked=0,rest=1,arm=0;
     bool orbit=false;
     const Walk& lens() const { return !driving && orbit && onFoot ? shoulder : camera; }
@@ -76,10 +87,27 @@ public:
     float window = 0, lamp = 0;
     bool cold = false;
     bool wipersReady() const;
+    float doorSwing() const; // 0...1 while somebody gets in or out
+    bool settled() const;    // not between seat and street
+    // What the hand holding the phone should feel, 0...1: the hardest since the
+    // last time somebody asked. Asking takes it.
+    float takeBump() { const float b=bump; bump=0; return b; }
+
+    // What stands close by. Roads fills these before each update and reads
+    // back what a blow did. Things to walk round carry the number of the
+    // loose thing they are, or -1.
+    std::vector<motor::Mover> movers;
+    struct Bulk { motor::Mover box; int thing=-1; };
+    std::vector<Bulk> around;
+    struct Kick { int thing; space::V2 pace; };
+    std::vector<Kick> kicks;
+    motor::Mover solid() const; // The car as others see it.
 
     bool load();
     void reset();
     void spawn(float x, float y, float yaw, bool inside = true);
+    void stand(float x, float y, float yaw); // On foot, the car left where it is.
+    void follow(); // Back in the street from a room: ease out of its lens.
     void update(float seconds, const Controls& controls);
     void setTraffic(const std::vector<Obstacle>&);
     void setAspect(float widthOverHeight);
@@ -93,8 +121,10 @@ public:
 
 private:
     struct State;
+    float bump = 0;
     std::unique_ptr<State> s;
-    void rig(float dt, bool cut);
+    void publish();
+    void aim(float dt);
     void walk(float dt, const Controls& controls);
     bool exitPoint(float& x, float& y) const;
 };

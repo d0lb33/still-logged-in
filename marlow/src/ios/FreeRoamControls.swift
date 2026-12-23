@@ -37,7 +37,7 @@ struct WalkStick {
     }
     private var fingers: [ObjectIdentifier: Finger] = [:]
     private var gap: CGFloat = 0
-    private let station = UILabel()
+    private let station = UILabel(), record = UILabel()
     private let ring = CAShapeLayer(), knob = CAShapeLayer()
     private var walker: ObjectIdentifier?
     private var stick = WalkStick(start: .zero)
@@ -55,7 +55,7 @@ struct WalkStick {
             layer.opacity = 0
             self.layer.addSublayer(layer)
         }
-        for view in [drive, street, enter, sprint, radio, walkCamera, settings, station] { addSubview(view) }
+        for view in [drive, street, enter, sprint, radio, walkCamera, settings, station, record] { addSubview(view) }
         addSubview(dialogue)
         dialogue.onLeave = { [weak self] in self?.changeSeat(entering: false) }
         settings.go = { MarlowChoose(MarlowPause) }
@@ -71,6 +71,11 @@ struct WalkStick {
         station.adjustsFontSizeToFitWidth = true
         station.shadow(radius: 3)
         station.alpha = 0
+        record.font = UIFont.preferredFont(forTextStyle: .footnote)
+        record.textColor = CityInk.cream
+        record.textAlignment = .right
+        record.numberOfLines = 0
+        record.shadow(radius: 3)
         radio.go = { [weak self] in
             guard let self else { return }
             MarlowInput(MarlowRadio, 1)
@@ -78,6 +83,7 @@ struct WalkStick {
             self.station.text = index == 1 ? "Slack Water" : index == 2 ? "After Hours" : "Radio off"
             self.stationTime = 4
             self.station.alpha = 1
+            self.showRecord()
         }
         var c = UIButton.Configuration.filled()
         c.baseBackgroundColor = UIColor.black.withAlphaComponent(0.55); c.baseForegroundColor = CityInk.cream; c.cornerStyle = .capsule; c.image = UIImage(systemName: "car.side", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)); c.imagePadding = 10
@@ -95,12 +101,40 @@ struct WalkStick {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    // What is playing for a moment, then what is being said on it.
+    private func showRecord() {
+        let now = MarlowGetState()
+        let source = radio.isHidden || now.station == 0 ? nil : stationTime > 0 ? now.record : now.radioWords
+        let words = source.map { String(cString: $0) } ?? ""
+        guard words != record.text || record.frame.isEmpty else { return }
+        record.text = words
+        let width = min(250, max(1, radio.frame.minX - safeAreaInsets.left - 130))
+        let size = record.sizeThatFits(CGSize(width: width, height: 200))
+        record.frame = CGRect(x: radio.frame.minX - 12 - width, y: radio.frame.minY + 8 + (stationTime > 0 ? 25 : 0), width: width, height: size.height)
+    }
+
+    // As Stage does: rigid for a real blow, soft for a kerb or the door.
+    private let soft = UIImpactFeedbackGenerator(style: .soft), hard = UIImpactFeedbackGenerator(style: .rigid)
+    lazy var shake: (Float) -> Void = { [weak self] k in
+        (k > 0.35 ? self?.hard : self?.soft)?.impactOccurred(intensity: CGFloat(min(1, k)))
+    }
+    lazy var notify: (Int32) -> Void = { [weak self] k in
+        if k == 1 { self?.soft.impactOccurred(intensity: 0.8) }
+        else { UINotificationFeedbackGenerator().notificationOccurred(k == 2 ? .warning : .error) }
+    }
+    // Taken every frame, also with vibration off, so that nothing old is felt later.
+    private func feel() {
+        let bump = MarlowTakeBump()
+        if bump > 0 && ControlPreferences.vibration { shake(bump) }
+        let notice = MarlowTakeNotice()
+        if notice > 0 && ControlPreferences.vibration { notify(notice) }
+    }
+
     private func changeSeat(entering: Bool) {
         let now = MarlowGetState()
         guard now.mapOpen == 0, entering ? now.canEnter != 0 : now.canLeave != 0 else { return }
         MarlowInput(MarlowEnterExit, 1)
         refresh(MarlowGetState())
-        if ControlPreferences.vibration { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     }
 
     private func setSprint(_ down: Bool) {
@@ -158,11 +192,9 @@ struct WalkStick {
     }
 
     @objc(refresh:) func refresh(_ next: MarlowState) {
+        feel()
         let changed = state.driving != next.driving || state.mapOpen != next.mapOpen || state.paused != next.paused || state.modal != next.modal || state.parkedIntro != next.parkedIntro || state.indoors != next.indoors || state.story != next.story
         let stationChanged = next.station != state.station || changed
-        if next.story != 0 && next.rings > state.rings && ControlPreferences.vibration {
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
-        }
         if changed { releaseInputs() }
         state = next
         let hide = next.mapOpen != 0 || next.modal != 0 || next.paused != 0
@@ -212,8 +244,9 @@ struct WalkStick {
     @objc(sample:) func sample(_ dt: Float) {
         if stationTime > 0 {
             stationTime -= dt
-            if stationTime <= 0 { UIView.animate(withDuration: 0.25) { self.station.alpha = 0 } }
+            if stationTime <= 0 { record.text = nil; UIView.animate(withDuration: 0.25) { self.station.alpha = 0 } }
         }
+        showRecord()
         street.tick(dt)
         dialogue.tick(dt)
         guard !needsBegin, state.mapOpen == 0, state.driving != 0, state.parkedIntro == 0 else { return }
@@ -315,9 +348,7 @@ struct WalkStick {
         }
         if tap && !f.pinched && max(f.moved,hypot(p.x-f.start.x,p.y-f.start.y)) < 12 && time-f.began < 0.45 {
             let q = relative(p)
-            if MarlowTap(q.x,q.y) != 0 && ControlPreferences.vibration {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.25)
-            }
+            _ = MarlowTap(q.x,q.y) // what is touched there answers through MarlowTakeBump
         }
     }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

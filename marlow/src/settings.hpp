@@ -27,6 +27,8 @@ inline float high(MarlowOption k){
         default:return 1;
     }
 }
+// Reduce Motion, as the phone or the browser has it.
+bool calm();
 inline bool slider(MarlowOption k){return k==PrefLook || k==PrefFeel || k==PrefBrightness;}
 inline float normalized(MarlowOption k,float value){
     if(!std::isfinite(value))return defaults[k];

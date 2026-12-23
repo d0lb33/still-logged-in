@@ -22,7 +22,7 @@ def bank():
     # Short clips are random-access signed PCM. Each clip retains its Swift ID.
     files = sorted((audio/'voice').glob('*.m4a')) + sorted(sound.glob('*.caf')) + sorted((audio/'score').glob('*.*'))
     for pattern in ('door_front_*', 'door_swing_*', 'door_fire_*', 'step_terrazzo_*', 'step_boards_*',
-                    'phone_*', 'car_door_*', 'torch_*', 'bed_lobby', 'bed_booth', 'bed_stairs'):
+                    'phone_*', 'keys_*', 'car_door_*', 'torch_*', 'bed_lobby', 'bed_booth', 'bed_stairs'):
         files += sorted(audio.glob(pattern+'.*'))
     from things import load
     for fileset,*_ in load(GAME).values():

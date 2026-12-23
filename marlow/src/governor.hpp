@@ -11,15 +11,22 @@ inline constexpr Effort tiers[]={
 };
 struct Governor {
     int mode=-1,tier=1,calm=0,hot=0,wait=0,patience=8;
+    bool lighter=false; // plainer faces: a hot phone gives up hairs and pores before it gives up speed
     Effort effort() const {return tiers[tier];}
     void review(int picture,int thermal,bool lowPower,double gpu=0,int missed=0){
+        settle(picture,thermal,lowPower,gpu,missed);
+        // Back only once it has cooled well down, or they would come and go.
+        if(tier>=4 || thermal>=2)lighter=true;
+        else if(tier<=2 && thermal<=1)lighter=false;
+    }
+    void settle(int picture,int thermal,bool lowPower,double gpu,int missed){
         int floor=lowPower || thermal>=3?5:thermal==2?3:thermal==1?1:0;
         int before=tier;
         if(picture!=mode){
             mode=picture;tier=1;patience=8;calm=hot=wait=0;
         }
         switch(mode){
-        case 1: tier=floor==5?5:thermal==2?2:0;break;
+        case 1: tier=thermal>=3?5:thermal==2?2:0;break; // asked for, so a saving battery does not count
         case 2: tier=std::max(3,floor);break;
         case 3: tier=5;break;
         default:tier=std::max(tier,floor);break;

@@ -77,17 +77,26 @@ def city_field(city):
 
 def probe_table(city, plan, walls):
     # Keep the exact same array ordering as tools/cook_cars.py.
-    positions = []
+    positions, boxes, first = [], [], []
     for tile in plan['tiles']:
+        first.append(len(positions))
         folder = city/'tiles'/tile
         probes = json.loads((folder/'room.json').read_bytes())['meta']['probes']
-        positions += [p['at'] for i,p in enumerate(probes) if (folder/f'probe-{i}.ktx').is_file()]
+        found = [p for i,p in enumerate(probes) if (folder/f'probe-{i}.ktx').is_file()]
+        if len(found) != len(probes):
+            raise ValueError(f'A capture of {tile} is missing')     # the meshes name them by number
+        positions += [p['at'] for p in found]
+        boxes += [(p['lo'],p['hi']) for p in found]
     at = np.asarray(positions, dtype=np.float32)
-    if not 2 <= len(at) <= W or at.shape[1:] != (3,):
+    if not 2 <= len(at) <= 176 or len(first) > 176 or at.shape[1:] != (3,):
         raise ValueError('Invalid panorama positions')
     # The final row is a lookup table for the capture position of each layer.
     table = np.zeros((H+1,W,4), dtype=np.float32)
+    # After them the box each was taken in, and the first capture of each block.
     table[-1,:len(at),:3] = at
+    table[-1,176:176+len(at),:3] = [b[0] for b in boxes]
+    table[-1,352:352+len(at),:3] = [b[1] for b in boxes]
+    table[-1,528:528+len(first),0] = first
     for start in range(0,H,16):
         end = min(H,start+16)
         y, x = np.mgrid[start:end, :W]

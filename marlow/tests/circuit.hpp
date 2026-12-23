@@ -19,7 +19,8 @@ void circuit(Drive& g,int hz,Observer observe,bool full=false) {
     auto orient=[&]() { g.setAspect(portrait ? 390.f/844 : 844.f/390); };
     orient();
     int tick=0;
-    g.reset();
+    g.spawn(-9.96f,-22.10f,1.57079632679f,false);
+    const float door=g.lens().x;
     g.setTraffic({});
     check(g.toggleCar(),"enter for city circuit");
     const auto& c=g.car;
@@ -68,7 +69,7 @@ void circuit(Drive& g,int hz,Observer observe,bool full=false) {
         const Walk& eye=g.camera;
         check(std::isfinite(eye.x+eye.y+eye.z+eye.pitch+eye.roll+eye.yaw),"finite camera pose");
         check(eye.z>g.ground.height(eye.x,eye.y)+.14f,"above road after view change");
-        if (frame==0) check(std::abs(eye.x+7.6f)<.1f,"entering shot starts on foot");
+        if (frame==0) check(std::abs(eye.x-door)<.1f,"entering shot starts on foot");
         if (frame<hz && frame>0) check(g.ground.clearance(eye.x,eye.y)>.12f,"camera clears lamp");
         distance+=std::hypot(c.x-x,c.y-y);
         maxHeight=std::max(maxHeight,c.z);
@@ -83,13 +84,13 @@ void circuit(Drive& g,int hz,Observer observe,bool full=false) {
     if (g.view==2) g.cycleView();
     const float chaseX=g.camera.x;
     check(g.canLeave() && g.toggleCar(),"step out of car at the theatre");
-    g.camera.yaw=std::atan2(-g.camera.x,-g.camera.y);
+    g.look(std::remainder(std::atan2(-g.camera.x,-g.camera.y)-g.camera.yaw,6.2831853f)/.0025f,0);
     Controls foot;
     foot.forward=1;
     for (int i=0;i<10*hz;i++) {
         g.update(1.f/hz,foot);
         observe(g,++tick,portrait);
-        if (!i) check(std::abs(g.camera.x-chaseX)<.2f,"exit shot starts in chase");
+        if (!i) check(std::abs(g.lens().x-chaseX)<.2f,"exit shot starts in chase");
     }
     check(std::abs(g.camera.x)<1 && g.camera.y>0 && g.camera.y<.4f,"walk to the lobby doors");
 }

@@ -85,12 +85,14 @@ struct Run {
         CHECK(!game.act(Action::call));
         CHECK(events.front().kind == Kind::spawn && events.front().spawn == Spawn::car);
         tick(2);
-        CHECK(heard("line_ringing"));
+        CHECK(heard("line_ringing") && game.subtitle.text == "[You are calling Maya.]" && game.subtitle.name().empty());
         world.paused = true;
         const auto frozen = game.now;
         tick(200);
         CHECK(game.now == frozen && !heard("vm"));
         world.paused = false;
+        until("her greeting", [&] { return !game.subtitle.who.empty(); });
+        CHECK(game.subtitle.name() == "Maya, voicemail");
         until("Jules's phone", [&] { return game.hint == "Call her."; });
         CHECK(heard("vm") && heard("line_beep"));
         CHECK(game.canPhone() && game.screen == Screen::jules && game.canCall());
@@ -107,14 +109,18 @@ struct Run {
             act(Action::call);
         }
         until("window", [&] { return game.window; });
-        CHECK(heard("ring_0_street"));
+        CHECK(heard("ring_0_street") && game.caption == "[A phone is ringing inside the Marlow.]");
         act(Action::wind);
         CHECK(game.wound);
         until("declined", [&] { return game.s.declined; });
-        CHECK(game.line == Line::declined && heard("j.inside"));
-        until("key", [&] { return game.hint.find("doors") != std::string::npos; });
-        CHECK(heard("j.who") && heard("j.key") && heard("score_car"));
+        CHECK(game.line == Line::declined && heard("j.inside") && game.feel == Feel::error);
+        until("doors", [&] { return game.hint.find("doors") != std::string::npos; });
+        tick(5);
+        CHECK(heard("j.who") && !heard("j.key") && heard("score_car") && game.screen == Screen::none);
         world.driving = false;
+        until("key", [&] { return heard("keys_1"); });
+        CHECK(game.caption == "[Keys.]");
+        until("key line", [&] { return heard("j.key") && game.voice.empty(); });
         act(Action::doorStuck);
         tick(6);
         CHECK(heard("j.lift"));
@@ -132,6 +138,7 @@ struct Run {
         if (reload) {
             checkpoint(Spawn::entrance);
             tick(1);
+            CHECK(!game.black && game.hint == "Call her, and follow the ring.");
             act(Action::outside); world.room = Room::street; tick(1);
             CHECK(!game.hasTorch() && game.s.beat == Beat::marlow);
             act(Action::enter); world.room = Room::lobby; tick(1);
@@ -149,11 +156,12 @@ struct Run {
         act(Action::phone);
         CHECK(game.screen == Screen::none);
         world = {6.6f, 4, 3, 0, 0, 0, false, Room::upstairs};
-        tick(5);
-        CHECK(heard("ring_2_stairs") && heard("score_stairs_2"));
+        tick(9);
+        CHECK(heard("ring_2_stairs") && heard("score_stairs_2") && heard("j.where"));
+        CHECK(game.hint == "Higher. Call again if you lose it.");
         world.z = 6;
         tick(6);
-        CHECK(heard("ring_3_landing") && heard("score_stairs_3") && heard("j.where"));
+        CHECK(heard("ring_3_landing") && heard("score_stairs_3"));
         world = {5.85f, 6.78f, 7.6f, 0, 0, 0, false, Room::upstairs};
         until("battery", [&] { return game.s.dark; });
         CHECK(!game.canPhone() && !game.hasTorch() && game.s.battery == 0 && game.line == Line::idle);
@@ -171,34 +179,39 @@ struct Run {
         until("name", [&] { return heard("j.name") && game.voice.empty(); });
     }
     void pass(bool assisted) {
-        if (assisted) checkpoint(Spawn::booth);
-        act(Action::phone);
-        CHECK(game.canPhone());
-        act(Action::phone);
+        if (assisted) {
+            checkpoint(Spawn::booth);
+            CHECK(game.screen == Screen::none && game.hint == "It’s locked. Four numbers.");
+        } else act(Action::phone);
+        // Locked, it is a thing on the desk, not a phone in the pocket.
+        CHECK(!game.canPhone());
+        act(Action::pickup);
         CHECK(!game.act(Action::digit, -1));
         CHECK(!game.act(Action::digit, .6));
         act(Action::digit, 8);
         act(Action::erase);
         CHECK(!game.act(Action::erase));
         for (int n : {1, 2, 3, 4}) act(Action::digit, n);
-        CHECK(!game.act(Action::erase) && !game.act(Action::digit, 8));
-        until("retry", [&] { return !game.knowing; });
+        CHECK(!game.act(Action::digit, 8));
+        until("retry", [&] { return heard("j.hers"); });
+        // The next try cuts Jules off, as in Swift.
         CHECK(game.tries == 1 && !game.s.unlocked && heard("j.pass") && heard("j.hers"));
         for (int n : {0, 9, 2, assisted ? 7 : 8}) act(Action::digit, n);
         if(assisted){
-            until("retry two",[&]{return !game.knowing;});
+            until("retry two",[&]{return game.tries==2;});
+            CHECK(game.hint.find("month, then day")!=std::string::npos);
             CHECK(!game.act(Action::birthday));
             for(int i=3;i<=4;i++){
                 for(int n:{0,0,0,0})act(Action::digit,n);
-                until("still locked",[&]{return !game.knowing;});
+                until("still locked",[&]{return game.tries==i;});
+                CHECK(game.feel==Feel::error);game.feel=Feel::none;
                 CHECK(!game.s.unlocked && game.tries==i);
             }
             act(Action::birthday);
         }
         until("passcode", [&] { return game.s.unlocked; });
-        CHECK(heard("j.mine") == assisted);
-        until("reel", [&] { return !game.hint.empty(); });
-        CHECK(game.t == 440 && game.reach() == 1000 && game.digits.empty() && heard("j.left"));
+        until("reel", [&] { return game.hint.find("Drag") == 0; });
+        CHECK(game.t == 440 && game.reach() == 1000 && game.digits.empty() && heard("j.left") && heard("j.mine") && !heard("j.right"));
         CHECK(game.hasTorch());
     }
     void hear(const char* id, double t) {
@@ -230,6 +243,8 @@ struct Run {
         CHECK(!game.playing && clip(474,1000));
         until("slip", [&] { return heard("j.slip") && game.voice.empty(); });
         if (optional) {
+            tick(.5);
+            CHECK(game.hint == "It goes on after that. Keep going along it.");
             checkpoint(Spawn::booth);
             hear("back", 540);
         }
@@ -244,7 +259,7 @@ struct Run {
         CHECK(!game.act(Action::phone));
         const int rings = game.ripples;
         tick(8.5);
-        CHECK(game.ripples == rings + 2 && !game.playing);
+        CHECK(game.ripples == rings + 2 && !game.playing && game.feel == Feel::warning);
         act(Action::answer);
         CHECK(!game.act(Action::answer));
         until("Sam hangs up", [&] { return game.s.beat == Beat::street; });
@@ -395,6 +410,11 @@ struct Run {
         show(Exhibit::voicemail);
         choice(Statement::desk);
         CHECK(heard("vm") && heard("s.a.play") && game.s.done.size() == 3);
+        // What only just marks the paint is not worth a word, in m/s.
+        CHECK(knock(.2, 0) == 0 && knock(1, 0) < .4 && knock(3.2, 0) < .6 && knock(3.5, 0) > .6 && knock(20, 0) == 1);
+        CHECK(knock(0, 1.9) < .6 && knock(0, 2.1) > .6 && knock(0, 9) == .8);
+        CHECK(!game.act(Action::bump, knock(3.2, 1.9)));
+        CHECK(!heard("s.hit"));
         act(Action::bump, .9);
         tick(6);
         CHECK(heard("s.hit"));

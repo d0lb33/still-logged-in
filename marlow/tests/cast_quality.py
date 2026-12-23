@@ -88,9 +88,14 @@ check_actor('sam')
 check_actor('jules')
 with asset('walker.bin').open('rb') as f:
     magic, vertices, indices, walk, idle, loop, rest = struct.unpack('<4sIIIIff', f.read(28))
-    if magic != b'WLK1' or walk < 48 or idle < 24 or min(loop, rest) <= 0 or not vertices or not indices:
+    if magic != b'WLK2' or walk < 48 or idle < 24 or min(loop, rest) <= 0 or not vertices or not indices:
         raise ValueError('Missing or reduced walking or idle animation')
     # Each frame carries two 3x4 transforms and one packed pose per vertex.
-    if f.seek(0, 2) != 28 + vertices*48 + indices*4 + (walk + idle)*(96 + vertices*12):
+    size = 28 + vertices*48 + indices*4 + (walk + idle)*(96 + vertices*12)
+    # Then the soles, the bones, how each point goes with the boots, and the wet hem.
+    size += 36 + 108 + (walk + idle)*9*32 + vertices*2
+    f.seek(size)
+    drips, = struct.unpack('<I', f.read(4))
+    if f.seek(0, 2) != size + 4 + drips*(walk + idle)*6:
         raise ValueError('Incomplete walker geometry or pose stream')
     print(f'Jules passed with {walk} walking frames and {idle} idle frames.')

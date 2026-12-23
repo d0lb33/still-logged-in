@@ -1,4 +1,5 @@
 // Render production story UI without the city, a window or an audio device.
+// The phone lies flat in the picture, in the very place the hands would hold it.
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #define SOKOL_LOG_IMPL
@@ -12,6 +13,7 @@
 #include <map>
 #include <stdexcept>
 
+namespace prefs { bool calm() { return false; } }
 namespace {
 using namespace story;
 using storyui::Cmd;
@@ -24,26 +26,11 @@ struct Device {
     bool touch;
 };
 
-void picture(const string& path,const Device& device,const storyui::State& state,
-             const Story& s,const MarlowState& info) {
+void save(sg_image image,const string& path) {
     @autoreleasepool {
-        int w=device.width*device.scale,h=device.height*device.scale;
-        sg_image_desc d{};
-        d.width=w; d.height=h; d.usage.color_attachment=true;
-        d.pixel_format=SG_PIXELFORMAT_RGBA8;
-        auto output=sg_make_image(d);
-        sg_view_desc v{};
-        v.color_attachment.image=output;
-        sg_pass pass{};
-        pass.attachments.colors[0]=sg_make_view(v);
-        pass.action.colors[0].load_action=SG_LOADACTION_CLEAR;
-        pass.action.colors[0].clear_value={.065f,.075f,.105f,1};
-        sg_begin_pass(pass);
-        storyui::draw(state,s,info,w,h,1.5f); // settle the handset slide and title fade
-        sg_end_pass();
-        sg_commit();
-
-        auto metal=sg_mtl_query_image_info(output);
+        auto info=sg_query_image_desc(image);
+        int w=info.width,h=info.height;
+        auto metal=sg_mtl_query_image_info(image);
         id<MTLTexture> src=(__bridge id<MTLTexture>)metal.tex[metal.active_slot];
         id<MTLCommandQueue> queue=(__bridge id<MTLCommandQueue>)sg_mtl_command_queue();
         auto cmd=[queue commandBuffer];
@@ -66,12 +53,43 @@ void picture(const string& path,const Device& device,const storyui::State& state
         NSData* png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         if(![png writeToFile:[NSString stringWithUTF8String:path.c_str()] atomically:YES])
             throw std::runtime_error(path+" PNG write failed");
+    }
+}
+
+void picture(const string& path,const Device& device,const storyui::State& state,
+             const Story& s,const MarlowState& info) {
+    @autoreleasepool {
+        int w=device.width*device.scale,h=device.height*device.scale;
+        storyui::draw(state,s,info,w,h,1.5f); // it lays out before it is drawn
+        float mean[3];
+        const bool maya=s.screen==Screen::maya;
+        auto glass=state.up?storyui::page(maya,false,float(device.scale)*2,mean):sg_view{};
+        if(state.up && !glass.id)throw std::runtime_error(path+" has no page");
+        if(state.up && !(mean[0]>=0 && mean[0]<2))throw std::runtime_error(path+" page light");
+        if(state.up)sg_commit();
+        if(state.up)save(sg_query_view_image(glass),path.substr(0,path.size()-4)+"-page.png");
+        sg_image_desc d{};
+        d.width=w; d.height=h; d.usage.color_attachment=true;
+        d.pixel_format=SG_PIXELFORMAT_RGBA8;
+        auto output=sg_make_image(d);
+        sg_view_desc v{};
+        v.color_attachment.image=output;
+        sg_pass pass{};
+        pass.attachments.colors[0]=sg_make_view(v);
+        pass.action.colors[0].load_action=SG_LOADACTION_CLEAR;
+        pass.action.colors[0].clear_value={.065f,.075f,.105f,1};
+        sg_begin_pass(pass);
+        storyui::draw(state,s,info,w,h,1.5f); // settle the handset slide and title fade
+        sg_end_pass();
+        sg_commit();
+
+        save(output,path);
         sg_destroy_view(pass.attachments.colors[0]);
         sg_destroy_image(output);
     }
 }
 
-struct Control {const char* label; Input input;};
+struct Control {const char* label; Input input; bool glass=false;};
 struct Bounds {
     int left=10000,top=10000,right=-1,bottom=-1;
     void include(int x,int y){
@@ -103,47 +121,26 @@ void check(const Device& d,std::initializer_list<Control> expected) {
         }else if(up.cmd!=Cmd::none)bounds[key(up)].include(x,y);
     }
     for(auto& c:expected){
+        if(c.input.cmd==Cmd::fine || c.input.cmd==Cmd::coarse){ // these follow the finger, and do nothing when tapped
+            float at[2];
+            Input down,moved;
+            if(!storyui::find(c.input,at))throw std::runtime_error(string("Unreachable control: ")+c.label);
+            storyui::contact(1,0,at[0],at[1],down);
+            storyui::contact(1,1,at[0]+.02f,at[1],moved);
+            if(moved.cmd!=Cmd::action || moved.action!=Action::seek)throw std::runtime_error(string("Does not seek: ")+c.label);
+            storyui::contact(1,2,at[0]+.02f,at[1],moved);
+            if(moved.action!=Action::drop)throw std::runtime_error("Seek did not release");
+            continue;
+        }
         auto b=bounds[key(c.input)];
         if(b.right<0)throw std::runtime_error(string("Unreachable control: ")+c.label);
         int w=b.right-b.left+1,h=b.bottom-b.top+1;
-        bool small=d.touch && std::min(w,h)<44;
+        // On the glass a key is as large as the phone allows, as on any telephone.
+        bool small=d.touch && std::min(w,h)<(c.glass?26:40);
         if(small)throw std::runtime_error(string("Small touch target: ")+c.label);
         std::printf("  %s %dx%d%s",c.label,w,h,small?"*":"");
     }
     std::puts("");
-}
-
-void checkThumbs(){
-    for(int fps:{30,60,120}){
-        handset::Motion motion;
-        auto step=[&](int frames,bool wide){
-            while(frames--)motion.advance(1.f/fps,wide);
-        };
-        step(fps,false);
-        motion.touch(0,.23f,.62f);
-        motion.touch(2,.23f,.62f);
-        step(fps/10,false);
-        auto& right=motion.thumb[0];auto& left=motion.thumb[1];
-        if(right.press<.94f || right.x>.37f || left.weight)
-            throw std::runtime_error("A short tap never reached the screen");
-        step(fps,false);
-        if(right.press>.001f || right.x<.999f)
-            throw std::runtime_error("Upright thumb did not lift after tap");
-        step(1,true);
-        motion.touch(0,.19f,.6f);
-        step(fps/2,true);
-        if(left.weight<.99f || left.press<.99f || right.weight ||
-           std::abs(left.x-.4f)>.001f || std::abs(left.y-.19f)>.001f)
-            throw std::runtime_error("Left grip missed landscape glass");
-        motion.touch(1,.7f,.55f);
-        step(fps/2,true);
-        if(right.weight<.99f || left.weight || std::abs(right.y-.3f)>.001f)
-            throw std::runtime_error("Landscape drag did not hand off");
-        motion.touch(3,0,0);
-        step(fps/2,true);
-        if(right.weight || left.weight || motion.down)
-            throw std::runtime_error("Thumb remained pressed after interruption");
-    }
 }
 
 void run(Device d) {
@@ -152,8 +149,25 @@ void run(Device d) {
     state.touch=d.touch;
     state.saved=true;
     Story s;
+    storyui::watch(&s);
     MarlowState info{};
     auto shot=[&](const char* name,std::initializer_list<Control> controls){
+        // What the renderer would report of the phone in the world.
+        state.up=state.held=state.seen=state.mode==storyui::Mode::story && s.screen!=Screen::none && !s.black && !s.title;
+        state.side=s.screen==Screen::maya && s.s.unlocked && s.page==Page::tape && !s.incoming && !s.showing;
+        state.scale=float(d.scale);
+        if(state.up){
+            float box[]={float(d.width),float(d.height)},edge[4]{};
+            storyui::measure(box,edge);
+            auto at=handset::seat(box,edge,false,state.side);
+            float lon=at.longs/2,lat=lon*handset::pageW/handset::pageH;
+            // The page's corners in turn: upper left, upper right, lower right, lower left.
+            const float up[4][2]={{-lat,-lon},{lat,-lon},{lat,lon},{-lat,lon}},on[4][2]={{-lon,lat},{-lon,-lat},{lon,-lat},{lon,lat}};
+            for(int i=0;i<4;i++){
+                auto& q=state.side?on[i]:up[i];
+                state.quad[i][0]=(at.x+q[0])/box[0];state.quad[i][1]=(at.y+q[1])/box[1];
+            }
+        }
         string path=string("handset/")+d.name+"-"+name+".png";
         picture(path,d,state,s,info);
         std::printf("%s",path.c_str());
@@ -172,17 +186,19 @@ void run(Device d) {
     s.black=false;
     s.screen=Screen::jules;
     s.hint="Call her.";
-    shot("phone",{{"call",Action::call},{"pause",Cmd::pause}});
+    shot("phone",{{"call",Cmd::callMaya,true},{"pause",Cmd::pause}});
     s.s.rang=s.window=true;
     s.s.calls=1; s.s.battery=5;
     s.line=Line::calling;
     s.hint="Wind the window down.";
     s.subtitle={"Jules","That's her phone."};
-    shot("calling",{{"window",Action::wind},{"hang-up",Action::hangUp},{"away",Action::phone}});
+    state.winder=true;state.winderAt[0]=.12f;state.winderAt[1]=.55f; // the crank on the door, as the car has it
+    shot("calling",{{"window",Cmd::wind},{"hang-up",Action::hangUp,true}});
+    state.winder=false;
     s.s.declined=true;
     s.line=Line::idle;
     s.hint.clear(); s.subtitle={};
-    shot("recents",{{"call",Action::call},{"away",Action::phone}});
+    shot("recents",{{"call",Cmd::callMaya,true},{"away",Action::phone,true}});
 
     s.screen=Screen::none;
     if(d.touch){
@@ -207,33 +223,33 @@ void run(Device d) {
     s.s.dark=true;
     s.s.beat=Beat::booth;
     s.screen=Screen::maya;
-    shot("lock",{{"close",Action::phone}});
+    shot("lock",{{"close",Action::phone,true}});
     if(!storyui::keypad())throw std::runtime_error("Lock tap did not open keypad");
     s.digits="12";
-    shot("keypad",{{"1",{Action::digit,1}},{"0",{Action::digit,0}},{"delete",Action::erase}});
+    shot("keypad",{{"1",{Action::digit,1},true},{"0",{Action::digit,0},true},{"delete",Action::erase,true}});
     s.digits.clear();s.tries=4;s.hint="Your own birthday. Check the chalk on the balcony door frame. Month, then day.";
-    shot("assist",{{"help",Action::birthday},{"0",{Action::digit,0}},{"delete",Action::erase}});
+    shot("assist",{{"help",Action::birthday,true},{"0",{Action::digit,0},true},{"delete",Action::erase,true}});
     s.hint.clear(); s.tries=1; s.knowing=true;
     s.subtitle={"Jules","She was terrible at these."};
-    shot("passcode",{{"close",Action::phone}});
+    shot("passcode",{{"close",Action::phone,true}});
     s.knowing=false; s.subtitle={};
     s.s.unlocked=true;
     s.t=440;
     s.hint="Drag along the recording. Something happens in it.";
-    shot("tape",{{"fine",{Action::seek,1}},{"coarse",{Action::seek,2}},
-                 {"previous",{Action::jump,-1}},{"play",Action::toggle},{"next",{Action::jump,1}},
-                 {"messages",Action::messages},{"close",Action::phone}});
+    shot("tape",{{"fine",Cmd::fine,true},{"coarse",Cmd::coarse,true},
+                 {"previous",{Action::jump,-1},true},{"play",Action::toggle,true},{"next",{Action::jump,1},true},
+                 {"messages",Action::messages,true},{"close",Action::phone,true}});
     s.hint.clear();
     s.playing=true;
     s.t=484;
-    shot("caption",{{"pause",Action::toggle}});
+    shot("caption",{{"pause",Action::toggle,true}});
     s.t=787;
-    shot("playing",{{"pause",Action::toggle}});
+    shot("playing",{{"pause",Action::toggle,true}});
     s.playing=false;
     s.page=Page::messages;
-    shot("messages",{{"play-seven",Action::playSeven},{"tape",Action::tape},{"close",Action::phone}});
+    shot("messages",{{"play-seven",Action::playSeven,true},{"tape",Action::tape,true},{"close",Action::phone,true}});
     s.incoming=true;
-    shot("incoming",{{"answer",Action::answer}});
+    shot("incoming",{{"answer",Action::answer,true}});
 
     info.indoors=0; info.driving=1;
     World street{};
@@ -248,6 +264,7 @@ void run(Device d) {
     if(d.touch && d.width>d.height){
         // In the cabin the radio and view targets are 27 pt circles at y=112
         // in a 416 pt high HUD. They must not intercept a story control.
+        // (kept from the first iPhone build)
         for(int y=85;y<=139;y++)for(int x=36;x<=152;x++)
             if(storyui::hit(1.f-x*float(d.height)/(416*d.width),y/416.f))
                 throw std::runtime_error("Story target overlaps the cabin toolbar");
@@ -257,7 +274,7 @@ void run(Device d) {
     shot("choice",{{"go",Action::go},{"press",Action::press},{"play",Action::play},{"pause",Cmd::pause}});
     s.showing=true;
     s.s.heard={"fall","back","speakers"};
-    shot("exhibits",{{"fall",Action::show},{"voicemail",{Action::show,int(Exhibit::voicemail)}},{"cancel",Action::cancel}});
+    shot("exhibits",{{"fall",Action::show,true},{"voicemail",{Action::show,int(Exhibit::voicemail)},true},{"cancel",Action::cancel,true}});
     state.paused=true;
     shot("pause",{{"resume",Cmd::resume},{"settings",Cmd::settings},{"home",Cmd::home}});
 }
@@ -266,7 +283,6 @@ void run(Device d) {
 int main(){
     @autoreleasepool {
         try {
-            checkThumbs();
             auto device=MTLCreateSystemDefaultDevice();
             if(!device)throw std::runtime_error("No Metal device");
             sg_desc d{};

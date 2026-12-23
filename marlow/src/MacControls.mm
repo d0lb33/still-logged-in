@@ -57,7 +57,7 @@ void controls(NSMenu* menu) {
     row(@"Esc    Release the mouse");
     row(@"M    Toggle map");
     row(@"F    Toggle full screen");
-    row(@"R    Return to the Marlow");
+    row(@"R    Put the car back on the road");
 }
 } // namespace
 
@@ -106,7 +106,7 @@ void controls(NSMenu* menu) {
     _ultra=action(menu,self,@selector(quality:),@"Ultra Graphics",@"sparkles");
     controls(submenu(menu,@"Controls").submenu);
     [menu addItem:[NSMenuItem separatorItem]];
-    _reset=button(@"Return to the Marlow",@"arrow.counterclockwise",MarlowReset);
+    _reset=button(@"Put the Car Back on the Road",@"arrow.counterclockwise",MarlowReset);
 
     _navigate=submenu(bar,@"Navigate");
     NSMenu* routes=_navigate.submenu;
@@ -163,7 +163,7 @@ void controls(NSMenu* menu) {
     _camera.enabled=_radio.enabled=s.driving && !s.mapOpen && !s.modal;
     _map.enabled=!s.modal && !s.indoors;
     _reset.enabled=!s.modal;
-    _reset.title=s.story ? @"Reload Checkpoint":@"Return to the Marlow";
+    _reset.title=s.story ? @"Reload Checkpoint":@"Put the Car Back on the Road";
     _camera.title=s.view==0 ? @"Switch to Cabin":s.view==1 ? @"Switch to Bonnet":@"Switch to Chase Camera";
     _radio.title=s.station==0 ? @"Tune to Slack Water  ·  91.4 FM":
                  s.station==1 ? @"Tune to After Hours  ·  103.9 FM":@"Turn Off Radio";

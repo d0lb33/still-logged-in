@@ -14,7 +14,7 @@ inline bool load(const char* stem,sg_image& image,sg_view& view,const char* acto
     (void)stem;(void)image;(void)view;
     return false;
 #else
-    const bool srgb=std::strcmp(stem,"skin-c")==0 || std::strcmp(stem,"neck-c")==0 || std::strcmp(stem,"eye")==0;
+    const bool srgb=std::strcmp(stem,"skin-c")==0 || std::strcmp(stem,"neck-c")==0 || std::strcmp(stem,"eye")==0 || std::strcmp(stem,"hand-c")==0;
     const auto format=srgb?SG_PIXELFORMAT_ASTC_4x4_SRGBA:SG_PIXELFORMAT_ASTC_4x4_RGBA;
     if(!sg_query_pixelformat(format).sample)return false;
     std::string name=std::string("actor_")+actor+"_"+stem+".astc";

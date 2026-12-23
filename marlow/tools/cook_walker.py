@@ -1,4 +1,5 @@
-"""Bake the original walk and idle cloth samples, including rigid bone weights."""
+"""Bake the original walk and idle cloth samples, including rigid bone weights,
+and what is needed to set the boots down where they were (see Gait in src/crowd.inl)."""
 import json
 import struct
 import numpy as np
@@ -23,7 +24,7 @@ def walker(folder,target):
     eyes=np.array(spec['eyes'])
     head=np.concatenate([rot[:,[0,2]].transpose(0,1,3,2),
                          (shift[:,[0,2]]+rot[:,[0,2]]@eyes)[:,:,None,:]],axis=2)
-    meshes,ids,frames=[],[],[]
+    meshes,ids,frames,boots=[],[],[],[]
     base=0
     for part in spec['parts']:
         mat=part['material']
@@ -48,10 +49,13 @@ def walker(folder,target):
             data=np.frombuffer(blob,'<i2',count*size*5,part['cloth']).reshape(count,size,5)
             p=data[:,:,:3]/spec['scale']
             n=unfold(data[:,:,3:])
+            boots.append(look['g'][:,1:3])
         else:
             data=np.frombuffer(blob,[('p','<i2',3),('n','<i2',2),('b','u1',4),('w','u1',4),('_','<u2')],size,part['stiff'])
             p=np.zeros((count,size,3))
             n=np.zeros_like(p)
+            whole=lambda *bones: np.where(np.isin(data['b'],bones),data['w'],0).sum(1).clip(0,255).astype('u1')
+            boots.append(np.stack([whole(5,7),whole(6,8)],1))
             for i in range(4):
                 w=data['w'][:,i,None]/255.
                 if not w.any(): continue
@@ -64,8 +68,17 @@ def walker(folder,target):
         frames.append(np.rint(poses).clip(-32767,32767).astype('<i2'))
     with target.open('wb') as out:
         triangles=np.concatenate(ids)
-        out.write(struct.pack('<4sIIIIff',b'WLK1',base,len(triangles),spec['walk'],spec['stand'],spec['loop'],spec['standSeconds']))
+        out.write(struct.pack('<4sIIIIff',b'WLK2',base,len(triangles),spec['walk'],spec['stand'],spec['loop'],spec['standSeconds']))
         out.write(np.concatenate(meshes).tobytes())
         out.write(triangles.astype('<u4').tobytes())
         out.write(head.astype('<f4').tobytes())
         out.write(np.concatenate(frames,axis=1).tobytes())
+        out.write(np.asarray(spec['floor'],'<f4').tobytes()+np.asarray(spec['rest'],'<f4').tobytes())
+        out.write(track.astype('<f4').tobytes())
+        out.write(np.concatenate(boots).astype('u1').tobytes())
+        # Where water leaves the hem, in every picture.
+        offset,size=spec['drips']
+        coat=next(part for part in spec['parts'] if 'cloth' in part)
+        hem=np.frombuffer(blob,'<u4',size,offset)
+        p=np.frombuffer(blob,'<i2',count*coat['points']*5,coat['cloth']).reshape(count,-1,5)[:,hem,:3]
+        out.write(struct.pack('<I',size)+p.astype('<i2').tobytes())

@@ -9,6 +9,5 @@ void draw(const Drive& drive, const Roads& roads, int width, int height, float t
 void setUltra(bool enabled);
 bool isUltra();
 int renderWidth();
-sg_view fingerMask();
 void release();
 }

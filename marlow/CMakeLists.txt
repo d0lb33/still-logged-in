@@ -50,7 +50,9 @@ if(NOT EXISTS "${cooked}/generated/story_data.hpp" OR NOT EXISTS "${cooked}/cont
    OR NOT EXISTS "${cooked}/generated/things.hpp" OR NOT EXISTS "${cooked}/content/actor_jules_face.bin"
    OR NOT EXISTS "${cooked}/content/actor_walker.bin" OR NOT EXISTS "${cooked}/content/actor_jules_groom.bin"
    OR NOT EXISTS "${cooked}/generated/street.glsl.h" OR NOT EXISTS "${cooked}/content/street.bin"
-   OR NOT EXISTS "${cooked}/content/tiles.bin")
+   OR NOT EXISTS "${cooked}/content/tiles.bin" OR NOT EXISTS "${cooked}/content/sounds.bank"
+   OR NOT EXISTS "${cooked}/content/plan.dat" OR NOT EXISTS "${cooked}/content/loose.bin"
+   OR NOT EXISTS "${cooked}/content/city.font" OR NOT EXISTS "${cooked}/content/airlight.bin")
     message(FATAL_ERROR "Missing cooked Marlow assets or shader header. See platforms/PORTS.md.")
 endif()
 

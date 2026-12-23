@@ -9,7 +9,7 @@ namespace vehicles {
 struct Car {
     std::string model = "halden";
     float x=0, y=0, z=0, yaw=0, pitch=0, roll=0;
-    float steer=0, spin=0, speed=0, brake=0, lights=0, blink=0, wiper=0;
+    float steer=0, spin=0, speed=0, brake=0, lights=0, blink=0, wiper=0; // blink: -1 left, 1 right, 2 both, as they shine now
     float paint[3]={-1,-1,-1};
     int view=0; // 0 outside, 1 cabin, 2 bonnet
     float rpm=0, wipePhase=-1, door=0;
@@ -17,9 +17,20 @@ struct Car {
     int gear=0;
     int driverId=0;
     float lean=0,sway=0,glance=0;
+    float look[2][2]{};  // driver and passenger: how far to their left, how far down
+    float dive=0,tip=0;  // the part of pitch and roll that is the body on its springs
     bool individual=false;
     struct Tire { float steer=0, spin=0, travel=0; } tires[4];
 };
+// Something loose in the street, by its number in loose::makes. Roads says
+// what is near; draw() finds it here.
+struct Prop {
+    int kind;
+    float axes[3][3],at[3];
+    float under[3],halfWidth,halfLength,yaw; // its shadow on the ground
+    bool grounded;
+};
+inline std::vector<Prop> props;
 Car player(const Drive& drive, float time);
 // Native controls animate the handbrake, radio knobs and tuner.
 void cockpit(float handbrake,int station);
@@ -28,6 +39,10 @@ sg_view panoramas();
 void wheelContacts(const Car& car,float (&xy)[4][2]);
 // Front or rear lamp centres, with a signed halo type in the last channel.
 void halos(const Car& car, float viewerX, float viewerY, float (&out)[2][4]);
+// Every lamp of a car that shines toward a viewer, as the points of light
+// they are in wet air: heads, tails, brakes and indicators.
+struct Glow {float at[3],size,color[3],halo;};
+void flares(const Car& car,float x,float y,float z,std::vector<Glow>& out);
 void load(sg_pixel_format hdr, int samples);
 void release();
 // Call after opaque scenery. The rear-view pass omits the player to avoid mirror feedback.

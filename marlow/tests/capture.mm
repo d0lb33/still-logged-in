@@ -14,12 +14,14 @@
 #include <stdexcept>
 #include <cmath>
 
+namespace prefs { bool calm() { return false; } } // the app asks the system
 static Drive game;
 static Roads roads;
 static bool showHUD=false,showMap=false;
 // The offscreen pass has no window. Use the same HUD snapshot without device input.
 void MarlowInput(MarlowAction,float) {}
 void MarlowDestination(float,float) {}
+void MarlowTravel(int) {}
 static void drawHUD(){
     MarlowState s{};
     s.driving=game.driving;

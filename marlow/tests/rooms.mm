@@ -24,6 +24,7 @@
 
 using rooms::Event;
 using rooms::Spawn;
+namespace prefs { bool calm() { return true; } }
 static Walk eye;
 static bool dark=false;
 static bool crossed=false;
@@ -86,7 +87,9 @@ static unsigned long photograph(const char* name,bool shadow=true,bool mirror=tr
     std::vector<unsigned char> pixels(w*h*4);
     unsigned long total=0;
     for (int i=0;i<w*h*4;i+=4) {
-        int ix=index(ptr[i])+48*index(ptr[i+1])+48*48*index(ptr[i+2]);
+        const float* m=rooms::response(); // as the lens does
+        auto row=[&](int k){return index(m[k]*ptr[i]+m[k+1]*ptr[i+1]+m[k+2]*ptr[i+2]);};
+        int ix=row(0)+48*row(3)+48*48*row(6);
         for (int k=0;k<3;k++) pixels[i+k]=lut[ix*8+2*k+1];
         pixels[i+3]=255;
         total+=pixels[i+1];
@@ -111,7 +114,7 @@ static unsigned long photograph(const char* name,bool shadow=true,bool mirror=tr
 static void step(float forward) {
     Controls c{};
     c.forward=forward;
-    auto e=rooms::tick(eye,1.f/60,c,!dark,dark,picked,1);
+    auto e=rooms::tick(eye,1.f/60,c,!dark,dark,picked,1,0,dark?.7f:.5f);
     if (e==Event::frontOpen) crossed=true;
     if (e==Event::exit) outside=true;
 }
@@ -225,6 +228,8 @@ static void investigate() {
     look(.29f); act(Event::paper);
     rooms::begin(eye,Spawn::stairs);
     assert(rooms::upstairs());
+    printf("stairs %.2f %.2f yaw %.2f pitch %.2f\n",eye.x,eye.y,eye.yaw,eye.pitch);
+    look(eye.yaw,eye.pitch); photograph("stair-foot");
     dark=true;
     rooms::begin(eye,Spawn::landing);
     assert(rooms::upstairs());

@@ -18,10 +18,14 @@ in vec2 coord;
 in vec4 ink;
 out vec4 color;
 void main(){
-    if(coord.x>3.5) {
+    if(coord.x>7.5) {
+        // The same letter out of focus: the dark that keeps it legible.
+        float shade=textureLod(sampler2D(glyphs,maskSampler),coord-vec2(8,0),3.).r;
+        color=vec4(ink.rgb,ink.a*clamp(shade*1.7,0.,1.));
+    } else if(coord.x>3.5) {
         vec2 uv=coord-vec2(4,0);
         vec3 mapColor=texture(sampler2D(localPlan,sheetSampler),uv).rgb;
-        if(any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1))))mapColor=vec3(.04,.068,.105);
+        if(any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1))))mapColor=vec3(.031,.055,.094);
         color=vec4(mapColor,ink.a);
     } else if(coord.x>1.5)color=texture(sampler2D(chart,sheetSampler),coord-vec2(2,0));
     else {
