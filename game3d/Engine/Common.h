@@ -68,9 +68,10 @@ static inline float torchLight(float3 p, constant Frame &f, depth2d<float> shado
             float cut = 0.012 + 0.10 * saturate(x * 1.2);
             float beam = exp(-x * x * 3.6) * (0.16 + 0.84 * exp(-x * x * 26.0)) * smoothstep(cut + 0.045, cut - 0.03, y) * (0.12 + 0.88 * exp(-(y + 0.02) * (y + 0.02) * 95.0));
             beam += 0.010 * exp(-(x * x + y * y) * 5.0);          // what leaks over the top
-            power += beam / (r * r + 2.5);
+            power += beam / (r * r + 2.5) * (k < 0 ? f.torchDir.w : f.drive.x - 1.0);      // each lamp for itself: one can be broken
         }
-        return f.torchAt.w * power * lit * 0.25;
+        float rim = smoothstep(0.99, 0.55, -q.y) * smoothstep(0.99, 0.84, abs(q.x));      // it dies away in front of the bumper and at the sides, where the shadow map ends
+        return f.torchAt.w * power * lit * rim * 0.25;
     }
     float cone = smoothstep(f.torchDir.w, mix(f.torchDir.w, 1.0, 0.45), c);
     cone = cone * 0.26 + 0.74 * smoothstep(0.915, 0.992, c) * cone;

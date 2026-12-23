@@ -32,6 +32,9 @@ struct Body {
     var rain: Float = 0                      // drops standing on it: only worth it for the player's car
     var wiper: WiperU? = nil
     var casts = true                         // stands in the headlamps' way
+    var gone = V3()                          // how far a crash has moved its windscreen
+    var own: Room? = nil                     // no thing of the city's list: something that came out of a block
+    var bent: Bent? = nil, harm: Harm? = nil // after a crash: the mesh that folds, and what is left of the car
 }
 
 /// Somebody on the pavement.
@@ -45,6 +48,7 @@ final class City {
     let file: CityFile
     let film: MTLTexture
     var bodies: [Body] = [], folk: [Folk] = []
+    private var spills: [MTLTexture] = []
     var marks: [RoadMark] = [], flares: [Flare] = []
     var wind = V4(0, 0, 0, 1)                // how the lens moves; w = how much of the rain reaches it
     var inCar = false
@@ -58,6 +62,11 @@ final class City {
     /// Distance at which a block is drawn in full, and at which it is let go.
     var reach: Float = 75, keep: Float = 105
 
+    /// A block has just come (again).
+    var onBlock: ((String, Room) -> Void)?
+    let dark: Dark
+    /// Signals whose head hangs no more, and street lamps that are out: numbers in the city's own lists.
+    var blindSignals: Set<Int> = []
     let shelf: Shelf; private let maker: ProbeMaker, device: MTLDevice
     private(set) var tiles: [String: Room] = [:]
     private var asked: Set<String> = []
@@ -91,6 +100,7 @@ final class City {
         file = try JSONDecoder().decode(CityFile.self, from: Data(contentsOf: folder.appendingPathComponent("city.json")))
         film = try shelf.film(folder.appendingPathComponent("film.lut"))
         glass = Glass(device: device, library: library, hdr: hdr)
+        dark = Dark(device)
         for _ in 0..<3 { memory.append(device.makeBuffer(length: 1 << 20, options: .storageModeShared)!) }
         // the wet street of the approved picture lends its stone, its puddles and its sky
         let old = Shelf(device: device, queue: shelf.queue, folder: street)
@@ -100,7 +110,12 @@ final class City {
             let d = MTLRenderPipelineDescriptor()
             d.label = name
             d.vertexFunction = library.makeFunction(name: v)
-            d.fragmentFunction = library.makeFunction(name: f)
+            let k = MTLFunctionConstantValues()
+            var bent = v == "bentVertex"
+            k.setConstantValue(&bent, type: .bool, index: 5)
+            var dead = name.contains("-dark")
+            k.setConstantValue(&dead, type: .bool, index: 6)
+            d.fragmentFunction = f.hasPrefix("thing") || f == "roadFragment" ? try library.makeFunction(name: f, constantValues: k) : library.makeFunction(name: f)
             d.rasterSampleCount = samples
             d.depthAttachmentPixelFormat = .depth32Float
             let c = d.colorAttachments[0]!
@@ -116,6 +131,8 @@ final class City {
             try state("far" + tag, "farVertex", "farFragment", samples: n)
             try state("thing" + tag, "roomVertex", "thingFragment", samples: n)
             try state("glow" + tag, "roomVertex", "thingGlowFragment", samples: n)
+            try state("bent-thing" + tag, "bentVertex", "thingFragment", samples: n)
+            try state("bent-glow" + tag, "bentVertex", "thingGlowFragment", samples: n)
             try state("sky" + tag, "citySkyVertex", "citySkyFragment", samples: n)
             try state("flare" + tag, "flareVertex", "flareFragment", samples: n, blend: "add")
         }
@@ -125,13 +142,24 @@ final class City {
             d.vertexFunction = library.makeFunction(name: "folkShadowVertex")
             d.depthAttachmentPixelFormat = .depth32Float
             states["folk-shadow"] = try device.makeRenderPipelineState(descriptor: d)
+            for (n, v) in [("bent-shadow", "bentShadowVertex"), ("bent-lid", "bentLidVertex")] { d.vertexFunction = library.makeFunction(name: v); states[n] = try device.makeRenderPipelineState(descriptor: d) }
         }
         try readFolk(folder.appendingPathComponent("folk.bin"))
         jules = Jules(device: device, library: library, folder: folder.deletingLastPathComponent().appendingPathComponent("people/walkers"), queue: shelf.queue, hdr: hdr, samples: samples)
         cabin = Cabin(device, shelf.queue, library, shelf: shelf, hdr: hdr, samples: samples)
         try state("road", "roomVertex", "roadFragment", samples: samples)
+        try state("road-dark", "roomVertex", "roadFragment", samples: samples)
+        do {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = library.makeFunction(name: "darkVertex")
+            d.depthAttachmentPixelFormat = .depth16Unorm
+            states["dark"] = try device.makeRenderPipelineState(descriptor: d)
+        }
         try state("pane", "roomVertex", "thingGlassFragment", samples: samples, blend: "over")
+        try state("bent-pane", "bentVertex", "thingGlassFragment", samples: samples, blend: "over")
         try state("shade", "markVertex", "shadeFragment", samples: samples, blend: "over")
+        try state("spill", "markVertex", "spillFragment", samples: samples, blend: "over")
+        spills = ["crumbs", "coolant", "paving"].compactMap { Bent.picture($0, device, folder) }
         try state("pool", "markVertex", "poolFragment", samples: samples, blend: "add")
         try state("sea", "seaVertex", "seaFragment", samples: samples)
 
@@ -152,7 +180,48 @@ final class City {
             return p.kind == "old" ? V4(p.at.x, p.at.y, p.at.z + 3.45, 0) : V4(p.at.x + sin(a) * 1.7, p.at.y - cos(a) * 1.7, p.at.z + 7.35, 1)
         }
         // the theatre's own lanterns
-        posts += [V4(6.1, -4.45, 3.61, 0), V4(14.7, 7.6, 3.61, 0), V4(14.7, 20, 3.61, 0), V4(8.8, 14.5, 3.61, 0)]
+        lanterns = posts
+        lanterns += [V4(6.1, -4.45, 3.61, 0), V4(14.7, 7.6, 3.61, 0), V4(14.7, 20, 3.61, 0), V4(8.8, 14.5, 3.61, 0)]
+        posts = lanterns
+    }
+
+    /// A street lamp goes out or comes on. gone: 0 burns, 1 is dark; its shine, its picture in the wet and what it gave to the air go at once.
+    func lamp(_ i: Int, gone: Float, eye: V3) {
+        guard file.posts.indices.contains(i) else { return }
+        let (at, way, tall) = burner(i)
+        dark.set(i, at: at, way: way, tall: tall, gone: gone, eye: eye)
+        let was = unlit[i] ?? 0
+        unlit[i] = gone > 0 ? gone : nil
+        posts = lanterns.enumerated().filter { (unlit[$0.offset] ?? 0) < 0.5 }.map(\.element)
+        if abs(was - gone) > 0.01 { airless(at) }
+    }
+    private var unlit: [Int: Float] = [:], lanterns: [V4] = []
+    /// The light in the air as it was baked, for where lamps have gone out: always worked out anew from there, or a stutter would leave its mark.
+    private var airWas: [[SIMD4<Float16>]] = []
+    private func airless(_ at: V3) {
+        let step: Float = 6, nx = air.width, ny = air.height, x0 = u.air.x + step / 2, y0 = u.air.y + step / 2
+        if airWas.isEmpty { airWas = (0..<12).map { s in var all = [SIMD4<Float16>](repeating: .zero, count: nx * ny); air.getBytes(&all, bytesPerRow: nx * 8, bytesPerImage: 0, from: MTLRegionMake2D(0, 0, nx, ny), mipmapLevel: 0, slice: s); return all } }
+        let i0 = max(0, Int(((at.x - x0) / step).rounded(.down)) - 3), j0 = max(0, Int(((at.y - y0) / step).rounded(.down)) - 3), i1 = min(nx, i0 + 8), j1 = min(ny, j0 + 8)
+        guard i1 > i0, j1 > j0 else { return }
+        let w = i1 - i0, h = j1 - j0, sides = [V3(1, 0, 0), V3(-1, 0, 0), V3(0, 1, 0), V3(0, -1, 0), V3(0, 0, 1), V3(0, 0, -1)], region = MTLRegionMake2D(i0, j0, w, h), lum = V3(0.3, 0.5, 0.2)
+        let out = unlit.compactMap { i, k -> (V3, V3, Bool, Float, Float)? in let (at2, way, tall) = burner(i); return simd_distance_squared(at2, at) < 70 * 70 ? (at2, way, tall, k, height(SIMD2(at2.x, at2.y))) : nil }
+        var row = [SIMD4<Float16>](repeating: .zero, count: w * h), rest = [V3](repeating: .zero, count: w * h), share = [Float](repeating: 0, count: w * h)
+        for s in 0..<12 {
+            var hue = V3(repeating: 1e-6)
+            for j in 0..<h { for i in 0..<w {
+                let q = airWas[s][(j0 + j) * nx + i0 + i], e = V3(Float(q.x), Float(q.y), Float(q.z)), l = out.reduce(V3()) { $0 + Dark.air($1.0, $1.1, tall: $1.2, V3(x0 + Float(i0 + i) * step, y0 + Float(j0 + j) * step, $1.4 + (s < 6 ? 0.7 : 2.6)), sides[s % 6]) * $1.3 }
+                rest[j * w + i] = simd_max(e - l, e * 0.12); share[j * w + i] = simd_dot(l, lum) / max(simd_dot(e, lum), 1e-6)
+                if share[j * w + i] < 0.15 { hue += e }
+            } }
+            // The small rest of two large numbers has no colour worth anything: it takes that of the street round about.
+            hue /= simd_dot(hue, lum)
+            for i in rest.indices { let n = rest[i] + (hue * simd_dot(rest[i], lum) - rest[i]) * min(1, share[i] * 1.6); row[i] = SIMD4(Float16(n.x), Float16(n.y), Float16(n.z), 1) }
+            air.replace(region: region, mipmapLevel: 0, slice: s, withBytes: row, bytesPerRow: w * 8, bytesPerImage: 0)
+        }
+    }
+    private func burner(_ i: Int) -> (V3, V3, Bool) {
+        let p = file.posts[i], a = p.yaw * .pi / 180, f = V3(sin(a), -cos(a), 0), tall = p.kind != "old"
+        return (p.at + (tall ? f * 1.7 + V3(0, 0, 7.35) : V3(0, 0, 3.45)), simd_normalize(V3(f.x * 0.9, f.y * 0.9, -7.35)), tall)
     }
 
     private func readFolk(_ url: URL) throws {
@@ -238,7 +307,7 @@ final class City {
         lock.lock()
         let new = arrived; arrived = []
         lock.unlock()
-        for (n, r) in new { asked.remove(n); if let r { tiles[n] = r; broken[n] = nil } else { broken[n] = CFAbsoluteTimeGetCurrent() + 8 } }
+        for (n, r) in new { asked.remove(n); if let r { onBlock?(n, r); tiles[n] = r; broken[n] = nil } else { broken[n] = CFAbsoluteTimeGetCurrent() + 8 } }
         order = file.tiles.map { ($0, min(away($0, p), away($0, p + v * 1.6) + 8)) }.sorted { $0.1 < $1.1 }
         for (n, d) in order where d > keep { tiles[n] = nil }
         for (n, d) in order where d < reach && tiles[n] == nil && !asked.contains(n) && broken[n, default: 0] < CFAbsoluteTimeGetCurrent() {
@@ -278,7 +347,10 @@ final class City {
         used = (used + n + 255) & ~255
         return (b, at)
     }
-    private struct Ready { var room: Room, body: Body, pose: [float4x4], u: ThingU, a: Room, b: Room, far: Float }
+    private struct Ready { var room: Room, body: Body, pose: [float4x4], u: ThingU, a: Room, b: Room, far: Float
+        /// A bent car has several times the triangles of a new one; the wet road never shows them, nor does anybody else's from ten metres on.
+        func level(_ mirrored: Bool) -> Int { let l = City.level(body.bent != nil && body.wiper == nil ? far * 1.4 : far, mirrored ? 0.36 : 1); return mirrored && body.bent != nil ? max(1, l) : l }
+    }
     private var cast: [Ready] = [], lit: (MTLBuffer, Int)?, lights = 0
 
     func prepare(_ r: Renderer, _ c: MTLCommandBuffer, _ frame: MTLBuffer, _ f: Frame, _ shot: Shot) {
@@ -294,7 +366,8 @@ final class City {
         let spots = tiles.values.flatMap { t in t.file.meta.probes.enumerated().map { (t, $0.offset, $0.element.at) } }
         cast = []
         for body in bodies {
-            guard let room = things[body.thing] else { continue }
+            if let b = body.bent, let h = body.harm { b.shape(h, body.m, c) }
+            guard let room = body.own ?? body.bent?.room ?? things[body.thing] else { continue }
             let p = body.m.columns.3.xyz
             var best: [(Room, Int, Float)] = []
             for s in spots {
@@ -314,6 +387,20 @@ final class City {
             var pose = [float4x4](repeating: matrix_identity_float4x4, count: room.nodeNames.count)
             for (n, m) in body.pose { if let i = room.nodeIndex[n] { pose[i] = m } }
             cast.append(Ready(room: room, body: body, pose: pose, u: q, a: one.0, b: two.0, far: simd_distance(p, eye)))
+        }
+
+        dark.look(c, r.depthNear) { e, m, at in
+            e.setRenderPipelineState(states["dark"]!)
+            e.setVertexBytes([m], length: 64, index: 1)
+            e.setVertexBytes([Float(1e6)], length: 4, index: 4)
+            for t in tiles.values {
+                let was = t.shown
+                t.shown = nil
+                r.geometry(t, e, m, eye: at, thin: 0.8) { $0.look == .solid }
+                t.shown = was
+            }
+            e.setVertexBytes([at.z - 0.33], length: 4, index: 4)                 // the thin bars round the flame throw no shadow anybody could see
+            for q in cast where q.body.own != nil { r.geometry(q.room, e, m, base: q.body.m) { $0.look == .solid } }         // as it stood, not as it lies
         }
 
         cabin?.prepare(bodies, lamps: Array(close.prefix(8)), time: shot.time, rain: shot.rain, glass: glass)
@@ -340,7 +427,7 @@ final class City {
         var shown = flares
         for l in posts where simd_distance_squared(l.xyz, eye) < 420 * 420 { shown.append(Flare(at: V4(l.xyz, 0.05), color: V4(l.w > 0.5 ? V3(1.0, 0.50, 0.17) * 1.3 : V3(1.0, 0.36, 0.085), l.w > 0.5 ? 1.7 : 1.15))) }
         let red = V3(1.0, 0.05, 0.02), amber = V3(1.0, 0.38, 0.03), green = V3(0.05, 0.9, 0.45)
-        for s in file.signals where simd_distance_squared(s.at, eye) < 170 * 170 {
+        for (i, s) in file.signals.enumerated() where simd_distance_squared(s.at, eye) < 170 * 170 && !blindSignals.contains(i) {
             let k = signal?(s, shot.time) ?? 0
             let to = simd_normalize(SIMD2(eye.x - s.at.x, eye.y - s.at.y)), facing = simd_dot(to, simd_normalize(s.face))
             guard facing > 0.05 else { continue }
@@ -359,7 +446,7 @@ final class City {
                     t.shown = was
                 }
             } else {
-                for q in cast where q.far < 34 { r.geometry(q.room, e, m, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look != .film } }
+                for q in cast where q.far < 34 { e.setRenderPipelineState(q.body.bent == nil ? plain : states["bent-lid"]!); r.geometry(q.room, e, m, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look != .film } }
                 guard !crowd.isEmpty else { return }
                 e.setRenderPipelineState(folk)
                 walkers(r, e, less: 1)
@@ -378,17 +465,19 @@ final class City {
         }
         if let h = r.hands { let q = cast.first { $0.body.wiper != nil }; h.street(posts: posts, air: (air, u.air), ground: ground, car: inCar ? q.map { ($0.room, $0.body.m) } : nil, inner: q?.u.probe.w ?? 0, others: cast.filter { $0.body.wiper == nil }.map { ($0.body.m, $0.body.lamps) }) }
         let mine = cast.first { $0.body.wiper != nil }, dry = mine.map { sheltered($0.body.m.columns.3.xyz + V3(0, 0, 1.6)) } ?? false
+        glass?.gone = mine?.body.gone ?? V3()
         glass?.step(c, time: shot.time, view: f.viewProj, eye: eye, me: mine.map { ($0.room, $0.body.m, $0.body.pose) }, rain: dry ? 0 : shot.rain, lights: shown, shown: r.color)
     }
 
     /// Leaves out what cannot be seen from here, nor lit up by the torch.
     func look(_ a: V3, _ b: V3) { for t in tiles.values { t.shown = blind ? nil : t.sight?.seen(a, b) } }
+    var wrecks = 4                           // how many of the other cars may be bent now: Effort and Means
     var blind = false                        // draw everything, to compare
     static var whole = false                 // and all of it at its heaviest
 
     func shadows(_ r: Renderer, _ e: MTLRenderCommandEncoder, _ f: Frame) {
         for t in tiles.values { r.geometry(t, e, f.torchProj, eye: f.torchAt.xyz, thin: 0.7) { [.solid, .cut].contains($0.look) } }
-        for q in cast where q.body.casts { r.geometry(q.room, e, f.torchProj, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look == .solid } }
+        for q in cast where q.body.casts { e.setRenderPipelineState(q.body.bent == nil ? r.states["shadow"]! : states["bent-shadow"]!); r.geometry(q.room, e, f.torchProj, level: max(1, Self.level(q.far, 0.7)), base: q.body.m, pose: q.pose) { $0.look == .solid } }
         e.setRenderPipelineState(states["folk-shadow"]!)
         walkers(r, e, less: 1)
         jules?.shadows(e, f.torchProj)
@@ -431,10 +520,12 @@ final class City {
         for q in cast {
             dress(q, r, e)
             let rest = mirrored ? nil : cabin?.draw(r, e, room: q.room, body: q.body, pose: q.pose, m: m)
-            e.setRenderPipelineState(states["thing" + tag]!)
-            r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { rest?($0) ?? ($0.look == .solid || $0.look == .cut) }
-            e.setRenderPipelineState(states["glow" + tag]!)
-            r.geometry(q.room, e, m, paint: true, level: Self.level(q.far, mirrored ? 0.36 : 1), base: q.body.m, pose: q.pose) { $0.look == .glow }
+            let bent = q.body.bent == nil ? "" : "bent-"
+            q.body.bent?.bind(e)
+            e.setRenderPipelineState(states[bent + "thing" + tag]!)
+            r.geometry(q.room, e, m, paint: true, level: q.level(mirrored), base: q.body.m, pose: q.pose) { rest?($0) ?? ($0.look == .solid || $0.look == .cut) }
+            e.setRenderPipelineState(states[bent + "glow" + tag]!)
+            r.geometry(q.room, e, m, paint: true, level: q.level(mirrored), base: q.body.m, pose: q.pose) { $0.look == .glow }
         }
         if !mirrored, let beside, standing != nil ? stands : cast.contains(where: { $0.body.wiper != nil }) { beside.solids(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
         let near = order.compactMap { n, _ in tiles[n] }
@@ -449,12 +540,14 @@ final class City {
         if !mirrored, jules?.solids(e) == true { common(e); e.setDepthStencilState(r.depthWrite) }
         for t in near {
             r.bind(t, e)
+            let out = dark.any && file.blocks.first { $0.name == t.name }.map { dark.reaches(SIMD2($0.box[0], $0.box[1]), SIMD2($0.box[2], $0.box[3])) } == true, dead = out ? "-dark" : ""
+            if out { dark.bind(e) }
             for (look, name) in [(Room.Look.solid, "solid"), (.cut, "cut"), (.glow, "glow"), (.rooms, "rooms")] {
-                e.setRenderPipelineState(look == .rooms ? states["rooms" + tag]! : r.states[name + tag]!)
+                e.setRenderPipelineState(look == .rooms ? states["rooms" + tag]! : r.states[name + (look == .solid || look == .cut ? dead : "") + tag]!)
                 r.geometry(t, e, m, paint: true, eye: eye, thin: mirrored ? 0.4 : 1) { $0.look == look }
             }
             if mirrored { continue }
-            e.setRenderPipelineState(states["road"]!)
+            e.setRenderPipelineState(states["road" + dead]!)
             for (i, s) in Room.styles.enumerated() {
                 let k = s == "slab" ? "slab" : "tar"
                 r.geometry(t, e, m, paint: true, eye: eye, dressed: { p in
@@ -504,8 +597,9 @@ final class City {
         drops = effort.drops
         jules?.drips(e)
         if jules?.clear(e) == true { common(e) }
-        let marks = marks + (jules?.marks ?? []), shade = marks.filter { $0.color.w < 0.5 }, pools = marks.filter { $0.color.w > 0.5 }
-        for (name, list) in [("shade", shade), ("pool", pools)] {
+        let marks = marks + (jules?.marks ?? []), shade = marks.filter { $0.color.w < 0.5 }, pools = marks.filter { $0.color.w > 0.5 && $0.color.w < 9 }, spilt = marks.filter { $0.color.w > 9 }
+        if !spilt.isEmpty, spills.count == 3 { for (i, t) in spills.enumerated() { e.setFragmentTexture(t, index: 47 + i) } }
+        for (name, list) in [("shade", shade), ("spill", spills.count == 3 ? spilt : []), ("pool", pools)] {
             guard let (b, at) = put(list) else { continue }
             e.setRenderPipelineState(states[name]!)
             e.setVertexBuffer(b, offset: at, index: 4)
@@ -530,8 +624,9 @@ final class City {
         for q in cast.sorted(by: { simd_distance_squared($0.body.m.columns.3.xyz, shot.eye) > simd_distance_squared($1.body.m.columns.3.xyz, shot.eye) }) {
             dress(q, r, e)
             Glass.use(glass, e, mine: q.body.wiper != nil)
-            e.setRenderPipelineState(states["pane"]!)
-            r.geometry(q.room, e, f.viewProj, paint: true, level: Self.level(q.far, 1), base: q.body.m, pose: q.pose) { $0.look == .glass }
+            q.body.bent?.bind(e)
+            e.setRenderPipelineState(states[q.body.bent == nil ? "pane" : "bent-pane"]!)
+            r.geometry(q.room, e, f.viewProj, paint: true, level: q.level(false), base: q.body.m, pose: q.pose) { $0.look == .glass }
         }
         if let beside, standing != nil ? stands : cast.contains(where: { $0.body.wiper != nil }) { beside.clear(e); common(e); var no: UInt32 = 0; e.setVertexBytes(&no, length: 4, index: 2) }         // the face leaves its own things where the city keeps "this is the mirror"
         if !inCar { rain() }

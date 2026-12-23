@@ -1947,7 +1947,7 @@
    "gain": 0,
    "loop": false,
    "stream": false,
-   "near": 3.0,
+   "near": 7.0,
    "about": "Bumper and a panel",
    "caption": "[Metal crunches.]",
    "seconds": 1.095
@@ -1963,7 +1963,7 @@
    "gain": 2,
    "loop": false,
    "stream": false,
-   "near": 4.0,
+   "near": 10.0,
    "about": "The front of the car",
    "caption": "[A heavy crash. Glass falls.]",
    "seconds": 2.35
@@ -1991,7 +1991,7 @@
    "gain": -2,
    "loop": false,
    "stream": false,
-   "near": 2.0,
+   "near": 5.0,
    "about": "A side window goes",
    "caption": "[A window breaks.]",
    "seconds": 1.611
@@ -5094,6 +5094,190 @@
    "near": 2.0,
    "about": "A fingernail on the rail, and the stairwell answering",
    "seconds": 1.824
+  },
+  "car_crunch": {
+   "file": "car_crunch_1.caf",
+   "files": [
+    "car_crunch_1.caf",
+    "car_crunch_2.caf",
+    "car_crunch_3.caf",
+    "car_crunch_4.caf",
+    "car_crunch_5.caf",
+    "car_crunch_6.caf"
+   ],
+   "kind": "car",
+   "gain": 2,
+   "loop": false,
+   "stream": false,
+   "near": 8.0,
+   "about": "One bite of a crash",
+   "seconds": 0.46
+  },
+  "car_buckle": {
+   "file": "car_buckle_1.caf",
+   "files": [
+    "car_buckle_1.caf",
+    "car_buckle_2.caf",
+    "car_buckle_3.caf"
+   ],
+   "kind": "car",
+   "gain": 1,
+   "loop": false,
+   "stream": false,
+   "near": 8.0,
+   "about": "A panel folds and pops through",
+   "caption": "[Metal groans.]",
+   "seconds": 0.963
+  },
+  "car_tear": {
+   "file": "car_tear_1.caf",
+   "files": [
+    "car_tear_1.caf",
+    "car_tear_2.caf"
+   ],
+   "kind": "car",
+   "gain": -2,
+   "loop": false,
+   "stream": false,
+   "near": 6.0,
+   "about": "Welds let go one after the other",
+   "seconds": 0.724
+  },
+  "car_lamp": {
+   "file": "car_lamp_1.caf",
+   "files": [
+    "car_lamp_1.caf",
+    "car_lamp_2.caf",
+    "car_lamp_3.caf"
+   ],
+   "kind": "car",
+   "gain": -1,
+   "loop": false,
+   "stream": false,
+   "near": 5.0,
+   "about": "A lamp breaks",
+   "caption": "[A lamp breaks.]",
+   "seconds": 1.07
+  },
+  "car_screen": {
+   "file": "car_screen_1.caf",
+   "files": [
+    "car_screen_1.caf",
+    "car_screen_2.caf"
+   ],
+   "kind": "car",
+   "gain": -2,
+   "loop": false,
+   "stream": false,
+   "near": 4.0,
+   "about": "The windscreen cracks and holds",
+   "caption": "[The windscreen cracks.]",
+   "seconds": 0.831
+  },
+  "car_debris": {
+   "file": "car_debris_1.caf",
+   "files": [
+    "car_debris_1.caf",
+    "car_debris_2.caf",
+    "car_debris_3.caf"
+   ],
+   "kind": "car",
+   "gain": -3,
+   "loop": false,
+   "stream": false,
+   "near": 5.0,
+   "about": "Bits come down on the road",
+   "seconds": 1.802
+  },
+  "car_settle": {
+   "file": "car_settle_1.caf",
+   "files": [
+    "car_settle_1.caf",
+    "car_settle_2.caf",
+    "car_settle_3.caf"
+   ],
+   "kind": "car",
+   "gain": -13,
+   "loop": false,
+   "stream": false,
+   "near": 2.0,
+   "about": "Bent metal, cooling",
+   "seconds": 1.576
+  },
+  "car_hiss": {
+   "file": "car_hiss.caf",
+   "files": [
+    "car_hiss.caf"
+   ],
+   "kind": "car",
+   "gain": -7,
+   "loop": true,
+   "stream": false,
+   "near": 2.5,
+   "about": "Steam from a split radiator",
+   "caption": "[Steam hisses.]",
+   "seconds": 4.0
+  },
+  "post_hit": {
+   "file": "post_hit_1.caf",
+   "files": [
+    "post_hit_1.caf",
+    "post_hit_2.caf",
+    "post_hit_3.caf"
+   ],
+   "kind": "knock",
+   "gain": 2,
+   "loop": false,
+   "stream": false,
+   "near": 9.0,
+   "about": "A street lamp is struck",
+   "caption": "[A lamp post rings.]",
+   "seconds": 2.214
+  },
+  "post_fall": {
+   "file": "post_fall_1.caf",
+   "files": [
+    "post_fall_1.caf",
+    "post_fall_2.caf",
+    "post_fall_3.caf"
+   ],
+   "kind": "knock",
+   "gain": 2,
+   "loop": false,
+   "stream": false,
+   "near": 9.0,
+   "about": "A steel post comes down on the road",
+   "caption": "[A post crashes down.]",
+   "seconds": 1.322
+  },
+  "post_iron": {
+   "file": "post_iron_1.caf",
+   "files": [
+    "post_iron_1.caf",
+    "post_iron_2.caf"
+   ],
+   "kind": "knock",
+   "gain": 2,
+   "loop": false,
+   "stream": false,
+   "near": 9.0,
+   "about": "Cast iron snaps and falls",
+   "caption": "[Iron breaks.]",
+   "seconds": 1.71
+  },
+  "loop_jet": {
+   "file": "loop_jet.caf",
+   "files": [
+    "loop_jet.caf"
+   ],
+   "kind": "knock",
+   "gain": 2,
+   "loop": true,
+   "stream": false,
+   "near": 6.0,
+   "about": "A broken water main",
+   "caption": "[Water roars out of the ground.]",
+   "seconds": 5.0
   }
  },
  "zones": {

@@ -502,6 +502,8 @@ final class Glass {
 
     // MARK: each picture
 
+    /// How far a crash has moved the windscreen from where it was made.
+    var gone = V3()
     /// me: the car whose windows are real. lights: what burns near by, as the city's flares. shown: the last finished picture.
     func step(_ c: MTLCommandBuffer, time: Float, view: float4x4, eye: V3, me: (room: Room, m: float4x4, pose: [String: float4x4])?, rain: Float, lights: [Flare], shown: MTLTexture?) {
         if resting { u.info = V4(-1, 0, 0, 0); return }
@@ -535,7 +537,7 @@ final class Glass {
                 let wind = SIMD2(simd_dot(air, q.u), simd_dot(air, q.v)) * lee
                 if i == 0 { for (k, r) in rest.enumerated() {
                     let m = me.pose[r.node] ?? matrix_identity_float4x4
-                    q.blades[k].heel = q.flat((m * V4(r.heel, 1)).xyz); q.blades[k].tip = q.flat((m * V4(r.tip, 1)).xyz)
+                    q.blades[k].heel = q.flat((m * V4(r.heel, 1)).xyz - gone); q.blades[k].tip = q.flat((m * V4(r.tip, 1)).xyz - gone)
                 } }
                 // what nobody looks at goes on in larger strides
                 w.owed += dt

@@ -202,6 +202,9 @@ final class SoundStage: @unchecked Sendable {
         #endif
     }
 
+    /// dB the loudest instant of the game stays under full scale, and how far while somebody speaks, stepping back included. Voices come from an engine of their own and are added after this one: they need the room.
+    private static let roof: Float = 3, low: Float = 17
+    private var roofNow = SoundStage.roof, limiter: AVAudioUnitEffect?
     private func build() {
         engine = AVAudioEngine()
         world = AVAudioEnvironmentNode()
@@ -210,6 +213,9 @@ final class SoundStage: @unchecked Sendable {
         // Everything meets here, then a limiter, so a door slamming in a downpour never clips.
         let meet = AVAudioMixerNode()
         let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter, componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
+        // Its roof is at 0 dB and cannot be moved, so everything goes in louder by that much and comes out quieter by as much again: only the peaks are any different.
+        AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, roofNow, 0)
+        self.limiter = limiter
         engine.attach(meet)
         engine.attach(limiter)
         engine.connect(meet, to: limiter, format: stereo)
@@ -586,7 +592,10 @@ final class SoundStage: @unchecked Sendable {
         let live = gate.withLock { wanted }
         ease(&quietNow, quiet, quiet > quietNow ? 2.5 : 0.5)                  // quick to step back for a voice, slow to come forward again
         ease(&master, live ? 1 : 0, 5)
-        let out = master * master * (1 - quietNow) * (1 - quietNow)
+        // A line begins at once and the game takes a fifth of a second to step back: until then the roof is what is low, afterwards a bang is as strong as ever beside it.
+        let roof = quiet > 0 ? max(Self.roof, Self.low + 40 * log10(max(0.01, 1 - quietNow))) : Self.roof
+        if roofNow != roof, let limiter { ease(&roofNow, roof, roof > roofNow ? 250 : 120); AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, roofNow, 0) }
+        let out = master * master * (1 - quietNow) * (1 - quietNow) * pow(10, -roofNow / 20)
         if engine.mainMixerNode.outputVolume != out { engine.mainMixerNode.outputVolume = out }
         if !live, master == 0, !offline { return rest() }
 

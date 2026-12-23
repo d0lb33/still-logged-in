@@ -4,7 +4,8 @@ import simd
 /// The solid city from two small files: how high the ground is, how far the walls are, where the kerbs run and what lies underfoot.
 final class CityGround: Ground {
     private let hill: [Float], hw: Int, hh: Int, hs: Float
-    private let cells: Data, w: Int, h: Int, cs: Float
+    private var cells: Data
+    private let w: Int, h: Int, cs: Float
     private let from: SIMD2<Float>, kerb: Float
     let reach: Float = 5.0
 
@@ -49,6 +50,30 @@ final class CityGround: Ground {
     func surface(_ p: SIMD2<Float>) -> Surface {
         let q = simd_clamp((p - from) / cs, SIMD2(0, 0), SIMD2(Float(w) - 1, Float(h) - 1))
         return Surface(rawValue: cells[cells.startIndex + 8 + (Int(q.y) * w + Int(q.x)) * 3 + 2]) ?? .tar
+    }
+    /// Something that stood here stands no more: at, how thick. What is left round it is worked out aside and put in a moment later.
+    func forget(_ at: SIMD2<Float>, _ r: Float) {
+        let n = Int((reach + r) / cs) + 2, q = (at - from) / cs - 0.5, i0 = max(0, Int(q.x) - 2 * n), j0 = max(0, Int(q.y) - 2 * n), i1 = min(w - 1, Int(q.x) + 2 * n), j1 = min(h - 1, Int(q.y) + 2 * n)
+        guard i1 > i0, j1 > j0 else { return }
+        let nw = i1 - i0 + 1, nh = j1 - j0 + 1, cs = cs, from = from, reach = reach
+        var d = [Float](repeating: 0, count: nw * nh)
+        for j in 0..<nh { for i in 0..<nw { d[j * nw + i] = Float(cells[cells.startIndex + 8 + ((j0 + j) * w + i0 + i) * 3]) * 0.02 } }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            func place(_ k: Int) -> SIMD2<Float> { from + (SIMD2(Float(i0 + k % nw), Float(j0 + k / nw)) + 0.5) * cs }
+            // Whose nearest wall was the post itself? For those, every other place around that knows a wall says how far it is at most.
+            var lost: [Int] = [], known: [(SIMD2<Float>, Float)] = []
+            for k in d.indices {
+                let l = max(0, simd_distance(place(k), at) - r)
+                if d[k] < reach - 0.03, abs(l - d[k]) < 0.16 { lost.append(k) } else if d[k] < reach - 0.03 { known.append((place(k), d[k])) }
+            }
+            // those near a wall are enough: the others say nothing that these do not say better
+            let rim = known.filter { $0.1 < 0.6 }, use = rim.isEmpty ? known : rim
+            let new = lost.map { k -> (Int, UInt8) in let p = place(k); return (k, UInt8(min(250, use.reduce(reach) { min($0, $1.1 + simd_distance(p, $1.0)) } / 0.02))) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for (k, v) in new { self.cells[self.cells.startIndex + 8 + ((j0 + k / nw) * self.w + i0 + k % nw) * 3] = v }
+            }
+        }
     }
     func clear(_ p: SIMD2<Float>) -> (distance: Float, away: SIMD2<Float>) {
         let (v, g) = read(p, 0), d = min(reach, v * 0.02), l = simd_length(g)

@@ -260,7 +260,29 @@ extension Tour {
             let plan: [Slice.Way] = (UserDefaults.standard.string(forKey: "plan") ?? "") == "press" ? [.press, .go, .press, .press, .go, .press, .go] : [.go, .go, .play, .press]
             var k = 0
             let end = clock + 700
+            // -crashes YES: every twenty seconds somebody is in the way, whatever is being said or asked just then. Nothing of the scene may be lost by it.
+            let wild = UserDefaults.standard.bool(forKey: "crashes")
+            var next = clock + 6, crashes = 0, bent = 0, cut = 0
+            r.onCrash = { if case .hit(_, let k) = $0 { print(String(format: "%6.1f   * hit, %.1f m/s", clock, k)) } }
+            func crash() async {
+                crashes += 1; next = clock + 20
+                let speaking = s.subtitle?.text, asked = s.choices, was = r.wreck!.metal.version, c = r.car, way = SIMD2(c.forward.x, c.forward.y) / max(0.1, simd_length(SIMD2(c.forward.x, c.forward.y)))
+                let p = SIMD2(c.position.x, c.position.y), kinds: [Traffic.Kind] = [.sedan, .taxi, .bus, .police, .estate]
+                r.traffic.clear(round: p, within: 25)
+                r.traffic.put(kinds[crashes % kinds.count], at: p + way * 11, heading: atan2(way.y, way.x) + [1.5, 0.2, 3.0][crashes % 3])
+                c.launch(SIMD3(way.x, way.y, 0) * [16, 20, 24][crashes % 3])
+                await pass(0.5); if r.wreck!.metal.version != was { bent += 1 }
+                print(String(format: "%6.1f   * crash %d, bent %@, said: %@, asked %@", clock, crashes, r.wreck!.metal.version != was ? "yes" : "no", speaking ?? "nothing", asked ? "yes" : "no"))
+                if crashes < 5 { await snap("crash \(crashes)"); if r.city.beside != nil { r.rig.toward = SIMD2(1.1, -0.05); await pass(1.4); await snap("crash \(crashes) beside"); r.rig.toward = nil } }
+                if asked, !s.choices, s.subtitle == nil { cut += 1; print("  ! the answers were gone") }
+                if crashes % 3 == 0 {                                               // and then straight on, whatever is in the way
+                    let from = r.car.position, helped = r.rescues; var t = 0
+                    stage.city!.hud.drive.pose(steer: 0, throttle: 0.7); while t < 30 * 24, simd_distance(from, r.car.position) < 14, r.rescues == helped { await tick(); t += 1 }; stage.city!.hud.drive.pose(steer: 0, throttle: 0)
+                    print(String(format: "%6.1f   * on again after %d s, helped %d", clock, t / 30, r.rescues - helped)); if t >= 30 * 24 { print("  ! it cannot go on") }
+                }
+            }
             while s.s.beat == .drive, clock < end {
+                if wild, clock > next, r.way == .driving, r.black < 0.05 { await crash() }
                 if s.choices {
                     if k < 6 { await snap("answer \(k)") }
                     let w = plan[k % plan.count]; k += 1
@@ -270,6 +292,7 @@ extension Tour {
                 if s.hint?.hasPrefix("There is something") == true, !s.s.heard.contains("seven") { await snap("her messages"); s.playSeven(); await pass(14) }
                 await tick()
             }
+            if wild { print("crashes:", crashes, "bent", bent, "answers lost", cut, "helped", r.rescues, "lamps", r.wreck!.harm.lamps[0], r.wreck!.harm.lamps[1]) }
             print("drive over:", s.s.beat, "caught", s.s.caught, "done", s.s.done.map(\.rawValue).sorted())
         }
         if s.s.beat == .lookout {

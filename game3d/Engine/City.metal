@@ -18,6 +18,22 @@ constant float3 SODIUM = float3(1.0, 0.50, 0.17), LANTERN = float3(1.0, 0.32, 0.
 
 static float3 lampColor(float kind) { return kind > 0.5 ? SODIUM * 95.0 : LANTERN * 40.0; }
 
+constant bool BENT [[function_constant(5)]];                                 // a car that has been in a crash
+#include "Bent.h"
+#include "Dark.h"
+struct DarkOut { float4 position [[position]]; float clip [[clip_distance]] [1]; };
+vertex DarkOut darkVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant float4x4 &m [[buffer(1)]], constant Node &node [[buffer(3)]], constant float &top [[buffer(4)]]) { DarkOut o; float4 p = node.m * float4(float3(v[i].p), 1); o.position = m * p; o.clip[0] = top - p.z; return o; }
+struct ThingIn {                                                            // In, and which way the skin faced when the car was new
+    float3 made [[function_constant(BENT)]];
+    float4 position [[position]];
+    float3 world;
+    float3 n;
+    float3 home;
+    float2 t;
+    float2 l;
+    uint probe [[flat]];
+};
+
 #define IN_CITY
 #include "Rain.metal"
 
@@ -26,7 +42,8 @@ fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
                             texture2d<half> light [[texture(0)]], texture2d<half> way [[texture(3)]], texture2d<half> color [[texture(7)]], texture2d<half> shape [[texture(8)]],
                             texturecube_array<half> probes [[texture(9)]], texture2d<half> mirror [[texture(10)]], depth2d<float> shadow [[texture(11)]],
                             texture2d<half> water [[texture(12)]], constant RainU &rain [[buffer(10)]],
-                            texture2d<half> pond [[texture(20)]], texture2d<half> near [[texture(21)]], texture2d<half> far [[texture(22)]], texture2d<float> kerb [[texture(23)]], texture2d<half> noise [[texture(24)]]) {
+                            texture2d<half> pond [[texture(20)]], texture2d<half> near [[texture(21)]], texture2d<half> far [[texture(22)]], texture2d<float> kerb [[texture(23)]], texture2d<half> noise [[texture(24)]],
+                            constant DarkU &dark [[buffer(13), function_constant(DARK)]], depthcube_array<float> unlit [[texture(46), function_constant(DARK)]], constant float4 *street [[buffer(6), function_constant(DARK)]], texture2d_array<half> breath [[texture(14), function_constant(DARK)]]) {
     float2 p = in.world.xy;
     float3 v = f.eye.xyz - in.world;
     float dist = length(v);
@@ -62,6 +79,7 @@ fragment half4 roadFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]],
     float3 c = mix(dry, dry * float3(0.22, 0.22, 0.25), mix(0.45, 0.93, damp) * (paint ? 0.5 : 1.0));
     if (!slab && !setts && !paint) c = mix(c, float3(0.004), w.b * 0.6);
     float3 glow = float3(light.sample(sheet, in.l).rgb);
+    if (DARK) glow = without(glow, in.world, ng, dark, unlit, street, breath);
     float3 lean = float3(way.sample(sheet, in.l).rgb) * 2 - 1;
     c *= glow * max(0.15, 1.0 + 1.6 * dot(stone, lean.xy) * (1 - pool));
     float graze = pow(1 - saturate(dot(v, ng)), 3.0);
@@ -204,6 +222,29 @@ static float lampLevel(int k, float3 home, constant ThingU &q, float t) {       
     if (home.z > 1.42) return b & 4 ? step(0.5, fract(t * 1.6 + (home.x > 0 ? 0.0 : 0.5))) * step(0.35, fract(t * 6.4)) : 0.0;
     return (home.x > 0 ? b & 1 : b & 2) ? 1.0 : 0.0;
 }
+/// What the crash left of a lamp.
+static float lampLeft(int k, float3 home, constant HarmU &h) {
+    int s = home.x > 0 ? 0 : 1; bool front = home.y < 0;
+    return k == 1 ? (front ? h.lamp[0][s] : h.lamp[1][s]) : k == 2 ? h.lamp[1][2 + s] : k == 3 ? (front ? h.lamp[0][2 + s] : h.lamp[2][s]) : 1.0;
+}
+/// The glass over a front lamp that was hit: only splinters are left in its frame.
+static bool lensGone(float3 home, constant HarmU &h) {
+    if (h.look.y < 0.5) return false;
+    if (home.y > -2.02 || home.z < 0.56 || home.z > 0.80) return false;
+    int s = home.x > 0 ? 0 : 1; float x = abs(home.x);
+    if (h.lamp[2].w < 0.5 || (x < 0.62 ? h.lamp[0][s] : h.lamp[0][2 + s]) > 0.001) return false;      // from far off the old lamp is still in the mesh
+    float2 c = float2(x - (x < 0.62 ? 0.479 : 0.738), home.z - 0.678);
+    return length(c) < (0.60 + 0.55 * bentNoise(float2(atan2(c.y, c.x) * 2.4 + s * 9.0, s * 3.0))) * 0.085;
+}
+/// Broken paint: how much of it is down to the primer, and to bare steel. scuff: grain, hair scratches, cloud.
+static float2 paintGone(float3 p, int leaf, float4 hurt, texture2d<float> scuff) {
+    float2 q = leaf < 2 ? p.yx : leaf < 4 ? p.yz : p.xz;                                       // dragged along: the scratches run the long way
+    float3 near = scuff.sample(tiled, q * float2(0.9, 2.6)).rgb, wide = scuff.sample(tiled, q * 0.37 + 0.3).rgb;
+    float flakes = hurt.x * smoothstep(0.35, 0.62, wide.b);                                      // it does not flake all along a crease
+    float chips = smoothstep(0.60, 0.72, flakes * 0.80 + (near.r - 0.5) * 0.6);
+    float rubbed = smoothstep(0.25, 1.0, hurt.z) * smoothstep(0.30, 0.70, wide.b), scratch = smoothstep(1.0 - rubbed * 0.55, 1.06 - rubbed * 0.40, near.g) * smoothstep(0.02, 0.2, rubbed);
+    return float2(max(chips, scratch * 0.55), max(smoothstep(0.78, 0.90, flakes * 0.80 + (near.r - 0.5) * 0.6), scratch * 0.35 * step(0.6, near.r)));
+}
 struct ThingArgs {
     texture2d_array<half> air; texturecube_array<half> a, b;
 };
@@ -212,9 +253,10 @@ static float3 around(float3 p, float3 d, float rough, constant ThingU &q, consta
     if (q.probe.z > 0.01) c = mix(c, reflection(p, d, uint(q.probe.y), rough, rb, b), q.probe.z);
     return c;
 }
-fragment half4 thingFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]], constant CityU &u [[buffer(6)]], constant RoomU &rb [[buffer(7)]], constant RainU &rain [[buffer(10)]],
+fragment half4 thingFragment(ThingIn in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]], constant CityU &u [[buffer(6)]], constant RoomU &rb [[buffer(7)]], constant RainU &rain [[buffer(10)]],
                              texture2d<half> open_ [[texture(0)]], texture2d<half> vary [[texture(6)]], texture2d<half> color [[texture(7)]], texture2d<half> shape [[texture(8)]],
-                             texturecube_array<half> probes [[texture(9)]], depth2d<float> shadow [[texture(11)]], texture2d_array<half> air [[texture(14)]], texturecube_array<half> probes2 [[texture(15)]]) {
+                             texturecube_array<half> probes [[texture(9)]], depth2d<float> shadow [[texture(11)]], texture2d_array<half> air [[texture(14)]], texturecube_array<half> probes2 [[texture(15)]],
+                             constant HarmU &harm [[buffer(12), function_constant(BENT)]], texture2d<float> scuff [[texture(42), function_constant(BENT)]], texture2d_array<float> skin [[texture(43), function_constant(BENT)]], texture2d_array<float> hurt_ [[texture(44), function_constant(BENT)]]) {
     half4 tex = color.sample(tiled, in.t), s = shape.sample(tiled, in.t);
     if (tex.a < 0.5h) discard_fragment();
     float2 age = float2(vary.sample(sheet, in.l).rg);
@@ -223,13 +265,30 @@ fragment half4 thingFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]]
     float metal = m.rough.z * (m.more.w > 0 ? float(s.a) : 1.0);
     float rough = clamp(mix(m.rough.x, m.rough.y, float(s.b)) + (age.g - 0.5), 0.04, 1.0);
     float3 v = normalize(f.eye.xyz - in.world), ng = normalize(in.n);
+    if (BENT) ng = bentNormal(in.home, in.made, ng, harm, skin);
     if (dot(ng, v) < -0.02) ng = -ng;
     float3 n = bend(ng, (float2(s.rg) * 2 - 1) * m.rough.w, in.world, in.t);
     float3 dn = fwidth(n);
     rough = sqrt(min(1.0, rough * rough + min(0.18, 0.4 * dot(dn, dn))));
     float nv = saturate(abs(dot(n, v))) + 1e-4;
     float open = saturate(float(open_.sample(sheet, in.l).g));
-    float ground = u.info.w;
+    float ground = u.info.w, coat = m.more.x;
+    if (BENT) {
+        if (m.more.x > 0.9 && !painted && lensGone(in.home, harm)) discard_fragment();
+        if (dot(in.made, in.made) > 0.2) {
+            int leaf = leafOf(in.home, in.made, harm);
+            float4 hurt = hurt_.sample(leafed, leafAt(leaf, in.home, harm), leaf);
+            open *= 1 - 0.58 * hurt.w;                                      // the bottom of a fold sees little of the street
+            if (painted) {
+                float2 gone = paintGone(in.home, leaf, hurt, scuff);
+                base = mix(base, float3(0.105, 0.088, 0.078), gone.x);
+                base = mix(base, float3(0.30, 0.295, 0.29), gone.y);
+                metal = mix(metal, 0.85, gone.y);
+                rough = mix(rough, 0.62, max(gone.x, gone.y * 0.5));
+                coat *= 1 - gone.x;
+            } else rough = min(1.0, rough + 0.25 * saturate(hurt.z + hurt.y * 0.4));
+        }
+    }
     float3 e = airAt(in.world, n, u, air, ground) * open;
     e += q.probe.w * open * float3(1.0, 0.75, 0.45);                          // lamps inside: a bus, a dashboard
     float3 f0 = mix(float3(0.04), base, metal);
@@ -238,8 +297,7 @@ fragment half4 thingFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]]
     c += around(in.world, reflect(-v, n), rough, q, r, rb, probes, probes2) * envelope(f0, rough, nv) * shut;
 
     int glowing = int(m.emit.w);                                              // a lens is coloured plastic until its lamp burns
-    if (glowing >= 0) c += base * m.emit.rgb * lampLevel(glowing, in.home, q, f.eye.w);
-    float coat = m.more.x;
+    if (glowing >= 0) c += base * m.emit.rgb * lampLevel(glowing, in.home, q, f.eye.w) * (BENT ? lampLeft(glowing, in.home, harm) : 1.0);
     float3 nc = ng;
     float wet = 0;
     if (coat > 0) {
@@ -351,9 +409,11 @@ fragment half4 folkFragment(FolkIn in [[stage_in]], constant Frame &f [[buffer(1
     }
     return half4(half3(fog(c, in.world, r, f)), 1);
 }
-fragment half4 thingGlowFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]]) {
+fragment half4 thingGlowFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]],
+                                 constant HarmU &harm [[buffer(12), function_constant(BENT)]]) {
     int k = int(m.emit.w);                                                   // white, lamps, brake, blink
     float level = lampLevel(k, in.home, q, f.eye.w);
+    if (BENT) level *= lampLeft(k, in.home, harm);
     float3 v = normalize(f.eye.xyz - in.world);
     float3 c = m.color.rgb * level * mix(0.55, 1.0, sqrt(saturate(abs(dot(normalize(in.n), v)))));
     c += m.color.rgb / max(max3(m.color.r, m.color.g, m.color.b), 0.01) * 0.014;
@@ -379,7 +439,9 @@ static float3 glassSeen(float3 p, float3 d, float lod, constant Frame &f, consta
 }
 fragment half4 thingGlassFragment(In in [[stage_in]], constant Frame &f [[buffer(1)]], constant RoomU &r [[buffer(2)]], constant Node &node [[buffer(3)]], constant Mat &m [[buffer(4)]], constant ThingU &q [[buffer(5)]], constant CityU &u [[buffer(6)]], constant RoomU &rb [[buffer(7)]], constant GlassU &g [[buffer(9)]],
                                   texture2d<half> open_ [[texture(0)]], texturecube_array<half> probes [[texture(9)]], texture2d_array<half> air [[texture(14)]], texturecube_array<half> probes2 [[texture(15)]],
-                                  array<texture2d<half>, 7> water [[texture(32)]], texture2d<half> scene [[texture(39)]], texture2d<half> grime [[texture(40)]]) {
+                                  array<texture2d<half>, 7> water [[texture(32)]], texture2d<half> scene [[texture(39)]], texture2d<half> grime [[texture(40)]],
+                                  constant HarmU &harm [[buffer(12), function_constant(BENT)]], texture2d<half> cracks [[texture(41), function_constant(BENT)]], texture2d<half> crumbs [[texture(45), function_constant(BENT)]]) {
+    if (BENT && lensGone(in.home, harm)) discard_fragment();
     float3 v = normalize(f.eye.xyz - in.world), n = normalize(in.n);
     if (dot(n, v) < 0) n = -n;
     float nv = saturate(dot(n, v)), fr = 0.04 + 0.96 * pow(1 - nv, 5.0);
@@ -478,6 +540,43 @@ fragment half4 thingGlassFragment(In in [[stage_in]], constant Frame &f [[buffer
             veil += mist * 0.42 * (1 - veil);
         }
     } else c += airAt(in.world, -v, u, air, u.info.w) * (0.004 + 0.02 * film);
+    if (BENT) {
+        float4 k = 0; float share = 1; bool own = harm.look.y > 0.5;
+        if (harm.crack[0].w > 0 && in.home.z > harm.pane.x && in.home.y < harm.pane.y && abs(in.home.x) < harm.pane.z && abs(flat.y) > 0.4) {       // the windscreen: it cracks and stays
+            float3 d = in.home - harm.crack[0].xyz;
+            float2 at = float2(d.x, -sign(d.z) * length(d.yz)) / float2(1.6, 0.8);
+            k = all(abs(at) < 0.5) ? float4(cracks.sample(smooth, at + 0.5, bias(-0.8))) : float4(0, 0, 0.5, 0);
+            if (!own) { share = 0.45; k.g *= 0.35; k.b = 0.5; }                 // somebody sits behind it, and is to be seen
+        } else if (!own && abs(flat.x) > 0.6 && in.home.z > harm.pane.x) {
+            int side = in.home.x > 0 ? 1 : 2;
+            if (harm.crack[side].w > 0 && abs(harm.crack[side].y - in.home.y) < 0.75) {      // out of its frame but for a few crumbs along the edge
+                if (in.home.z > harm.pane.x + 0.075 + 0.05 * bentNoise(in.home.yz * 23.0)) discard_fragment();
+                k = float4(1, 0, 0.5, 1); share = 0.5;
+            }
+        } else if (own && abs(flat.x) > 0.6 && in.home.z > 0.90) {                                                                    // a door's window: it goes to crumbs, and most of them fall
+            int side = in.home.x > 0 ? 1 : 2; bool front = in.home.y < 0.275;
+            if (harm.crack[side].w > 0 && abs(harm.crack[side].y - (front ? -0.16 : 0.69)) < 0.62) {
+                k = float4(crumbs.sample(smooth, float2((in.home.y - (front ? -0.60 : 0.275)) / (front ? 0.875 : 0.83), 1 - (in.home.z - 0.925) / 0.44)));
+                if (k.g < 0.5) discard_fragment();
+                k.g = 0; share = 0.55;
+            }
+        }
+        if (k.w > 0) {
+            // Every splinter has moved a little: what is behind it stands beside where it was, and it catches another lamp.
+            float lean = (k.b - 0.5) * 2;
+            float2 uv = in.position.xy * f.size.zw;
+            bool seen = g.info.y > 0.5;
+            // the picture is the last one, with these cracks in it: whatever is taken from it must come back weaker, or it would feed on itself
+            float3 street = airAt(in.world, -v, u, air, u.info.w), glow = seen ? min(float3(scene.sample(smooth, float2(uv.x + lean * 0.12, uv.y * 0.55), level(6.0)).rgb), 0.35) * 0.45 + street * 0.12 : street * 0.3;
+            if (seen && abs(lean) > 0.04) {
+                float3 moved = float3(scene.sample(smooth, uv + float2(lean, lean * 0.5) * 0.022, level(0.0)).rgb);
+                c = mix(c, moved * 0.94 + glow * abs(lean) * 0.10, 0.36); veil = mix(veil, 1.0, 0.36);          // less than half, or picture after picture it smears
+            }
+            float turn = 0.45 + 1.2 * bentNoise(in.home.xz * 23.0);                 // each length of a crack catches something else
+            c = mix(c, glow * 1.25 * turn + 0.012, k.r * share); veil = mix(veil, 0.97, k.r * share);
+            c = mix(c, glow * 1.3 + 0.010, k.g * 0.9); veil = mix(veil, 1.0, k.g * 0.9);
+        }
+    }
     return half4(half3(fog(c, in.world, r, f)), half(saturate(veil)));
 }
 
@@ -498,6 +597,39 @@ fragment half4 shadeFragment(MarkOut in [[stage_in]]) {
     float2 d = max(abs(in.st) - float2(0.62, 0.80), 0.0) / float2(0.38, 0.20);
     float k = smoothstep(1.0, 0.0, length(d));
     return half4(half3(0), half(k * in.color.r));
+}
+// ---------------------------------------------------------------- what a crash leaves on the road. color: how much, a number of its own, half its size in metres, 10 crumbs of glass or 11 coolant
+fragment half4 spillFragment(MarkOut in [[stage_in]], constant Frame &f [[buffer(1)]], constant CityU &u [[buffer(6)]], texture2d_array<half> air [[texture(14)]], depth2d<float> shadow [[texture(11)]], texture2d<half> crumbs [[texture(47)]], texture2d<half> coolant [[texture(48)]], texture2d<half> paving [[texture(49)]]) {
+    constexpr sampler s(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
+    float edge = length(in.st);
+    float3 v = normalize(f.eye.xyz - in.world), lit = airAt(in.world, float3(0, 0, 1), u, air, in.world.z), l = 0;
+    float t = torchLight(in.world + float3(0, 0, 0.02), f, shadow, l);
+    lit += TORCH * t * (0.15 + 0.5 * saturate(l.z));
+    if (in.color.w < 10.5) {
+        float2 q = in.st * 0.5;
+        float4 k = float4(crumbs.sample(s, q + 0.5)), c = float4(crumbs.sample(s, float2(-q.y, q.x) * 1.35 + 0.5));      // the same heap once more, turned and smaller
+        if (c.r > k.r) k = c;
+        float a = k.r * smoothstep(1.0, 0.9, edge) * step(k.b, in.color.x);           // fewer of them, not fainter ones
+        if (a < 0.02) discard_fragment();
+        // Every crumb is a small mirror that lies its own way: a few of them answer from where you stand.
+        float2 turn = v.xy * 9.0 + v.z * 5.0;
+        float hit = pow(saturate(cos((k.b * 40.0 + turn.x) * 1.7) * cos(k.b * 91.0 + turn.y * 1.3)), 60.0);
+        float3 c1 = lit * (0.07 + 0.25 * k.g) + lit * hit * 5.0 * k.g + float3(0.0010, 0.0016, 0.0020) * k.g;
+        return half4(half3(c1 * a), half(a * (0.25 + 0.5 * k.g)));
+    }
+    if (in.color.w > 11.5) {                                                            // the slab broke where a post stood: cracks, earth, and no edge of its own
+        float4 k = float4(paving.sample(s, in.st * 0.5 + 0.5));
+        float a = max(k.r * 0.85, k.g * 0.92) * smoothstep(1.0, 0.86, edge), lean = (k.b - 0.5) * 0.5;
+        float3 earth = float3(0.055, 0.042, 0.030) * lit * k.g * (1 - k.r) * 0.5;
+        float shade = max(-lean, 0.0) * (1 - a) * smoothstep(1.0, 0.86, edge);
+        return half4(half3(earth * a + lit * 0.05 * max(lean, 0.0) * (1 - a)), half(a + shade));
+    }
+    float4 k = float4(coolant.sample(s, in.st * 0.5 + 0.5));
+    float a = saturate(k.r * in.color.x * smoothstep(1.0, 0.8, edge));
+    if (a < 0.01) discard_fragment();
+    float shine = 0.02 + 0.98 * pow(1 - saturate(v.z), 5.0);
+    float3 green = float3(0.10, 0.42, 0.16) * lit * 0.20 * k.g + lit * k.b * 0.05;
+    return half4(half3((green + float3(0.004, 0.007, 0.012) * shine * 2.0) * a), half(a * 0.42));
 }
 fragment half4 poolFragment(MarkOut in [[stage_in]], constant Frame &f [[buffer(1)]]) {
     float k;

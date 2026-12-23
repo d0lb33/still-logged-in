@@ -35,7 +35,7 @@ final class Cabin {
     struct Looking: Decodable { var center: V3, right: V3, up: V3, out: V3 }
     private struct File: Decodable { var glasses: [String: Looking] }
     let ways: MTLTexture, own: MTLTexture
-    private let inside: MTLRenderPipelineState, person: MTLRenderPipelineState
+    private let inside: MTLRenderPipelineState, person: MTLRenderPipelineState, creased: MTLRenderPipelineState
     private let glasses: [Looking]
     private let sheet: MTLTexture, ms: MTLTexture, depth: MTLTexture, dark: MTLTexture
     private var frames: [MTLBuffer] = [], turn = 0, next = 0
@@ -60,20 +60,20 @@ final class Cabin {
               let text = try? Data(contentsOf: shelf.folder.appendingPathComponent("things/halden/cabin.json")), let file = try? JSONDecoder().decode(File.self, from: text),
               let g = file.glasses["in"], let l = file.glasses["left"], let r = file.glasses["right"] else { return nil }
         (ways, own, glasses) = (a, b, [g, l, r])
-        func state(_ seated: Bool) -> MTLRenderPipelineState? {
+        func state(_ seated: Bool, _ bent: Bool = false) -> MTLRenderPipelineState? {
             let d = MTLRenderPipelineDescriptor(), k = MTLFunctionConstantValues()
-            var on = seated
-            k.setConstantValue(&on, type: .bool, index: 4)
+            var on = seated, creased = bent
+            k.setConstantValue(&on, type: .bool, index: 4); k.setConstantValue(&creased, type: .bool, index: 5)
             d.label = seated ? "seated" : "cabin"
-            d.vertexFunction = library.makeFunction(name: "cabinVertex")
+            d.vertexFunction = try? library.makeFunction(name: "cabinVertex", constantValues: k)
             d.fragmentFunction = try? library.makeFunction(name: "cabinFragment", constantValues: k)
             d.rasterSampleCount = samples
             d.depthAttachmentPixelFormat = .depth32Float
             d.colorAttachments[0].pixelFormat = hdr
             return try? device.makeRenderPipelineState(descriptor: d)
         }
-        guard let i = state(false), let s = state(true) else { return nil }
-        (inside, person) = (i, s)
+        guard let i = state(false), let s = state(true), let b = state(false, true) else { return nil }
+        (inside, person, creased) = (i, s, b)
         func target(_ f: MTLPixelFormat, tile: Bool) -> MTLTexture? {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: Self.size.w, height: Self.size.h, mipmapped: !tile)
             if tile { d.textureType = .type2DMultisample; d.sampleCount = samples; d.usage = .renderTarget; d.storageMode = .memoryless }
@@ -196,7 +196,7 @@ final class Cabin {
     func draw(_ r: Renderer, _ e: MTLRenderCommandEncoder, room: Room, body: Body, pose: [float4x4], m: float4x4) -> (Room.Paint) -> Bool {
         let solid = { (p: Room.Paint) in p.look == .solid || p.look == .cut }, sits = seated.contains(body.thing)
         guard car != nil, sits || body.wiper != nil else { return solid }
-        e.setRenderPipelineState(sits ? person : inside)
+        e.setRenderPipelineState(sits ? person : room.gone != nil ? creased : inside)
         var still = sits ? self.sits : V4(); e.setVertexBytes(&still, length: 16, index: 15)
         bind(e)
         r.geometry(room, e, m, paint: true, base: body.m, pose: pose) { sits ? solid($0) : Self.mine($0) }

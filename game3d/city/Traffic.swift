@@ -143,7 +143,7 @@ final class Traffic {
 
     struct Lamps: OptionSet { let rawValue: UInt8; static let head = Lamps(rawValue: 1), brake = Lamps(rawValue: 2), left = Lamps(rawValue: 4), right = Lamps(rawValue: 8), reverse = Lamps(rawValue: 16), sign = Lamps(rawValue: 32) }
 
-    enum State: UInt8 { case driving, sliding, hurt, shuffling, dead }        // sliding: knocked; hurt: stopped with the hazards on; shuffling: turning itself round; dead: stays
+    enum State: UInt8 { case driving, sliding, hurt, shuffling, dead, folding }        // sliding: knocked; hurt: stopped with the hazards on; shuffling: turning itself round; dead: stays; folding: its metal has it
 
     final class Auto {
         let id: Int, kind: Kind, make: Make, paint: SIMD3<Float>
@@ -158,10 +158,16 @@ final class Traffic {
         fileprivate(set) var horn = false
         fileprivate(set) var way = 0, along: Float = 0                        // which way of Roads, and where the front axle is on it
         fileprivate(set) var knock: Float = 0                                 // m/s of the last blow, set for one step
+        fileprivate(set) var cut = SIMD2<Float>()                             // how much shorter a crash made it, in front and behind
+        fileprivate(set) var wrecked = false                                  // it does not go any more
+        fileprivate var over = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), lies = false      // how a crash left it standing: that settles; or lying
         fileprivate(set) var held: Float = 0                                  // seconds it has stood still
         var yaw: Float { .pi / 2 - heading }
         var half: SIMD2<Float> { SIMD2(make.width / 2, make.length / 2) }
         var ahead: SIMD2<Float> { SIMD2(cos(heading), sin(heading)) }
+        /// How it moves over the ground, and turns, anticlockwise.
+        var going: SIMD2<Float> { state == .sliding || state == .folding ? velocity : ahead * speed }
+        var turning: Float { state == .sliding || state == .folding ? spin : speed * sin(steer) / make.base }
 
         fileprivate struct Hold { var way: Int, start: Float }                // a turn that is ours; start: the odometer when the front axle came to it
         fileprivate struct Shift { var from: Float = 0, inn: Float = 0, to: Float = 0, out: Float = 1, size: Float = 0 }     // a swerve, in odometer metres; size to the left
@@ -197,6 +203,16 @@ final class Traffic {
 
     // what there is
     private(set) var autos: [Auto] = []
+    /// An empty street, for a test run.
+    func clear(round p: SIMD2<Float>, within d: Float) { autos.removeAll { simd_distance($0.at, p) < d } }
+    /// A car put somewhere, for a test run: standing with its hazards on, or on its way and out of hand.
+    func put(_ kind: Kind, at p: SIMD2<Float>, heading: Float, speed: Float = 0) {
+        let a = Auto(id: number, kind: kind, paint: Self.makes[kind]!.paints[number % Self.makes[kind]!.paints.count].0, seed: UInt64(number + 77))
+        number += 1
+        a.at = p; a.heading = heading; a.front = p + a.ahead * a.make.front; a.z = ground.height(p); a.state = speed == 0 ? .dead : .sliding; a.rest = 1e9; a.velocity = a.ahead * speed; a.speed = speed
+        level(a, 0, true); a.body = a.matrix
+        autos.append(a)
+    }
     private(set) var walkers: [Walker] = []
     private(set) var stops: [Stop] = []
     let roads: Roads, paths: Pavements, signals: Signals
@@ -210,7 +226,7 @@ final class Traffic {
     private(set) var time: Float = 0
     private var busy: [Float] = []                                              // zebras with somebody on them or about to be: time it stays so
     private struct Box { var at: SIMD2<Float>, u: SIMD2<Float>, h: SIMD2<Float>, v: SIMD2<Float>, tag: Int }
-    private static let playerCar = -2, playerSoon = -3, foot = -4, person = -5, nobody = Int.min
+    private static let playerCar = -2, playerSoon = -3, foot = -4, person = -5, thing = -6, nobody = Int.min
     private var boxes: [Box] = [], close: [Box] = []
     private var eye = SIMD3<Float>(), look = SIMD2<Float>(1, 0), wide: Float = 0
     private var car: Solid?, person: SIMD2<Float>?
@@ -266,16 +282,16 @@ final class Traffic {
         for a in autos where simd_distance_squared(a.at, p) < (r + a.make.length / 2) * (r + a.make.length / 2) { list.append(solid(a)) }
     }
     func solid(_ a: Auto) -> Solid {
-        let v = a.state == .sliding ? a.velocity : a.ahead * a.speed
-        return Solid(id: a.id, at: P3(a.at, a.z), yaw: a.yaw, half: P3(a.make.width / 2, a.make.length / 2, a.make.height / 2), velocity: P3(v, 0),
-                     spin: a.state == .sliding ? -a.spin : -a.speed * sin(a.steer) / a.make.base, mass: a.make.mass)
+        let v = a.going
+        return Solid(id: a.id, at: P3(a.at + a.ahead * (a.cut.y - a.cut.x) / 2, a.z), yaw: a.yaw, half: P3(a.make.width / 2, (a.make.length - a.cut.x - a.cut.y) / 2, a.make.height / 2), velocity: P3(v, 0),
+                     spin: -a.turning, mass: a.make.mass)
     }
 
     /// Give a car back after the player's car has run into it. blow: N s it took. Nothing happens without a blow.
     func pushed(_ s: Solid, blow: Float) {
-        guard blow > 0, let a = autos.first(where: { $0.id == s.id }) else { return }
+        guard blow > 0, let a = autos.first(where: { $0.id == s.id }), a.state != .folding else { return }
         let hard = blow / a.make.mass
-        a.at = P2(s.at.x, s.at.y); a.heading = .pi / 2 - s.yaw
+        a.heading = .pi / 2 - s.yaw; a.at = P2(s.at.x, s.at.y) - a.ahead * (a.cut.y - a.cut.x) / 2
         a.front = a.at + a.ahead * a.make.front
         a.settled = false
         if hard < 0.2, a.state != .sliding { a.speed = min(a.speed, max(0, simd_dot(P2(s.velocity.x, s.velocity.y), a.ahead))); return }     // a nudge
@@ -315,6 +331,31 @@ final class Traffic {
     private func knock(_ a: Auto, _ v: P2, _ spin: Float) {
         a.state = .sliding; a.velocity = v; a.spin = simd_clamp(spin, -5, 5); a.settled = false
         a.shift = Auto.Shift(); a.claims.removeAll(keepingCapacity: true); a.tries = 0; a.dwell = 0
+    }
+
+    // MARK: folding
+
+    /// Told by whoever has the metal of a car: is there any, for this one?
+    var metal: ((Int) -> Bool)?
+    /// What the traffic must not drive over, besides cars: a lamp post across the road.
+    var litter: [(at: SIMD2<Float>, along: SIMD2<Float>, half: SIMD2<Float>)] = []
+    /// The metal has the car: this is where it is now.
+    func carry(_ a: Auto, _ m: float4x4, velocity v: SIMD3<Float>, spin: Float) {
+        if a.state != .folding { knock(a, P2(v.x, v.y), spin); a.state = .folding; a.wrecked = a.wrecked || a.lies }
+        let f = -P2(m.columns.1.x, m.columns.1.y), l = simd_length(f)
+        a.at = P2(m.columns.3.x, m.columns.3.y); a.z = m.columns.3.z
+        if l > 0.1 { a.heading = atan2(f.y, f.x) }
+        a.front = a.at + a.ahead * a.make.front
+        a.velocity = P2(v.x, v.y); a.spin = simd_clamp(spin, -5, 5); a.speed = simd_dot(a.velocity, a.ahead); a.pull = 0
+        a.matrix = m; a.body = m; a.settled = false
+    }
+    /// It has come to rest inside: a stiff car again, shorter, and perhaps one that will not go. hard: m/s it was struck.
+    func release(_ a: Auto, cut: SIMD2<Float>, wrecked: Bool, hard: Float) {
+        a.cut = cut; a.wrecked = a.wrecked || wrecked; a.blow = max(a.blow, hard); a.state = .sliding
+        if a.body.columns.2.z < 0.75 { a.lies = true; a.wrecked = true; a.state = .dead; a.speed = 0; a.velocity = P2(); a.rest = .infinity; return }
+        let was = a.body
+        level(a, 0, true)
+        a.over = simd_quatf(a.matrix.inverse * was)
     }
 
     // MARK: time
@@ -363,6 +404,7 @@ final class Traffic {
             case .sliding: slide(a, dt)
             case .hurt: rest(a, dt)
             case .shuffling: shuffle(a, dt)
+            case .folding: break
             case .dead: a.speed = 0; a.rest -= dt; if a.rest < 0 { a.state = .hurt; a.tries = 6 }        // another go, now and then
             }
         }
@@ -382,6 +424,7 @@ final class Traffic {
             boxes.append(Box(at: at, u: u, h: h, v: v, tag: Self.playerCar))
             if simd_length_squared(v) > 4 { boxes.append(Box(at: at + v * 0.6, u: u, h: h, v: v, tag: Self.playerSoon)) }
         }
+        for q in litter { boxes.append(Box(at: q.at, u: q.along, h: q.half, v: P2(), tag: Self.thing)) }
         if let p = person { boxes.append(Box(at: p, u: P2(1, 0), h: P2(0.55, 0.55), v: P2(), tag: Self.foot)) }
         for w in walkers where w.crossing { boxes.append(Box(at: P2(w.at.x, w.at.y), u: P2(1, 0), h: P2(0.4, 0.4), v: P2(), tag: Self.person)) }
         if let p = person {                                                      // the player at a zebra counts like anybody
@@ -814,7 +857,7 @@ final class Traffic {
         guard autos.contains(where: { $0.state != .driving }) else { return }
         for i in autos.indices { for j in (i + 1)..<max(i + 1, autos.count) {            // things at rest that were pushed into each other ease apart
             let a = autos[i], b = autos[j]
-            guard a.state != .driving || b.state != .driving, a.state != .sliding, b.state != .sliding, simd_distance_squared(a.at, b.at) < 150, let t = Solid.touch(solid(a), solid(b)), t.depth > 0.002 else { continue }
+            guard a.state != .driving || b.state != .driving, a.state != .sliding, b.state != .sliding, a.state != .folding, b.state != .folding, simd_distance_squared(a.at, b.at) < 150, let t = Solid.touch(solid(a), solid(b)), t.depth > 0.002 else { continue }
             let one = a.state != .driving && b.state != .driving ? Float(0.5) : 1, push = t.normal * t.depth * min(1, dt * 5) * one
             if a.state != .driving { a.at += push; a.front += push; a.settled = false }
             if b.state != .driving { b.at -= push; b.front -= push; b.settled = false }
@@ -822,14 +865,15 @@ final class Traffic {
         for _ in 0..<4 {
             for i in autos.indices { for j in (i + 1)..<max(i + 1, autos.count) {
                 let a = autos[i], b = autos[j]
-                guard a.state == .sliding || b.state == .sliding, simd_distance_squared(a.at, b.at) < 150 else { continue }
+                guard a.state == .sliding || b.state == .sliding, a.state != .folding, b.state != .folding, simd_distance_squared(a.at, b.at) < 150 else { continue }
                 var x = solid(a), y = solid(b)
                 guard let t = Solid.touch(x, y) else { continue }
+                if let metal, metal(a.id), metal(b.id), -simd_dot(P2(x.velocity.x - y.velocity.x, x.velocity.y - y.velocity.y), t.normal) > Smash.from { continue }      // that is for the metal
                 let share = y.mass / (x.mass + y.mass), out = t.normal * t.depth * 1.02
                 x.at += P3(out * share, 0); y.at -= P3(out * (1 - share), 0)
                 let blow = simd_length(Self.blow(&x, &y, t))
                 for (c, s) in [(a, x), (b, y)] {
-                    c.at = P2(s.at.x, s.at.y); c.front = c.at + c.ahead * c.make.front; c.settled = false
+                    c.at = P2(s.at.x, s.at.y) - c.ahead * (c.cut.y - c.cut.x) / 2; c.front = c.at + c.ahead * c.make.front; c.settled = false
                     if blow / c.make.mass > 0.15 || c.state == .sliding { knock(c, P2(s.velocity.x, s.velocity.y), -s.spin); c.knock = max(c.knock, blow / c.make.mass) }
                 }
             } }
@@ -844,6 +888,7 @@ final class Traffic {
 
     private func rest(_ a: Auto, _ dt: Float) {
         a.speed = 0; a.pull = 0
+        if a.wrecked { a.state = .dead; a.rest = .infinity; return }
         a.rest -= dt
         guard a.rest <= 0 else { return }
         a.rest = 1.5
@@ -933,6 +978,8 @@ final class Traffic {
             if on, a.state != .sliding { l.insert(.left); l.insert(.right) }
         }
         a.lamps = l
+        if a.lies { a.body.columns.3.x = a.at.x; a.body.columns.3.y = a.at.y }
+        if a.state == .folding || a.lies { return }
         // The body on its springs: nose down on the brakes, out in the bends.
         let push = a.state == .driving ? a.pull : a.state == .sliding ? -3 * simd_clamp(a.speed, -1, 1) : 0, out = a.speed * a.speed * sin(a.steer) / m.base
         let to = P2(simd_clamp(push * 0.0065, -0.05, 0.03), simd_clamp(out * 0.011, -0.07, 0.07)) * (m.length > 6 ? 0.7 : 1), k: Float = m.length > 6 ? 45 : 80
@@ -940,23 +987,26 @@ final class Traffic {
         a.lean += a.leaning * dt
         let still = a.settled && simd_length_squared(a.leaning) < 1e-7
         if still { return }
-        let u = a.ahead, n = leftOf(u)
-        if !a.settled {
-            let hf = ground.height(a.at + u * m.front), hb = ground.height(a.at + u * (m.front - m.base)), hl = ground.height(a.at + n * (m.width / 2 - 0.15)), hr = ground.height(a.at - n * (m.width / 2 - 0.15))
-            let rise = (hf - hb) / m.base, tilt = simd_clamp((hl - hr) / (m.width - 0.3), -0.2, 0.2)
-            var z = hb + rise * (m.base - m.front)
-            if a.state != .driving { z = max(z, (hl + hr) / 2) }
-            a.z = a.z == 0 && a.odo == 0 ? z : a.z + (z - a.z) * min(1, dt * 18)                                        // a kerb is climbed, not jumped
-            let f = simd_normalize(P3(u, rise)), s = simd_normalize(P3(n, tilt)), up = simd_normalize(simd_cross(f, s)), across = simd_cross(up, f)
-            a.matrix = float4x4(SIMD4(across, 0), SIMD4(-f, 0), SIMD4(up, 0), SIMD4(P3(a.at, a.z), 1))                    // nose toward -Y, so +X is the car's left
-            a.settled = a.speed == 0 && a.state != .sliding && abs(z - a.z) < 0.001
-        }
+        if !a.settled { level(a, dt, false) }
         // Pitch about x and roll about y, near the ground.
         let x = simd_quatf(angle: -a.lean.x, axis: P3(1, 0, 0)), y = simd_quatf(angle: -a.lean.y, axis: P3(0, 1, 0))
         var t = float4x4(x * y)
         let c = P3(0, 0, 0.3), r = (x * y).act(c)
         t.columns.3 = SIMD4(c - r, 1)
         a.body = a.matrix * t
+        if abs(a.over.real) < 0.99999 { a.body = a.body * float4x4(a.over); a.over = simd_slerp(a.over, simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), min(1, dt * 7)); a.settled = false }
+    }
+    /// Its wheels on the ground, the way it points.
+    private func level(_ a: Auto, _ dt: Float, _ now: Bool) {
+        let m = a.make, u = a.ahead, n = leftOf(u)
+        let hf = ground.height(a.at + u * m.front), hb = ground.height(a.at + u * (m.front - m.base)), hl = ground.height(a.at + n * (m.width / 2 - 0.15)), hr = ground.height(a.at - n * (m.width / 2 - 0.15))
+        let rise = (hf - hb) / m.base, tilt = simd_clamp((hl - hr) / (m.width - 0.3), -0.2, 0.2)
+        var z = hb + rise * (m.base - m.front)
+        if a.state != .driving { z = max(z, (hl + hr) / 2) }
+        if !now { a.z = a.z == 0 && a.odo == 0 ? z : a.z + (z - a.z) * min(1, dt * 18) }                                 // a kerb is climbed, not jumped
+        let f = simd_normalize(P3(u, rise)), s = simd_normalize(P3(n, tilt)), up = simd_normalize(simd_cross(f, s)), across = simd_cross(up, f)
+        a.matrix = float4x4(SIMD4(across, 0), SIMD4(-f, 0), SIMD4(up, 0), SIMD4(P3(a.at, a.z), 1))                       // nose toward -Y, so +X is the car's left
+        a.settled = a.speed == 0 && a.state != .sliding && abs(z - a.z) < 0.001
     }
 
     // MARK: coming and going

@@ -29,6 +29,7 @@ struct Shot {
     var torch: (at: V3, dir: V3, power: Float)? = nil
     var bounce: V4 = .zero
     var drive: V3? = nil           // the torch is a car's headlamps, and this way is right for it
+    var beams = SIMD2<Float>(1, 1) // what is left of its left and its right lamp
     var beam: Beam? = nil
     var dread: Float = 0, black: Float = 0, drained: Float = 0
     var gain: Float = 1            // how wide the eye is open
@@ -48,6 +49,7 @@ struct Effort: Equatable {
     var mirror: Float = 0.5        // of that, for the reflection
     var drops = 14000
     var fps = 60
+    var wrecks = 4                 // how many cars besides the player's may be bent at one time, if the memory allows it: Means.wrecks
 }
 
 final class Renderer {
@@ -108,14 +110,15 @@ final class Renderer {
     // MARK: pipelines
 
     private func build() throws {
-        func state(_ name: String, _ v: String, _ f: String?, _ format: MTLPixelFormat, samples: Int = 1, depth: Bool = false, blend: String? = nil, cut: Bool? = nil, far: Bool = false) throws {
+        func state(_ name: String, _ v: String, _ f: String?, _ format: MTLPixelFormat, samples: Int = 1, depth: Bool = false, blend: String? = nil, cut: Bool? = nil, far: Bool = false, dark: Bool = false) throws {
             let d = MTLRenderPipelineDescriptor()
             d.label = name
             d.vertexFunction = library.makeFunction(name: v)
             if let f {
                 if let cut {
                     let k = MTLFunctionConstantValues()
-                    var a = cut, b = far
+                    var a = cut, b = far, z = dark
+                    k.setConstantValue(&z, type: .bool, index: 6)
                     k.setConstantValue(&a, type: .bool, index: 0)
                     k.setConstantValue(&b, type: .bool, index: 1)
                     d.fragmentFunction = try library.makeFunction(name: f, constantValues: k)
@@ -135,6 +138,8 @@ final class Renderer {
             try state("solid" + tag, "roomVertex", "roomFragment", hdr, samples: n, depth: true, cut: false, far: far)
             try state("cut" + tag, "roomVertex", "roomFragment", hdr, samples: n, depth: true, cut: true, far: far)
             try state("glow" + tag, "roomVertex", "glowFragment", hdr, samples: n, depth: true)
+            try state("solid-dark" + tag, "roomVertex", "roomFragment", hdr, samples: n, depth: true, cut: false, far: far, dark: true)          // near a street lamp that is out: Dark.swift
+            try state("cut-dark" + tag, "roomVertex", "roomFragment", hdr, samples: n, depth: true, cut: true, far: far, dark: true)
         }
         try state("glass", "roomVertex", "glassFragment", hdr, samples: samples, depth: true, blend: "over")
         try state("thrown", "roomVertex", "glowFragment", hdr, samples: samples, depth: true, blend: "add")
@@ -241,6 +246,7 @@ final class Renderer {
     var hands: HandModel? { didSet { hands?.shadeOf = self } }
     func draw(_ shot: Shot, effort: Effort, to target: MTLTexture, commands c: MTLCommandBuffer, last: ((MTLCommandBuffer) -> Void)? = nil) {
         resize(target.width, target.height, effort)
+        city?.wrecks = min(effort.wrecks, Means.wrecks)
         turn = (turn + 1) % 3
         (drawn, calls) = (0, 0)
         tally = []
@@ -263,9 +269,9 @@ final class Renderer {
         f.mood = V4(shot.dread, shot.black, shot.drained, shot.gain)
         if let t = shot.torch, t.power > 0 {
             f.torchProj = Self.torchMatrix(t.at, t.dir, far: shot.drive != nil)
-            if let r = shot.drive { f.drive = V4(1, r.x, r.y, r.z) }
             f.torchAt = V4(t.at, t.power)
             f.torchDir = V4(simd_normalize(t.dir), cos(33 * .pi / 180))
+            if let r = shot.drive { f.drive = V4(1 + shot.beams.y, r.x, r.y, r.z); f.torchDir.w = shot.beams.x }
             f.bounce = shot.bounce
         }
         withUnsafeMutableBytes(of: &f.touches) { raw in
@@ -469,6 +475,7 @@ final class Renderer {
     /// eye: skip fine work that is too far from it to be seen. thin: how much sooner than usual.
     func geometry(_ r: Room, _ e: MTLRenderCommandEncoder, _ m: float4x4, paint: Bool = false, skipHeld: Bool = false, eye: V3? = nil, thin: Float = 1, level: Int = 0, base: float4x4? = nil, pose: [float4x4]? = nil, dressed: ((Room.Paint) -> Void)? = nil, _ want: (Room.Paint) -> Bool) {
         e.setVertexBuffer(r.mesh, offset: 0, index: 0)
+        if let g = r.gone { e.setVertexBuffer(g, offset: 0, index: 8) }
         let lite = level > 0 && r.lite.count >= level ? r.lite[level - 1] : nil, list = lite?.list ?? r.mesh, from = lite == nil ? r.vertices * 28 : 0
         var last = (-1, -1), run = (first: 0, count: 0)
         // Neighbours in the file that wear the same thing go in one draw.

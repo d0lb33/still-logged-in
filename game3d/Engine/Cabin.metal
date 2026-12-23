@@ -33,10 +33,13 @@ static float3 sitting(float3 p, float4 s) {
     float chest = exp(-dot(c, c)) * smoothstep(0.43, 0.27, p.y);
     return p + float3(s.y * up + s.w * up, s.z * up - 0.0055 * s.x * chest, 0.0020 * s.x * up + 0.0022 * s.x * chest);
 }
-vertex CabinIn cabinVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant Node &node [[buffer(3)]], constant CityU &u [[buffer(6)]], constant CabinU &k [[buffer(14)]], constant float4 &sits [[buffer(15)]],
+constant bool CREASED [[function_constant(5)]];                              // after a crash: see Bent.swift
+vertex CabinIn cabinVertex(uint i [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], constant Node &node [[buffer(3)]], constant CityU &u [[buffer(6)]], constant CabinU &k [[buffer(14)]], constant float4 &sits [[buffer(15)]], const device packed_half3 *gone [[buffer(8), function_constant(CREASED)]],
                              texture2d_array<half> air [[texture(14)]]) {
     CabinIn o;
-    o.world = (node.m * float4(any(sits != 0) ? sitting(float3(v[i].p), sits) : float3(v[i].p), 1)).xyz;
+    float3 p = v[i].p;
+    if (CREASED) p += float3(half3(gone[i]));
+    o.world = (node.m * float4(any(sits != 0) ? sitting(p, sits) : p, 1)).xyz;
     o.n = (node.m * float4(float3(char3(v[i].n[0], v[i].n[1], v[i].n[2])) / 127.0, 0)).xyz;
     o.position = f.viewProj * float4(o.world, 1);
     o.car = (k.inv * float4(o.world, 1)).xyz; o.cn = (k.inv * float4(o.n, 0)).xyz;
