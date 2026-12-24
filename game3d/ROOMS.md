@@ -27,7 +27,7 @@ Layers fade separately. The first, `night`, is all that is left when the power f
 Look at the pictures with the Read tool after every change, from where a person 1.6 m tall would stand, and from 40 cm away for anything touchable. Compare with the approved exterior (`films/look/renders/marlow_front_4k_v2.png`), the lobby shots in `build/lobby`, and the paintings in `assets/`. Ask: is that a photograph? Fix floating parts, parts that cut through each other, bare walls, clean edges, repeated copies, and anything that looks like a box. Expect eight or more rounds. A room tells its story with nobody in it.
 
 ## Rules
-- No people, no bodies, no blood. Never Ruth's face. Jules is they/them. Nothing in a room gives away a later clue: check the record's `unlock`. No real brands.
+- No people, no bodies, no blood. Never Ruth's face. Jules is a woman, she/her. Nothing in a room gives away a later clue: check the record's `unlock`. No real brands.
 - Edit only your own `rooms/` file(s), your own `blender/art_NAME.py`, `art/NAME_*` and `scans/own_*` you create. If kit or deco lacks something, write it in your room file and mention it.
 - One Blender at a time per builder: others share the graphics chip. No downloads, no installs, no git commands. Stop only processes you started.
 - No names of AI models or of the user in any file.

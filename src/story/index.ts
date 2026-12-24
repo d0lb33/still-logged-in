@@ -15,7 +15,7 @@ export const story: Story = {
   owner: 'maya',
   people: [
     { id: 'maya', name: 'Maya Vale', role: 'Your sister · Projectionist', avatar: 'maya' },
-    { id: 'jules', name: 'Jules Vale', role: 'You · Maya’s younger sibling' },
+    { id: 'jules', name: 'Jules Vale', role: 'You · Maya’s younger sister' },
     { id: 'ruth', name: 'Ruth Vale', role: 'Your mother · Cinema owner', avatar: 'ruth' },
     { id: 'sam', name: 'Sam Bell', role: 'Maya’s ex · Sound engineer', avatar: 'sam' },
     { id: 'kit', name: 'Kit Reyes', role: 'Maya’s best friend · House manager', avatar: 'kit' },

@@ -10,7 +10,7 @@ You keep calling your dead sister's phone to hear her voicemail, and somebody de
 
 ## What it is about
 
-When Jules was five, something they said on a tape sent their father away. The town built its story on it, and so did Jules. Maya died on the night she meant to put that right.
+When Jules was five, something she said on a tape sent her father away. The town built its story on it, and so did Jules. Maya died on the night she meant to put that right.
 
 So the question is not only *who killed Maya?* It is *what have I helped everyone believe?* Nearly everyone in this story has told one lie, long ago, for a reason you would understand, and has spent years paying to keep it.
 
@@ -44,7 +44,7 @@ One file, two hours. The player hears a few minutes at first and comes back to i
 
 | | Wants | Hides |
 |---|---|---|
-| **Jules**, 23. You | To hear Maya's voice once more | That they have been relieved, all their life, that nobody asks about the tape |
+| **Jules**, 23. You | To hear Maya's voice once more | That she has been relieved, all her life, that nobody asks about the tape |
 | **Maya**, 27 | To tell the truth and still have a family afterwards | How frightened she was. She rehearsed it alone |
 | **Sam**, her ex, sound engineer | To be forgiven by someone who can't do it any more | Something he recognised at 9:17, and where he was at 9:12 |
 | **Kit**, her best friend, house manager | To stop lying about the fire without costing her mother the house | What she swore to, and tonight's secret with Sam |
@@ -68,7 +68,7 @@ Nobody is a monster. Every one of them loved Maya.
 
 **Between chapters Jules drives.** Two of the talks happen away from the Marlow, so the city matters: Sam in chapter 1, and a second meeting after chapter 6, when Jules knows what he was hiding.
 
-**The kitchen comes last.** Jules has avoided going back all night, because once they do, she isn't coming home. The spoon falls off the counter with the clatter the whole town heard. Nobody says anything about it.
+**The kitchen comes last.** Jules has avoided going back all night, because once she does, Maya isn't coming home. The spoon falls off the counter with the clatter the whole town heard. Nobody says anything about it.
 
 **Dad called at eleven,** as he had arranged with Maya. The phone was silenced for him, so it shows as one missed call from a number with no name. The player can notice it in the first ten minutes. It pays off in the last ten.
 
@@ -112,4 +112,4 @@ The culprit, the motive, the 2008 fire, both endings, the night-shift extra, all
 
 1. Chapter 3 puts Kit in the building in person. It makes the middle stronger but needs a second realistic person. The fallback is Kit by phone.
 2. Jules turns 23 four days before the story: the home video is dated 28 September. A late birthday present in Maya's kitchen would be easy to overdo. Decide when writing chapter 8.
-3. Why Jules doesn't wait for the police: they ring the detective, reach a machine, and leave a message. It needs one good line.
+3. Why Jules doesn't wait for the police: she rings the detective, reaches a machine, and leaves a message. It needs one good line.

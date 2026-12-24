@@ -190,15 +190,15 @@ export const archive: Item[] = [
       { from: 'maya', text: 'they put bricks through our windows' },
       { from: 'dan', text: 'I remember. I should’ve been there the morning you had to shake the glass out of your school shoes.' },
       { from: 'dan', text: 'Can I call tomorrow after the show? Are you going to tell Jules?', time: 'Thu, 7:28 PM' },
-      { from: 'maya', text: 'yes. call this number around 11. i’ll be home with them. me first. then i’ll pass the phone over if they want' },
-      { from: 'dan', text: 'The last thing they ever said to me was please stop calling.', time: 'Fri, 8:32 PM' },
-      { from: 'maya', text: 'they were thirteen, dad' },
+      { from: 'maya', text: 'yes. call this number around 11. i’ll be home with her. me first. then i’ll pass the phone over if she wants' },
+      { from: 'dan', text: 'The last thing she ever said to me was please stop calling.', time: 'Fri, 8:32 PM' },
+      { from: 'maya', text: 'she was thirteen, dad' },
       { from: 'dan', text: 'I know. I’m just letting you know why I did.', time: 'Fri, 8:36 PM' },
     ],
   },
   {
     id: 'bird', unlock: 3, app: 'photos', title: 'Lost property • B14', time: 'Thu, 4:36 PM', image: 'locket',
-    body: 'Found it under the seat right where Jules threw it on their thirteenth birthday. Ten years in the dark, then I go to oil the hinge and this drops into my palm.\n\nUpdate. Clasp fixed. Home in the blue tin above the stove.',
+    body: 'Found it under the seat right where Jules threw it on her thirteenth birthday. Ten years in the dark, then I go to oil the hinge and this drops into my palm.\n\nUpdate. Clasp fixed. Home in the blue tin above the stove.',
   },
   {
     id: 'five', unlock: 3, app: 'audio', title: 'Five candles', time: 'Sep 28, 2008',
@@ -251,7 +251,7 @@ export const archive: Item[] = [
   },
   {
     id: 'speech', unlock: 4, app: 'notes', title: 'If I lose my nerve', time: 'Fri, 8:58 PM',
-    body: 'Leave the screen blank. Let them hear Inez without us telling them what she looked like.\n\nCut Mom’s paragraph. Show her the slip first. Kit has the original. Speak outside where she won’t have to shout.\n\nI can still tell them about Dad. No bus stop. No names on the release. If Kit can’t read her sister’s words I’ll read them for her.\n\nDO NOT play Jules’s voice in this room. They’ve heard it enough. Save the film for home.\n\nBefore bed, tell Jules what Dad said. Sit beside them when he calls. Get the bird down from the cupboard.',
+    body: 'Leave the screen blank. Let them hear Inez without us telling them what she looked like.\n\nCut Mom’s paragraph. Show her the slip first. Kit has the original. Speak outside where she won’t have to shout.\n\nI can still tell them about Dad. No bus stop. No names on the release. If Kit can’t read her sister’s words I’ll read them for her.\n\nDO NOT play Jules’s voice in this room. They’ve heard it enough. Save the film for home.\n\nBefore bed, tell Jules what Dad said. Sit beside her when he calls. Get the bird down from the cupboard.',
   },
   {
     id: 'strip', unlock: 5, app: 'messages', title: 'Kit • after the show', from: 'kit', time: 'Fri, 10:54 PM',

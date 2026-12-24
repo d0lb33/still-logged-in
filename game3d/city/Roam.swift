@@ -24,7 +24,7 @@ final class Roam {
     private(set) var at = P2(), yaw: Float = 0
     private var pitch: Float = 0, pace = P2(), high: Float = 0, stride: Float = 0, foot = false, bob: Float = 0
     static let eyeHeight: Float = 1.60
-    /// On foot you see Jules from behind, or look out of their eyes.
+    /// On foot you see Jules from behind, or look out of her eyes.
     private(set) var shoulder = true
     private static let arm: Float = 2.7, me2 = 1                       // how far back the eye is; which figure stands in for Jules
     private var arm: Float = 2.7, front: Float = 0, walked: Float = 0, rest: Float = 1
@@ -1089,7 +1089,7 @@ final class Roam {
         }
         return Body(thing: p.thing, m: m, pose: pose, inner: glow, casts: false)
     }
-    /// Jules, whenever they are out of the car and the eye is far enough back to see them.
+    /// Jules, whenever she is out of the car and the eye is far enough back to see her.
     private var me: Folk? {
         if let b = seating.body(blend, car.matrix, clock: clock, height: { ground.height($0) }) {          // at the door of the car, with their hands
             city.jules?.poses[Jules.figure] = b.pose; city.jules?.headless = simd_distance(lens.eye, b.head) < 0.45; return b.folk

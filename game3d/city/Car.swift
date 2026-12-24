@@ -591,7 +591,7 @@ final class Car {
             let spun = max(abs(yawRate) - abs(want), 0) > 0 || yawRate * want < 0 ? over : 0
             help_ = (extra * 0.95 - spun * 0.085) * help.steering * smooth(4, 9, speed) * (hand > 0.2 ? 0.25 : 1)
         }
-        // A blow that folds the car takes the wheel out of Jules's hands for a moment: nobody catches a slide in the middle of a crash, and their arms would fly across the picture.
+        // A blow that folds the car takes the wheel out of Jules's hands for a moment: nobody catches a slide in the middle of a crash, and her arms would fly across the picture.
         if folding || metal?.awake == true { shaken = 1.3 } else if shaken > 0 { shaken = max(0, shaken - dt) }
         if shaken > 0 { help_ *= max(0, 1 - shaken) }
         aid += (help_ - aid) * min(1, dt * 22)

@@ -11,6 +11,6 @@ You are an expert Blender modeller. Don't be scared to create assets that beat w
 ## The game now
 - iPhone-only first-person investigation game in `game3d/`. Read `game3d/DESIGN.md` before working on it.
 - `src/` is the earlier React Native game. Its story text is canon. Don't edit `src/`, `films/` or `benchmark/` for 3D work.
-- Jules is they/them. No body, no gore, never Ruth's face, no spoilers before their unlock.
+- Jules is a woman, she/her. No body, no gore, never Ruth's face, no spoilers before their unlock.
 - Don't regenerate the puzzle clips (`take`, `ovation`, `rain`, `van`, `signal-*`, `tide-*`) or `src/waveforms.json`.
 - Never overwrite a file in `releases/`. Say plainly what was not tested on a real iPhone.

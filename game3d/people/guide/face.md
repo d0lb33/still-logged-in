@@ -249,7 +249,7 @@ Really white is `[1.55,1.52,1.45]` with `grey` .98; light grey `[1.25,1.21,1.14]
 
 ## 5. What went wrong before
 
-Jules on the left as they were first, on the right after these cures. If your picture looks like the left one, it is in this list.
+Jules on the left as she was first, on the right after these cures. If your picture looks like the left one, it is in this list.
 
 ![Before and after](face_mistakes.jpg)
 

@@ -74,7 +74,7 @@ final class Companion {
         case .waiting: goal = at
         case .following: (goal, brisk, stop) = beside(w)
         case .toCar:
-            // together as long as Jules comes too; if they do not, he waits a little and then goes ahead
+            // together as long as Jules comes too; if she does not, he waits a little and then goes ahead
             let mine = simd_distance(at, door), theirs = simd_distance(w.jules, P2(w.car.columns.3.x, w.car.columns.3.y)), behind = theirs - mine, near = simd_distance(w.jules, at)
             alone = simd_length(pace) < 0.3 && !w.driving && theirs > 3.5 ? alone + dt : max(0, alone - dt * 2)
             if theirs > 6, near < 9, alone < 5, behind > -4 {

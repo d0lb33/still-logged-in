@@ -20,7 +20,7 @@
   {
    "id": "jules",
    "name": "Jules Vale",
-   "role": "You · Maya’s younger sibling"
+   "role": "You · Maya’s younger sister"
   },
   {
    "id": "ruth",
@@ -610,16 +610,16 @@
     },
     {
      "from": "maya",
-     "text": "yes. call this number around 11. i’ll be home with them. me first. then i’ll pass the phone over if they want"
+     "text": "yes. call this number around 11. i’ll be home with her. me first. then i’ll pass the phone over if she wants"
     },
     {
      "from": "dan",
-     "text": "The last thing they ever said to me was please stop calling.",
+     "text": "The last thing she ever said to me was please stop calling.",
      "time": "Fri, 8:32 PM"
     },
     {
      "from": "maya",
-     "text": "they were thirteen, dad"
+     "text": "she was thirteen, dad"
     },
     {
      "from": "dan",
@@ -635,7 +635,7 @@
    "title": "Lost property • B14",
    "time": "Thu, 4:36 PM",
    "image": "locket",
-   "body": "Found it under the seat right where Jules threw it on their thirteenth birthday. Ten years in the dark, then I go to oil the hinge and this drops into my palm.\n\nUpdate. Clasp fixed. Home in the blue tin above the stove."
+   "body": "Found it under the seat right where Jules threw it on her thirteenth birthday. Ten years in the dark, then I go to oil the hinge and this drops into my palm.\n\nUpdate. Clasp fixed. Home in the blue tin above the stove."
   },
   {
    "unlock": 3,
@@ -779,7 +779,7 @@
    "app": "notes",
    "title": "If I lose my nerve",
    "time": "Fri, 8:58 PM",
-   "body": "Leave the screen blank. Let them hear Inez without us telling them what she looked like.\n\nCut Mom’s paragraph. Show her the slip first. Kit has the original. Speak outside where she won’t have to shout.\n\nI can still tell them about Dad. No bus stop. No names on the release. If Kit can’t read her sister’s words I’ll read them for her.\n\nDO NOT play Jules’s voice in this room. They’ve heard it enough. Save the film for home.\n\nBefore bed, tell Jules what Dad said. Sit beside them when he calls. Get the bird down from the cupboard."
+   "body": "Leave the screen blank. Let them hear Inez without us telling them what she looked like.\n\nCut Mom’s paragraph. Show her the slip first. Kit has the original. Speak outside where she won’t have to shout.\n\nI can still tell them about Dad. No bus stop. No names on the release. If Kit can’t read her sister’s words I’ll read them for her.\n\nDO NOT play Jules’s voice in this room. They’ve heard it enough. Save the film for home.\n\nBefore bed, tell Jules what Dad said. Sit beside her when he calls. Get the bird down from the cupboard."
   },
   {
    "unlock": 5,
@@ -922,7 +922,7 @@
    "from": "maya",
    "time": "Nov 2, 2025",
    "image": "park",
-   "body": "Asked Jules to walk through those leaves for my sound library. Turns out the sound of fall is forty seconds of my sibling doing an impression of our mom trying to back the car out.",
+   "body": "Asked Jules to walk through those leaves for my sound library. Turns out the sound of fall is forty seconds of my sister doing an impression of our mom trying to back the car out.",
    "lines": [
     {
      "from": "jules",

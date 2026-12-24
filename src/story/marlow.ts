@@ -4,7 +4,7 @@ import type { Item } from '../model'
 export const marlow: Item[] = [
   {
     id: 'leaves', app: 'feed', title: 'Please hold for leaves', from: 'maya', time: 'Nov 2, 2025', image: 'park',
-    body: 'Asked Jules to walk through those leaves for my sound library. Turns out the sound of fall is forty seconds of my sibling doing an impression of our mom trying to back the car out.',
+    body: 'Asked Jules to walk through those leaves for my sound library. Turns out the sound of fall is forty seconds of my sister doing an impression of our mom trying to back the car out.',
     lines: [
       { from: 'jules', text: 'you said do it naturally. that’s how i walk' },
       { from: 'kit', text: 'Send it in for that harbor job. You can borrow my good headphones.' },

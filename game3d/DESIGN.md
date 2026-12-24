@@ -10,7 +10,7 @@ iPhone only. Swift, SwiftUI and our own Metal engine, grown from `benchmark/`. N
 - Quiet dread. Never gore, never a body, never a jump scare that lies. Every sound has a cause you can find.
 - No one speaks for Jules. Thoughts are one short line at the bottom of the picture, first person, dry, in the voice of `src/story`.
 - Do not show Maya dead, Ruth's face, or any killer in motion. People appear as photographs, voices, text, or a back in a dark seat.
-- Jules is they/them. Existing story text (`src/story/*.ts`) is canon and is quoted verbatim. New text may be added, never contradicting it.
+- Jules is a woman, she/her. Existing story text (`src/story/*.ts`) is canon and is quoted verbatim. New text may be added, never contradicting it.
 - Nothing solves itself. Finding a thing opens its record. The player pins two records and connects them.
 
 ## The night

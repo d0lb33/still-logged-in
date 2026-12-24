@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// Jules getting into their own car and out of it, step by step (Boarding.swift): the last steps to the door, the hand on it, the body, and the eye that goes along.
+/// Jules getting into her own car and out of it, step by step (Boarding.swift): the last steps to the door, the hand on it, the body, and the eye that goes along.
 /// Roam keeps `blend`, 0...1 from the one way of being to the other, and asks here what that looks like.
 final class Seating {
     typealias P2 = SIMD2<Float>
@@ -20,7 +20,7 @@ final class Seating {
     private static func wrap(_ a: Float) -> Float { a - 2 * .pi * (a / (2 * .pi)).rounded() }
     private static func ease(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 
-    /// at, front: where Jules stands and which way they face, as Roam has it (0 is north, clockwise).
+    /// at, front: where Jules stands and which way she faces, as Roam has it (0 is north, clockwise).
     func goIn(at: P2, front: Float) { (on, nearing, into, free, waited) = (true, true, true, false, 0); was = (at, .pi - front) }
     /// Out by their own door. Gives the place where they will stand, and which way they look then, or nil when that place is not free.
     func goOut(_ car: float4x4, clear: (P2) -> Float) -> P2? {

@@ -473,7 +473,7 @@ struct Spoken: Decodable {
             screen = .jules
             try await wait(1)
         } else { black = false; screen = .jules }
-        if !s.declined { advise("Call her."); try await until { [self] in s.declined }; advise(nil); try await wait(1.4); screen = .jules; try await say("j.who"); try await wait(0.8) }      // with “Call declined” in front of them
+        if !s.declined { advise("Call her."); try await until { [self] in s.declined }; advise(nil); try await wait(1.4); screen = .jules; try await say("j.who"); try await wait(0.8) }      // with “Call declined” in front of her
         screen = .none
         advise("Get out and go to the Marlow’s doors.")
         // The key is talked about when it comes out of the pocket.

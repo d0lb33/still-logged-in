@@ -602,7 +602,7 @@ extension Jules {
 
     /// Leaves them out, to measure what they cost.
     static var empty = false
-    /// How far Jules leans toward the wheel in the rain: enough that their face is clear of the door post and the headrest for whoever looks from outside.
+    /// How far Jules leans toward the wheel in the rain: enough that her face is clear of the door post and the headrest for whoever looks from outside.
     private static let peers: Float = 0.11
     /// Once a frame for every car of the street, before `prepare`. car: its cabin, from its own space to the world's; it may jump a few centimetres. True: people are drawn in it, hide its part "driver".
     func seat(_ id: Int, in kind: String, at car: float4x4, clock: Float) -> Bool {
@@ -643,7 +643,7 @@ extension Jules {
         return r < 0.30 ? SIMD2(-0.42, -0.06) : r < 0.52 ? SIMD2(0.62, 0.05) : r < 0.60 && stands ? SIMD2(-0.75, 0) : road                       // the mirror, the one on the door, the other side
     }
 
-    /// The player's own person at the wheel of their own car, for when it is looked at from outside. Once for every picture they are to be seen in, before `prepare`; not called, not there.
+    /// The player's own person at the wheel of her own car, for when it is looked at from outside. Once for every picture she is to be seen in, before `prepare`; not called, not there.
     /// car: from the car's own space to the world's. steering: radians, to the right. looks: to their left and down; nil lets them look where the road goes. inner: the light in the car, as for the car itself.
     func drive(at car: float4x4, steering: Float, clock: Float, looks: SIMD2<Float>? = nil, inner: Float = 0) {
         if mine == nil { mine = Rider(ones[0], store, whole: true); if mine == nil { return } }

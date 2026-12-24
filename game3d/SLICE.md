@@ -12,7 +12,7 @@ It adds work; it does not ask for anything already under way to stop. The realis
 
 Black. A ringing tone. Then Maya: *"It's Maya. I'm probably recording something, so. Shh."* Beep.
 
-Rain on a windscreen. Jules is parked outside the family cinema. Their phone is at 6%. The call list says Maya 11:02, Maya 11:05. The messages above it tell the player what happened, without a caption: an officer's name, *so sorry for your loss*, a missed call from Mom.
+Rain on a windscreen. Jules is parked outside the family cinema. Her phone is at 6%. The call list says Maya 11:02, Maya 11:05. The messages above it tell the player what happened, without a caption: an officer's name, *so sorry for your loss*, a missed call from Mom.
 
 **The player presses call.** That is the first thing they do in the game.
 
@@ -24,14 +24,14 @@ Call again. It rings twice and stops. The screen says **Call declined.**
 
 Jules has had a key since spring and never used it. The door sticks: lift and push.
 
-This is the building they could not enter. The fire photographs are in the lobby. The torch is their own phone, and so is the call, so it can only be one:
+This is the building she could not enter. The fire photographs are in the lobby. The torch is her own phone, and so is the call, so it can only be one:
 
 - **Light:** you can see.
 - **Call:** hold the phone to your ear. The beam drops to the floor, and somewhere above, she rings.
 
 Follow the sound up three flights. Each call costs battery. After four rings it goes to her voicemail, so the player hears her voice again and again on the stairs, in the dark.
 
-As they cross the lobby, one of the doors to the auditorium is just finishing swinging shut. No sound, no music. Plenty of players will miss it.
+As she crosses the lobby, one of the doors to the auditorium is just finishing swinging shut. No sound, no music. Plenty of players will miss it.
 
 At the top the battery dies. The torch goes with it. The booth is lit by one thing: **a phone, face up on the desk, showing Jules's name.**
 
@@ -84,7 +84,7 @@ He is soaked and has no way home. Jules drives him. He asks to go up by the look
 
 He also gives the investigation something real: the recording can be started from **three places**, and he can name them. That is what sends Jules back.
 
-If the player never catches him, he gets out early at the lights and leaves the door open. Jules finds take 7 on the phone by themself, and the slice goes on. They reach the same place with one less friend.
+If the player never catches him, he gets out early at the lights and leaves the door open. Jules finds take 7 on the phone by herself, and the slice goes on. She reaches the same place with one less friend.
 
 ### 6. The lookout (13:30–15:30)
 

@@ -34,18 +34,18 @@ j.lift | [trying to remember how it went] Lift and push. She said lift and push.
 run("dark", "Jules", "room", """
 > | [worried, calling from far away] Jules? The lights just went. You okay?
 j.hello | [unsure, into a dark room] Hello?
-> | [calling, not hearing them] Jules? Say something!
+> | [calling, not hearing her] Jules? Say something!
 j.where | [scared, asking nobody] Where are you?
 > | [urgent] Stay there. Keep your phone on!
 j.battery@close | [under the breath, worried] No, no, no. [begging the phone] Come on.""")
 run("fire", "Jules", "close", """
 j.fire | [quiet] I was five. People still ask if I remember it. I tell them no.
-j.seats | [shaking their head] I can't go in there. Not tonight.""")
+j.seats | [shaking her head] I can't go in there. Not tonight.""")
 run("passcode", "Jules", "close", """
 j.name | [quiet, unsettled] That's my name.
 j.pass | [tired, a small smile about her] She was terrible at these.
 j.hers | [thinking aloud] Not hers. She'd forget her own.
-j.mine | [it hits them] Oh, Maya. It's mine.""")
+j.mine | [it hits her] Oh, Maya. It's mine.""")
 run("marks", "Jules", "close", """
 j.marks | [smiling at the memory] She measured me here every year. On my birthday. I stopped growing at sixteen. [sad] She didn't stop.
 j.left | [quietly, puzzled] She left it running.
@@ -60,7 +60,7 @@ j.alone | [breathing out] All right. The rest of it.""")
 run("find", "Jules", "close", """
 j.find7 | [quiet, catching on] Thursday. She recorded this on Thursday.
 j.three | [putting it together] There are three buttons for the spare downstairs. Somebody pressed one.""")
-# ---- Jules, when something in the Marlow is touched. x.thing the first time, x.thing2 the second, x.thing3 once they have heard the balcony.
+# ---- Jules, when something in the Marlow is touched. x.thing the first time, x.thing2 the second, x.thing3 once she has heard the balcony.
 run("lobby 1", "Jules", "lobby", """
 > | [curious, kind] So you two grew up in here? What did you get out of it?
 x.counter2 | [tired] Free popcorn for life. That was the whole family fortune.
@@ -107,7 +107,7 @@ x.tv3 | [tired and hurt] They'll be saying she fell.
 x.bell3 | [tired] Nobody's coming.""")
 run("stairs 1", "Jules", "stairs", """
 x.latch | [noticing, thinking aloud] They've taped it, so it can't lock.
-x.latch2 | [shaking their head at her, a small smile] All those years she locked herself out. Tape.
+x.latch2 | [shaking her head at Maya, a small smile] All those years she locked herself out. Tape.
 x.hoist | [reading, amused] There hasn't been a hoist since nineteen eighty-two. [small smile] The sign's doing well.
 x.hoist2 | [remembering her, a small smile] She wouldn't let them take it down. She said it was optimistic.""")
 run("stairs 2", "Jules", "stairs", """
@@ -152,7 +152,7 @@ x.cans | [reading a label] Snow, forty seconds. [reading her note, touched] Nobo
 x.cans2 | [reading, amused] Bad splices. [touched] She's written sorry on it.""")
 run("booth 7", "Jules", "booth", """
 x.board | [startled] Okay. Okay. [relieved] Not that one.
-x.board2 | [amused at themself] I was never allowed near this. I'm starting to see why.
+x.board2 | [amused at herself] I was never allowed near this. I'm starting to see why.
 x.cam | [looking into it, unsure] Is this on?
 x.cam2 | [explaining, tired] Sam put it up, so people could watch from home.""")
 run("booth 8", "Jules", "booth", """

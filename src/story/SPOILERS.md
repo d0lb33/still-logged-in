@@ -4,13 +4,13 @@ Production notes and complete solution. Keep this file outside the playable arch
 
 ## The two cuts
 
-At five, Jules saw Dad fastening a birthday necklace in a mirror. Their mother cut their answer into a different question. For eighteen years, a town held Daniel Vale responsible for chaining an exit before a fatal cinema fire. Even Jules came to believe the tape.
+At five, Jules saw Dad fastening a birthday necklace in a mirror. Her mother cut her answer into a different question. For eighteen years, a town held Daniel Vale responsible for chaining an exit before a fatal cinema fire. Even Jules came to believe the tape.
 
 Maya finds the uncut footage just before the Marlow closes. Ruth offers to clear Daniel, sends the duty sheet to the station and signs a statement. She plans to blame Inez, the dead trainee. Her promise to clear Dad is real. She thinks she can save herself by sacrificing the one person who can never contradict her.
 
 Inez kept a copy. It names the evening door lead as the person who took the chain from her and locked the exit. On the balcony Maya shows Ruth the slip and offers to walk into the station beside her. Ruth hears only the difference between them. Maya would get to walk back out. Ruth pushes her over the rail, comes down to the lectern and plays a recording of Maya. She has used both her children’s voices to tell lies for her.
 
-The player spends the first half testing the testimony of hundreds of witnesses. After finding the birthday tape, the witness they have to question is themself.
+The player spends the first half testing the testimony of hundreds of witnesses. After finding the birthday tape, the witness she has to question is herself.
 
 ## Playing the evidence
 
@@ -47,7 +47,7 @@ All events are local. The current date is Friday, October 2, 2026. The old phone
 
 | When | What happened |
 | --- | --- |
-| Sep 28, 2008 | Jules turns five. Dad gives them a brass swallow. Maya is nine. |
+| Sep 28, 2008 | Jules turns five. Dad gives her a brass swallow. Maya is nine. |
 | Oct 2, 2008, 6:50 PM | Ruth and Daniel sign a shift change. He covers projection. She takes evening door duty. |
 | 8:20 PM | Trainee Inez Reyes, 17, writes a report for the projectionist. The white original and pink copy stay together and slip inside her cardigan lining. Daniel never gets it. |
 | 8:26 PM | A concession fire kills Inez. Her sister Kit is ten. The source of the fire is outside this case. |
@@ -82,7 +82,7 @@ Only the fifth deduction has two routes. Check the radio interview and the payro
 
 ## Direction
 
-- Maya's messages run in little bursts. Keep her sisterly jokes bad. The snort that embarrasses Jules in the opening chat is the first tool they get for finding her killer.
+- Maya's messages run in little bursts. Keep her sisterly jokes bad. The snort that embarrasses Jules in the opening chat is the first tool she gets for finding Maya's killer.
 - Ruth tries to change the subject by feeding people. She hands out free tickets now. Inez died because Ruth once cared so much about a few unpaid seats.
 - Sam used Maya’s signature to sell the memorial mix. He repaid the fee, but the station’s lawyer wants the signed release. His request to take down his old photo with Maya has a second reading when the replacement turns up.
 - Kit fears her mother will lose her house if her sworn statement falls apart. She still gives Maya a picture of herself outside at 8:20. Both siblings grew up trusting a memory they acquired secondhand.

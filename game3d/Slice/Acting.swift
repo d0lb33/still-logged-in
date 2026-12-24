@@ -126,7 +126,7 @@ final class Acting {
         }
         if s.listening { return (clock.truncatingRemainder(dividingBy: 11) < 7.5 ? "down" : "think", false) }
         if clock - litAt < 1.1 { return ("phone", true) }
-        if let h = s.hearing {                                              // Jules speaks: mostly at them, with a look away now and then
+        if let h = s.hearing {                                              // Jules speaks: mostly at her, with a look away now and then
             if h.id != heard { heard = h.id; heardPhrase = -1; idle = ("jules", clock + roll(2.2, 4.2)) }
             if clock > idle.until { idle = idle.what == "jules" ? (["road", "think", "down"][Int(roll(0, 2.99))], clock + roll(0.7, 1.5)) : ("jules", clock + roll(2.2, 4.4)) }
             return (idle.what, false)

@@ -142,7 +142,7 @@ import simd
     func time(_ k: HeldScreen.Kind) -> String { let m = minutes(k); return String(format: "%d:%02d", m / 60, m % 60) }
     func charge(_ k: HeldScreen.Kind) -> Int { if k == .jules { return slice.s.battery }; switch slice.s.beat { case .car, .marlow, .booth: return 41; case .street: return 38; case .drive: return 34; default: return 30 } }
     func waiting(_ a: Shell.App, _ k: HeldScreen.Kind) -> Int { a == .phone && !read.contains("phone \(k)") ? (k == .jules ? 1 : missed + 1) : 0 }
-    /// Not a call Jules can make now. They say so, and not every time.
+    /// Not a call Jules can make now. She says so, and not every time.
     func refuse() { guard slice.speech == nil, !slice.exchanging, slice.small == nil, clock - refused > 5 else { return }; refused = clock; slice.aside { [slice] in try await slice.say("j.notnow") } }
     func greeting() { guard !speaking else { return }; slice.aside { [slice] in try await slice.say("vm") } }
     /// Take 7 is not for Sam's ears.
