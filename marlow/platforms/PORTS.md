@@ -2,6 +2,20 @@
 
 Run these commands from `marlow/` with CMake 3.22 or newer. First cook the assets on the Mac. If building on another machine, copy `build/content/`, `build/original/` and the entire `build/generated/` folder into the same paths there. The generated headers contain both HLSL 5 and GLSL ES 3 shaders.
 
+## Every platform with one command
+
+With Node 22 or later, on the Mac that cooks the assets:
+
+```sh
+node tools/lockstep/lockstep.mjs             # what is up to date, what is behind, and what this computer lacks
+node tools/lockstep/lockstep.mjs make        # cook and build everything that is behind
+node tools/lockstep/lockstep.mjs make web    # one platform, with what it is made from
+```
+
+It runs the scripts described below and in the [README](../README.md#apple-builds), in the right order and only where a file they read has changed. A platform whose tools are missing is left out, with the reason, and the others are still built. Activate the Python environment with NumPy first: `COOK_PYTHON` covers the cook, but CMake and some scripts take the `python3` they find. Output goes to `build/lockstep/logs`. Which platform is made from what stands in [lockstep.config.mjs](../lockstep.config.mjs); [the guide](../tools/lockstep/README.md) also explains how it tracks what the Swift game has that this engine does not.
+
+A new `.cpp` file goes into `CMakeLists.txt`. The Xcode project takes all of `src/`, and `tools/win-cross.sh` reads the list from there.
+
 ## Web
 
 Install Ninja and activate Emscripten. The build script also detects a local installation in `build/emsdk`. The following commands reproduce the tested compiler version in this checkout. The poster generator uses sips, ImageMagick or FFmpeg. Run the initial asset cook on a Mac as described in the [build instructions](../README.md#apple-builds).

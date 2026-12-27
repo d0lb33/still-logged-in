@@ -1,0 +1,433 @@
+{
+  "twins": {
+    "seats": {
+      "cpp": {
+        "on": "2026-12-26T20:19:13.993Z",
+        "at": "5d4c588",
+        "proof": "tools/parity-boarding.sh",
+        "source": {
+          "game3d/city/Boarding.swift": "08cce901b6411454c64e1a8fea7616b76f9f37a8",
+          "game3d/city/Companion.swift": "0820e4464ff2095aca6f4461b99f4e305d0d2e28",
+          "game3d/city/Seating.swift": "ba9e9d52bd43f3a7ffd84c32c8d76834316bdccc"
+        },
+        "copy": {
+          "marlow/src/boarding.cpp": "800ef375edb7d1f3ca2944dc3098b874a524318c",
+          "marlow/src/boarding.hpp": "3132869bdd92ca1f3c24e5b3fda494f46405b4f6",
+          "marlow/src/companion.cpp": "faa78b8ec4742e1fab891c52c23e9ba739ffb536",
+          "marlow/src/companion.hpp": "02644e9dd31a733dc4a01d3cfebc7771dcf13ede",
+          "marlow/src/seating.cpp": "5944952f77f9b655af27b966dd701d75e623cdf9",
+          "marlow/src/seating.hpp": "86cdd4d8e26629493cdea897623e313d517907e3"
+        }
+      }
+    },
+    "renderer": {
+      "cpp": {
+        "on": "2026-12-26T20:19:14.118Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Engine/Common.h": "8fbb6212c90f4236c7f70b3be7afa3fd63decb6c",
+          "game3d/Engine/Renderer.swift": "1c0767a7e6a0421c4b866a9918c08fae2b0fb605"
+        },
+        "copy": {
+          "marlow/src/enlarge.hpp": "d057923c71c5ba8c3f4cab6721a8cd934fa41c27",
+          "marlow/src/enlarge.mm": "253464b7a13341f4cbf482e4bba80d5ee4d6db0a",
+          "marlow/src/renderer.cpp": "8a978765a02ba1e0396648312e984a801f3c00f5",
+          "marlow/src/renderer.hpp": "531f95699d02ae691f733ef681aa43092f89a3e7"
+        }
+      }
+    },
+    "budget": {
+      "cpp": {
+        "on": "2026-12-26T20:19:14.234Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/App/Governor.swift": "e266761c0ab149b0e3b9e6f2debbd6605e6c9d0c",
+          "game3d/Engine/Means.swift": "1e4dc6cf4cb33ad0570092b2cf8788c68dda472b"
+        },
+        "copy": {
+          "marlow/src/governor.hpp": "386cfbecd6933227eec1496aff02543b9a8ed1e7",
+          "marlow/src/means.hpp": "6b568be823700487cc846631b1e961bc164b34e0"
+        }
+      }
+    },
+    "street": {
+      "cpp": {
+        "on": "2026-12-26T20:19:14.350Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Engine/City.metal": "c602e8cce65ff8809eed54c23145aaeb688da7d1",
+          "game3d/Engine/City.swift": "2a0ac85cab19530beef269dba8e351556ce2f5d5",
+          "game3d/Engine/Sight.swift": "391669f984ae82b9a8bc4c1f450c0791b412eb0f",
+          "game3d/Engine/Street.metal": "978306b2fc4ae1702a96dd48b50e9445ccd9fb88",
+          "game3d/Engine/Street.swift": "196e7d96cb8c47e7ac80edebc37485a0ac9022bc",
+          "game3d/Engine/Thin.swift": "0d1a939da5b5c123760a0f9dc1b1aed44c55b2d1"
+        },
+        "copy": {
+          "marlow/shaders/headlamps.glsl": "0c96e469d6ff2345f0ab73c78abba85ba2b8d357",
+          "marlow/shaders/local_rays.glsl": "55f752b2205aaf4bbbb32cfc4105211148e3c5ba",
+          "marlow/shaders/street.glsl": "3ebf153ab4985fc60a66349bc8682df192e565b8",
+          "marlow/shaders/vehicles.glsl": "5f45f29e7bd51ebbe48b9b9edf5814e8a9e1b2b6",
+          "marlow/src/blocks.cpp": "bbbff77dd4624cfe20d50fc64bef58a71cac5f6d",
+          "marlow/src/blocks.hpp": "55130f80bb018369c63776b110664b021999be3c",
+          "marlow/src/plan.hpp": "89865fca12ba60122c0aa595626ede73008075d3",
+          "marlow/src/plan.inl": "ed3c1b6468403762980c24bb87552c1dda1b4825",
+          "marlow/src/rays.cpp": "b679ca9be2f3344522c8955a4924e0081bf4a957",
+          "marlow/src/rays.hpp": "034533667ee547c145f1485de356191561503939",
+          "marlow/src/vehicles.cpp": "fd1d0897ad1beb1f45179901ef4661f8ada1fc5b",
+          "marlow/src/vehicles.hpp": "9e092bd7a78b831e35d112b074306247e5ba7012"
+        }
+      }
+    },
+    "rooms": {
+      "cpp": {
+        "on": "2026-12-26T20:19:14.469Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/App/Doorway.swift": "5e1709e8178c2aaebc626bd42ffb8ff9ef31d716",
+          "game3d/App/Screens.swift": "419b5271ebbdf9d065419e8f860ccc9acdbe1369",
+          "game3d/Engine/Room.h": "2a6cbf08fc717d7ee793fdcf5c31a6a9694495c7",
+          "game3d/Engine/Room.metal": "a53be66e2ab60461271a9f2504a3a9b169757569",
+          "game3d/Engine/Room.swift": "f08be839eafb741f8287eaf30459574ab74a829e",
+          "game3d/Game/World.swift": "b3a608ed02fcada8ecdfedfaa49cdf32b950259d",
+          "game3d/city/Entrance.swift": "223f8332541423248a8fdb1b208467f459f3d5d9"
+        },
+        "copy": {
+          "marlow/shaders/rooms.glsl": "299b2e50669d901ebb91a993789c78b5dc1b5da8",
+          "marlow/src/rooms.cpp": "c3fbcc18b52e8021c0fec14fa024729934235bb6",
+          "marlow/src/rooms.hpp": "fd37db34aaaac03a21f6c3bd5adb3095f9934dc2",
+          "marlow/src/walk.cpp": "9758dc8add93c1786f136773e05c5664e8f7ad6a",
+          "marlow/src/walk.hpp": "1fecc9bd16089edbe4f866ba0aabaa3a0d71e48a"
+        }
+      }
+    },
+    "cabin": {
+      "cpp": {
+        "on": "2026-12-26T20:19:14.595Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Engine/Cabin.h": "5f047384830552a79c8107c952b0529a9c727b88",
+          "game3d/Engine/Cabin.metal": "bc708cf4ef75acd7a5c135d59f415a5eec2ff8dc",
+          "game3d/Engine/Cabin.swift": "8788da79ae69be2871d739feb641d79db08d5cee"
+        },
+        "copy": {
+          "marlow/shaders/cabin_windows.glsl": "4dff327e7cea5b52bf64aee364c8b2970bbe3b98",
+          "marlow/shaders/vehicles.glsl": "5f45f29e7bd51ebbe48b9b9edf5814e8a9e1b2b6",
+          "marlow/src/vehicles.cpp": "fd1d0897ad1beb1f45179901ef4661f8ada1fc5b",
+          "marlow/src/vehicles.hpp": "9e092bd7a78b831e35d112b074306247e5ba7012"
+        }
+      }
+    },
+    "rain": {
+      "cpp": {
+        "on": "2026-12-26T20:19:14.738Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Engine/Rain.metal": "e889b5ddb4a286b5eb1c585eb8be4e26cba69969",
+          "game3d/Engine/Rain.swift": "ec2d61a978fc9e0acdb3e75cb681479ec463b6d9"
+        },
+        "copy": {
+          "marlow/shaders/pond.glsl": "aea7c9abf21f5bd4a55fa3c8585201396090e881",
+          "marlow/shaders/pond_common.glsl": "f355f0a34ac673c23245a556e28a1733178a5a3e",
+          "marlow/shaders/street.glsl": "3ebf153ab4985fc60a66349bc8682df192e565b8",
+          "marlow/src/atmosphere.cpp": "32f53dc54c325aeba6c7cd1f20c3f01d7f4ffc62",
+          "marlow/src/atmosphere.hpp": "ccaa9e78a15a6f9b7e4cf45772012ec46460f676",
+          "marlow/src/pond.cpp": "7169e2cbaae9d0b6a341d90276fe1091e0c3087e",
+          "marlow/src/pond.hpp": "bf45b7bf90aec9038afc737ff27a2b79ffdfb592"
+        }
+      }
+    },
+    "glass": {
+      "cpp": {
+        "on": "2026-12-26T20:19:14.887Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Engine/Glass.metal": "a4cb2f7d6e06bfdf84a85aeda8253cb1eaeeafc5",
+          "game3d/Engine/Glass.swift": "36f8b2d99b34f5ad1cf77d63d883e837f8944579"
+        },
+        "copy": {
+          "marlow/shaders/glass.glsl": "5649220a5a5134901b9bda28474250424918f046",
+          "marlow/src/glass.cpp": "598366cd54c0ffd288f52d0b3e66d90baddb67a6",
+          "marlow/src/glass.hpp": "1838c872747299197a5d23a5bd3359b3b1bf2337",
+          "marlow/src/glass_water.hpp": "819b1fa6347484ee3778cd910c0f1cce8d75f9e5"
+        }
+      }
+    },
+    "people": {
+      "cpp": {
+        "on": "2026-12-26T20:19:15.011Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Engine/Face.metal": "1824dc0107fbf6455ae9d09a4f9fd0e55a15d828",
+          "game3d/Engine/Face.swift": "42dda9c1c62389e54b36e535544f1e02006087cf",
+          "game3d/Engine/Jules.metal": "8e002cb7b71939e25461c018f2a2ee4d460d9168",
+          "game3d/Engine/Jules.swift": "ae50adb5522ce9d24d896211620ac9776c424358",
+          "game3d/Slice/Lips.swift": "91bb8836ccdd15a9b02fe01d2b3dfff23f561634"
+        },
+        "copy": {
+          "marlow/shaders/characters.glsl": "c18a15830bb36d623d8c08c49c1af6e037c970c9",
+          "marlow/src/air.inl": "5bb65c408a21857fd7efbc25796c3c956dadf3d2",
+          "marlow/src/body.hpp": "bfd0e3a46b2744bc63095cb6337e6aa0deca0ddb",
+          "marlow/src/characters.cpp": "1aea6f3631bb2ffaa549c0d3478353da500c5d49",
+          "marlow/src/characters.hpp": "df9977b38db755bc9f413b2de81f6e4ec1a49334",
+          "marlow/src/crowd.inl": "72e6cacdd79ab0ca70c7361d7edcf87a6156cbe1",
+          "marlow/src/garment.inl": "83cbd8ffd523ad13e9084e6fac27416499a3218f",
+          "marlow/src/grief.inl": "92f21302d9f8c252cb9828bb1842a36ff445adc9"
+        }
+      }
+    },
+    "hands": {
+      "cpp": {
+        "on": "2026-12-26T20:19:15.134Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Engine/Hands.metal": "ebb78a4896ac0100a21c49ee8a76aff1714e8034",
+          "game3d/Engine/Hands.swift": "760939cc46294fef096c7488ad7e4895379da7ff",
+          "game3d/Game/DoorHand.swift": "a8c85e55de87c1b824a9e44e2e1c083303e278a0"
+        },
+        "copy": {
+          "marlow/shaders/characters.glsl": "c18a15830bb36d623d8c08c49c1af6e037c970c9",
+          "marlow/src/door_hand.inl": "6b8f73284aead4cdb28fc65147080e409d450090",
+          "marlow/src/hands.inl": "ed530f825439564cf758fd80f0853d36a42db7cd"
+        }
+      }
+    },
+    "phones": {
+      "cpp": {
+        "on": "2026-12-26T20:19:15.258Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Engine/HeldScreen.metal": "a450c7d9505b60a5433d84f00f80b0b69f0b7158",
+          "game3d/Engine/HeldScreen.swift": "91d7e5a33dbc20d30826188b45a944be4f94e524",
+          "game3d/Slice/Handset.swift": "e4d54b09ad663ca2684f72671ba4483524373eac",
+          "game3d/Slice/HandsetPages.swift": "0e66ee828917d89e4927ddcb093f821ecff38daf",
+          "game3d/Slice/LiveGlass.swift": "025d5b65a2e55428b04080b37477da74f64b8b44",
+          "game3d/Slice/PhoneShell.swift": "f6c0130ead8c5d114aa1d38b876f99b6e147c11a"
+        },
+        "copy": {
+          "marlow/shaders/characters.glsl": "c18a15830bb36d623d8c08c49c1af6e037c970c9",
+          "marlow/src/handset.hpp": "a547f3618736fbfeb4a08460fe13c5c97e156d2d",
+          "marlow/src/phone.inl": "038e9e2a67da0faa61b766da32ac5b35430e174b",
+          "marlow/src/phone_pages.inl": "3e9a0f877287686b5a87e5ffacc6f398190a67d7",
+          "marlow/src/shell.hpp": "631b42dc06023fac315d5efda1e97bd2fa71a7b9"
+        }
+      }
+    },
+    "story": {
+      "cpp": {
+        "on": "2026-12-26T20:19:15.377Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Slice/Closing.swift": "62ea1fe1e7f72ec84d5ed2721173eee1298ccca5",
+          "game3d/Slice/Laptop.swift": "347a7e50a32619bb20fb5bc10952bbf47357206b",
+          "game3d/Slice/Slice.swift": "c031bcc4d950a425f965810657f040b2ca98234c",
+          "game3d/Slice/SliceViews.swift": "42331d30b55cdbf57b8a3fa7db9837e44e1eae9d",
+          "game3d/Slice/Talk.swift": "69608ce2028df87c9f07f325e5f9c734904a166b",
+          "game3d/Slice/Things.swift": "7ea64395e85a24db6897233d7f2af85a25053956"
+        },
+        "copy": {
+          "marlow/src/closing.inl": "5197fee348fe9a0add7c0d71e4b3ca8361270ed3",
+          "marlow/src/episode.cpp": "c8c217fea4bb80d6f25efb165aad8d6fb7941ace",
+          "marlow/src/episode.hpp": "2a7f22a32806967271b854feb48f9539ee05a060",
+          "marlow/src/laptop.inl": "96c3b8f1af9c525ff426edd7d73f3f3bbcc30400",
+          "marlow/src/room_touch.inl": "797a387d7d6cee777d5e0e4bafe741ba5018e676",
+          "marlow/src/story.cpp": "334285b7d7f90cc9efc74d8dd1e073fbd2e9ef05",
+          "marlow/src/story.hpp": "21b0b60178717e3ab2a0770d575d14875d83fbd3",
+          "marlow/src/story_ui.cpp": "bc97eca89625e81e819ca60194a1d004d426734c",
+          "marlow/src/story_ui.hpp": "60c3f28f95fc4e600cd607192574e56b41f3a39c"
+        }
+      }
+    },
+    "car": {
+      "cpp": {
+        "on": "2026-12-26T20:19:15.500Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/city/Car.swift": "a55c1edf87eda28a28552b882e51453e9d74d3bc",
+          "game3d/city/CityGround.swift": "dd6847413e4f2e91498b49e2427bbba79b1f42ce",
+          "game3d/city/Ground.swift": "c35f844fb1a9d42b6526056cd71e29b3d0188501",
+          "game3d/city/Rig.swift": "9d59a06f4681cd99deaaa53ba1e325bf39bdf892"
+        },
+        "copy": {
+          "marlow/src/drive.cpp": "d9925fa8a0898b946911d0a36010a61c46d9011d",
+          "marlow/src/drive.hpp": "9b16782f1fcd58de0b5f9d228884def2731bec5f",
+          "marlow/src/motor.hpp": "87abb308678c062c85dd94f11368d03de0003bb0",
+          "marlow/src/motor.inl": "e3db880edf5aa868c0d7b37654ea98d40293e78c",
+          "marlow/src/space.hpp": "9498a74e76c7106caf929e870b2735cd194db758"
+        }
+      }
+    },
+    "crash": {
+      "cpp": {
+        "on": "2026-12-26T20:19:15.621Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/city/Crush.swift": "e8f85ebdb733173f2606cec7a8964e7c13093f0c",
+          "game3d/city/Loose.swift": "3513214d68e7ff4568dacfbd03b9ee867c8b49db",
+          "game3d/city/Pileup.swift": "e4fd6d0c4c5398c2d586fe98e9f000c6baa29a25",
+          "game3d/city/Posts.swift": "a98392dae8cd06aed6fd623365b182b1e63efce2",
+          "game3d/city/Shards.swift": "04188dc366c3a7dfc641f44a24adebef46e232bf",
+          "game3d/city/Smash.swift": "ca6f1b08987092df68205898d26aab8986782056",
+          "game3d/city/Wreck.swift": "672bb95510c5b4a689144c05502858803b6e288e"
+        },
+        "copy": {
+          "marlow/src/crash.cpp": "5f59b8c7e88e0f90ae1ba24033decbe99215444b",
+          "marlow/src/crash.hpp": "7bfdbcdee9bd1c9512219cb83b260a907a4402f6",
+          "marlow/src/crush.hpp": "622129e65aec49376587acf14bdc7cd3188caa1e",
+          "marlow/src/crush.inl": "79ae841f12da1298d987fcdc18f327df7b7b9fe0",
+          "marlow/src/loose.hpp": "9a5af4699779413e9db690bd1417b045309b6b9f",
+          "marlow/src/loose.inl": "7e21347cef32baf1120bd4d8c3dfebeae101b3b2",
+          "marlow/src/pileup.hpp": "a7e1ded20d38cdff71fa7f7539864a68453fc946",
+          "marlow/src/pileup.inl": "3fdaa8f1df5ce826e1cdbbbe5d6eabc776098e94",
+          "marlow/src/posts.hpp": "3998423382a56095138fc2839485d9abe267ceda",
+          "marlow/src/posts.inl": "cf121c7d7bb6f6feb343b8ec0b1e5d38ab8a7e78",
+          "marlow/src/shards.hpp": "f84a6389b5b1d52e0212c9cedf745b3f005cdf33",
+          "marlow/src/shards.inl": "e79d5d2c6dcd7e21b0b335d5cd9243fab5ca7654",
+          "marlow/src/smash.hpp": "702389c92fc4c852fb2dc0b2968518a7131bd373",
+          "marlow/src/smash.inl": "1f795d812b6249296319efd339cdf3c16cfb9926",
+          "marlow/src/wreck.hpp": "81f4bb54b4a5387fbe9bed40f596c08cd6da51c1",
+          "marlow/src/wreck.inl": "bb232f330222f5547c503f644d2ed0ee34064746"
+        }
+      }
+    },
+    "damage": {
+      "cpp": {
+        "on": "2026-12-26T20:19:15.744Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/Engine/Bent.h": "e54c568b48cab311e5807e45d69f80f94bc79bd5",
+          "game3d/Engine/Bent.metal": "001e0e20df88a4f880d7a8567f6b397eecdabd09",
+          "game3d/Engine/Bent.swift": "220dbb8ce9c0cae9deb5b9eb017585117194c890",
+          "game3d/Engine/Dark.h": "6533769ec0bf118044ebb33510d9cea158d5ab77",
+          "game3d/Engine/Dark.swift": "c9d82887bc866041e22f1a2e1cc448799f991f11",
+          "game3d/Engine/Felled.swift": "27547abc5174ffd8a91a8ac65ec309a5afb3b00b"
+        },
+        "copy": {
+          "marlow/shaders/bent.glsl": "f4433fa06ea7d83372d221cd118ed501742a21e2",
+          "marlow/shaders/bent_noise.glsl": "a80113169cd986736ea983ec32e8f85b0451c1e1",
+          "marlow/shaders/bent_skin.glsl": "b511609c126daf1a78a733bf164ce02c36a25872",
+          "marlow/src/bent.cpp": "471d898efd0d17483848ad203e1ebd5d582a74a2",
+          "marlow/src/bent.hpp": "80eab49611c61389b7eda30bacbd2b934fba39c8",
+          "marlow/src/dark.cpp": "df2123657ce45173ee0ef397158f8ec3d5923a31",
+          "marlow/src/dark.hpp": "b4c60992e7aa066fe64dda7bf5be4f3e2f060ad6",
+          "marlow/src/felled.cpp": "22bf11e2abcd4b6dfd5dc0b79a889f4793845645",
+          "marlow/src/felled.hpp": "782c4af5c29bb3e54e01e973414ac72adc8c7388"
+        }
+      }
+    },
+    "traffic": {
+      "cpp": {
+        "on": "2026-12-26T20:19:15.874Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/city/Route.swift": "0b0f47d7d63c8b0f475b834d0f68d2c99dee1a73",
+          "game3d/city/Traffic.swift": "08fdf2a10c7092eb8aa1aa73aabb141b88395e18"
+        },
+        "copy": {
+          "marlow/src/network.hpp": "238464fa079ea8ae571eb2f39d207fe36a9ca923",
+          "marlow/src/network.inl": "d25ccc548974407134e4c42e01aef1c32a10429d",
+          "marlow/src/traffic.hpp": "28a3af7c4e10369016eacdd34a093e400f587ab0",
+          "marlow/src/traffic.inl": "c871cc730d97ff179fd0c2a3145f56bd9bf1d2ca"
+        }
+      }
+    },
+    "roam": {
+      "cpp": {
+        "on": "2026-12-26T20:19:16.006Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/App/CityPlay.swift": "4cde2c29ea1eec2bed834886e5a99073023df126",
+          "game3d/city/Roam.swift": "73747d16a90c3e0709600ba11fb9d533adfca412"
+        },
+        "copy": {
+          "marlow/src/ours.hpp": "c2febd7651e4193be17210fe69a9414ea87bf298",
+          "marlow/src/ours.inl": "125f64130d6ab04ef547caf89a8f6f4cc9634b73",
+          "marlow/src/roads.cpp": "64018251849471a2bfd0285082acb8ee21f89b0e",
+          "marlow/src/roads.hpp": "d1b144f8bd5343c6e2dc46d6946d5f2b0f2f32b9"
+        }
+      }
+    },
+    "map": {
+      "cpp": {
+        "on": "2026-12-26T20:19:16.156Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/city/CityHud.swift": "8d18ae8cd8118e00290af7b5b99f58f9bbe704db",
+          "game3d/city/MapViews.swift": "d1823104ecf4b503d5d1e07f7e4cb394a87372f7"
+        },
+        "copy": {
+          "marlow/shaders/hud.glsl": "22bb4669a8a4516d50fe803f02bd2d38bc3cf5cb",
+          "marlow/src/city_map.inl": "09a1b56970109709a3d30381087bb8d93ca3cd83",
+          "marlow/src/drive_pad.hpp": "9a28aecd75c9a44f4e491cd2437aa4fae4e27e37",
+          "marlow/src/hud.cpp": "a198f0505cbeb16b723b7a2de4a8bfa735993e0a",
+          "marlow/src/hud.hpp": "4ed6329f7b7b2d967c0fbf192022f8335a4b6438",
+          "marlow/src/ios/CityOverlay.swift": "967a1e97f0424a2385e6dbe18c2395dbab735e39",
+          "marlow/src/ios/ControlPreferences.swift": "a4155185066c49e3ef1cf87dd767630b6cb30fa6",
+          "marlow/src/ios/DriveControls.swift": "8c3bc7064ad4cb4ee5520f08c1631651d777f36d",
+          "marlow/src/ios/FreeRoamControls.swift": "a0a8e66b3489c9bdb395184c08d1e4088369aae2",
+          "marlow/src/ios/StoryOverlay.swift": "5f5c7fbeb7c85214ec2ea3d09c0a0da1b2fecbe3",
+          "marlow/src/places.hpp": "5e9a39b24a6506ba00d7fb007beec523631a5ad8",
+          "marlow/src/places.inl": "41f1667a32d8aa56d5f223a4ad70f4b77bb284a9"
+        }
+      }
+    },
+    "sound": {
+      "cpp": {
+        "on": "2026-12-26T20:19:16.280Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/App/RadioButton.swift": "a3958fca8c09785cac79397c9f0bf9bbc29bfd62",
+          "game3d/Engine/Sound.swift": "1ea6605324848b54b9c793d4e82c607128d4706c",
+          "game3d/city/CarVoice.swift": "04637b1ab8e895e15edd659317ad00cb52fe7a9a",
+          "game3d/city/Din.swift": "ef30c50754ef98fbfa45858d4619c57daea5bfad",
+          "game3d/city/Radio.swift": "477ab8ee156cdae6dc971799428a0d13b5b9b3af"
+        },
+        "copy": {
+          "marlow/src/ambience.cpp": "08ab99a3fcc8fda5d022337b85575d0a5229f5a9",
+          "marlow/src/ambience.hpp": "1955e633f29bf530680688497ca5a52231b0221a",
+          "marlow/src/din.cpp": "484e4f90f6e37f2113698e97c9775f197e7ffe77",
+          "marlow/src/din.hpp": "27cd4accc61413a40bc26529a0dded536d243930",
+          "marlow/src/narration.cpp": "682f46f5c8ff8d652c68b7fd9de3f5292c19fcf6",
+          "marlow/src/narration.hpp": "93c132fa6c0b9911ed141d46fb7e7d7699e72a57",
+          "marlow/src/stage_sound.hpp": "ad903bcc806af6572e01922fda957a6c55e81d86",
+          "marlow/src/stage_sound.inl": "bfe7a73d7e8b836d07649af952678c8ba864b092"
+        }
+      }
+    },
+    "app": {
+      "cpp": {
+        "on": "2026-12-26T20:19:16.408Z",
+        "at": "5d4c588",
+        "because": "platforms/FROZEN.md: the C++ engine matches Swift Build 13 (8d9fcef), 23 December 2026",
+        "source": {
+          "game3d/App/GameApp.swift": "b8440897f03333250863bd69c4c243522f654b3b",
+          "game3d/App/Stage.swift": "f92c93fbf0e5386b77185dcec4f9563afae16733"
+        },
+        "copy": {
+          "marlow/src/main.cpp": "f891cafae258c5951d28bab75a1119e60ebbcb6a",
+          "marlow/src/menu.inl": "960fa91c5f1c3c71fb143bcc259ac3230ddcc1b0",
+          "marlow/src/settings.hpp": "84689be8bfc24ff1b926a07a8ae8b073734baf1b",
+          "marlow/src/settings.inl": "af24b43b7fe73fd204957b6b746837ba6016940b"
+        }
+      }
+    }
+  },
+  "made": {}
+}
