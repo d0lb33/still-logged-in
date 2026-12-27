@@ -74,9 +74,19 @@ function check(sources, programs) {
             frame[4] = 1
             frame[23] = -1
             gl.uniform4fv(gl.getUniformLocation(program, 'vertex_frame'), frame)
+            // One vec4 per drop, as src/atmosphere.cpp fills it: place, age, and the size from bit 4 on, below zero on water.
+            const drops = new Float32Array(4 * 1024).map((_, i) =>
+                [(i >> 2) % 32 / 4 - 4, (i >> 7) / 4 - 4, .1 + (i >> 2) % 7 * .08, -(1 + (255 << 4))][i & 3])
+            const hit = gl.getAttribLocation(program, 'hit')
+            gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+            gl.bufferData(gl.ARRAY_BUFFER, drops, gl.STATIC_DRAW)
+            gl.enableVertexAttribArray(hit)
+            gl.vertexAttribPointer(hit, 4, gl.FLOAT, false, 0, 0)
+            gl.vertexAttribDivisor(hit, 1)
             gl.enable(gl.BLEND)
             gl.blendFunc(gl.ONE, gl.ONE)
-            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 9216)
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1024)
+            gl.disableVertexAttribArray(hit)
             const data = new Float32Array(size * size * 4)
             gl.readPixels(0, 0, size, size, gl.RGBA, gl.FLOAT, data)
             rings = data.some((v, i) => i % 4 < 2 && Math.abs(v) > .0001)
