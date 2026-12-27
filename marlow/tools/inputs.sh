@@ -14,7 +14,7 @@ for need in packs/city/tiles packs/marlow packs/people; do
 done
 new=build/input/new; rm -rf "$new"; mkdir -p "$new"
 python3 - "$new" "$out" <<'PY'
-import filecmp, os, shutil, subprocess, sys
+import filecmp, os, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 native, new, old, made, names = Path('../game3d'), Path(sys.argv[1]), Path(sys.argv[2]), set(), []
@@ -34,7 +34,7 @@ for name in subprocess.check_output(['git', 'ls-files', '-z'], cwd=native).decod
 def date(name):
     was, now = old / name, new / name
     same = was.is_file() and filecmp.cmp(was, now, shallow=False)
-    os.utime(now, ns=(was.stat().st_mtime_ns,) * 2 if same else None)
+    os.utime(now, ns=(was.stat().st_mtime_ns if same else time.time_ns(),) * 2)
     return not same
 with ThreadPoolExecutor(4) as pool:
     print(sum(pool.map(date, names)), 'of', len(names), 'files are new or changed')

@@ -370,7 +370,7 @@ void main() {
         if(drop>0.0)c+=reflection(normalize(-v+ng.yzx*tilt.x+vec3(0,0,-tilt.y)),.2)*drop*.10;
         float smear=grime*.22;
         c+=(night+other)*.3*smear;
-        float t=torchLight(world,abs(dot(ng,l)),l);
+        float t=torchLight(world,abs(dot(ng,normalize(handset.xyz-world))),l);
         c+=warm*t*(smear*.35+.02*drop+2.4*pow(unit(dot(ng,normalize(l+v))),900.0));
         develop(c,unit(smear+fr*.5+(1.0-tint.g)*.8));
         return;

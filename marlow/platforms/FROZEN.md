@@ -11,10 +11,13 @@ city; the eight-chapter case is not.
    From nothing this takes a few minutes. Code and `build/content` must come from the same state: old files are refused,
    and the screen stays black.
 2. `git diff 8d9fcef..origin/main -- game3d/App game3d/Engine game3d/Slice game3d/city` is the list of what to port.
+   `node tools/lockstep/lockstep.mjs` (from `marlow/`) says the same part by part, and which new files belong to none yet.
+   After porting one: `node tools/lockstep/lockstep.mjs agree seats`. `make` then builds every platform that is behind.
 3. Compare: `tests/parity/swift.sh`, `cpp.sh`, `pairs.py` for the street (`views.txt`), `VIEWS=hill.txt` for the hill,
    `tests/parity/rooms.py` for the rooms. Then every script in `tools/` named `test*` and `parity-*`.
    `test_sound.sh`, `parity-city.sh` and the evening test go by the clock: repeat them alone if they fail on a busy Mac.
 4. `tools/apple.sh both`, `tools/web.sh`, `tools/win-cross.sh`, `tools/android-test.sh`, then `tools/package.sh --all`.
+   `node tools/lockstep/lockstep.mjs make` runs the first four, and the tests that belong to each, where something changed.
 
 ## Known differences from Swift
 
