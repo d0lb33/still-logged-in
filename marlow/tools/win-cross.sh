@@ -17,7 +17,10 @@ target=(-target x86_64-windows-gnu -O2)
 flags=(-DNDEBUG -DSOKOL_D3D11 -Ithird_party/sokol -Ibuild/generated)
 objects=(build/zig-obj/sokol.o)
 "$zig" cc "${target[@]}" "${flags[@]}" -std=c11 -c src/sokol.c -o "${objects[0]}"
-for name in walk drive crash roads blocks vehicles bent atmosphere pond glass rays hud ambience din assets renderer felled dark rooms characters narration story story_ui episode main; do
+# The same list as every CMake build: CMakeLists.txt is the only place to add a file.
+names="$(sed -n '/^target_sources(marlow /,/)/p' CMakeLists.txt | grep -o 'src/[a-z_]*\.cpp' | sed 's|src/||; s|\.cpp||')"
+[[ -n "$names" ]] || { echo 'No sources found in CMakeLists.txt' >&2; exit 1; }
+for name in $names; do
     obj="build/zig-obj/$name.o"
     "$zig" c++ "${target[@]}" "${flags[@]}" -std=c++17 -c "src/$name.cpp" -o "$obj"
     objects+=("$obj")
